@@ -282,6 +282,7 @@ class BuyingController extends Controller
 
     /** Direct PO in one transaction (R-B_SOURCING-2): what the form opens with, and the save. */
     public function directPoPrefill(Request $r) { $this->can($r, 'buying.BUY'); return $this->run(fn () => \App\Services\DirectPo::prefill((int) Context::ent(), (int) $r->query('supplier'), $r->filled('repeat') ? (int) $r->query('repeat') : null)); }
+    public function directPoSupplierFor(Request $r) { $this->can($r, 'buying.BUY'); return ['usual' => \App\Services\UsualSupplier::of((int) Context::ent(), (int) $r->query('product'))]; }      // owner 03-12 19:23
     public function directPo(Request $r)
     {
         $this->can($r, 'buying.BUY');

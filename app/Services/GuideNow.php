@@ -91,6 +91,8 @@ class GuideNow
             }
             if (in_array($base, ['#/inventory', '#/product-families'], true) && Perm::has($u, 'stock.SEE') && ($nf = count(ReadCache::remember('guide:fam:' . $ent, 300, fn () => array_column(FamilyGroup::suggest($ent), 'code')))))
                 $add('todo', $nf . ' product ' . ($nf === 1 ? 'family stands' : 'families stand') . ' as single products (same SKU code, only colour / pack differ).', 'Put each under one parent with one press – parent, then its variations in order.', 'Group variations', '#/product-families');
+            if ($base === '#/owner-options' && ($u->role_code ?? '') === 'OWNER' && ($nb = (int) BankAttach::q($ent)->where('b.f_active', 1)->whereNull('b.fk_merged_into')->where('b.f_left_as_is', 0)->where('b.f_kept_apart', 0)->whereNull('b.fk_id_fin_bank')->whereNotIn('b.id', DB::table('t_account_bank_links')->select('fk_id_bank'))->count()))
+                $add('todo', $nb . ' bank account' . ($nb === 1 ? ' is' : 's are') . ' not decided.', 'Press Attach… on each: brands, companies, people – as many as it serves – or Leave it as it is. What you choose is learned and offered for the next one of the same bank.', 'Not decided', '#/owner-options');
             if (in_array($base, ['#/import', '#/home', '#/'], true) && ($n = (int) DB::table('mo_intake')->where('fk_id_ent', $ent)->where('status', 'NEW')->count()))
                 $add('todo', "$n file(s) in Import anything wait to be placed.", 'Each shows where it belongs; press Do it.', 'Import anything', '#/import');
             if (str_starts_with($base, '#/partner-view') || $base === '#/investor-map') {

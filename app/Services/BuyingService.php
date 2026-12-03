@@ -171,7 +171,7 @@ class BuyingService
                 $lt = round(PoLines::amount($l['qty'] ?? 0, $l['unit_price']) + (float) ($l['other_charges'] ?? 0), 2);
                 $ids[] = DB::table('t_src_po_lines')->insertGetId(['fk_id_ent' => $ent, 'fk_id_cycle' => $d['cycle'] ?? null, 'fk_id_po' => $po, 'sku' => $p->SKU_VENDOR ?? null, 'qty_ordered' => (float) ($l['qty'] ?? 0), 'qty_confirmed' => (float) ($l['qty'] ?? 0), 'unit_price' => $l['unit_price'],
                     'other_charges' => $l['other_charges'] ?? 0, 'line_total' => $lt, 'created_by' => Context::userId(), 'f_active' => 1, 'created_at' => now(), 'line_type' => $type, 'fk_id_product' => $p->id ?? null, 'line_notes' => $name !== '' ? mb_substr($name, 0, 500) : null, 'fk_id_sample' => $l['sample'] ?? null]);
-                $total += $lt;
+                $total += $lt; if ($p && $type === 'PRODUCT' && ! empty($d['supplier'])) UsualSupplier::bought($ent, $p, (int) $d['supplier']);      // owner 03-12 19:23: the system learns who each product is bought from
             }
             foreach ($ids as $lid) $log = array_merge($log, PoLines::sync((int) $lid));      // FEE / COST freight-cost rows, SAMPLE rows
             if ($n = PoLines::stockNote((int) $po)) $log[] = $n;

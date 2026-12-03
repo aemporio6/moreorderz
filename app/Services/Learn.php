@@ -20,6 +20,7 @@ class Learn
         'amazon.brand' => ['Amazon reports', 'Brand on Amazon', 'Our brand'],
         'intake' => ['Import anything', 'Kind of file', 'Where it was put'],
         'family' => ['Group variations', 'SKU code', 'Parent'],
+        'po.supplier' => ['Buying', 'Product (SKU)', 'Bought from'],
         'pick' => ['Dropdowns', 'Field', 'Chosen value'],
     ];
 
@@ -100,6 +101,7 @@ class Learn
             elseif ($v === 'LEAVE') $shown = 'Left as it is';
             elseif ($base === 'BANK_CATEGORY') $shown = (string) ($name['CAT'][$v] ?? $v);
             elseif ($base === 'pick') { $pf = explode(':', $r->context); $shown = $pick($pf[1] ?? '', (string) $r->input_key, $v); }
+            elseif ($base === 'po.supplier') $shown = (string) (DB::table('t_src_suppliers')->where('id', (int) $v)->value('supplier_name') ?: $v);
             elseif ($base === 'amazon.brand') $shown = trim((string) ($name['BRAND'][(int) $v] ?? $v));
             $areas[$base] ??= ['code' => $base, 'area' => $a[0], 'comes' => $a[1], 'chosen' => $a[2], 'rows' => []];
             $areas[$base]['rows'][] = ['id' => (int) $r->id, 'key' => $r->input_key, 'sub' => $base === 'pick' ? (function () use ($r, $users) { $p = explode(':', $r->context); return ($p[1] ?? '') . ' · ' . ($users[(int) ltrim($p[2] ?? '', 'u')] ?? 'person'); })() : (str_contains($r->context, ':') ? explode(':', $r->context, 2)[1] : null), 'value' => $shown, 'times' => (int) $r->times, 'last' => substr((string) $r->last_at, 0, 16),

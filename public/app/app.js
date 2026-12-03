@@ -5791,16 +5791,19 @@
   }
   // ---------- Direct PO in one save (R-B_SOURCING-2) ----------
   async function directPo() { go('#/direct-po'); }
-  async function pageDirectPo(sup, rep, prod) {
+  async function pageDirectPo(sup, rep, prod, noAuto) {
     const p = await bpick(); let d = null;
     if (sup) { busy(true); try { d = await api('direct-po/prefill?' + new URLSearchParams({ supplier: sup, ...(rep ? { repeat: rep } : {}) })); } catch (e) { toast(e.message, 'err'); } finally { busy(false); } }
     const L = d ? d.lines.map(x => ({ ...x })) : [];
     const preQty = +(new URLSearchParams((S.route || '').split('?')[1] || '').get('qty')) || '';      // MR-0060 "Create PO for N" from the ICC / decisions
+    let usual = null; if (prod) { try { usual = (await api('direct-po/supplier-for?product=' + prod)).usual; } catch (e) {} }      // owner 03-12 19:23: who it is usually bought from
+    if (prod && !sup && !noAuto && usual && usual.sure) { toast('Supplier chosen by itself: ' + usual.name + ' – ' + usual.why); return pageDirectPo(usual.supplier, null, prod); }
+    if (prod && L.length && !L.some(x => +x.product === +prod)) { const pp = p.products.find(x => +x.id === +prod); if (pp) L.unshift({ product: pp.id, name: pp.name, sku: pp.sku || '', qty: preQty, unit_price: '', units_per_carton: '' }); }
     if (!L.length) { const pp = prod && p.products.find(x => +x.id === +prod); L.push({ product: pp ? pp.id : '', name: pp ? pp.name : '', sku: pp ? pp.sku || '' : '', qty: pp ? preQty : '', unit_price: '', units_per_carton: '' }); }
     const opt2 = (list, v, blank) => `<option value="">${blank}</option>` + list.map(x => `<option value="${x.id}" ${+x.id === +v ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
     $('#main').innerHTML = `<div class="page-head"><div><div class="small muted"><a href="#/buying">Buying</a> ›</div><h1>Direct PO</h1><div class="sub">One save makes the cycle, the confirmed PO, its lines, cartons and payment terms. Nothing is saved if any part fails.</div></div></div>
       <div class="card"><div class="form" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px">
-        <div class="fld"><label><span>Supplier *</span></label><select id="dpSup">${opt2(p.suppliers, sup, 'Select the Supplier')}</select></div>
+        <div class="fld"><label><span>Supplier *</span></label><select id="dpSup">${opt2(p.suppliers, sup, 'Select the Supplier')}</select>${!sup && usual ? `<div class="small muted">Usually ${esc(usual.name)} – ${esc(usual.why)}. <a href="#" id="dpUsual">Use it</a></div>` : ''}</div>
         ${d ? `<div class="fld"><label><span>Repeat from PO</span></label><select id="dpRep"><option value="0">— start empty —</option>${d.pos.map(x => `<option value="${x.id}" ${+x.id === +d.repeat_from ? 'selected' : ''}>${esc(x.po_number)} · ${esc(x.po_date)} · ${(+x.po_total).toFixed(2)}</option>`).join('')}</select></div>
         <div class="fld"><label><span>Currency</span></label><input id="dpCur" value="${esc(d.currency)}" maxlength="3"></div>
         <div class="fld"><label><span>Exchange rate (to ${esc(p.base)})</span></label><input id="dpRate" type="number" step="0.000001" value="${d.rate}"></div>
@@ -5814,7 +5817,8 @@
       ${d ? `<div class="card" style="margin-top:12px"><div class="tbl-wrap"><table class="t"><thead><tr><th>Product *</th><th class="num">Qty *</th><th class="num">Unit price</th><th class="num">Units / carton</th><th class="num">Line total</th><th></th></tr></thead><tbody id="dpLines"></tbody></table></div>
         <div style="display:flex;gap:10px;align-items:center;margin-top:8px"><button class="btn sm" id="dpAdd">${ic('plus')} Add line</button><span style="margin-left:auto">Total <b id="dpTot">0.00</b> ${esc(d.currency)}</span></div>
         <div id="dpErr" class="small" style="color:var(--err);margin-top:6px"></div><div style="margin-top:10px"><button class="btn primary" id="dpSave">Save direct PO</button></div></div>` : '<div class="card" style="margin-top:12px"><div class="empty">Select the Supplier to start.</div></div>'}`;
-    $('#dpSup').onchange = e => pageDirectPo(e.target.value || null, null, prod);
+    $('#dpSup').onchange = e => pageDirectPo(e.target.value || null, null, prod, true);
+    if ($('#dpUsual')) $('#dpUsual').onclick = e => { e.preventDefault(); pageDirectPo(usual.supplier, null, prod); };
     if (!d) return;
     $('#dpRep').onchange = e => pageDirectPo(sup, e.target.value === '0' ? null : e.target.value, prod);
     const prodOpts = v => `<option value="">Choose…</option>` + p.products.map(x => `<option value="${x.id}" ${+x.id === +v ? 'selected' : ''}>${esc(x.name)}</option>`).join('');

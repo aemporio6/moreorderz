@@ -61,7 +61,7 @@ class MenuSearchTest extends TestCase
         $this->assertSame('print:PO:3', collect($m->invoke(null, $this->owner, 't_src_po', 3, 'PO-1'))->firstWhere('label', 'Print PO')['url']);
         $this->assertSame([], $m->invoke(null, $this->makeUser('VA'), 'wh_parcels', 5, 'WEB-1001'), 'buttons only by right');
         $js = file_get_contents(public_path('app/app.js'));
-        $this->assertStringContainsString("act.dataset.act.startsWith('print:')", $js); $this->assertStringContainsString('async function pageDirectPo(sup, rep, prod)', $js);
+        $this->assertStringContainsString("act.dataset.act.startsWith('print:')", $js); $this->assertStringContainsString('async function pageDirectPo(sup, rep, prod', $js);
     }
     /** R-G_CORE-100 (owner 25-11): every word of the trade vocabulary (≈2,100 terms) finds its screen; typing gives suggestions; a new record is found at once. */
     public function test_r100_vocabulary_suggestions_and_new_records(): void
