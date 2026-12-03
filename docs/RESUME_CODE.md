@@ -35,3 +35,7 @@ Nothing important lives only in the work container. Code, tests, migrations, gui
 - Roman Urdu reports, say "developer"; no questions – give options in the tool; everything connected, from the centre, full dropdowns, automatic first, never stuck; old-tool things must come over better.
 - Security: never open/quote config/database.php or any password, key, token, secret; public repo – no real data, no dumps, no .env; owner types every password/key himself; touch nothing else on the hosting (crontab has other sites' lines).
 - Only these words change: Vendor→Supplier, Enterprise/Entity→Company, Branch→Shop.
+
+
+## 03-12 late – where it stands
+Live = 4b51d00 + this note. Suite 1000 tests OK. Done today: bank codes + merge/split, rate-moved card, Amazon catalogue load (39 SKUs), image zoom, brand by words (BYMO 34, LAMNOON 16, WE ART LEAVES 21 67), product page 'The listing' card. Next in order: group the other toilet-brush SKUs under one parent; upload screen for the three Seller Central reports; ASIN/SKU in every dropdown; 18 bank accounts without a person. Deep audit ONLY when the owner says.
