@@ -249,6 +249,9 @@ Route::middleware(['auth', SetContext::class])->group(function () {
         Route::post('owner-options/bank/{id}', [AdminController::class, 'ownerBank'])->whereNumber('id');
         Route::post('owner-options/bank/{id}/code', [AdminController::class, 'ownerBankCode'])->whereNumber('id');      // owner 03-12
         Route::post('owner-options/bank/{id}/attach', [AdminController::class, 'ownerBankAttach'])->whereNumber('id');      // owner 03-12 19:23
+        Route::get('person-tree', [AdminController::class, 'personTree']);      // owner 03-12 23:55
+        Route::get('person-tree/{id}', [AdminController::class, 'personTreeOne'])->whereNumber('id');
+        Route::post('person-tree/set', [AdminController::class, 'personTreeSet']);
         Route::get('learned', [AdminController::class, 'learned']);
         Route::post('learned/{id}', [AdminController::class, 'learnedSet'])->whereNumber('id');
         Route::post('owner-options/bank/{id}/merge', [AdminController::class, 'ownerBankMerge'])->whereNumber('id');

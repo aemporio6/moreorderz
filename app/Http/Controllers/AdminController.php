@@ -171,6 +171,13 @@ class AdminController extends Controller
     public function learned(Request $r) { $this->owner($r); return \App\Services\Learn::page((int) Context::ent()); }
     public function learnedSet(Request $r, int $id) { $this->owner($r); $d = $r->validate(['action' => 'required|in:off,on,forget']);
         try { return ['message' => $d['action'] === 'forget' ? \App\Services\Learn::forget((int) Context::ent(), $id) : \App\Services\Learn::setOff((int) Context::ent(), $id, $d['action'] === 'off')]; } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); } }
+    // owner 03-12 23:55: everything under one person (companies, banks, brands, shops) – by id or by code
+    public function personTree(Request $r) { \App\Services\Perm::need($r->user(), 'form:t_account:VIEW'); $ent = (int) Context::ent(); \App\Services\PersonTree::fill($ent);
+        if (($c = trim((string) $r->query('code'))) !== '') { $id = \App\Services\PersonTree::idOf($ent, $c); return $id ? \App\Services\PersonTree::tree($ent, $id) : response()->json(['message' => "Nobody and no company has the code $c."], 404); }
+        return \App\Services\PersonTree::list($ent, $r->query('q')) + ['owner' => ($r->user()->role_code ?? '') === 'OWNER']; }
+    public function personTreeOne(Request $r, int $id) { \App\Services\Perm::need($r->user(), 'form:t_account:VIEW'); try { return \App\Services\PersonTree::tree((int) Context::ent(), $id) + ['owner' => ($r->user()->role_code ?? '') === 'OWNER']; } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 404); } }
+    public function personTreeSet(Request $r) { $this->owner($r); $d = $r->validate(['company' => 'nullable|integer', 'code' => 'nullable|string|max:24', 'bank' => 'nullable|integer']);
+        try { return ['message' => ! empty($d['bank']) ? \App\Services\PersonTree::recodeBank((int) Context::ent(), (int) $d['bank']) : \App\Services\PersonTree::setCode((int) Context::ent(), (int) ($d['company'] ?? 0), (string) ($d['code'] ?? ''))]; } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); } }
     public function ownerOptions(Request $r) { $this->owner($r); return \App\Services\OwnerOptions::page((int) Context::ent()); }
     public function ownerWorkspace(Request $r, int $id) { $this->owner($r); $d = $r->validate(['action' => 'required|in:on,off,delete']);
         try { return ['message' => \App\Services\OwnerOptions::workspace((int) Context::ent(), $id, $d['action'])]; } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); } }

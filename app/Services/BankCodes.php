@@ -25,10 +25,11 @@ class BankCodes
     {
         $rows = ($ent ? BankAttach::q($ent) : DB::table('t_account_banks as b')->leftJoin('t_account as a', 'a.id', '=', 'b.fk_id_account'))->leftJoin('cat_banks as k', 'k.id', '=', 'b.fk_bank_id')
             ->where(fn ($w) => $w->whereNull('b.bank_code')->orWhere('b.bank_code', ''))
-            ->orderBy('b.id')->get(['b.id', 'a.id as acc', 'a.fk_id_ent', 'a.account_code', 'k.bank_name']);
+            ->orderBy('b.id')->get(['b.id', 'a.id as acc', 'a.fk_id_ent', 'a.account_code', 'k.bank_name', 'b.fk_id_company_house']);
         $n = 0;
         foreach ($rows as $r) {
-            $base = strtoupper(trim((string) $r->account_code)) ?: ($r->acc ? 'P' . $r->acc : 'B'); /* B = a bank account without a person (owner 03-12 19:23: no person is made up for it) */ $base = substr($base . '-' . self::short($r->bank_name), 0, 21);
+            $cc = $r->fk_id_company_house ? strtoupper(trim((string) DB::table('cat_company_house')->where('id', $r->fk_id_company_house)->value('company_code'))) : '';      // owner 03-12 23:55: a company's bank account hangs under the company's code (116-C1-HSBC1)
+            $base = $cc ?: strtoupper(trim((string) $r->account_code)) ?: ($r->acc ? 'P' . $r->acc : 'B'); /* B = a bank account without a person (owner 03-12 19:23: no person is made up for it) */ $base = substr($base . '-' . self::short($r->bank_name), 0, 21);
             for ($i = 1; $i < 999; $i++) { $c = $base . $i;
                 if (! BankAttach::q((int) ($r->fk_id_ent ?: BankAttach::main()))->where('b.bank_code', $c)->exists()) break; }
             DB::table('t_account_banks')->where('id', $r->id)->update(['bank_code' => $c]); $n++;

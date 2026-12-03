@@ -828,6 +828,9 @@
       if (r === '#/me') return await pageMe();
       if (r === '#/my-menu') return await pageMyMenu();
       if (r === '#/owner-options') return await pageOwnerOptions();
+      if (r === '#/person-tree' || r.startsWith('#/person-tree?')) return await pagePersonTreeList(new URLSearchParams(r.split('?')[1] || '').get('q') || '');      // owner 03-12 23:55
+      if (r.startsWith('#/person-tree/code/')) return await pagePersonTree('code:' + decodeURIComponent(r.split('/')[3] || ''));
+      if (r.startsWith('#/person-tree/')) return await pagePersonTree(r.split('/')[2].split('?')[0]);
       if (r === '#/learned') return await pageLearned();      // owner 03-12 19:23
       if (r === '#/logos' || r.startsWith('#/logos?')) return await pageLogos(new URLSearchParams(r.split('?')[1] || '').get('k') || '');
       if (r === '#/my-brands' || r.startsWith('#/my-brands?')) return await pageMyBrands(+(new URLSearchParams(r.split('?')[1] || '').get('b') || 0));
@@ -932,6 +935,37 @@
   const logoSrc = (id, v, dark) => `/api/logo/${id}?v=${esc(v || '')}${dark ? '&dark=1' : ''}`;
   async function bootLogos(list) { if (list) { S.boot.logos = list; S._lgx = null; } }
 
+  async function pagePersonTreeList(q) {      // owner 03-12 23:55: every person with what hangs under him
+    busy(true); let d; try { d = await api('person-tree' + (q ? '?q=' + encodeURIComponent(q) : '')); } finally { busy(false); }
+    const n = v => (+v || 0).toLocaleString('en-GB');
+    $('#main').innerHTML = `<div class="page-head"><div><h1>Everything under a person</h1><div class="sub">Each person has a code (116). His companies carry it (116-C1, 116-C2), their bank accounts too (116-C1-HSBC1) – so one look shows what belongs to whom. Type a code or a name, or open a person.</div></div></div>
+      <div class="list-bar"><input class="q" id="ptQ" placeholder="Type a code (116, 116-C1) or a name…" value="${esc(q || '')}" autocomplete="off" data-ap-skip style="min-width:260px">${d.companies_without_code ? `<span class="small muted">${n(d.companies_without_code)} companies have no code yet – they have no director with a code</span>` : ''}</div>
+      <div class="card"><div class="tbl-wrap"><table class="t"><thead><tr><th>Code</th><th>Name</th><th>Kind</th><th class="num">Companies</th><th class="num">Bank accounts</th></tr></thead><tbody id="ptB">
+        ${d.rows.map(r => `<tr class="click" data-pt="${r.id}" data-s="${esc(((r.code || '') + ' ' + r.name).toLowerCase())}"><td><b>${esc(r.code || '–')}</b></td><td>${esc(r.name)}</td><td class="small">${esc(r.kind)}</td><td class="num">${r.companies ? n(r.companies) : '–'}</td><td class="num">${r.banks ? n(r.banks) : '–'}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Nobody found.</td></tr>'}</tbody></table></div></div>`;
+    $$('#ptB tr[data-pt]').forEach(tr => tr.onclick = () => go('#/person-tree/' + tr.dataset.pt));
+    const inp = $('#ptQ'); inp.oninput = () => { const v = inp.value.trim().toLowerCase(); $$('#ptB tr[data-s]').forEach(tr => tr.hidden = !!v && !tr.dataset.s.includes(v)); };
+    inp.onkeydown = e => { if (e.key !== 'Enter') return; const v = inp.value.trim(); if (!v) return; const vis = $$('#ptB tr[data-s]').filter(tr => !tr.hidden); if (vis.length === 1) return go('#/person-tree/' + vis[0].dataset.pt); go('#/person-tree/code/' + encodeURIComponent(v)); };
+    if (q) { inp.focus(); inp.oninput(); }
+  }
+  async function pagePersonTree(key) {      // by id or by code (116, 116-C1)
+    busy(true); let d; try { d = key.startsWith('code:') ? await api('person-tree?code=' + encodeURIComponent(key.slice(5))) : await api('person-tree/' + (+key || 0)); } catch (e) { busy(false); return $('#main').innerHTML = `<div class="card"><div class="empty">${esc(e.message)} <a href="#/person-tree">See everybody</a></div></div>`; } busy(false);
+    const n = v => (+v || 0).toLocaleString('en-GB'), p = d.person, c = d.counts, again = () => pagePersonTree(String(p.id));
+    const bank = b => `<tr><td style="white-space:nowrap"><b>${esc(b.code || '–')}</b></td><td>${esc(b.bank)}</td><td class="small">${esc(b.number)}</td><td class="small">${b.merged ? 'merged' : b.active ? '' : 'off'}</td><td>${b.recode && d.owner ? `<button class="btn sm" data-rc="${b.id}" title="Give this bank account the company's code in front">Re-code under the company</button>` : ''}</td></tr>`;
+    $('#main').innerHTML = `<div class="page-head"><div><div class="crumb"><a href="#/person-tree">Everything under a person</a> ›</div><h1><span class="chip plain" style="font-size:18px">${esc(p.code || 'no code')}</span> ${esc(p.name)}</h1><div class="sub">${esc(p.kind)} · everything that hangs under this code</div></div>
+      <div class="actions">${p.url ? `<a class="btn" href="${p.url}">His record</a>` : ''}${p.partner ? `<a class="btn" href="${p.partner}">Partner account</a>` : ''}<a class="btn" href="#/owner-options">Bank links</a></div></div>
+      <div class="kpis">${[['Companies', c.companies], ['Bank accounts', c.banks], ['Brands', c.brands], ['Shops', c.shops]].map(([l, v]) => `<div class="card kpi"><div class="bar"></div><div class="lbl">${l}</div><div class="val">${n(v)}</div></div>`).join('')}</div>
+      ${d.companies.map(co => `<div class="card" style="margin-top:12px"><div class="card-h"><h3><span class="chip accent plain">${esc(co.code || 'no code')}</span> ${co.url ? `<a href="${co.url}">${esc(co.name)}</a>` : esc(co.name)}</h3><span class="small muted">${co.share != null ? co.share + ' % his' : ''}${co.main ? ' · the company hangs under him' : ' · hangs under another director'}${co.with.length ? ' · with ' + co.with.map(w => `<a href="#/person-tree/${w.id}">${esc(w.name)}</a>${w.share != null ? ' ' + w.share + ' %' : ''}`).join(', ') : ''}${co.reg ? ' · reg. ' + esc(co.reg) : ''}</span>
+          ${d.owner ? `<button class="btn sm" data-cc="${co.id}" data-cur="${esc(co.code || '')}" style="margin-left:auto" title="Change the company code">✎ code</button>` : ''}</div>
+        <div class="card-b" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px">
+          <div style="grid-column:1 / -1"><div class="small muted" style="margin-bottom:4px">Bank accounts · ${co.banks.length}</div>${co.banks.length ? `<div class="tbl-wrap"><table class="t"><tbody>${co.banks.map(bank).join('')}</tbody></table></div>` : '<span class="small muted">None attached – Bank links › Attach… › this company.</span>'}</div>
+          <div><div class="small muted" style="margin-bottom:4px">Brands · ${co.brands.length}</div>${co.brands.map(b => `<a class="chip plain" href="${b.url}">${esc(b.name)}</a>`).join(' ') || '<span class="small muted">–</span>'}</div>
+          <div><div class="small muted" style="margin-bottom:4px">Shops · ${co.shops.length}</div>${co.shops.map(sh => `<a class="chip plain ${sh.active ? '' : 'lock'}" href="${sh.url || '#'}">${esc(sh.name)}</a>`).join(' ') || '<span class="small muted">–</span>'}</div></div></div>`).join('')}
+      <div class="card" style="margin-top:12px"><div class="card-h"><h3>His own bank accounts</h3><span class="small muted">${d.banks.length}${p.code ? ' · coded ' + esc(p.code) + '-&lt;bank&gt;' : ''}</span></div>${d.banks.length ? `<div class="tbl-wrap"><table class="t"><tbody>${d.banks.map(bank).join('')}</tbody></table></div>` : '<div class="card-b small muted">None.</div>'}</div>`;
+    const set = async body => { try { const r = await api('person-tree/set', { method: 'POST', body }); toast(r.message); again(); } catch (e) { toast(e.message, 'err'); } };
+    $$('#main [data-rc]').forEach(b => b.onclick = () => set({ bank: +b.dataset.rc }));
+    $$('#main [data-cc]').forEach(b => b.onclick = () => { const m = modal('Company code', 'Made by itself from the person\'s code. Change it only when it must be different – its bank accounts are not re-coded by themselves.', `<input class="q" id="ccV" value="${esc(b.dataset.cur)}" maxlength="24" style="width:100%;text-transform:uppercase" autocomplete="off" data-ap-skip>`, '<button class="btn" id="ccN">Cancel</button><button class="btn primary" id="ccY">Save</button>');
+      $('#ccN', m.ov).onclick = m.close; $('#ccY', m.ov).onclick = () => { const v = $('#ccV', m.ov).value.trim(); m.close(); set({ company: +b.dataset.cc, code: v }); }; });
+  }
   async function pageLearned() {      // owner 03-12 19:23: the one place for what the system has learned
     busy(true); let d; try { d = await api('learned'); } finally { busy(false); }
     const n = v => (+v || 0).toLocaleString('en-GB'), t = d.totals, ST = { AUTO: ['Does it by itself', 'done'], SUGGEST: ['Suggests it', 'warn'], OFF: ['Switched off', 'lock'] };

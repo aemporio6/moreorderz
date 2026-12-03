@@ -34,6 +34,7 @@ class MoNightly extends Command
             $low = StockService::lowStockTasks((int) $ent);
             $step('AccountCode::fill', fn () => \App\Services\AccountCode::fill((int) $ent));      // owner 03-12
             $step('Customers::sync', function () use ($ent) { $a = 0; for ($i = 0; $i < 20; $i++) { $r = \App\Services\Customers::sync((int) $ent, 10000, $a); if (! $r['last']) break; $a = $r['last']; } });      // MR-0072 every buyer is one customer
+            $step('PersonTree::fill', fn () => \App\Services\PersonTree::fill((int) $ent));      // owner 03-12 23:55: company codes from the person's code
             $step('BankCodes::fill', fn () => \App\Services\BankCodes::fill((int) $ent));      // owner 03-12
             $step('BuyingService::staleResearch', fn () => \App\Services\BuyingService::staleResearch((int) $ent));
             $step('CycleAlerts::sweep', fn () => \App\Services\CycleAlerts::sweep((int) $ent));

@@ -27,7 +27,7 @@ class OwnerOptions
         return $out;
     }
 
-    private static function mask(?string $v): string { $v = preg_replace('/\s+/', '', (string) $v); return $v === '' ? '' : '••••' . mb_substr($v, -4); }
+    public static function mask(?string $v): string { $v = preg_replace('/\s+/', '', (string) $v); return $v === '' ? '' : '••••' . mb_substr($v, -4); }
 
     public static function page(int $ent): array
     {

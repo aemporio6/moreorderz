@@ -310,6 +310,7 @@ class RecordService
             Learn::notePicks($formKey, $data);      // owner 03-12 19:23: a dropdown always filled the same way fills itself
             if ($table === 't_src_po_lines') PoLines::sync((int) $id);
             if ($table === 't_account_banks') SupplierBanks::afterSave((int) $id);
+            if ($table === 'cat_company_house') { try { PersonTree::fill((int) ($data['fk_id_ent'] ?? $ent ?? Context::ent() ?? 0) ?: (int) Context::ent()); } catch (\Throwable $e) {} }      // owner 03-12 23:55: a new company gets its code from its person
             if ($table === 't_account_banks') { try { BankCodes::fill(); } catch (\Throwable $e) {} }      // owner 03-12: a new bank account gets its code
             if ($table === 'cat_company_house') self::tenantMirror((int) $id);      // R-F_SETUP-50 the company marked "main" is the tenant row's name, code, address, phone
             if ($table === 't_src_investments') SourcingCapital::sync((int) $id);      // MR-0301 capital into a cycle = the partner's CAPITAL_IN
@@ -375,6 +376,8 @@ class RecordService
             if ($cs->count()) $sections['Open cases'] = $cs->map(fn ($c) => ['label' => 'Order ' . $c->ebay_order_no, 'type' => 'text', 'value' => $v = trim(implode(' · ', array_filter([SaleCases::CHANNELS[(string) $c->case_channel] ?? null, $c->priority ?: null, $c->d_reply_by ? 'reply by ' . date('d-m-Y', strtotime((string) $c->d_reply_by)) : null, $c->d_reply_by && substr((string) $c->d_reply_by, 0, 10) < date('Y-m-d') ? 'OVERDUE' : null]))) ?: 'open', 'shown' => $v,
                 'alert' => (bool) ($c->d_reply_by && substr((string) $c->d_reply_by, 0, 10) < date('Y-m-d'))])->all();
         }
+        if ($table === 't_account') $parents[] = ['label' => 'Everything under this person', 'title' => 'Companies, banks, brands, shops', 'url' => '#/person-tree/' . $id];      // owner 03-12 23:55
+        if ($table === 'cat_company_house' && ($md = PersonTree::mainDirector((object) (DB::table('cat_company_house')->where('id', $id)->first() ?: [])))) $parents[] = ['label' => 'Belongs to', 'title' => PartnerService::name($md) . ' – everything under this person', 'url' => '#/person-tree/' . $md];
         if ($table === 'crm_customers') $parents[] = ['label' => 'Customer page', 'title' => 'All orders, refunds and cases of this buyer', 'url' => '#/customer/' . $id];      // MR-0072
         if ($table === 't_sales' && ($cu = (int) DB::table('t_sales')->where('id', $id)->value('fk_id_customer'))) $parents[] = ['label' => 'Customer', 'title' => (string) (DB::table('crm_customers')->where('id', $cu)->value('display_name') ?: 'Customer ' . $cu), 'url' => '#/customer/' . $cu];
         if ($table === 'cat_company_house') $sections['Accountancy Hub (read-only here)'] = AccHub::display($id);      // kept once, in the Hub (IC-17, R-F_SETUP-35)

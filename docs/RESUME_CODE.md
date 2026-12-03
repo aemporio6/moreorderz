@@ -61,3 +61,5 @@ Live = 4b51d00 + this note. Suite 1000 tests OK. Done today: bank codes + merge/
 - 03-12 14th batch: 1017 tests. Listing text editor (listing-ready/{id}/text), packing-slip brand line (PrintService::brandFoot, setting WH_PACKSLIP_BRAND_WEBSITE). Work that needs no owner is nearly used up – next: universal search over settings / screen words; then the deep audit when the owner says.
 
 - 04-12: 1017 tests. Lists: ready views + instant search (pageList, READY, LSEQ); vocabulary + routes 8.3 → #/customers, 5.8 → #/not-listed (migration 000234). NEXT (owner 23:55): person tree – company codes from the person's code, 'Everything under this person' page, filter by person code; THEN the deep audit starts.
+
+- 04-12 16th batch: 1018 tests. Person tree (PersonTree, migration 000235, #/person-tree, company_code, registry 4141). NEXT: THE DEEP AUDIT (owner said 03-12 23:55: after the person tree) – module by module, fix on the spot, end with built / fixed / waiting for owner.
