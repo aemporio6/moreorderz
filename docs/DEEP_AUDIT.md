@@ -107,6 +107,24 @@ Order: Buy & Receive → Inventory → Products & Selling → Money → Partners
 
 **Noted for later**: a shop's record is headed by its code ("D1") – "D1 · Demo Shop" would read better (the dropdowns already show both).
 
-## Round 2 – next: Money (bank, payouts, expenses, approvals, capital calls, FX, forecast, loans, budgets, ledger, fee check), Month close & audit, Invoicing
+### Module 4 – Money, Month close & audit, Invoicing (04-12)
+
+| Checked | Found | Fixed |
+|---|---|---|
+| 33 screens, 8 lists with their record pages and New forms | 5 | 5 |
+
+**Found and fixed**
+1. **The "Company" box of the 12 finance forms (bank account, loan, budget, withdrawal, capital call, opening balance, agreement…) offered the legal companies with nothing chosen**, though it is kept as the workspace of the record – a bank account added that way would have left the workspace. Now the workspace, already chosen; the save refuses a number that is not a workspace.
+2. **Exchange rates and alert rules: pressing a line opened an empty screen** (these lines are kept by day / by code and have no page of their own). The line no longer opens a dead page.
+3. **A rate typed by hand for a day could never be corrected** ("a record with the same code already exists"). Typing the rate of the same day and currency again now corrects it, says "changed from … to …", and is written in the audit log. Records already made keep the rate of their own day.
+4. **A shop's record is headed "D1 · Demo Shop"** (was the code alone); every shop dropdown reads the same, and such a text still opens the shop when pressed.
+5. Company bank account list: the company showed as a bare number – now its name.
+
+**Looked at, right as it is**: Money (cash, not settled, payouts on the way, stock at cost, supplier payments in their own currency), Ledger (trial balance balanced 3,739.68 = 3,739.68, every journal with its source), Bank & cash, Payouts & settlements (each file "adds up"), Profit views (the note explains why the books differ), Cash forecast (USD dues at the day's rate), Month close, Invoices, Outstanding, Waterfall, Tax & filings, expenses, approvals, capital calls, loans, budgets, fee check, purchase audit, VA statements – no script error, no junk text.
+
+**Noted for later**: journal notes say "Cost of sale #2" (the sale's own number would read better); Month close shows the setting names in capitals beside the statuses.
+
+## Round 2 – next: Partners & Investors, then Tasks, Team & Documents
+
 
 

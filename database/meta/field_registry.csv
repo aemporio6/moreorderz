@@ -3207,7 +3207,7 @@ fin_expenses,Expense,module,Details,1,12,exchange_rate,Rate to base,number,,,,,,
 fin_expenses,Expense,module,Details,1,13,amount_gbp,Amount in base currency,money,,,,,,,all,auto,,,,,,,,fin_expenses,amount_gbp,,Y,,,,
 fin_expenses,Expense,module,Expense,2,1,company,Company,select,table:t_enterprise,,Y,,session.company,,all,,,,,,Choose from the list. Press + to add a new value – it is saved to the list and selected here.,session.company,,fin_expenses,fk_id_ent,,Y,,,,
 fin_expenses,Expense,module,Expense,2,2,vat,VAT included %,money,,,,,,,all,,,,,,Use the − / + buttons or type a number.,,,fin_expenses,vat_amount,,Y,,,,
-fin_bank_account,Company bank account,module,Details,1,1,company_id,Company,select,table:cat_company_house,,Y,,,,all,,,,,,,,,fin_bank_accounts,company_id,cat_company_house,Y,,,,finance_partners
+fin_bank_account,Company bank account,module,Details,1,1,company_id,Company,select,table:t_enterprise,,Y,,session.company,,all,,,,,,,session.company,,fin_bank_accounts,company_id,,Y,,,,finance_partners
 fin_bank_account,Company bank account,module,Details,1,2,bank_name,Bank,select,table:cat_banks,,,,,,all,,,,,,,,,fin_bank_accounts,bank_name,cat_banks,Y,,,,finance_partners
 fin_bank_account,Company bank account,module,Details,1,3,account_label,Account label,text,,,Y,Y,,,all,,,,,,,,,fin_bank_accounts,account_label,,Y,,,,finance_partners
 fin_bank_account,Company bank account,module,Details,1,4,currency,Currency,select,table:cat_currency,,Y,,,,all,,,,,,,,,fin_bank_accounts,currency,cat_currency,Y,,,,finance_partners
@@ -3216,7 +3216,7 @@ fin_bank_account,Company bank account,module,Details,1,6,opening_date,Opening da
 fin_bank_account,Company bank account,module,Details,1,7,is_active,Is active,check,,,,,,,all,,,,,,,,,fin_bank_accounts,is_active,,Y,,,,finance_partners
 fin_bank_account,Company bank account,module,Details,1,8,fk_id_provider_profile,Payment-provider profile,select,table:payment_provider_profiles,,,,,,all,,,,,,"For a wallet, card acquirer or money-transfer account: its profile decides the fee buckets and where the payouts land.",,,fin_bank_accounts,fk_id_provider_profile,,,,,,
 fin_investor_agreement,Investor agreement,module,Details,1,1,investor_id,Investor,select,party:INVESTOR,,Y,Y,,,all,,,,,,,,,fin_investor_agreements,investor_id,party,Y,,,,finance_partners
-fin_investor_agreement,Investor agreement,module,Details,1,2,company_id,Company,select,table:cat_company_house,,,,,,all,,,,,,,,,fin_investor_agreements,company_id,cat_company_house,Y,,,,finance_partners
+fin_investor_agreement,Investor agreement,module,Details,1,2,company_id,Company,select,table:t_enterprise,,,,session.company,,all,,,,,,,session.company,,fin_investor_agreements,company_id,,Y,,,,finance_partners
 fin_investor_agreement,Investor agreement,module,Details,1,3,partner_type,Partner type,select,list:PARTNER_TYPE,ACTIVE | SLEEPING | WORKING,,,,,all,,,,,,,,"[[""ACTIVE"", ""Active""], [""SLEEPING"", ""Sleeping""], [""WORKING"", ""Working""]]",fin_investor_agreements,partner_type,,Y,,,,finance_partners
 fin_investor_agreement,Investor agreement,module,Details,1,4,scope,Scope,select,list:AGREEMENT_SCOPE,,Y,,,,all,,,,,,,,,fin_investor_agreements,scope,,Y,,,,finance_partners
 fin_investor_agreement,Investor agreement,module,Details,1,5,branch_id,Branch,select,table:t_branches,,,,,,all,,,,,,,,,fin_investor_agreements,branch_id,t_branch,Y,scope=MARKETPLACE,scope=MARKETPLACE,,finance_partners
@@ -3232,7 +3232,7 @@ fin_investor_agreement,Investor agreement,module,Details,1,14,ended_reason,Ended
 fin_investor_agreement,Investor agreement,module,Details,1,15,agreement_doc_path,Agreement document link,link,,,,,,,all,,,,,,,,,fin_investor_agreements,agreement_doc_path,,Y,,,,finance_partners
 fin_investor_agreement,Investor agreement,module,Details,1,16,stacking_rule,If this party also owns stock of the PO,select,list:STACKING_RULE,,Y,,setting:DEFAULT_STACKING_RULE,,all,,,,,,R-FIN-75. Recommended: own profit on own units + share on the rest.,setting:DEFAULT_STACKING_RULE,,fin_investor_agreements,stacking_rule,,Y,,,,
 fin_investor_agreement,Investor agreement,module,Details,1,17,stack_cap_pct,Share cap % of PO profit,number,,,,,,,all,,,,0,100,,,,fin_investor_agreements,stack_cap_pct,,Y,stacking_rule=CAPPED,stacking_rule=CAPPED,,
-fin_capital_call,Capital call,module,Details,1,1,company_id,Company,select,table:cat_company_house,,Y,,,,all,,,,,,,,,fin_capital_calls,company_id,cat_company_house,Y,,,,finance_partners
+fin_capital_call,Capital call,module,Details,1,1,company_id,Company,select,table:t_enterprise,,Y,,session.company,,all,,,,,,,session.company,,fin_capital_calls,company_id,,Y,,,,finance_partners
 fin_capital_call,Capital call,module,Details,1,2,po_id,Po,select,table:t_src_po,,,,,,all,,,,,,,,,fin_capital_calls,po_id,t_src_po,Y,,,,finance_partners
 fin_capital_call,Capital call,module,Details,1,3,amount_requested,Amount requested,money,,,Y,Y,,,all,,,,,,,,,fin_capital_calls,amount_requested,,Y,,,,finance_partners
 fin_capital_call,Capital call,module,Details,1,4,reason,Reason,textarea,,,Y,,,,all,,,,,,,,,fin_capital_calls,reason,,Y,,,,finance_partners
@@ -3244,7 +3244,7 @@ fin_capital_call_response,Capital call › Partner answer,module,Details,1,4,sta
 fin_capital_call_response,Capital call › Partner answer,module,Details,1,5,bank_txn_id,Bank txn,select,table:fin_bank_transactions,,,,,,all,auto,,,,,,,,fin_capital_call_responses,bank_txn_id,,Y,,,,finance_partners
 fin_capital_call_response,Capital call › Partner answer,module,Details,1,6,responded_at,Responded at,date,,,,,,,all,auto,,,,,,,,fin_capital_call_responses,responded_at,,Y,,,,finance_partners
 fin_withdrawal,Withdrawal request,module,Details,1,1,investor_id,Investor,select,party:INVESTOR,,Y,Y,,,all,,,,,,,,,fin_withdrawals,investor_id,party,Y,,,,finance_partners
-fin_withdrawal,Withdrawal request,module,Details,1,2,company_id,Company,select,table:cat_company_house,,,,,,all,,,,,,,,,fin_withdrawals,company_id,cat_company_house,Y,,,,finance_partners
+fin_withdrawal,Withdrawal request,module,Details,1,2,company_id,Company,select,table:t_enterprise,,,,session.company,,all,,,,,,,session.company,,fin_withdrawals,company_id,,Y,,,,finance_partners
 fin_withdrawal,Withdrawal request,module,Details,1,3,amount,Amount,money,,,Y,Y,,,all,,,,,,,,,fin_withdrawals,amount,,Y,,,,finance_partners
 fin_withdrawal,Withdrawal request,module,Details,1,4,currency,Currency,select,table:cat_currency,,,,,,all,,,,,,,,,fin_withdrawals,currency,cat_currency,Y,,,,finance_partners
 fin_withdrawal,Withdrawal request,module,Details,1,5,requested_by,Requested by,select,table:t_users,,,,session.user,,all,Y,,,,,The person logged in when it was asked – set by the system.,session.user,,fin_withdrawals,requested_by,,Y,,,,finance_partners
@@ -3258,7 +3258,7 @@ fin_withdrawal,Withdrawal request,module,Details,1,12,task_id,Task,select,table:
 fin_withdrawal,Withdrawal request,module,Details,1,13,note,Note,textarea,,,,,,,all,,,,,,,,,fin_withdrawals,note,,Y,,,,finance_partners
 fin_withdrawal,Withdrawal request,module,Details,1,14,fk_id_pay_to_bank,Pay to bank,select,own:t_account_banks,,,,,,all,,,,,,Bank account of the partner the money goes to.,,,fin_withdrawals,fk_id_pay_to_bank,t_account_bank,Y,,,,finance_partners
 fin_withdrawal,Withdrawal request,module,Details,1,15,d_needed_by,Needed by,date,,,,,,,all,,,,,,,,,fin_withdrawals,d_needed_by,,Y,,,,finance_partners
-fin_loan,Loan,module,Details,1,1,company_id,Company,select,table:cat_company_house,,,,,,all,,,,,,,,,fin_loans,company_id,cat_company_house,Y,,,,finance_partners
+fin_loan,Loan,module,Details,1,1,company_id,Company,select,table:t_enterprise,,,,session.company,,all,,,,,,,session.company,,fin_loans,company_id,,Y,,,,finance_partners
 fin_loan,Loan,module,Details,1,2,counterparty,Counterparty,select,table:t_account,,Y,,,,all,,,,,,,,,fin_loans,counterparty,t_account,Y,,,,finance_partners
 fin_loan,Loan,module,Details,1,3,direction,Direction,select,list:DIRECTION,GIVEN | TAKEN,Y,,,,all,,,,,,,,"[[""GIVEN"", ""Given""], [""TAKEN"", ""Taken""]]",fin_loans,direction,,Y,,,,finance_partners
 fin_loan,Loan,module,Details,1,4,amount,Amount,money,,,Y,,,,all,,,,,,,,,fin_loans,amount,,Y,,,,finance_partners
@@ -3272,12 +3272,12 @@ fin_fx_rate,Exchange rate,module,Details,1,1,rate_date,Rate date,date,,,Y,,,,all
 fin_fx_rate,Exchange rate,module,Details,1,2,currency,Currency,select,table:cat_currency,,Y,Y,,,all,,,,,,,,,fin_fx_rates,currency,cat_currency,Y,,,,finance_partners
 fin_fx_rate,Exchange rate,module,Details,1,3,rate_to_gbp,Rate to base currency,number,,,Y,Y,,,all,,,0.000001,,,,,,fin_fx_rates,rate_to_gbp,,Y,,,,finance_partners
 fin_fx_rate,Exchange rate,module,Details,1,4,source,Source,select,list:FX_SOURCE,,,,,,all,,,,,,,,,fin_fx_rates,source,,Y,,,,finance_partners
-fin_budget,Budget line,module,Details,1,1,company_id,Company,select,table:cat_company_house,,,,,,all,,,,,,,,,fin_budgets,company_id,cat_company_house,Y,,,,finance_partners
+fin_budget,Budget line,module,Details,1,1,company_id,Company,select,table:t_enterprise,,,,session.company,,all,,,,,,,session.company,,fin_budgets,company_id,,Y,,,,finance_partners
 fin_budget,Budget line,module,Details,1,2,year,Year,number,,,,,,,all,,,,,,,,,fin_budgets,year,,Y,,,,finance_partners
 fin_budget,Budget line,module,Details,1,3,month,Month,number,,,,,,,all,,,,1,12,,,,fin_budgets,month,,Y,,,,finance_partners
 fin_budget,Budget line,module,Details,1,4,category_code,Category code,select,table:fin_categories,,,,,,all,,,,,,,,,fin_budgets,category_code,,Y,,,,finance_partners
 fin_budget,Budget line,module,Details,1,5,amount,Amount,money,,,,,,,all,,,,,,,,,fin_budgets,amount,,Y,,,,finance_partners
-fin_opening_balance,Opening balance,module,Details,1,1,company_id,Company,select,table:cat_company_house,,,,,,all,,,,,,,,,fin_opening_balances,company_id,cat_company_house,Y,,,,finance_partners
+fin_opening_balance,Opening balance,module,Details,1,1,company_id,Company,select,table:t_enterprise,,,,session.company,,all,,,,,,,session.company,,fin_opening_balances,company_id,,Y,,,,finance_partners
 fin_opening_balance,Opening balance,module,Details,1,2,as_of_date,As of date,date,,,,,,,all,,,,,,,,,fin_opening_balances,as_of_date,,Y,,,,finance_partners
 fin_opening_balance,Opening balance,module,Details,1,3,type,Type,select,list:TYPE,Bank | Partner capital | Stock value | Supplier due | Marketplace reserve | Loan | Opening lot,,,,,all,,,,,,,,"[[""BANK"", ""Bank""], [""PARTNER_CAPITAL"", ""Partner capital""], [""STOCK_VALUE"", ""Stock value""], [""SUPPLIER_DUE"", ""Supplier due""], [""MARKETPLACE_RESERVE"", ""Marketplace reserve""], [""LOAN"", ""Loan""], [""OPENING_LOT"", ""Opening lot""]]",fin_opening_balances,type,,Y,,,,finance_partners
 fin_opening_balance,Opening balance,module,Details,1,4,ref_id,Linked record,number,,,,,,,all,,,,,,,,,fin_opening_balances,ref_id,,Y,,,,finance_partners
@@ -3287,7 +3287,7 @@ fin_opening_balance,Opening balance,module,Details,1,7,unit_cost,Unit cost,money
 fin_opening_balance,Opening balance,module,Details,1,8,amount,Amount,money,,,,,,,all,,,,,,,,,fin_opening_balances,amount,,Y,,,,finance_partners
 fin_opening_balance,Opening balance,module,Details,1,9,currency,Currency,select,table:cat_currency,,,,,,all,,,,,,,,,fin_opening_balances,currency,cat_currency,Y,,,,finance_partners
 fin_opening_balance,Opening balance,module,Details,1,10,note,Note,textarea,,,,,,,all,,,,,,,,,fin_opening_balances,note,,Y,,,,finance_partners
-fin_company_setting,Finance settings per company,module,Details,1,1,company_id,Company,select,table:cat_company_house,,Y,,,,all,,,,,,,,,fin_company_settings,company_id,cat_company_house,Y,,,,finance_partners
+fin_company_setting,Finance settings per company,module,Details,1,1,company_id,Company,select,table:t_enterprise,,Y,,session.company,,all,,,,,,,session.company,,fin_company_settings,company_id,,Y,,,,finance_partners
 fin_company_setting,Finance settings per company,module,Details,1,2,display_name,Display name,text,,,,,,,all,,,,,,,,,fin_company_settings,display_name,,Y,,,,finance_partners
 fin_company_setting,Finance settings per company,module,Details,1,3,vat_rate,Vat rate,number,,,,,,,all,,,,,,,,,fin_company_settings,vat_rate,,Y,,,,finance_partners
 fin_company_setting,Finance settings per company,module,Details,1,4,corp_tax_rate,Corp tax rate,number,,,,,,,all,,,,,,,,,fin_company_settings,corp_tax_rate,,Y,,,,finance_partners
@@ -3319,7 +3319,7 @@ fin_statement_query,Partner statement question,module,Details,1,7,answered_at,An
 fin_statement_query,Partner statement question,module,Details,1,8,answered_by,Answered by,select,table:t_users,,,,,,all,auto,,,,,,,,fin_statement_queries,answered_by,,Y,,,,finance_partners
 fin_partner_user,Partner portal login,module,Details,1,1,user_id,Partner login,select,table:t_users?role_code=PARTNER,,Y,,,,all,,,,,,,,,fin_partner_users,user_id,,Y,,,,finance_partners
 fin_partner_user,Partner portal login,module,Details,1,2,investor_id,Investor,select,party:INVESTOR,,Y,,,,all,,,,,,,,,fin_partner_users,investor_id,party,Y,,,,finance_partners
-fin_period_close,Finance period (month close),module,Details,1,1,company_id,Company,select,table:cat_company_house,,,,,,all,auto,,,,,,,,fin_periods,company_id,,Y,,,,finance_partners
+fin_period_close,Finance period (month close),module,Details,1,1,company_id,Company,select,table:t_enterprise,,,,session.company,,all,auto,,,,,,session.company,,fin_periods,company_id,,Y,,,,finance_partners
 fin_period_close,Finance period (month close),module,Details,1,2,branch_id,Branch,select,table:t_branches,,,,,,all,auto,,,,,,,,fin_periods,branch_id,,Y,,,,finance_partners
 fin_period_close,Finance period (month close),module,Details,1,3,settlement_id,Settlement,text,,,,,,,all,auto,,,,,,,,fin_periods,settlement_id,,Y,,,,finance_partners
 fin_period_close,Finance period (month close),module,Details,1,4,period_start,Period start,date,,,,,,,all,auto,,,,,,,,fin_periods,period_start,,Y,,,,finance_partners
@@ -3540,7 +3540,7 @@ marketplace_field,Marketplace › Extra product fields,child,Details,1,5,field_o
 marketplace_field,Marketplace › Extra product fields,child,Details,1,6,f_required,Required,check,,,,,,,all,,,,,,,,,cat_marketplace_fields,f_required,,Y,,,,
 marketplace_field,Marketplace › Extra product fields,child,Details,1,7,sort_order,Sort order,number,,,,,,,all,,,,,,,,,cat_marketplace_fields,sort_order,,Y,,,,
 marketplace_field,Marketplace › Extra product fields,child,Details,1,8,f_active,Active,check,,,,,1,,all,,,,,,,const:1,,cat_marketplace_fields,f_active,,Y,,,,
-fin_lot,Stock lot,module,Details,1,1,company_id,Company,select,table:cat_company_house,,,,,,all,auto,,,,,,,,fin_lots,company_id,,Y,,,,
+fin_lot,Stock lot,module,Details,1,1,company_id,Company,select,table:t_enterprise,,,,session.company,,all,auto,,,,,,session.company,,fin_lots,company_id,,Y,,,,
 fin_lot,Stock lot,module,Details,1,2,sku,Sku,text,,,,,,,all,auto,,,,,,,,fin_lots,sku,,Y,,,,
 fin_lot,Stock lot,module,Details,1,3,po_id,Po,select,table:t_src_po,,,,,,all,auto,,,,,,,,fin_lots,po_id,,Y,,,,
 fin_lot,Stock lot,module,Details,1,4,source,Source,select,list:FIN_LOT_SOURCE,GRN | OPENING | MANUAL | PIPELINE,,,,,all,auto,,,,,,,"[[""GRN"", ""Grn""], [""OPENING"", ""Opening""], [""MANUAL"", ""Manual""], [""PIPELINE"", ""Pipeline""]]",fin_lots,source,,Y,,,,
@@ -3603,7 +3603,7 @@ tax_category,Tax › Category,module,Details,1,4,icon,Icon,text,,,,,,,all,,,,,,,
 tax_category,Tax › Category,module,Details,1,5,sort_order,Sort order,number,,,,,,,all,,,,,,,,,tax_categories,sort_order,,Y,,,,
 tax_category,Tax › Category,module,Details,1,6,f_active,Active,check,,,,,1,,all,,,,,,,const:1,,tax_categories,f_active,,Y,,,,
 fin_ledger_entry,Partner ledger entry,module,Details,1,1,investor_id,Investor,select,party:INVESTOR,,Y,Y,,,all,,,,,,,,,fin_investor_ledger,investor_id,party,Y,,,,
-fin_ledger_entry,Partner ledger entry,module,Details,1,2,company_id,Company,select,table:cat_company_house,,Y,,,,all,,,,,,,,,fin_investor_ledger,company_id,cat_company_house,Y,,,,
+fin_ledger_entry,Partner ledger entry,module,Details,1,2,company_id,Company,select,table:t_enterprise,,Y,,session.company,,all,,,,,,,session.company,,fin_investor_ledger,company_id,,Y,,,,
 fin_ledger_entry,Partner ledger entry,module,Details,1,3,period_id,Period,select,table:fin_periods,,,,,,all,,,,,,,,,fin_investor_ledger,period_id,fin_period_close,Y,,,,
 fin_ledger_entry,Partner ledger entry,module,Details,1,4,entry_date,Entry date,date,,,Y,,today,,all,,,,,,,today,,fin_investor_ledger,entry_date,,Y,,,,
 fin_ledger_entry,Partner ledger entry,module,Details,1,5,type,Type,select,list:FIN_LEDGER_ENTRY_TYPE,CAPITAL_IN | PROFIT | MANAGEMENT_FEE | WITHDRAWAL | REINVEST | ADJUSTMENT | LOAN,Y,Y,,,all,,,,,,,,"[[""CAPITAL_IN"", ""Capital in""], [""PROFIT"", ""Profit""], [""MANAGEMENT_FEE"", ""Management fee""], [""WITHDRAWAL"", ""Withdrawal""], [""REINVEST"", ""Reinvest""], [""ADJUSTMENT"", ""Adjustment""], [""LOAN"", ""Loan""]]",fin_investor_ledger,type,,Y,,,,
@@ -3612,7 +3612,7 @@ fin_ledger_entry,Partner ledger entry,module,Details,1,7,reference_no,Reference 
 fin_ledger_entry,Partner ledger entry,module,Details,1,8,statement_id,Statement,select,table:fin_statements,,,,,,all,auto,,,,,,,,fin_investor_ledger,statement_id,,Y,,,,
 fin_ledger_entry,Partner ledger entry,module,Details,1,9,bank_txn_id,Bank txn,select,table:fin_bank_transactions,,,,,,all,,,,,,,,,fin_investor_ledger,bank_txn_id,fin_bank_line,Y,,,,
 fin_ledger_entry,Partner ledger entry,module,Details,1,10,note,Note,textarea,,,,,,,all,,,,,,,,,fin_investor_ledger,note,,Y,,,,
-fin_opening_lock,Opening balances lock,module,Details,1,1,company_id,Company,select,table:cat_company_house,,Y,,,,all,,,,,,,,,fin_opening_locks,company_id,cat_company_house,Y,,,,
+fin_opening_lock,Opening balances lock,module,Details,1,1,company_id,Company,select,table:t_enterprise,,Y,,session.company,,all,,,,,,,session.company,,fin_opening_locks,company_id,,Y,,,,
 fin_opening_lock,Opening balances lock,module,Details,1,2,locked_at,Locked at,date,,,,,,,all,auto,,,,,,,,fin_opening_locks,locked_at,,Y,,,,
 fin_opening_lock,Opening balances lock,module,Details,1,3,locked_by,Locked by,select,table:t_users,,,,,,all,auto,,,,,,,,fin_opening_locks,locked_by,,Y,,,,
 acc_access,Compliance › Access,module,Details,1,1,fk_id_account,Person,select,table:t_account,,Y,Y,,,all,,,,,,,,,acc_access,fk_id_account,t_account,Y,,,,

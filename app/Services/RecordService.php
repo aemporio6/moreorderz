@@ -269,6 +269,12 @@ class RecordService
             if ($alike) LookAlikes::logged($table === 't_account' ? (int) $res['id'] : (int) ($data['fk_id_account'] ?? 0), $alike, (string) $opt['dup_reason']);
             return $res;
         } catch (\Illuminate\Database\UniqueConstraintViolationException $e) {
+            if ($table === 'fin_fx_rates' && ! $id && ! empty($data['rate_date']) && ! empty($data['currency']) && isset($data['rate_to_gbp'])) {      // deep audit 04-12: a rate typed again for the same day and currency corrects that day's rate (it could not be changed at all)
+                $w = ['rate_date' => $data['rate_date'], 'currency' => $data['currency']]; $was = DB::table('fin_fx_rates')->where($w)->value('rate_to_gbp');
+                DB::table('fin_fx_rates')->where($w)->update(['rate_to_gbp' => $data['rate_to_gbp'], 'source' => $data['source'] ?? 'MANUAL']);
+                Audit::log('fin_fx_rates', 0, 'UPDATE', ['rate_to_gbp' => [$was, $data['rate_to_gbp']], 'day' => [null, $data['rate_date'] . ' ' . $data['currency']]], 'rate of the day corrected', Context::ent());
+                return ['id' => 0, 'created' => false, 'note' => 'The rate of ' . $data['rate_date'] . ' for ' . $data['currency'] . ' was changed from ' . (float) $was . ' to ' . (float) $data['rate_to_gbp'] . '. Records already made keep the rate they were made with.'];
+            }
             throw ValidationException::withMessages(['_form' => 'A record with the same code or name already exists. Change it and save again.']);
         } catch (\Illuminate\Database\QueryException $e) {
             report($e);
@@ -281,6 +287,7 @@ class RecordService
         return DB::transaction(function () use ($table, $pk, $id, $data, $old, $formKey, $opt) {
             $ent = Context::ent();
             if (isset($data['fk_id_ent']) && (int) $data['fk_id_ent'] > 0 && Registry::hasColumn($table, 'fk_id_ent') && $table !== 't_enterprise' && ! DB::table('t_enterprise')->where('id', (int) $data['fk_id_ent'])->exists()) $data['fk_id_ent'] = $id ? ($old['fk_id_ent'] ?? $ent ?? 0) : ($ent ?? 0);      // deep audit 04-12: the workspace of a record is always a real workspace – never the number of a legal company picked in a "Company" box
+            if (isset($data['company_id']) && (int) $data['company_id'] > 0 && str_starts_with($table, 'fin_') && ! DB::table('t_enterprise')->where('id', (int) $data['company_id'])->exists()) $data['company_id'] = $id ? ($old['company_id'] ?? $ent ?? 0) : ($ent ?? 0);      // the same for the finance tables, whose workspace column is company_id
             if ($id) {
                 $changes = [];
                 foreach ($data as $k => $v) if ((string) ($old[$k] ?? '') !== (string) ($v ?? '')) $changes[$k] = [$old[$k] ?? null, $v];

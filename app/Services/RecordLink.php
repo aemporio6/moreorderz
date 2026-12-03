@@ -49,7 +49,8 @@ class RecordLink
                 $l = DB::table('fin_lots')->where('company_id', $ent)->where(fn ($w) => $w->where('lot_code', $plain)->orWhere('batch_no', $plain)->when($num, fn ($x) => $x->orWhere('id', $num)))->first(['id', 'fk_id_product']);
                 return $l && ($r = $rec('fin_lots', (int) $l->id)) ? ['url' => $r] : null;
             case 'shop':
-                $b = Perm::mine(DB::table('t_branches'), 'id')->where('fk_id_ent', $ent)->where('shop_name', $v)->first(['id']);
+                $sp = array_values(array_filter(array_map('trim', explode(' · ', $v))));      // "D1 · Demo Shop" as the dropdowns write it
+                $b = Perm::mine(DB::table('t_branches'), 'id')->where('fk_id_ent', $ent)->where(fn ($w) => $w->where('shop_name', $v)->orWhereIn('shop_name', $sp ?: [''])->orWhereIn('iso_branch', $sp ?: ['']))->first(['id']);
                 return $b && ($r = $rec('t_branches', (int) $b->id)) ? ['url' => $r] : null;
             case 'cycle':
                 $c = DB::table('t_src_cycles')->where('fk_id_ent', $ent)->where(fn ($w) => $w->where('cycle_code', $plain)->when($num, fn ($x) => $x->orWhere('id', $num)))->first(['id']);
