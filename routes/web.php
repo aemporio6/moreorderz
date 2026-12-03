@@ -100,6 +100,12 @@ Route::middleware(['auth', SetContext::class])->group(function () {
         Route::get('packaging/product/{id}', [\App\Http\Controllers\InventoryController::class, 'packaging'])->whereNumber('id');      // owner 27-11 02:31
         Route::get('packaging/po/{id}', [\App\Http\Controllers\InventoryController::class, 'packagingPo'])->whereNumber('id');
         Route::get('inventory/shop-check', [\App\Http\Controllers\InventoryController::class, 'shopCheck']);      // inventory (d) each shop's quantity vs available
+        Route::get('inventory/families', [\App\Http\Controllers\InventoryController::class, 'families']);      // owner 03-12 one family, one parent
+        Route::post('inventory/families/group', [\App\Http\Controllers\InventoryController::class, 'familyGroup']);
+        Route::post('inventory/families/ungroup', [\App\Http\Controllers\InventoryController::class, 'familyUngroup']);
+        Route::get('amazon-reports', [\App\Http\Controllers\InventoryController::class, 'amzReports']);      // owner 03-12 Seller Central reports
+        Route::post('amazon-reports', [\App\Http\Controllers\InventoryController::class, 'amzReportsRead']);
+        Route::post('amazon-reports/load', [\App\Http\Controllers\InventoryController::class, 'amzReportsLoad']);
         Route::post('inventory/fba/link', [\App\Http\Controllers\InventoryController::class, 'fbaLink']);
         Route::post('inventory/fba', [\App\Http\Controllers\InventoryController::class, 'fbaBook']);
         Route::get('inventory/{id}/options', [\App\Http\Controllers\InventoryController::class, 'options'])->whereNumber('id');      // inventory (e) actions

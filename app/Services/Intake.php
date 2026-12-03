@@ -104,8 +104,11 @@ class Intake
         $ent = (int) $r->fk_id_ent; $text = (string) $r->text; $ext = (string) $r->ext; $path = Storage::disk('local')->path((string) $r->path);
         $props = []; $facts = ['read' => $text !== '' ? (mb_strlen($text) . ' characters read' . ($r->read_by ? " ({$r->read_by})" : '')) : 'nothing could be read from it'];
         $kind = null;
+        // 0. a Seller Central report (owner 03-12) → the Amazon reports screen
+        if (in_array($ext, ['txt', 'tsv', 'csv', 'xlsx', 'xlsm'], true)) { try { if ($ar = AmazonReports::read($path, (string) $r->name)) { $kind = 'Amazon: ' . AmazonReports::KINDS[$ar['kind']];
+            $props[] = ['action' => 'open', 'screen' => '#/amazon-reports', 'title' => 'Load it in Amazon reports (' . count($ar['rows']) . ' SKUs)', 'why' => 'the headings of Amazon\'s ' . AmazonReports::KINDS[$ar['kind']], 'score' => 99]; } } catch (\Throwable $e) { } }
         // 1. a table → the screen whose importer takes it
-        if (in_array($ext, self::TABLE, true)) {
+        if (in_array($ext, self::TABLE, true) && ! $props) {
             try { $rec = Importer::recommend($path, (string) $r->name); $kind = $rec['best']['title'];
                 foreach (array_merge([$rec['best']], $rec['others']) as $i => $o) $props[] = ['action' => 'open', 'screen' => $o['screen'], 'title' => 'Load it in ' . $o['title'], 'why' => $o['why'], 'score' => (int) $o['score']];
             } catch (\Throwable $e) { $facts['table'] = $e->getMessage(); }

@@ -37,7 +37,7 @@ class AmazonCatalog
             $fieldId[$k] = (int) (DB::table('cat_marketplace_fields')->where('fk_id_marketplace', $mp)->where('field_name', $k)->value('id')
                 ?: DB::table('cat_marketplace_fields')->insertGetId(RecordService::fillNotNull('cat_marketplace_fields', ['fk_id_marketplace' => $mp, 'field_label' => $label, 'field_name' => $k, 'field_type' => 'text', 'f_active' => 1, 'sort_order' => 100 + count($fieldId), 'created_at' => $now])));
         }
-        $run = function () use ($skus, $ent, $shop, $mp, $day, $now, $dry, &$out, $brandOf, $isReturn, $byAsin, $fieldId) {
+        $run = function () use ($skus, $ent, $shop, $mp, $day, $now, $dry, &$out, $brandOf, $isReturn, $byAsin, $fieldId, $opt) {
             $pid = [];      // sku => product id
             $order = $skus; usort($order, fn ($a, $b) => (strcasecmp((string) ($b['parentage'] ?? ''), 'Parent') === 0) <=> (strcasecmp((string) ($a['parentage'] ?? ''), 'Parent') === 0));      // parents first
             foreach ($order as $r) {
@@ -58,6 +58,9 @@ class AmazonCatalog
                         'f_parent' => $isParent ? 2 : ($parent ? 3 : 1), 'f_id_parent' => $parent, 'f_active' => 1], fn ($v) => $v !== null)));
                 }
                 $id = $pid[$sku]; if ($dry || $id < 1) { $out['pictures'] += count($r['imgs'] ?? []); continue; }
+                if (! empty($r['pack'])) { $pk = DB::table('t_product_vendors')->where('id', $id)->first(['pack_l_mm', 'pack_w_mm', 'pack_h_mm', 'pack_weight_g']);      // the retail pack as Amazon has it – only where ours is empty
+                    $ps = array_filter(['pack_l_mm' => ! (float) $pk->pack_l_mm ? ($r['pack']['l'] ?? null) : null, 'pack_w_mm' => ! (float) $pk->pack_w_mm ? ($r['pack']['w'] ?? null) : null, 'pack_h_mm' => ! (float) $pk->pack_h_mm ? ($r['pack']['h'] ?? null) : null, 'pack_weight_g' => ! (float) $pk->pack_weight_g ? ($r['pack']['g'] ?? null) : null]);
+                    if ($ps) DB::table('t_product_vendors')->where('id', $id)->update($ps); }
                 if (! empty($r['imgs'])) { DB::table('t_product_vendors_images')->where('fk_id_product_vendors', $id)->where('fk_id_marketplace', $mp)->delete();
                     foreach (array_values($r['imgs']) as $i => $u) { DB::table('t_product_vendors_images')->insert(RecordService::fillNotNull('t_product_vendors_images', ['fk_id_product_vendors' => $id, 'fk_id_marketplace' => $mp, 'image_url' => $u, 'thumb_url' => $u, 'f_main' => $i === 0 ? 1 : 0, 'sort_no' => $i + 1, 'created_at' => $now])); $out['pictures']++; } }
                 $vals = ['search_words' => $r['kw'] ?? null, 'colour' => $r['colour'] ?? null, 'size' => $r['size'] ?? null, 'product_type' => $r['ptype'] ?? null];
@@ -71,19 +74,19 @@ class AmazonCatalog
             foreach ($byAsin as $asin => $r) {
                 $sku = (string) $r['sku']; $prod = $pid[$sku] ?? null;
                 if (! $prod) { foreach ($skus as $o) if (($o['asin'] ?? '') === $asin && isset($pid[$o['sku']])) { $prod = $pid[$o['sku']]; break; } }
-                $st = ['ACTIVE' => 'ACTIVE', 'INACTIVE' => 'INACTIVE', 'INCOMPLETE' => 'DRAFT'][strtoupper((string) ($r['status'] ?? 'ACTIVE'))] ?? 'INACTIVE'; $fba = stripos((string) ($r['channel'] ?? ''), 'AMAZON') === 0;
-                $row = ['fk_id_product' => $prod && $prod > 0 ? $prod : null, 'fk_id_marketplace' => $mp, 'marketplace_sku' => $sku, 'fnsku' => $r['fnsku'] ?? null, 'listing_title' => mb_substr((string) ($r['title'] ?? ''), 0, 500),
-                    'status' => $st, 'fulfilment' => $fba ? 'FBA' : 'FBM', 'fulfilment_channel' => isset($r['channel']) ? mb_substr((string) $r['channel'], 0, 16) : null, 'price' => isset($r['price']) && $r['price'] !== '' ? (float) $r['price'] : null,
+                $st = empty($r['status']) ? null : (['ACTIVE' => 'ACTIVE', 'INACTIVE' => 'INACTIVE', 'INCOMPLETE' => 'DRAFT'][strtoupper((string) $r['status'])] ?? 'INACTIVE'); $fba = stripos((string) ($r['channel'] ?? ''), 'AMAZON') === 0;      // a report without status / channel (FBA stock alone) changes neither
+                $row = ['fk_id_product' => $prod && $prod > 0 ? $prod : null, 'fk_id_marketplace' => $mp, 'marketplace_sku' => $sku, 'fnsku' => $r['fnsku'] ?? null, 'listing_title' => mb_substr((string) ($r['title'] ?? ''), 0, 500) ?: null,
+                    'status' => $st, 'fulfilment' => empty($r['channel']) ? null : ($fba ? 'FBA' : 'FBM'), 'fulfilment_channel' => isset($r['channel']) ? mb_substr((string) $r['channel'], 0, 16) : null, 'price' => isset($r['price']) && $r['price'] !== '' ? (float) $r['price'] : null,
                     'min_price' => isset($r['min_price']) && $r['min_price'] !== '' ? (float) $r['min_price'] : null, 'd_listed' => $r['open'] ?? null, 'listing_url' => 'https://www.amazon.co.uk/dp/' . $asin,
                     'pack_qty' => ! empty($r['n']) ? (int) $r['n'] : null, 'last_report_at' => $now, 'f_active' => 1, 'updated_at' => $now];
                 $have = DB::table('t_product_listings')->where('fk_id_branch', $shop->id)->where('asin', $asin)->first(['id', 'fk_id_product']);
                 if ($have) { $out['listings_updated']++; $seen[] = (int) $have->id; if (! $row['fk_id_product']) unset($row['fk_id_product']);
                     if (! $dry) DB::table('t_product_listings')->where('id', $have->id)->update(array_filter($row, fn ($v) => $v !== null)); }
                 else { $out['listings_new']++;
-                    if (! $dry) $seen[] = (int) DB::table('t_product_listings')->insertGetId(RecordService::fillNotNull('t_product_listings', array_filter($row + ['fk_id_ent' => $ent, 'fk_id_branch' => $shop->id, 'asin' => $asin, 'created_at' => $now], fn ($v) => $v !== null))); }
+                    if (! $dry) $seen[] = (int) DB::table('t_product_listings')->insertGetId(RecordService::fillNotNull('t_product_listings', array_filter(array_merge(['status' => 'ACTIVE', 'fulfilment' => 'FBM'], array_filter($row, fn ($v) => $v !== null), ['fk_id_ent' => $ent, 'fk_id_branch' => $shop->id, 'asin' => $asin, 'created_at' => $now]), fn ($v) => $v !== null))); }
             }
             $old = DB::table('t_product_listings')->where('fk_id_branch', $shop->id)->where('f_active', 1)->when($seen || ! $dry, fn ($q) => $q->whereNotIn('id', $seen ?: [0]))->when($dry, fn ($q) => $q->whereNotIn('asin', array_keys($byAsin)));
-            $out['listings_off'] = (int) (clone $old)->count(); if (! $dry && $out['listings_off']) $old->update(['f_active' => 0, 'status' => 'CLOSED', 'updated_at' => $now]);      // no longer in Amazon's report
+            $out['listings_off'] = ($opt['close_missing'] ?? true) ? (int) (clone $old)->count() : 0; if (! $dry && $out['listings_off']) $old->update(['f_active' => 0, 'status' => 'CLOSED', 'updated_at' => $now]);      // no longer in Amazon's report
             // FBA stock of the day
             $fba = array_filter($skus, fn ($r) => isset($r['fba'])); $out['fba_rows'] = count($fba);
             if (! $dry && $fba) {

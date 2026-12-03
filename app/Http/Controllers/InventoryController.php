@@ -62,6 +62,22 @@ class InventoryController extends Controller
     /** Inventory (d) rest: each shop's quantity against what we can sell. */
     public function shopCheck(Request $r) { Perm::need($r->user(), 'stock.SEE'); return \App\Services\ShopStockCheck::rows((int) Context::ent(), $r->user(), $r->query('shop') ? (int) $r->query('shop') : null, strtoupper((string) $r->query('state', ''))); }
     public function fbaLink(Request $r) { $d = $r->validate(['shop' => 'required|integer', 'sku' => 'required|string|max:100', 'product' => 'required|integer']); return $this->run(fn () => \App\Services\FbaLedger::link((int) Context::ent(), $r->user(), (int) $d['shop'], $d['sku'], (int) $d['product'])); }
+    public function families(Request $r) { Perm::need($r->user(), 'stock.SEE'); return ['families' => \App\Services\FamilyGroup::suggest((int) Context::ent()), 'can' => Perm::has($r->user(), 'stock.variations')]; }      // owner 03-12
+    public function familyGroup(Request $r) { $d = $r->validate(['code' => 'required|string|max:100']); return $this->run(fn () => \App\Services\FamilyGroup::group((int) Context::ent(), $d['code'], $r->user())); }
+    public function familyUngroup(Request $r) { $d = $r->validate(['parent' => 'required|integer', 'ids' => 'required|array', 'ids.*' => 'integer']); return $this->run(fn () => \App\Services\FamilyGroup::ungroup((int) Context::ent(), (int) $d['parent'], $d['ids'], $r->user())); }
+    // owner 03-12: the Seller Central reports dropped on one screen
+    public function amzReports(Request $r) { Perm::need($r->user(), 'orders.ENTER'); return \App\Services\AmazonReports::page((int) Context::ent(), $r->user()); }
+    public function amzReportsRead(Request $r)
+    {
+        Perm::need($r->user(), 'orders.ENTER'); $r->validate(['files' => 'required|array|max:6', 'files.*' => 'file|max:30720']);
+        return $this->run(fn () => \App\Services\AmazonReports::hold((int) Context::ent(), array_map(fn ($f) => [$f->getRealPath(), $f->getClientOriginalName()], $r->file('files'))));
+    }
+    public function amzReportsLoad(Request $r)
+    {
+        Perm::need($r->user(), 'orders.ENTER'); $d = $r->validate(['token' => 'required|string|size:24', 'shop' => 'required|integer', 'brands' => 'nullable|array', 'save' => 'nullable|boolean']);
+        abort_unless(in_array((int) $d['shop'], array_column(\App\Services\AmazonReports::page((int) Context::ent(), $r->user())['shops'], 'id'), true), 422, 'Choose one of the Amazon shops.');
+        return $this->run(fn () => \App\Services\AmazonReports::load((int) Context::ent(), (int) $d['shop'], $d['token'], (array) ($d['brands'] ?? []), empty($d['save'])));
+    }
     public function fbaBook(Request $r) { return $this->run(fn () => \App\Services\FbaLedger::book((int) Context::ent(), $r->user(), (array) $r->input('lines', []), $r->input('from', 'adjust'))); }
 
     public function story(Request $r, int $id)

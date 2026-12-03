@@ -268,8 +268,8 @@
   /* Owner 27-11 11:55: "Inventory has no Add inventory, Partners no Add partner, Tasks no Add task". Every screen gets "+ Add …" for its own
      thing, worked out by itself: the screen's own forms (menu), then forms whose name matches the screen, then its department – only forms
      this role may add (the Create list). ▾ shows the other things of the same department, and "Everything…" opens Create. */
-  const ADD_LABEL = { '#/partners': 'partner', '#/inventory': 'product', '#/contacts': 'person or company' };
-  const ADD_PREF = { '#/partners': ['party', 'fin_investor_agreement', 't_src_investments'], '#/inventory': ['product', 'stock_adjust', 'stock_transfer', 'stock_count'], '#/tasks': ['task', 'task_template', 'task_absence'],
+  const ADD_LABEL = { '#/partners': 'partner', '#/inventory': 'product', '#/product-families': 'product', '#/amazon-reports': 'product', '#/contacts': 'person or company' };
+  const ADD_PREF = { '#/partners': ['party', 'fin_investor_agreement', 't_src_investments'], '#/inventory': ['product', 'stock_adjust', 'stock_transfer', 'stock_count'], '#/product-families': ['product'], '#/amazon-reports': ['product'], '#/tasks': ['task', 'task_template', 'task_absence'],
     '#/products': ['product', 'listing', 'brand'], '#/my-brands': ['brand', 'product'], '#/contacts': ['party'], '#/money': ['fin_bank_account'], '#/sales': ['listing'], '#/people': ['party'] };
   const addable = c => !/(\bListing$|^T |Params|^List of |\bquick view\b|Entity$)/i.test(c.title);      // read-only lists of the old tool are not things to add
   function addChoices(route, it, h1) {
@@ -655,6 +655,8 @@
       if (r === '#/roadmap') return await pageRoadmap();      // owner 26-11 23:23
       if (r.startsWith('#/fba-check')) return await pageFbaCheck();      // inventory (d)
       if (r.startsWith('#/shop-stock-check')) return await pageShopCheck();
+      if (r.startsWith('#/product-families')) return await pageFamilies();      // owner 03-12
+      if (r.startsWith('#/amazon-reports')) return await pageAmazonReports();      // owner 03-12
       if (r.startsWith('#/old-tool-check')) return await pageOldCheck();
       if (r.startsWith('#/inventory-setup')) return await pageInvSetup();      // R-D-45      // owner 27-11 01:30      // inventory (d) each shop's quantity
       if (r.startsWith('#/inventory/')) return await pageInventoryStory(+r.split('/')[2].split('?')[0]);      // owner 26-11 23:14
@@ -2763,6 +2765,50 @@
         ${d.screens.map(c => `<tr><td>${esc(c.controller)}</td><td class="num">${n(c.functions)}</td><td class="num">${n(c.lines)}</td><td class="small">${n(c.status.BUILT || 0)} built${c.status.NOT_APPLICABLE ? ' · ' + c.status.NOT_APPLICABLE + ' not needed' : ''}</td>
           <td class="small">${c.open.length ? c.open.map(o => `<div><span class="chip ${vs[o.status] || ''} plain">${esc(o.status.replace('_', ' ').toLowerCase())}</span> <b>${esc(o.reg)}</b> ${esc(o.text)}${o.note ? ` <span class="muted">– ${esc(o.note)}</span>` : ''}</div>`).join('') : '<span class="muted">nothing open</span>'}</td></tr>`).join('')}</tbody></table></div></div>`;
   }
+  async function pageAmazonReports() {      // owner 03-12: the Seller Central reports, dropped here
+    busy(true); let d; try { d = await api('amazon-reports'); } finally { busy(false); }
+    const n = v => (+v || 0).toLocaleString('en-GB'), hdr = { 'X-CSRF-TOKEN': document.querySelector('meta[name=csrf-token]')?.content || '', Accept: 'application/json' }; let H = null;
+    $('#main').innerHTML = `<div class="page-head"><div><div class="crumb"><a href="#/inventory">Inventory</a> ›</div><h1>Amazon reports</h1><div class="sub">Drop the Seller Central reports here – one, two or all three together. The tool knows each by its headings, puts them together per SKU and shows what will happen before anything is written: products (parent, then its variations), one listing per ASIN, pictures in Amazon's order, bullet points, search words, prices and today's FBA stock.</div></div>
+      <div class="actions"><select class="q" id="arShop" title="The Amazon shop these reports are of">${d.shops.map(s => `<option value="${s.id}">${esc(s.name)} · ${n(s.listings)} listings</option>`).join('') || '<option value="">No Amazon shop yet</option>'}</select>
+        <label class="btn primary">Choose the reports<input type="file" id="arF" multiple accept=".txt,.tsv,.csv,.xlsm,.xlsx" style="display:none"></label></div></div>
+      <div class="kpis" id="arKinds">${d.reports.map(k => `<div class="card kpi" data-k="${k.kind}"><div class="bar"></div><div class="lbl">${esc(k.name)}</div><div class="val" style="font-size:15px">not chosen yet</div><div class="small muted">${esc(k.where)}</div></div>`).join('')}</div>
+      <div id="arOut">${d.shops.length ? '' : '<div class="card"><div class="card-b">There is no Amazon shop yet – <a href="#" id="arNewShop">add the shop</a> first (marketplace Amazon).</div></div>'}</div>`;
+    const count = async () => { if (!H) return; const brands = {}; $$('#arOut [data-ab]').forEach(s => { if (s.value) brands[s.dataset.ab] = +s.value; });
+      let r; try { busy(true); r = await api('amazon-reports/load', { method: 'POST', body: { token: H.token, shop: +$('#arShop').value, brands } }); } catch (e) { return toast(e.message, 'err'); } finally { busy(false); }
+      $$('#arOut [data-ab]').forEach(s => { if (!s.value && r.brand_map[s.dataset.ab]) s.value = r.brand_map[s.dataset.ab]; });
+      $('#arCount').innerHTML = `<div class="kpis">${[['New products', r.products_new], ['Products found', r.products_found], ['New listings', r.listings_new], ['Listings updated', r.listings_updated], ['Listings closed', r.listings_off], ['Pictures', r.pictures], ['FBA stock lines', r.fba_rows]].map(([l, v]) => `<div class="card kpi"><div class="bar"></div><div class="lbl">${l}</div><div class="val">${n(v)}</div></div>`).join('')}</div>
+        <div class="small muted" style="margin:6px 0 10px">${r.has_all ? 'A listing of this shop that is not in the All Listings Report is closed.' : 'Without the All Listings Report no old listing is closed.'} ${(r.notes || []).map(esc).join(' ')} Nothing is written yet.</div>
+        <button class="btn primary" id="arGo">Load ${n(H.skus)} SKUs into ${esc($('#arShop').selectedOptions[0]?.textContent.split(' · ')[0] || '')}</button>`;
+      $('#arGo').onclick = async () => { $('#arGo').disabled = true; try { busy(true); const x = await api('amazon-reports/load', { method: 'POST', body: { token: H.token, shop: +$('#arShop').value, brands, save: true } }); H = null;
+        $('#arOut').innerHTML = `<div class="card" style="border-left:3px solid var(--ok,#2a8)"><div class="card-h"><h3>Loaded</h3></div><div class="card-b">${n(x.products_new)} new products, ${n(x.products_found)} found · ${n(x.listings_new)} new listings, ${n(x.listings_updated)} updated, ${n(x.listings_off)} closed · ${n(x.pictures)} pictures · ${n(x.fba_rows)} FBA stock lines.
+          <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><a class="btn sm primary" href="#/inventory">Open Inventory</a><a class="btn sm" href="#/fba-check">FBA check</a><a class="btn sm" href="#/product-families">Group variations</a><a class="btn sm" href="#/my-brands">My brands</a></div></div></div>`; toast('Amazon reports loaded'); }
+        catch (e) { toast(e.message, 'err'); $('#arGo').disabled = false; } finally { busy(false); } };
+    };
+    $('#arF').onchange = async e => { const fs = [...e.target.files]; if (!fs.length) return; const fd = new FormData(); fs.forEach(f => fd.append('files[]', f));
+      try { busy(true); const r = await fetch('/api/amazon-reports', { method: 'POST', body: fd, headers: hdr, credentials: 'same-origin' }); const j = await r.json(); if (!r.ok) throw new Error(j.message || 'Could not read the files'); H = j; } catch (x) { busy(false); return toast(x.message, 'err'); } finally { busy(false); e.target.value = ''; }
+      H.reports.forEach(k => { const c = $(`#arKinds [data-k="${k.kind}"]`); c.classList.toggle('ok', !!k.file); c.querySelector('.val').textContent = k.file ? `✓ ${n(k.rows)} SKUs` : 'not in these files'; c.querySelector('.small').textContent = k.file || k.where; });
+      $('#arOut').innerHTML = `${H.unknown.length ? `<div class="card"><div class="card-b small">Not a Seller Central report this screen knows (left out): ${esc(H.unknown.join(', '))}</div></div>` : ''}
+        <div class="card"><div class="card-h"><h3>${n(H.skus)} SKUs put together</h3><span class="small muted">${H.date ? 'report of ' + esc(H.date) : 'report of today'}</span></div><div class="card-b">
+        ${H.brands.length ? `<div class="tbl-wrap" style="margin-bottom:12px"><table class="t"><thead><tr><th>Brand on Amazon</th><th class="num">SKUs</th><th>Our brand</th></tr></thead><tbody>${H.brands.map(b => `<tr><td>${esc(b.name)}</td><td class="num">${n(b.skus)}</td><td><select class="q" data-ab="${esc(b.name)}"><option value="">– found by itself –</option>${d.brands.map(o => `<option value="${o.id}">${esc(o.name)}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div>` : ''}
+        <div id="arCount"></div></div></div>`;
+      $$('#arOut [data-ab]').forEach(s => s.onchange = count); await count(); };
+    if ($('#arNewShop')) $('#arNewShop').onclick = e => { e.preventDefault(); openForm('t_branch', null, { onSaved: () => pageAmazonReports() }); };
+    $('#arShop').onchange = count; takeHandoff();
+  }
+  async function pageFamilies(done) {      // owner 03-12: one family, one parent
+    busy(true); let d; try { d = await api('inventory/families'); } finally { busy(false); }
+    const n = v => (+v || 0).toLocaleString('en-GB'), F = d.families;
+    $('#main').innerHTML = `<div class="page-head"><div><div class="crumb"><a href="#/inventory">Inventory</a> ›</div><h1>Group variations</h1><div class="sub">Products that are one family but stand as single products – found by their SKU only (the same code; just the colour or pack differs), never guessed from the name. One press puts them under one parent, in order; it can be taken apart again.</div></div></div>
+      ${done ? `<div class="card" style="border-left:3px solid var(--ok,#2a8)"><div class="card-b" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><span>${esc(done.message)}</span><a class="btn sm" href="#/inventory/${done.parent}">Open the parent</a><a class="btn sm" href="#" id="famUndo">↶ Take apart again</a></div></div>` : ''}
+      ${F.length ? F.map((f, i) => `<div class="card"><div class="card-h"><h3>${esc(f.code)}</h3><span class="small muted">${esc(f.brand_name || 'no brand')} · ${f.members.length} products</span>
+          <span style="margin-left:auto" class="small">Parent: ${f.parent ? `<a href="#/inventory/${f.parent.id}">${esc(f.parent.sku)}</a> <span class="muted">(has ${n(f.parent.children)} already)</span>` : `<b>${esc(f.new_parent_sku)}</b> <span class="muted">(will be made – no stock or price of its own)</span>`}</span>
+          ${d.can ? `<button class="btn sm primary" data-fam="${i}">Put under one parent</button>` : ''}</div>
+        <div class="tbl-wrap"><table class="t"><thead><tr><th></th><th>SKU</th><th>ASIN</th><th>Variation</th><th>Name</th><th class="num">Stock</th></tr></thead><tbody>
+        ${f.members.map(m => `<tr><td style="width:44px">${m.image ? `<img src="${esc(m.image)}" alt="" style="width:36px;height:36px;object-fit:contain;border-radius:6px">` : ''}</td><td><a href="#/inventory/${m.id}">${esc(m.sku)}</a></td><td class="small">${esc(m.asin || '–')}</td><td><span class="chip plain">${esc(m.variation)}</span></td><td class="small">${esc(String(m.name || '').slice(0, 80))}</td><td class="num">${n(m.stock)}</td></tr>`).join('')}</tbody></table></div></div>`).join('')
+        : '<div class="card"><div class="card-b muted">No family stands apart – every product with variations is under its parent.</div></div>'}`;
+    $$('#main [data-fam]').forEach(b => b.onclick = async () => { const f = F[+b.dataset.fam]; b.disabled = true; try { const r = await api('inventory/families/group', { method: 'POST', body: { code: f.code } }); toast(r.message); pageFamilies(r); } catch (e) { toast(e.message, 'err'); b.disabled = false; } });
+    if ($('#famUndo')) $('#famUndo').onclick = async e => { e.preventDefault(); try { const r = await api('inventory/families/ungroup', { method: 'POST', body: { parent: done.parent, ids: done.children } }); toast(r.message); pageFamilies(); } catch (x) { toast(x.message, 'err'); } };
+  }
   async function pageShopCheck() {
     const q = new URLSearchParams((location.hash.split('?')[1]) || ''); busy(true); let d; try { d = await api('inventory/shop-check?' + q); } finally { busy(false); }
     const n = v => (+v || 0).toLocaleString('en-GB'), t = d.totals, set = (k, v) => { v ? q.set(k, v) : q.delete(k); go('#/shop-stock-check' + (q.toString() ? '?' + q : '')); };
@@ -3604,7 +3650,7 @@
   async function pageListingsImport() {      /* R-D-59 eBay active listings: diff against the shop's listings, Undo per batch */
     busy(true); let d; try { d = await api('listings-import'); } finally { busy(false); }
     $('#main').innerHTML = `<div class="page-head"><div><div class="small muted"><a href="#/not-listed">Products not listed</a> ›</div><h1>Import active listings</h1><div class="sub">The eBay "active listings" file of one shop; the file name starts with the shop no (e.g. 101_products.csv). New SKUs become ACTIVE listings, SKUs no longer in the file are ended, changed titles are updated.</div></div>
-      <div class="actions"><label class="btn primary">Choose the file<input type="file" id="liF" accept=".csv" style="display:none"></label></div></div>
+      <div class="actions"><a class="btn" href="#/amazon-reports">Amazon: Seller Central reports</a> <label class="btn primary">Choose the file<input type="file" id="liF" accept=".csv" style="display:none"></label></div></div>
       <div id="liRes"></div><div class="card" style="margin-bottom:12px" id="lqCard"><div class="card-h"><h3>Quantity to push per listing</h3><select class="q" id="lqS"></select><a class="btn sm" id="lqDl" href="#">Download quantities file</a> <button class="btn sm primary" id="lqZero" style="display:none">0-quantity file now</button></div><div id="lqBody" class="card-b small muted">Choose a shop.</div></div>
       <div class="card"><div class="card-h"><h3>Batches</h3></div><div class="tbl-wrap"><table class="t"><thead><tr><th>Batch</th><th>Shop</th><th>When</th><th class="num">Changes</th><th>Status</th><th></th></tr></thead><tbody>${d.rows.map(j => `<tr><td>${esc(j.no)}</td><td>${esc(j.shop || '')}</td><td>${esc(j.at)}</td><td class="num">${j.changes}</td><td>${esc(j.status)}</td><td>${j.status === 'APPLIED' ? `<button class="btn sm" data-liu="${j.id}">Undo</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No batch yet.</td></tr>'}</tbody></table></div></div>`;
     $('#liF').onchange = async e => { const fd = new FormData(); fd.append('file', e.target.files[0]); try { const r = await fetch('/api/listings-import', { method: 'POST', body: fd, headers: { 'X-CSRF-TOKEN': document.querySelector('meta[name=csrf-token]')?.content || '', Accept: 'application/json' } }); const j = await r.json(); if (!r.ok) throw new Error(j.message);

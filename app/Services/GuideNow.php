@@ -89,6 +89,8 @@ class GuideNow
                 if ($t['SHORT']) $add('warn', $t['SHORT'] . ' listing(s) show less than we have – sales are lost.', 'Upload the shop\'s quantity file.', 'Shop quantity check', '#/shop-stock-check?state=SHORT');
                 if ($t['NOT_REPORTED'] && ! $t['OVERSELL'] && ! $t['SHORT'] && ! $t['MATCH']) $add('todo', 'No shop has sent its quantities yet (' . $t['NOT_REPORTED'] . ' listings).', 'Load each shop\'s active listings file once (with its Available quantity column); then the check shows what is wrong.', 'Load listings', '#/listings-import');
             }
+            if (in_array($base, ['#/inventory', '#/product-families'], true) && Perm::has($u, 'stock.SEE') && ($nf = count(ReadCache::remember('guide:fam:' . $ent, 300, fn () => array_column(FamilyGroup::suggest($ent), 'code')))))
+                $add('todo', $nf . ' product ' . ($nf === 1 ? 'family stands' : 'families stand') . ' as single products (same SKU code, only colour / pack differ).', 'Put each under one parent with one press – parent, then its variations in order.', 'Group variations', '#/product-families');
             if (in_array($base, ['#/import', '#/home', '#/'], true) && ($n = (int) DB::table('mo_intake')->where('fk_id_ent', $ent)->where('status', 'NEW')->count()))
                 $add('todo', "$n file(s) in Import anything wait to be placed.", 'Each shows where it belongs; press Do it.', 'Import anything', '#/import');
             if (str_starts_with($base, '#/partner-view') || $base === '#/investor-map') {
