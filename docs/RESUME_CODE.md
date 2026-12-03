@@ -39,3 +39,5 @@ Nothing important lives only in the work container. Code, tests, migrations, gui
 
 ## 03-12 late – where it stands
 Live = 4b51d00 + this note. Suite 1000 tests OK. Done today: bank codes + merge/split, rate-moved card, Amazon catalogue load (39 SKUs), image zoom, brand by words (BYMO 34, LAMNOON 16, WE ART LEAVES 21 67), product page 'The listing' card. Next in order: group the other toilet-brush SKUs under one parent; upload screen for the three Seller Central reports; ASIN/SKU in every dropdown; 18 bank accounts without a person. Deep audit ONLY when the owner says.
+
+- 03-12 3rd batch: live = f08a3b0 (+ this note). 1004 tests. Inventory › Group variations (FamilyGroup, `mo:family-group`) and Inventory › Amazon reports (AmazonReports → AmazonCatalog) are live; TB and TBR families grouped on live. Next: ASIN / SKU in every dropdown, 18 bank accounts without a person, parent page shows its family first.
