@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\DB;
 /**
  * Owner 03-12 "parent ASIN, child ASIN, child SKU in order": products that are one family but stand alone (a marketplace report gives no parent for them)
  * are found by their SKU and put under one parent with one press – and taken apart again the same way.
- * The rule is the SKU only, never a guess from the name: the SKU is cut at " - " (or "-"); parts that are a colour or a pack / number are the variation,
+ * The rule is the SKU only, never a guess from the name: the SKU is cut at " - " (or "-"); the parts at its end that are a colour or a pack / number are the variation,
  * what is left is the family code (TB - Black - 3pcs → TB; FBA-TOILET-BRUSH-BLK-2 → FBA-TOILET-BRUSH-BLK). A family needs two or more products of the same brand.
  * The parent is the one whose SKU is "<code> parent …" when there is one; otherwise a new parent "<code>-Parent" is made (no stock, no price of its own).
  */
@@ -20,11 +20,8 @@ class FamilyGroup
     {
         $sku = trim($sku); if ($sku === '') return null;
         $parts = preg_split(str_contains($sku, ' - ') ? '/\s+-\s+/' : '/-/', $sku); $keep = []; $var = [];
-        foreach ($parts as $i => $p) {
-            $p = trim($p); if ($p === '') continue;
-            $isVar = $i > 0 && (preg_match('/^\d{1,4}\s*(pcs?|pk|pack|x|ml|g)?$/i', $p) || in_array(mb_strtolower($p), self::COLOURS, true));
-            if ($isVar) $var[] = $p; else $keep[] = $p;
-        }
+        $keep = array_values(array_filter(array_map('trim', $parts), fn ($p) => $p !== ''));
+        while (count($keep) > 1 && (preg_match('/^\d{1,4}\s*(pcs?|pk|pack|x|ml|g)?$/i', $p = end($keep)) || in_array(mb_strtolower($p), self::COLOURS, true))) array_unshift($var, array_pop($keep));      // only the END of the SKU is the variation (105-1014-A stays one product)
         $code = implode(str_contains($sku, ' - ') ? ' - ' : '-', $keep);
         return $var && $keep && preg_match('/[A-Za-z]/', $code) && mb_strlen($code) >= 2 ? [$code, $var] : null;
     }

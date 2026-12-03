@@ -17,7 +17,7 @@ class FamilyGroupTest extends TestCase
         $this->assertSame(['ZQ', ['Black', '3pcs']], FamilyGroup::key('ZQ - Black - 3pcs'));
         $this->assertSame(['ZQ - Dehum Bag', ['1pcs']], FamilyGroup::key('ZQ - Dehum Bag - 1pcs'));
         $this->assertSame(['FBA-TOILET-BRUSH-BLK', ['2']], FamilyGroup::key('FBA-TOILET-BRUSH-BLK-2'));
-        $this->assertNull(FamilyGroup::key('107-1272'), 'numbers only is no family'); $this->assertNull(FamilyGroup::key('VAL-FBA-TOILET-BRUSH-SM')); $this->assertNull(FamilyGroup::key('PLAIN'));
+        $this->assertNull(FamilyGroup::key('107-1272'), 'numbers only is no family'); $this->assertNull(FamilyGroup::key('VAL-FBA-TOILET-BRUSH-SM')); $this->assertNull(FamilyGroup::key('PLAIN')); $this->assertNull(FamilyGroup::key('105-1014-A'), 'a number in the middle is the product, not a variation');
     }
 
     public function test_group_under_an_existing_parent_or_a_new_one_and_apart_again(): void
