@@ -15,6 +15,8 @@ class Choices
             '0' => ['before overheads', 'A partner earns on the shop\'s own profit; the company carries all overheads alone.']]],
         'PEOPLE_SHOWN_AS' => ['Partners and investors: shown by code or by name?', 'Owner 03-12: people are known by their code (e.g. 12-EX), not their name. Lists, reports and exports follow this; the name stays inside the person\'s own record.', 'CODE', [
             'CODE' => ['Code only', 'Suggested: e.g. 12-EX – the name is not shown in lists and reports.'], 'CODE_NAME' => ['Code and name', 'e.g. 12-EX · Ali'], 'NAME' => ['Name only', 'As before.']]],
+        'LEARN_AUTO_AFTER' => ['Learning: after how many times does the system do it by itself?', 'Owner 03-12: every choice made by hand is remembered (Setup › What the system has learned). Before this number it is only suggested; from this number on it is filled in by itself – still shown, still changeable.', '3', [
+            '2' => ['After 2 times', 'Quick – good when the work is very regular.'], '3' => ['After 3 times', 'Suggested.'], '5' => ['After 5 times', 'Careful.'], '10' => ['After 10 times', 'Only what is very sure.']]],
         'WH_LOSS_LOT_RULE' => ['Writing off missing units: which lots lose them?', 'Units left in Missing after the write-off days are written off as stock loss.', 'FIFO', [
             'FIFO' => ['The oldest lots first (FIFO)', 'Suggested, as every other stock loss.'], 'PRO_RATA' => ['Each owner in proportion', 'Every lot owner loses in proportion to his units in Missing.']]],
         'TYPED_CODE_CHECKS' => ['Typed outside codes (HS code, ISP code): how strict?', 'They are typed, never numbered by the system.', 'STRICT', [

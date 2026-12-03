@@ -110,6 +110,7 @@ class AmazonReports
     public static function brandFor(int $ent, int $shop, string $name): ?int
     {
         $n = preg_replace('/[^a-z0-9]/', '', mb_strtolower($name)); if ($n === '') return null;
+        foreach (Learn::suggest($ent, 'amazon.brand', $name, 1) as $l) if (DB::table('cat_brands')->where('id', (int) $l['value'])->where('fk_id_ent', $ent)->where('f_active', 1)->exists()) return (int) $l['value'];      // what the owner chose for this brand before
         $c = DB::table('cat_brands')->where('fk_id_ent', $ent)->where('f_active', 1)->get(['id', 'brand_name'])->filter(fn ($b) => str_starts_with(preg_replace('/[^a-z0-9]/', '', mb_strtolower((string) $b->brand_name)), $n))->pluck('id')->all();
         if (count($c) < 2) return $c ? (int) $c[0] : null;
         $use = DB::table('t_product_vendors')->where('fk_id_ent', $ent)->whereIn('fk_id_brand', $c)->groupBy('fk_id_brand')->selectRaw('fk_id_brand b, COUNT(*) n')->orderByDesc('n')->first();
@@ -123,7 +124,7 @@ class AmazonReports
         $d = json_decode($j, true); $map = [];
         foreach ($d['skus'] as $s) if (! empty($s['brand']) && ! array_key_exists($s['brand'], $map)) { $b = (int) ($brandMap[$s['brand']] ?? 0) ?: self::brandFor($ent, $shop, $s['brand']); if ($b) $map[$s['brand']] = $b; }
         $r = AmazonCatalog::load($ent, $shop, $d['skus'], array_filter(['brand_name' => $map, 'date' => $d['date']]) + ['close_missing' => in_array('ALL', $d['kinds'], true)], $dry);
-        if (! $dry) Storage::disk('local')->delete("amazon-reports/$ent-$token.json");
+        if (! $dry) { Storage::disk('local')->delete("amazon-reports/$ent-$token.json"); foreach ($map as $nm => $b) Learn::note($ent, 'amazon.brand', (string) $nm, (string) $b); }
         return $r + ['brand_map' => $map, 'has_all' => in_array('ALL', $d['kinds'], true)];
     }
 

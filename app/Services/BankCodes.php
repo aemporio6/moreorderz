@@ -23,14 +23,14 @@ class BankCodes
     /** Codes for every bank account without one. Returns how many were made. */
     public static function fill(?int $ent = null): int
     {
-        $rows = DB::table('t_account_banks as b')->join('t_account as a', 'a.id', '=', 'b.fk_id_account')->leftJoin('cat_banks as k', 'k.id', '=', 'b.fk_bank_id')
-            ->where(fn ($w) => $w->whereNull('b.bank_code')->orWhere('b.bank_code', ''))->when($ent, fn ($q) => $q->where('a.fk_id_ent', $ent))
+        $rows = ($ent ? BankAttach::q($ent) : DB::table('t_account_banks as b')->leftJoin('t_account as a', 'a.id', '=', 'b.fk_id_account'))->leftJoin('cat_banks as k', 'k.id', '=', 'b.fk_bank_id')
+            ->where(fn ($w) => $w->whereNull('b.bank_code')->orWhere('b.bank_code', ''))
             ->orderBy('b.id')->get(['b.id', 'a.id as acc', 'a.fk_id_ent', 'a.account_code', 'k.bank_name']);
         $n = 0;
         foreach ($rows as $r) {
-            $base = strtoupper(trim((string) $r->account_code)) ?: 'P' . $r->acc; $base = substr($base . '-' . self::short($r->bank_name), 0, 21);
+            $base = strtoupper(trim((string) $r->account_code)) ?: ($r->acc ? 'P' . $r->acc : 'B'); /* B = a bank account without a person (owner 03-12 19:23: no person is made up for it) */ $base = substr($base . '-' . self::short($r->bank_name), 0, 21);
             for ($i = 1; $i < 999; $i++) { $c = $base . $i;
-                if (! DB::table('t_account_banks as b')->join('t_account as a', 'a.id', '=', 'b.fk_id_account')->where('a.fk_id_ent', $r->fk_id_ent)->where('b.bank_code', $c)->exists()) break; }
+                if (! BankAttach::q((int) ($r->fk_id_ent ?: BankAttach::main()))->where('b.bank_code', $c)->exists()) break; }
             DB::table('t_account_banks')->where('id', $r->id)->update(['bank_code' => $c]); $n++;
         }
         return $n;
@@ -39,8 +39,8 @@ class BankCodes
     public static function set(int $ent, int $id, string $code): string
     {
         $code = strtoupper(trim($code)); if (! preg_match(self::RE, $code)) throw new \InvalidArgumentException('Bank code: up to 24 letters, numbers or "-" (for example 12-HSBC1).');
-        $own = DB::table('t_account_banks as b')->join('t_account as a', 'a.id', '=', 'b.fk_id_account')->where('b.id', $id)->where('a.fk_id_ent', $ent)->first(['b.bank_code']) ?? throw new \InvalidArgumentException('Bank account not found.');
-        if (DB::table('t_account_banks as b')->join('t_account as a', 'a.id', '=', 'b.fk_id_account')->where('a.fk_id_ent', $ent)->where('b.bank_code', $code)->where('b.id', '<>', $id)->exists()) throw new \InvalidArgumentException("$code is already used by another bank account.");
+        $own = BankAttach::q($ent)->where('b.id', $id)->first(['b.bank_code']) ?? throw new \InvalidArgumentException('Bank account not found.');
+        if (BankAttach::q($ent)->where('b.bank_code', $code)->where('b.id', '<>', $id)->exists()) throw new \InvalidArgumentException("$code is already used by another bank account.");
         DB::table('t_account_banks')->where('id', $id)->update(['bank_code' => $code]);
         Audit::log('t_account_banks', $id, 'UPDATE', ['bank_code' => [$own->bank_code, $code]], 'Owner changed the bank code', $ent);
         return "The code is now $code.";
@@ -50,7 +50,7 @@ class BankCodes
     public static function merge(int $ent, int $from, int $into): string
     {
         if ($from === $into) throw new \InvalidArgumentException('Choose two different bank accounts.');
-        $q = fn ($id) => DB::table('t_account_banks as b')->join('t_account as a', 'a.id', '=', 'b.fk_id_account')->where('b.id', $id)->where('a.fk_id_ent', $ent)->first(['b.id', 'b.bank_code', 'b.f_active', 'b.fk_merged_into', 'b.fk_id_fin_bank', 'b.fk_id_company_house']);
+        $q = fn ($id) => BankAttach::q($ent)->where('b.id', $id)->first(['b.id', 'b.bank_code', 'b.f_active', 'b.fk_merged_into', 'b.fk_id_fin_bank', 'b.fk_id_company_house']);
         $f = $q($from) ?? throw new \InvalidArgumentException('Bank account not found.'); $t = $q($into) ?? throw new \InvalidArgumentException('Bank account to merge into not found.');
         if ($t->fk_merged_into) throw new \InvalidArgumentException('That account is itself merged into another one – merge into that one.');
         $set = ['fk_merged_into' => $into, 'f_active' => 0];
@@ -64,7 +64,7 @@ class BankCodes
 
     public static function split(int $ent, int $id): string
     {
-        $b = DB::table('t_account_banks as b')->join('t_account as a', 'a.id', '=', 'b.fk_id_account')->where('b.id', $id)->where('a.fk_id_ent', $ent)->first(['b.bank_code', 'b.fk_merged_into']) ?? throw new \InvalidArgumentException('Bank account not found.');
+        $b = BankAttach::q($ent)->where('b.id', $id)->first(['b.bank_code', 'b.fk_merged_into']) ?? throw new \InvalidArgumentException('Bank account not found.');
         if (! $b->fk_merged_into) throw new \InvalidArgumentException('This bank account is not merged.');
         DB::table('t_account_banks')->where('id', $id)->update(['fk_merged_into' => null, 'f_active' => 1]);
         Audit::log('t_account_banks', $id, 'UPDATE', ['merged_into' => [$b->fk_merged_into, null], 'f_active' => [0, 1]], 'Split again', $ent);

@@ -34,14 +34,16 @@ class OwnerOptions
         $ws = DB::table('t_enterprise')->orderBy('id')->get(['id', 'ent_name', 'f_active'])->map(function ($e) use ($ent) { $h = self::holds((int) $e->id);
             return ['id' => (int) $e->id, 'name' => $e->ent_name, 'active' => (bool) $e->f_active, 'current' => (int) $e->id === $ent, 'holds' => $h, 'empty' => ! $h]; })->all();
         $money = DB::table('fin_bank_accounts')->where('company_id', $ent)->orderBy('bank_name')->get(['id', 'bank_name', 'account_label', 'currency', 'is_active']);
-        $banks = DB::table('t_account_banks as b')->join('t_account as a', 'a.id', '=', 'b.fk_id_account')->leftJoin('cat_banks as k', 'k.id', '=', 'b.fk_bank_id')->leftJoin('cat_currency as c', 'c.id', '=', 'b.fk_currency_id')
-            ->where('a.fk_id_ent', $ent)->orderBy('a.first_name')->orderBy('b.id')->limit(1000)
-            ->get(['b.id', 'b.f_active', 'b.account_no', 'b.iban_no', 'b.account_type', 'b.fk_id_company_house', 'b.fk_id_fin_bank', 'b.f_kept_apart', 'b.bank_code', 'b.fk_merged_into', 'a.account_code', 'k.bank_name', 'c.currency_code', DB::raw("TRIM(CONCAT_WS(' ', a.first_name, a.sur_name)) as holder")])
-            ->map(fn ($b) => ['id' => (int) $b->id, 'holder' => $b->holder, 'holder_code' => $b->account_code, 'code' => $b->bank_code, 'merged_into' => $b->fk_merged_into ? (int) $b->fk_merged_into : null, 'bank' => $b->bank_name ?: 'Bank not set', 'number' => self::mask($b->account_no ?: $b->iban_no), 'type' => $b->account_type, 'currency' => $b->currency_code,
+        $banks = BankAttach::q($ent)->leftJoin('cat_banks as k', 'k.id', '=', 'b.fk_bank_id')->leftJoin('cat_currency as c', 'c.id', '=', 'b.fk_currency_id')
+            ->orderBy('a.first_name')->orderBy('b.id')->limit(1000)
+            ->get(['b.id', 'b.f_active', 'b.account_no', 'b.iban_no', 'b.account_type', 'b.fk_id_company_house', 'b.fk_id_fin_bank', 'b.f_kept_apart', 'b.bank_code', 'b.fk_merged_into', 'b.f_left_as_is', 'a.id as person', 'a.account_code', 'k.bank_name', 'c.currency_code', DB::raw("TRIM(CONCAT_WS(' ', a.first_name, a.sur_name)) as holder")]);
+        $links = BankAttach::links($ent, $banks->pluck('id')->all());
+        $banks = $banks->map(fn ($b) => ['id' => (int) $b->id, 'holder' => $b->person ? $b->holder : 'no person', 'no_person' => ! $b->person, 'links' => $links[$b->id] ?? [], 'left' => (bool) $b->f_left_as_is,
+                'suggest' => ($links[$b->id] ?? []) || $b->f_left_as_is ? [] : Learn::suggest($ent, 'bank.attach', mb_strtolower(trim((string) $b->bank_name)) ?: 'bank', 3), 'holder_code' => $b->account_code, 'code' => $b->bank_code, 'merged_into' => $b->fk_merged_into ? (int) $b->fk_merged_into : null, 'bank' => $b->bank_name ?: 'Bank not set', 'number' => self::mask($b->account_no ?: $b->iban_no), 'type' => $b->account_type, 'currency' => $b->currency_code,
                 'active' => (bool) $b->f_active, 'company' => $b->fk_id_company_house ? (int) $b->fk_id_company_house : null, 'money' => $b->fk_id_fin_bank ? (int) $b->fk_id_fin_bank : null, 'apart' => (bool) $b->f_kept_apart,
-                'state' => $b->fk_merged_into ? 'MERGED' : ($b->f_kept_apart ? 'APART' : ($b->fk_id_fin_bank ? 'MONEY' : ($b->fk_id_company_house ? 'COMPANY' : 'OPEN')))])->all();
+                'state' => $b->fk_merged_into ? 'MERGED' : ($b->f_kept_apart ? 'APART' : ($b->fk_id_fin_bank ? 'MONEY' : ($b->fk_id_company_house ? 'COMPANY' : (($links[$b->id] ?? []) ? 'ATTACHED' : ($b->f_left_as_is ? 'LEFT' : 'OPEN')))))])->all();
         return ['workspaces' => $ws, 'banks' => $banks, 'money' => $money, 'companies' => DB::table('cat_company_house')->whereIn('fk_id_ent', [0, $ent])->where('f_active', 1)->orderBy('company_name')->get(['id', 'company_name as name']),
-            'open' => count(array_filter($banks, fn ($b) => $b['state'] === 'OPEN'))];
+            'open' => count(array_filter($banks, fn ($b) => $b['state'] === 'OPEN')), 'attach' => BankAttach::options($ent), 'no_person' => count(array_filter($banks, fn ($b) => $b['no_person']))];
     }
 
     public static function workspace(int $current, int $id, string $action): string
@@ -65,7 +67,7 @@ class OwnerOptions
     /** $d: company (id | '' ), money (id | 'new' | ''), apart (bool). */
     public static function bank(int $ent, int $id, array $d): string
     {
-        $b = DB::table('t_account_banks as b')->join('t_account as a', 'a.id', '=', 'b.fk_id_account')->leftJoin('cat_banks as k', 'k.id', '=', 'b.fk_bank_id')->leftJoin('cat_currency as c', 'c.id', '=', 'b.fk_currency_id')->where('b.id', $id)->where('a.fk_id_ent', $ent)
+        $b = BankAttach::q($ent)->leftJoin('cat_banks as k', 'k.id', '=', 'b.fk_bank_id')->leftJoin('cat_currency as c', 'c.id', '=', 'b.fk_currency_id')->where('b.id', $id)
             ->first(['b.id', 'b.account_no', 'b.iban_no', 'b.fk_id_company_house', 'b.fk_id_fin_bank', 'b.f_kept_apart', 'k.bank_name', 'c.currency_code', DB::raw("TRIM(CONCAT_WS(' ', a.first_name, a.sur_name)) as holder")]) ?? throw new \InvalidArgumentException('Bank account not found.');
         $new = ['fk_id_company_house' => $b->fk_id_company_house, 'fk_id_fin_bank' => $b->fk_id_fin_bank, 'f_kept_apart' => (int) $b->f_kept_apart]; $said = [];
         if (! empty($d['apart'])) { $new = ['fk_id_company_house' => null, 'fk_id_fin_bank' => null, 'f_kept_apart' => 1]; $said[] = 'kept apart'; }

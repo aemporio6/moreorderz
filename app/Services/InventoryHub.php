@@ -57,6 +57,7 @@ class InventoryHub
         $ids = array_map(fn ($r) => (int) $r->id, $rows); if (! $ids) return [];
         $kids = DB::table('t_product_vendors')->whereIn('f_id_parent', $ids)->where('f_active', 1)->groupBy('f_id_parent')->selectRaw('f_id_parent p, COUNT(*) n')->pluck('n', 'p');
         $img = DB::table('t_product_vendors_images')->whereIn('fk_id_product_vendors', $ids)->orderByDesc('f_main')->orderBy('sort_no')->get(['fk_id_product_vendors as p', 'image_url', 'thumb_url'])->groupBy('p');
+        $famPic = ProductPhoto::map(is_array($ids) ? $ids : collect($ids)->all());      // owner 03-12 19:23: no picture of its own → the twin SKU's / the family's
         $bal = DB::table('fin_lot_balances as b')->join('fin_lots as l', 'l.id', '=', 'b.fk_id_lot')->leftJoin('cat_inventory_locations as c', 'c.id', '=', 'b.fk_id_location')->whereIn('l.fk_id_product', $ids)->where('b.qty', '<>', 0)
             ->get(['l.fk_id_product as p', 'b.qty', 'l.unit_cost_gbp as cost', 'l.fk_id_owner as owner', 'l.visibility', 'l.received_date', 'c.kind', 'c.f_sellable'])->groupBy('p');
         $res = DB::table('wh_reservations')->whereIn('fk_id_product', $ids)->whereIn('status', ['OPEN', 'ALLOCATED'])->groupBy('fk_id_product')->selectRaw('fk_id_product p, SUM(qty - COALESCE(qty_picked,0)) n')->pluck('n', 'p');
@@ -84,7 +85,7 @@ class InventoryHub
             $reserved = (float) ($res[$r->id] ?? 0); $ic = $icc[$r->id] ?? null; $s = $sold[$r->id] ?? null; $daily = $s ? (float) $s->n / 30 : 0;
             $fb = $fbaBy[$r->id] ?? []; $fbaRep = array_sum(array_map(fn ($x) => (int) $x->fulfillable, $fb)); $fbaUnits = $fbaL > 0 ? (int) $fbaL : $fbaRep;      /* the ledger once FBA is booked, else the last Amazon report */ $fbaIn = array_sum(array_map(fn ($x) => (int) $x->inbound_working + (int) $x->inbound_shipped + (int) $x->inbound_receiving, $fb));
             $ls = $lst[$r->id] ?? collect(); $vs = $vis[$r->id] ?? collect(); $avail = max(0, $sell - $reserved);
-            $im = $img[$r->id][0] ?? null; $photo = $im ? ($im->thumb_url ?: $im->image_url) : ProductVault::imageUrl($r->product_img);      // an old tool file name is shown from the old tool's image folder
+            $im = $img[$r->id][0] ?? null; $photo = ($im ? ($im->thumb_url ?: $im->image_url) : ProductVault::imageUrl($r->product_img)) ?: ($famPic[$r->id] ?? null);      // an old tool file name is shown from the old tool's image folder
             $out[] = ['id' => (int) $r->id, 'sku' => $r->sku, 'name' => $r->name, 'photo' => $photo, 'parent' => (int) $r->f_parent === 2 || ($kids[$r->id] ?? 0) > 0, 'children' => (int) ($kids[$r->id] ?? 0), 'child_of' => (int) $r->f_id_parent ?: null,
                 'asin' => $ls->pluck('asin')->filter()->unique()->values()->all(), 'mode' => $r->mode,
                 'fba_check' => $fbaL > 0 && $fb && (int) $fbaL !== $fbaRep ? ['ledger' => (int) $fbaL, 'report' => $fbaRep] : null,
@@ -139,12 +140,13 @@ class InventoryHub
             ->get(['l.id', 'b.shop_name', 'm.marketplace_short as mp', 'l.price', 'l.status', 'l.asin', 'l.item_id', 'l.marketplace_sku', 'l.listing_url', 'l.listing_title', 'l.fnsku'])
             ->map(fn ($x) => (array) $x + ['offered' => (function () use ($x) { try { return ListingQty::qty(DB::table('t_product_listings')->where('id', $x->id)->first()); } catch (\Throwable $e) { return null; } })()])->all();
         $children = DB::table('t_product_vendors')->where('f_id_parent', $id)->where('f_active', 1)->orderBy('SKU_VENDOR')->limit(200)->get(['id', 'SKU_VENDOR as sku', 'product_name_vendor as name', 'stock', 'product_img', 'sale_price']);
+        $kidPic = ProductPhoto::map($children->pluck('id')->all());
         $kidAsin = DB::table('t_product_listings')->whereIn('fk_id_product', $children->pluck('id'))->whereNotNull('asin')->pluck('asin', 'fk_id_product');
         // owner 03-12: the family table – colour / size as the marketplace has them, the listing's price and status, FBA units of the last report
         $kidVal = []; foreach (DB::table('t_product_marketplace_values as v')->join('cat_marketplace_fields as f', 'f.id', '=', 'v.fk_id_field')->whereIn('v.fk_id_product', $children->pluck('id'))->whereIn('f.field_name', ['colour', 'size'])->get(['v.fk_id_product as p', 'f.field_name as k', 'v.field_value as v']) as $r) $kidVal[$r->p][$r->k] = $r->v;
         $kidList = DB::table('t_product_listings')->whereIn('fk_id_product', $children->pluck('id'))->where('f_active', 1)->orderBy('id')->get(['fk_id_product', 'price', 'status', 'marketplace_sku', 'fk_id_branch'])->keyBy('fk_id_product');
         $kidFba = []; foreach ($kidList as $pid => $l) { $day = DB::table('fin_fba_stock_snapshots')->where('branch_id', $l->fk_id_branch)->max('snapshot_date'); if ($day) $kidFba[$pid] = (int) DB::table('fin_fba_stock_snapshots')->where('branch_id', $l->fk_id_branch)->where('snapshot_date', $day)->where('sku', $l->marketplace_sku)->value('fulfillable'); }
-        $children = $children->map(fn ($c) => ['id' => (int) $c->id, 'sku' => $c->sku, 'name' => $c->name, 'stock' => $c->stock, 'asin' => $kidAsin[$c->id] ?? null, 'image' => ProductVault::imageUrl($c->product_img), 'colour' => $kidVal[$c->id]['colour'] ?? null, 'size' => $kidVal[$c->id]['size'] ?? null,
+        $children = $children->map(fn ($c) => ['id' => (int) $c->id, 'sku' => $c->sku, 'name' => $c->name, 'stock' => $c->stock, 'asin' => $kidAsin[$c->id] ?? null, 'image' => $kidPic[$c->id] ?? null, 'colour' => $kidVal[$c->id]['colour'] ?? null, 'size' => $kidVal[$c->id]['size'] ?? null,
             'price' => isset($kidList[$c->id]) && $kidList[$c->id]->price !== null ? (float) $kidList[$c->id]->price : ((float) $c->sale_price ?: null), 'status' => $kidList[$c->id]->status ?? null, 'fba' => $kidFba[$c->id] ?? null]);
         // owner 03-12: the listing as the marketplace shows it – pictures in order, bullet points, search words
         $imgs = DB::table('t_product_vendors_images as i')->leftJoin('cat_marketplaces as m', 'm.id', '=', 'i.fk_id_marketplace')->where('i.fk_id_product_vendors', $id)->orderByDesc('i.f_main')->orderBy('i.sort_no')->orderBy('i.id')->limit(30)

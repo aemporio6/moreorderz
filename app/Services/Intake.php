@@ -166,6 +166,8 @@ class Intake
         }
         $props[] = ['action' => 'keep', 'title' => 'Keep it in Documents', 'why' => 'kept with the company, found by search', 'score' => 30];
         $props[] = ['action' => 'skip', 'title' => 'Set aside', 'why' => 'nothing is done; it stays listed under Set aside', 'score' => 1];
+        if ($kind) foreach (Learn::suggest($ent, 'intake', (string) $kind, 1) as $l) foreach ($props as &$pp) {      // owner 03-12: what was done with this kind of file before comes first
+            if (self::sig($pp) === $l['value']) { $pp['score'] = max((int) $pp['score'], 90) + min(9, $l['times']); $pp['why'] = trim(($pp['why'] ?? '') . ' · ' . $l['why'], ' ·'); $pp['learned'] = true; } } unset($pp);
         usort($props, fn ($a, $b) => $b['score'] <=> $a['score']);
         DB::table('mo_intake')->where('id', $id)->update(['kind' => mb_substr((string) $kind, 0, 60) ?: null, 'facts_json' => json_encode($facts, JSON_UNESCAPED_UNICODE), 'proposals_json' => json_encode($props, JSON_UNESCAPED_UNICODE), 'updated_at' => now()]);
         return self::row(DB::table('mo_intake')->where('id', $id)->first());
@@ -215,10 +217,16 @@ class Intake
     }
 
     /** Do what was chosen. attach / keep make a Document (the file is served by the tool); open / form only mark it, the screen does the work. */
+    /** What a proposal / decision is, for learning: open:<screen>, attach:<form>, vault, keep, skip. */
+    public static function sig(array $p): string
+    {
+        $a = (string) ($p['action'] ?? ''); return $a === 'open' ? 'open:' . ($p['screen'] ?? '') : ($a === 'attach' ? 'attach:' . ($p['entity'] ?? '') : $a);
+    }
+
     public static function decide(int $ent, int $id, array $in, object $u): array
     {
         $r = DB::table('mo_intake')->where('id', $id)->where('fk_id_ent', $ent)->first() ?? throw new \InvalidArgumentException('Not found.');
-        $act = (string) ($in['action'] ?? '');
+        $act = (string) ($in['action'] ?? ''); if ($r->kind && in_array($act, ['open', 'attach', 'vault', 'keep'], true)) Learn::note($ent, 'intake', (string) $r->kind, self::sig($in));
         if ($act === 'skip') { DB::table('mo_intake')->where('id', $id)->update(['status' => 'SKIPPED', 'done_json' => json_encode(['action' => 'skip', 'by' => $u->id, 'at' => now()->toDateTimeString()]), 'updated_at' => now()]); return ['message' => 'Set aside.']; }
         if ($act === 'open') { DB::table('mo_intake')->where('id', $id)->update(['status' => 'DONE', 'done_json' => json_encode(['action' => 'open', 'screen' => (string) ($in['screen'] ?? ''), 'by' => $u->id, 'at' => now()->toDateTimeString()]), 'updated_at' => now()]); return ['message' => 'Handed to the screen.']; }
         $packed = null; if ($act === 'packaging') {      // the packing list's carton figures into the products, then the file is kept

@@ -37,7 +37,7 @@ class FamilyGroup
         foreach ($rows as $p) { if (! ($k = self::key((string) $p->SKU_VENDOR))) continue; $fam[self::norm($k[0]) . '|' . (int) $p->fk_id_brand][] = ['p' => $p, 'code' => $k[0], 'var' => $k[1]]; }
         $parents = DB::table('t_product_vendors')->where('fk_id_ent', $ent)->where('f_active', 1)->where('f_parent', 2)->get(['id', 'SKU_VENDOR', 'product_name_vendor', 'fk_id_brand']);
         $brands = DB::table('cat_brands')->where('fk_id_ent', $ent)->pluck('brand_name', 'id'); $asin = DB::table('t_product_listings')->where('fk_id_ent', $ent)->whereNotNull('asin')->pluck('asin', 'fk_id_product');
-        $out = [];
+        $out = []; $pics = ProductPhoto::map($rows->pluck('id')->all());
         foreach ($fam as $fk => $m) {
             if (count($m) < 2 || count($m) > 60) continue;
             $code = $m[0]['code']; if ($only !== null && self::norm($only) !== self::norm($code)) continue; $brand = (int) $m[0]['p']->fk_id_brand; $nc = self::norm($code);
@@ -46,7 +46,7 @@ class FamilyGroup
                 'parent' => $par ? ['id' => (int) $par->id, 'sku' => $par->SKU_VENDOR, 'name' => $par->product_name_vendor, 'children' => (int) DB::table('t_product_vendors')->where('f_id_parent', $par->id)->where('f_active', 1)->count()] : null,
                 'new_parent_sku' => $par ? null : $code . '-Parent', 'name' => self::commonName(array_map(fn ($x) => (string) $x['p']->product_name_vendor, $m)),
                 'members' => array_map(fn ($x) => ['id' => (int) $x['p']->id, 'sku' => $x['p']->SKU_VENDOR, 'name' => $x['p']->product_name_vendor, 'variation' => implode(' · ', $x['var']), 'stock' => (int) $x['p']->stock,
-                    'asin' => $asin[$x['p']->id] ?? null, 'image' => ProductVault::imageUrl($x['p']->product_img)], $m)];
+                    'asin' => $asin[$x['p']->id] ?? null, 'image' => $pics[$x['p']->id] ?? null], $m)];
         }
         usort($out, fn ($a, $b) => count($b['members']) <=> count($a['members']) ?: strcmp($a['code'], $b['code']));
         return $out;
@@ -81,7 +81,7 @@ class FamilyGroup
             }
             DB::table('t_product_vendors')->whereIn('id', $ids)->update(['f_parent' => 3, 'f_id_parent' => $pid]);
             foreach ($ids as $id) Audit::log('t_product_vendors', $id, 'UPDATE', ['family group' => $f['code'], 'f_id_parent' => [null, $pid]], 'Put under its parent', $ent);
-            $sku = DB::table('t_product_vendors')->where('id', $pid)->value('SKU_VENDOR');
+            $sku = DB::table('t_product_vendors')->where('id', $pid)->value('SKU_VENDOR'); Learn::note($ent, 'family', $f['code'], (string) $sku);
             return ['parent' => $pid, 'parent_sku' => $sku, 'made_parent' => $made, 'children' => $ids, 'message' => count($ids) . " products are now variations of $sku" . ($made ? ' (new parent)' : '') . '.'];
         });
     }

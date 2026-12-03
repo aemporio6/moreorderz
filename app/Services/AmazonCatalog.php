@@ -40,8 +40,9 @@ class AmazonCatalog
         $run = function () use ($skus, $ent, $shop, $mp, $day, $now, $dry, &$out, $brandOf, $isReturn, $byAsin, $fieldId, $opt) {
             $pid = [];      // sku => product id
             $order = $skus; usort($order, fn ($a, $b) => (strcasecmp((string) ($b['parentage'] ?? ''), 'Parent') === 0) <=> (strcasecmp((string) ($a['parentage'] ?? ''), 'Parent') === 0));      // parents first
+            $asinImgs = []; foreach ($skus as $o) if (! empty($o['imgs']) && ! empty($o['asin'])) $asinImgs[$o['asin']] ??= $o['imgs'];      // a SKU without pictures takes those of another SKU on its ASIN
             foreach ($order as $r) {
-                if ($isReturn($r)) continue; $sku = trim((string) $r['sku']); if ($sku === '') continue;
+                if ($isReturn($r)) continue; if (empty($r['imgs']) && ! empty($r['asin']) && isset($asinImgs[$r['asin']])) $r['imgs'] = $asinImgs[$r['asin']]; $sku = trim((string) $r['sku']); if ($sku === '') continue;
                 $p = DB::table('t_product_vendors')->where('fk_id_ent', $ent)->where('SKU_VENDOR', $sku)->first(['id', 'product_name_vendor', 'ean', 'product_img', 'fk_id_brand', 'sale_price', 'f_active']);
                 if (! $p && ! empty($r['ean'])) $p = DB::table('t_product_vendors')->where('fk_id_ent', $ent)->where('ean', $r['ean'])->first(['id', 'product_name_vendor', 'ean', 'product_img', 'fk_id_brand', 'sale_price', 'f_active']);
                 $brand = $brandOf($r); $isParent = strcasecmp((string) ($r['parentage'] ?? ''), 'Parent') === 0; $parent = ! empty($r['parent_sku']) ? ($pid[$r['parent_sku']] ?? null) : null;

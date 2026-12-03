@@ -59,6 +59,7 @@ class FbaLedger
         }
         foreach ($rows as $r) $tot['diff'] += abs($r['diff']);
         usort($rows, fn ($a, $b) => [$a['diff'] === 0, -abs($a['diff'])] <=> [$b['diff'] === 0, -abs($b['diff'])]);
+        $pic = ProductPhoto::map(array_column($rows, 'product')); foreach ($rows as &$rw) $rw['image'] = $rw['product'] ? ($pic[$rw['product']] ?? null) : null; unset($rw);      // owner 03-12 19:23: the picture beside every FBA line
         return ['rows' => $rows, 'totals' => $tot, 'matched' => count(array_filter($rows, fn ($r) => $r['diff'] === 0)), 'to_check' => count(array_filter($rows, fn ($r) => $r['diff'] !== 0 && $r['product']))];
     }
 

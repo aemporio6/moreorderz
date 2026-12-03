@@ -165,6 +165,12 @@ class AdminController extends Controller
     }
 
     // ---- owner 27-11 07:24: workspaces and bank links – the Owner's own options ----
+    // owner 03-12 19:23: a bank account attached to brands / companies / people (several), or left as it is; what the system has learned
+    public function ownerBankAttach(Request $r, int $id) { $this->owner($r); $d = $r->validate(['brands' => 'nullable|array', 'brands.*' => 'integer', 'companies' => 'nullable|array', 'companies.*' => 'integer', 'persons' => 'nullable|array', 'persons.*' => 'integer', 'leave' => 'nullable|boolean']);
+        try { return ['message' => \App\Services\BankAttach::set((int) Context::ent(), $id, $d)]; } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); } }
+    public function learned(Request $r) { $this->owner($r); return \App\Services\Learn::page((int) Context::ent()); }
+    public function learnedSet(Request $r, int $id) { $this->owner($r); $d = $r->validate(['action' => 'required|in:off,on,forget']);
+        try { return ['message' => $d['action'] === 'forget' ? \App\Services\Learn::forget((int) Context::ent(), $id) : \App\Services\Learn::setOff((int) Context::ent(), $id, $d['action'] === 'off')]; } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); } }
     public function ownerOptions(Request $r) { $this->owner($r); return \App\Services\OwnerOptions::page((int) Context::ent()); }
     public function ownerWorkspace(Request $r, int $id) { $this->owner($r); $d = $r->validate(['action' => 'required|in:on,off,delete']);
         try { return ['message' => \App\Services\OwnerOptions::workspace((int) Context::ent(), $id, $d['action'])]; } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); } }

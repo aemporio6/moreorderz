@@ -41,7 +41,7 @@ class BankCategoryHint
         $dir = (float) $l->amount >= 0 ? 'IN' : 'OUT'; $cats = DB::table('fin_categories')->where('f_active', 1)->get(['code', 'name', 'direction'])->keyBy('code');
         $ok = fn (?string $c) => $c && isset($cats[$c]) && in_array($cats[$c]->direction, [$dir, 'BOTH'], true);
         $key = self::key($l);
-        if ($key !== '' && ($c = DB::table('sys_learned_choices')->where('fk_id_ent', $ent)->where('context', self::CONTEXT . ':' . $dir)->where('input_key', $key)->orderByDesc('times')->orderByDesc('last_at')->value('chosen_value')) && $ok($c))
+        if ($key !== '' && ($c = DB::table('sys_learned_choices')->where('fk_id_ent', $ent)->where('context', self::CONTEXT . ':' . $dir)->where('input_key', $key)->where('f_off', 0)->orderByDesc('times')->orderByDesc('last_at')->value('chosen_value')) && $ok($c))
             return ['code' => $c, 'name' => $cats[$c]->name, 'why' => 'chosen before for "' . $key . '"'];
         $text = ' ' . mb_strtolower($l->description . ' ' . $l->counterparty) . ' ';
         foreach (DB::table('sys_field_options')->where('list_code', self::LIST)->where('f_active', 1)->orderBy('sort')->orderBy('id')->get(['value', 'label']) as $k) {
