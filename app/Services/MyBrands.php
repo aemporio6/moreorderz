@@ -19,9 +19,9 @@ class MyBrands
             ->groupBy('p.fk_id_brand')->selectRaw('p.fk_id_brand b, SUM(s.qty) qty, SUM(COALESCE(s.total_amount_gbp, s.total_amount)) amount')->get()->keyBy('b');
         $houses = DB::table('cat_company_house')->pluck('company_name', 'id');
         return DB::table('cat_brands')->where('fk_id_ent', $ent)->where('f_active', 1)->orderByDesc('f_own')->orderBy('brand_name')
-            ->get(['id', 'brand_name', 'f_own', 'fk_id_company_house', 'tm_status', 'tm_expiry_date', 'website'])
+            ->get(['id', 'brand_name', 'f_own', 'fk_id_company_house', 'tm_status', 'tm_expiry_date', 'website', 'compliance_marks', 'responsible_person', 'legal_line'])
             ->map(fn ($b) => ['id' => (int) $b->id, 'name' => trim((string) $b->brand_name), 'own' => (bool) $b->f_own, 'company' => $houses[$b->fk_id_company_house] ?? null,
-                'tm' => $b->tm_status, 'tm_expiry' => $b->tm_expiry_date, 'website' => $b->website,
+                'tm' => $b->tm_status, 'tm_expiry' => $b->tm_expiry_date, 'website' => $b->website, 'marks' => trim((string) $b->compliance_marks) ?: null, 'legal_set' => trim((string) $b->responsible_person) !== '' || trim((string) $b->legal_line) !== '',
                 'logo_row' => isset($logo[$b->id]) ? (int) $logo[$b->id]->id : null, 'logo' => isset($logo[$b->id]) && $logo[$b->id]->has ? ['id' => (int) $logo[$b->id]->id, 'v' => substr(md5((string) $logo[$b->id]->updated_at), 0, 6), 'dark' => (bool) $logo[$b->id]->dark] : null,
                 'products' => (int) ($prod[$b->id]->n ?? 0), 'units' => (int) ($prod[$b->id]->units ?? 0), 'sold_30' => (int) ($sale[$b->id]->qty ?? 0), 'sales_30' => round((float) ($sale[$b->id]->amount ?? 0), 2)])->all();
     }

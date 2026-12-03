@@ -363,6 +363,7 @@ Route::middleware(['auth', SetContext::class])->group(function () {
         Route::post('stock/adjust', [StockController::class, 'adjust']);
         Route::post('stock/ownership', [StockController::class, 'ownership']);
         Route::get('stock/pool', [StockController::class, 'pool']);
+        Route::post('stock/pool/cover', [StockController::class, 'poolCover']);      // MR-1272
         Route::get('stock/held', [StockController::class, 'held']);
         Route::get('stock/counts', [StockController::class, 'counts']);
         Route::post('stock/counts', [StockController::class, 'countOpen']);

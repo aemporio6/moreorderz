@@ -376,7 +376,12 @@ class StockController extends Controller
     public function pool(Request $r)
     {
         $this->can($r, 'stock.MONEY');
-        return ['rows' => StockService::pool((int) Context::ent())];
+        return ['rows' => StockService::pool((int) Context::ent()), 'shorts' => \App\Services\PoolCover::list((int) Context::ent(), $r->user()), 'can_cover' => \App\Services\Perm::has($r->user(), 'stock.CHANGE')];
+    }
+    public function poolCover(Request $r)      // MR-1272 cover a shortage from the pool
+    {
+        \App\Services\Perm::need($r->user(), 'stock.CHANGE'); $d = $r->validate(['sale' => 'required|integer']);
+        try { return \App\Services\PoolCover::cover((int) Context::ent(), (int) $d['sale']); } catch (\InvalidArgumentException|\RuntimeException $e) { return response()->json(['message' => $e->getMessage()], 422); }
     }
 
     public function held(Request $r)

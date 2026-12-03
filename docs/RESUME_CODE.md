@@ -55,3 +55,5 @@ Live = 4b51d00 + this note. Suite 1000 tests OK. Done today: bank codes + merge/
 - 03-12 11th batch: 1014 tests. Customers list (#/customers, migration 000232), BankHolidays (gov.uk, mo:bank-holidays monthly). Next register candidates: MR-1272 cover a shortage from the pool, MR-1437 lost parcel / label void, MR-0050 legal texts on labels.
 
 - 03-12 12th batch: 1015 tests. Brand legal texts → labels (migration 000233, LabelDesigner fields brand / website / responsible / marks / legal; registry CSV +6 rows = 4139). Next: MR-1272 cover a shortage from the pool, MR-1437 lost parcel / label void.
+
+- 03-12 13th batch: 1017 tests. PoolCover (stock/pool/cover), brand page label-text chips. Open register: 56 PARTIAL + 9 FORM ONLY (mostly broad 'everywhere' principles, real-device tests, owner keys).

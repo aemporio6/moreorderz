@@ -395,6 +395,28 @@ class SalesDispatchTest extends TestCase
         $this->assertSame([[$this->binA, 2]], DB::table('wh_pick_task_lines')->where('fk_id_pick_task', $t)->get()->map(fn ($l) => [(int) $l->fk_id_from_location, (int) $l->qty])->all(), "nobody picks B's units silently");
     }
 
+    /** MR-1272: a short order of a private owner is covered from the pool with one press – at cost, through the ledger; another owner's private units are never taken. */
+    public function test_a_shortage_is_covered_from_the_pool_but_never_from_private_units(): void
+    {
+        $f = fn ($t, $d) => DB::table($t)->insertGetId(RecordService::fillNotNull($t, $d));
+        $a = $f('t_account', ['fk_id_ent' => 1, 'first_name' => 'Owner A', 'f_active' => 1]); $b = $f('t_account', ['fk_id_ent' => 1, 'first_name' => 'Owner B', 'f_active' => 1]);
+        $pp = $f('t_product_vendors', ['fk_id_ent' => 1, 'SKU_VENDOR' => 'PRIV-02', 'product_name_vendor' => 'Private mug', 'stock' => 0, 'f_active' => 1, 'e_product_type' => 'private']);
+        Stock::receive(1, [['product' => $pp, 'qty' => 1, 'location' => $this->binA, 'unit_cost' => 3.00, 'owner' => $a, 'received_date' => '2026-08-01'], ['product' => $pp, 'qty' => 5, 'location' => $this->binB, 'unit_cost' => 2.50, 'owner' => $b, 'received_date' => '2026-07-01']], 'GRN', 9);
+        DB::table('fin_lots')->where('fk_id_product', $pp)->update(['visibility' => 'PRIVATE']); DB::table('t_branches')->where('id', $this->shop)->update(['fk_id_owner' => $a]); PriceService::set($pp, $this->mp, 8, 9.99, '2026-08-01');
+        $id = Sales::intake($this->shop, [['order_no' => 'ORD-PC', 'd_order' => '2026-08-10', 'sku' => 'PRIV-02', 'qty' => 4, 'sale_rate' => 9.99, 'cust_name' => 'Test Buyer']])['ids'][0];
+        $this->assertSame(3, (int) DB::table('wh_reservations')->where('fk_id_sale', $id)->value('qty_short'));
+        $this->assertSame([], \App\Services\PoolCover::list(1), "B's units are private – the pool has nothing");
+        try { \App\Services\PoolCover::cover(1, $id); $this->fail('private units must not be taken'); } catch (\InvalidArgumentException $e) { $this->assertStringContainsString('never taken', $e->getMessage()); }
+        DB::table('fin_lots')->where('fk_id_product', $pp)->where('fk_id_owner', $b)->update(['visibility' => 'POOL']);      // B gives his units to the pool
+        $l = \App\Services\PoolCover::list(1); $this->assertSame([$id, 3, 3, 7.5], [$l[0]['sale'], $l[0]['short'], $l[0]['can'], (float) $l[0]['value']]);
+        $this->actingAs($this->owner); $this->assertSame($id, $this->getJson('/api/stock/pool')->assertOk()->json('shorts.0.sale'));
+        $r = $this->postJson('/api/stock/pool/cover', ['sale' => $id])->assertOk()->json(); $this->assertSame([3, 0, 7.5], [$r['moved'], $r['still_short'], (float) $r['value']]);
+        $res = DB::table('wh_reservations')->where('fk_id_sale', $id)->first(); $this->assertSame([4, 0], [(int) $res->qty, (int) $res->qty_short]);
+        $this->assertSame([4, 2], [(int) DB::table('fin_lots')->where('fk_id_product', $pp)->where('fk_id_owner', $a)->sum('qty_left'), (int) DB::table('fin_lots')->where('fk_id_product', $pp)->where('fk_id_owner', $b)->sum('qty_left')], '3 units passed from B to A, at B\'s cost');
+        $this->assertSame(2.5, (float) DB::table('fin_lots')->where('fk_id_product', $pp)->where('fk_id_owner', $a)->where('source', 'SPLIT')->value('unit_cost_gbp'));
+        $this->postJson('/api/stock/pool/cover', ['sale' => $id])->assertStatus(422); $this->assertSame([], \App\Services\PoolCover::list(1));
+    }
+
     /** R-H-38 rule example: line shipped 4, return 2 before Confirm → Confirm consumes 2; the same return after Confirm → +2 back into the lot, reversing consumption. */
     public function test_r38_return_before_confirm_is_not_consumed_and_after_confirm_reverses(): void
     {
