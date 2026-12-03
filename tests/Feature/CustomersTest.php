@@ -18,7 +18,11 @@ class CustomersTest extends TestCase
             'qty' => 1, 'total_amount' => 10, 'profit' => 3, 'status' => 'Pending', 'ship_to_name' => $name, 'ship_to_postcode' => $pc, 'ship_to_city' => 'Leeds']));
         $ids = [$sale('CU-1001', 'Jane  Buyer', 'LS1 4AB'), $sale('CU-1002', 'jane buyer', 'ls14ab', ['d_order' => '2026-11-20']), $sale('CU-1003', 'Other Person', 'M1 1AA'), $sale('CU-1004', '', '')];
         DB::table('t_sales')->whereIn('id', $ids)->update(['fk_id_customer' => null]); DB::table('t_sales')->where('id', $ids[1])->update(['refunded_at' => '2026-11-25 10:00:00', 'refund_reason' => 'Damaged', 'refund_loss_amount' => 4]);
-        $r = Customers::sync(1); $this->assertSame([3, 2], [$r['linked'], $r['made']]); $this->assertSame([0, 0], array_values(Customers::sync(1)), 'the second run has nothing to do');
+        $old = [$sale('CU-2001', '', '', ['cust_name' => 'Old Tool Buyer', 'ship_to_address' => '12 High Street, Leeds, LS2 9JT, United Kingdom']), $sale('CU-2002', '', '', ['cust_name' => 'old tool buyer', 'ship_to_address' => 'Flat 2, 12 High Street LS29JT']), $sale('CU-2003', '', '', ['cust_name' => 'Phone Only', 'cust_contacts' => '+44 7700 900123'])];
+        DB::table('t_sales')->whereIn('id', $old)->update(['fk_id_customer' => null, 'ship_to_name' => null, 'ship_to_postcode' => null]);
+        $r = Customers::sync(1); $this->assertSame([6, 4], [$r['linked'], $r['made']]); $r2 = Customers::sync(1); $this->assertSame([0, 0], [$r2['linked'], $r2['made']], 'the second run has nothing to do');
+        $this->assertSame((int) DB::table('t_sales')->where('id', $old[0])->value('fk_id_customer'), (int) DB::table('t_sales')->where('id', $old[1])->value('fk_id_customer'), 'old-tool lines: the postcode inside the address tells the buyer');
+        $this->assertSame('phone only|c:7700900123', DB::table('crm_customers')->where('id', DB::table('t_sales')->where('id', $old[2])->value('fk_id_customer'))->value('buyer_ref'));
         $c = (int) DB::table('t_sales')->where('id', $ids[0])->value('fk_id_customer'); $this->assertSame($c, (int) DB::table('t_sales')->where('id', $ids[1])->value('fk_id_customer'), 'the same name and postcode is the same customer');
         $this->assertNull(DB::table('t_sales')->where('id', $ids[3])->value('fk_id_customer'), 'no name or postcode: nobody is made up');
         $row = DB::table('crm_customers')->where('id', $c)->first(); $this->assertSame(['Jane  Buyer', '2026-11-20'], [$row->display_name, substr((string) $row->last_order_date, 0, 10)]);

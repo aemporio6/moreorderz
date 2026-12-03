@@ -16,27 +16,30 @@ class Customers
     /** The buyer of a sale line: name + postcode (the same rule as the return-abuse check). Null = not enough to know who it is. */
     public static function ref(object $s): ?string
     {
-        $n = self::norm($s->ship_to_name ?: ($s->cust_name ?? '')); $p = str_replace(' ', '', self::norm($s->ship_to_postcode ?? ''));
-        return $n !== '' && $p !== '' ? mb_substr("$n|$p", 0, 120) : null;
+        $n = self::norm(($s->ship_to_name ?? '') ?: ($s->cust_name ?? '')); if ($n === '') return null;
+        $p = str_replace(' ', '', self::norm($s->ship_to_postcode ?? ''));
+        if ($p === '' && preg_match_all('/\b([A-Z]{1,2}\d[A-Z\d]?)\s*(\d[A-Z]{2})\b/i', (string) ($s->ship_to_address ?? ''), $m)) $p = strtolower(end($m[1]) . end($m[2]));      // old-tool lines: the postcode is inside the address
+        if ($p === '') { $c = (string) ($s->cust_contacts ?? ''); if (preg_match('/[\w.+-]+@[\w-]+\.[\w.-]+/', $c, $e)) $p = 'c:' . strtolower($e[0]); elseif (strlen($d = preg_replace('/\D+/', '', $c)) >= 9) $p = 'c:' . substr($d, -10); }      // …or the same phone / e-mail
+        return $p !== '' ? mb_substr("$n|$p", 0, 120) : null;
     }
 
     /** Link sale lines without a customer to their customer (made when new). Returns [linked, made]. */
-    public static function sync(int $ent, int $max = 5000): array
+    public static function sync(int $ent, int $max = 5000, int $after = 0): array
     {
         $linked = 0; $made = 0; $prof = DB::table('t_branches')->where('fk_id_ent', $ent)->pluck('fk_id_mp_profile', 'id');
-        $rows = DB::table('t_sales')->where('fk_id_ent', $ent)->whereNull('fk_id_customer')->whereNotNull('ship_to_postcode')->where('ship_to_postcode', '<>', '')->orderBy('id')->limit($max)
-            ->get(['id', 'fk_id_branch', 'cust_name', 'ship_to_name', 'ship_to_postcode', 'd_order']);
+        $rows = DB::table('t_sales')->where('fk_id_ent', $ent)->whereNull('fk_id_customer')->where('id', '>', $after)->orderBy('id')->limit($max)
+            ->get(['id', 'fk_id_branch', 'cust_name', 'cust_contacts', 'ship_to_name', 'ship_to_postcode', 'ship_to_address', 'd_order']);
         $groups = []; foreach ($rows as $s) { if (! ($ref = self::ref($s))) continue; $groups[(int) ($prof[$s->fk_id_branch] ?? 0) . '|' . $ref][] = $s; }
         foreach ($groups as $k => $list) {
             [$mp, $ref] = explode('|', $k, 2); $dates = array_filter(array_map(fn ($s) => substr((string) $s->d_order, 0, 10), $list)); sort($dates);
             $c = DB::table('crm_customers')->where('fk_id_ent', $ent)->where('fk_id_mp_profile', (int) $mp)->where('buyer_ref', $ref)->first(['id', 'first_order_date', 'last_order_date']);
-            if (! $c) { $id = (int) DB::table('crm_customers')->insertGetId(RecordService::fillNotNull('crm_customers', ['fk_id_ent' => $ent, 'fk_id_mp_profile' => (int) $mp, 'buyer_ref' => $ref, 'display_name' => mb_substr(trim((string) ($list[0]->ship_to_name ?: $list[0]->cust_name)), 0, 150),
+            if (! $c) { $id = (int) DB::table('crm_customers')->insertGetId(RecordService::fillNotNull('crm_customers', ['fk_id_ent' => $ent, 'fk_id_mp_profile' => (int) $mp, 'buyer_ref' => $ref, 'display_name' => mb_substr(trim((string) (($list[0]->ship_to_name ?? '') ?: $list[0]->cust_name)), 0, 150),
                     'first_order_date' => $dates[0] ?? null, 'last_order_date' => end($dates) ?: null, 'f_flagged' => 0, 'created_at' => now(), 'updated_at' => now()])); $made++; }
             else { $id = (int) $c->id; $set = array_filter(['first_order_date' => $dates && (! $c->first_order_date || $dates[0] < substr((string) $c->first_order_date, 0, 10)) ? $dates[0] : null, 'last_order_date' => $dates && (! $c->last_order_date || end($dates) > substr((string) $c->last_order_date, 0, 10)) ? end($dates) : null]);
                 if ($set) DB::table('crm_customers')->where('id', $id)->update($set + ['updated_at' => now()]); }
             $linked += DB::table('t_sales')->whereIn('id', array_map(fn ($s) => $s->id, $list))->update(['fk_id_customer' => $id]);
         }
-        return ['linked' => $linked, 'made' => $made];
+        return ['linked' => $linked, 'made' => $made, 'last' => $rows->isEmpty() ? null : (int) $rows->last()->id];      // 'last' lets a long first run go on past lines nobody can be told from
     }
 
     /** Everything of one buyer. */

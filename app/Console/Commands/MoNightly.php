@@ -33,7 +33,7 @@ class MoNightly extends Command
             $step('AccHubAdmin::job', fn () => \App\Services\AccHubAdmin::job((int) $ent));      // R-ACC-9 the daily schedule run, then R-ACC-12 the reminder digest – its own job row (R-ACC-22)
             $low = StockService::lowStockTasks((int) $ent);
             $step('AccountCode::fill', fn () => \App\Services\AccountCode::fill((int) $ent));      // owner 03-12
-            $step('Customers::sync', fn () => \App\Services\Customers::sync((int) $ent, 20000));      // MR-0072 every buyer is one customer
+            $step('Customers::sync', function () use ($ent) { $a = 0; for ($i = 0; $i < 20; $i++) { $r = \App\Services\Customers::sync((int) $ent, 10000, $a); if (! $r['last']) break; $a = $r['last']; } });      // MR-0072 every buyer is one customer
             $step('BankCodes::fill', fn () => \App\Services\BankCodes::fill((int) $ent));      // owner 03-12
             $step('BuyingService::staleResearch', fn () => \App\Services\BuyingService::staleResearch((int) $ent));
             $step('CycleAlerts::sweep', fn () => \App\Services\CycleAlerts::sweep((int) $ent));
