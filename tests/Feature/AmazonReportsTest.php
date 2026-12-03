@@ -37,7 +37,7 @@ class AmazonReportsTest extends TestCase
     {
         Storage::fake('local'); [$dir, $names] = $this->files();
         $mp = (int) DB::table('cat_marketplaces')->insertGetId(RecordService::fillNotNull('cat_marketplaces', ['marketplace_short' => 'AMAZON UK T']));
-        $shop = (int) DB::table('t_branches')->insertGetId(RecordService::fillNotNull('t_branches', ['fk_id_ent' => 1, 'shop_name' => 'Rep Test Shop', 'fk_id_marketplace' => $mp, 'iso_branch' => 'RT' . random_int(10, 99)]));
+        $shop = (int) DB::table('t_branches')->insertGetId(RecordService::fillNotNull('t_branches', ['fk_id_ent' => 1, 'shop_name' => 'Rep Test Shop', 'f_active' => 1, 'fk_id_marketplace' => $mp, 'iso_branch' => 'RT' . random_int(10, 99)]));
         foreach (['Zed Leaves 14', 'Zed Leaves 21'] as $i => $b) $brand[$i] = (int) DB::table('cat_brands')->insertGetId(RecordService::fillNotNull('cat_brands', ['fk_id_ent' => 1, 'brand_name' => $b, 'f_active' => 1]));
         DB::table('t_product_vendors')->insert(RecordService::fillNotNull('t_product_vendors', ['fk_id_ent' => 1, 'SKU_VENDOR' => 'ZL-OLD', 'product_name_vendor' => 'x', 'fk_id_brand' => $brand[1], 'f_active' => 1]));
         $gone = (int) DB::table('t_product_listings')->insertGetId(RecordService::fillNotNull('t_product_listings', ['fk_id_ent' => 1, 'fk_id_branch' => $shop, 'fk_id_marketplace' => $mp, 'asin' => 'B0GONE0002', 'marketplace_sku' => 'GONE', 'status' => 'ACTIVE', 'f_active' => 1]));
