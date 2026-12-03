@@ -58,6 +58,14 @@ class StockController extends Controller
         \App\Services\Audit::log('t_product_listings', 0, 'EXPORT', ['listing_file' => $name, 'products' => count($ids), 'shop' => $shop]);
         return response($csv, 200, ['Content-Type' => 'text/csv; charset=UTF-8', 'Content-Disposition' => 'attachment; filename="' . $name . '"']);
     }
+    // owner 03-12: what each product still needs before it can be listed – filled on the screen
+    public function listingReady(Request $r) { \App\Services\Perm::need($r->user(), 'stock.notListed'); return \App\Services\ListingReady::page((int) Context::ent(), $r->only(['brand', 'q', 'need'])) + ['can_edit' => \App\Services\Perm::has($r->user(), 'form:t_product_vendor:EDIT')]; }
+    public function listingReadySave(Request $r, int $id)
+    {
+        \App\Services\Perm::need($r->user(), 'form:t_product_vendor:EDIT');
+        try { return \App\Services\ListingReady::save((int) Context::ent(), $id, $r->only(array_keys(\App\Services\ListingReady::EDIT))); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); }
+    }
+    public function listingReadyFamily(Request $r) { \App\Services\Perm::need($r->user(), 'form:t_product_vendor:EDIT'); return \App\Services\ListingReady::familyFill((int) Context::ent(), ! $r->boolean('save'), $r->only(['brand'])); }
     public function notListedTasks(Request $r)
     {
         \App\Services\Perm::need($r->user(), 'stock.notListed');

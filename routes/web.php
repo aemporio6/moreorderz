@@ -342,6 +342,9 @@ Route::middleware(['auth', SetContext::class])->group(function () {
         Route::post('products/{id}/mp-fields/{mp}', [\App\Http\Controllers\MarketplaceFieldController::class, 'saveProduct'])->whereNumber('id')->whereNumber('mp');
         Route::get('not-listed', [StockController::class, 'notListed']);
         Route::post('not-listed/tasks', [StockController::class, 'notListedTasks']);
+        Route::get('listing-ready', [StockController::class, 'listingReady']);      // owner 03-12
+        Route::post('listing-ready/family', [StockController::class, 'listingReadyFamily']);
+        Route::post('listing-ready/{id}', [StockController::class, 'listingReadySave'])->whereNumber('id');
         Route::get('not-listed/preview', [StockController::class, 'notListedPreview']);      // owner 03-12: listings made from the tool's inventory
         Route::get('not-listed/file', [StockController::class, 'notListedFile']);
         Route::post('products/view', [StockController::class, 'productsView']);
