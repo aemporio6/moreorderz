@@ -131,9 +131,9 @@ class AmazonReports
     public static function page(int $ent, object $u): array
     {
         $shops = Perm::mine(DB::table('t_branches as b'), 'b.id')->leftJoin('cat_marketplaces as m', 'm.id', '=', 'b.fk_id_marketplace')->where('b.fk_id_ent', $ent)
-            ->where(fn ($w) => $w->where('m.marketplace_short', 'like', 'AMAZON%')->orWhere('b.shop_name', 'like', '%amazon%')->orWhereIn('b.id', DB::table('fin_fba_stock_snapshots')->select('branch_id'))->orWhereIn('b.id', DB::table('t_product_listings')->whereNotNull('asin')->where('asin', '<>', '')->select('fk_id_branch')))
+            ->where(fn ($w) => $w->where('m.marketplace_short', 'like', 'AMAZON%')->orWhere('b.shop_name', 'like', '%amazon%')->orWhereIn('b.id', DB::table('fin_fba_stock_snapshots')->select('branch_id')))->where(fn ($w) => $w->where('b.f_active', 1)->orWhereNull('b.f_active'))
             ->orderBy('b.shop_name')->get(['b.id', 'b.shop_name'])->map(fn ($s) => ['id' => (int) $s->id, 'name' => $s->shop_name, 'listings' => (int) DB::table('t_product_listings')->where('fk_id_branch', $s->id)->where('f_active', 1)->count(),
-                'last' => DB::table('t_product_listings')->where('fk_id_branch', $s->id)->max('last_report_at')])->all();
+                'last' => DB::table('t_product_listings')->where('fk_id_branch', $s->id)->max('last_report_at')])->sortByDesc(fn ($s) => (string) $s['last'])->values()->all();      // the shop loaded last comes first
         return ['shops' => $shops, 'brands' => DB::table('cat_brands')->where('fk_id_ent', $ent)->where('f_active', 1)->orderByDesc('f_own')->orderBy('brand_name')->get(['id', 'brand_name'])->map(fn ($b) => ['id' => (int) $b->id, 'name' => trim((string) $b->brand_name)])->all(),
             'reports' => array_map(fn ($k) => ['kind' => $k, 'name' => self::KINDS[$k], 'where' => self::WHERE[$k]], array_keys(self::KINDS))];
     }
