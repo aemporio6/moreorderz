@@ -138,7 +138,7 @@ class InvestorDocsTest extends TestCase
         $this->assertStringStartsWith("\xEF\xBB\xBFInvestor,Shop,Month,Units,\"Raw cost (paid to investor)\"", $csv->getContent());
         $this->actingAs($this->makeUser('FINANCE'))->getJson('/api/invoices/margin')->assertStatus(403)->assertJsonPath('message', 'This report is restricted.');
         $all = collect($this->actingAs($this->owner)->getJson('/api/boot')->json('menu')); $menu = $all->firstWhere('name', 'Invoicing'); $this->assertNotNull($menu, json_encode($all->pluck('name')));
-        $this->assertSame(['#/invoices', '#/invoices?show=settle', '#/invoices?show=months', '#/invoice-outstanding', '#/invoice-margin', '#/waterfall', '#/my-invoices', '#/my-portal', '#/my-sales'], array_column($menu['items'], 'route'), json_encode(array_column($menu['items'], 'route')));
+        $this->assertSame(['#/invoices', '#/invoices?show=settle', '#/invoices?show=months', '#/invoice-outstanding', '#/invoice-margin', '#/waterfall'], array_column($menu['items'], 'route'), json_encode(array_column($menu['items'], 'route')));
     }
     /** R-INV-15 portal dashboard and my sales: 2 investors on a product, 10 units × £5 raw → my amount £25; landing only for HIDDEN_MARGIN_ROLES. */
     public function test_inv15_portal_dashboard_and_my_sales(): void

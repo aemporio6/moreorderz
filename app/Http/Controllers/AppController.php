@@ -74,6 +74,12 @@ class AppController extends Controller
     }
 
     /** Menu in the order of the work (sidebar_modules), filtered by role. */
+    private static function hasPortal(): bool
+    {
+        $u = Auth::user(); $acc = (int) ($u->fk_id_account ?? 0); if (! $acc) return false;
+        try { return DB::table('t_inv_parties')->where('fk_id_account', $acc)->where('f_portal_access', 1)->where('f_active', 1)->exists(); } catch (\Throwable $e) { return false; }
+    }
+
     public static function menu(string $role): array
     {
         $rows = DB::table('sidebar_modules')->where('e_status', 'ACTIVE')->orderBy('sort_order')->orderBy('id_module')->get();
@@ -82,7 +88,10 @@ class AppController extends Controller
         foreach ($rows->whereNull('parent_id') as $s) $secs[$s->id_module] = ['id' => $s->id_module, 'name' => $s->module_name, 'about' => config('menu_help.sections.' . $s->module_name), 'icon' => $s->icon, 'items' => []];
         foreach ($rows->whereNotNull('parent_id') as $m) {
             if (! isset($secs[$m->parent_id]) || ! \App\Services\Perm::has(Auth::user(), 'menu:' . $m->module_key)) continue;
-            $rt = self::route($m); $soon = str_starts_with($rt, '#/screen/');      // R-G_CORE-55: a screen not built yet = a muted "Soon" item, only the Owner sees it
+            $rt = self::route($m); $soon = str_starts_with($rt, '#/screen/');
+            if (in_array($rt, ['#/my-invoices', '#/my-portal', '#/my-sales'], true) && ($portal ??= (self::hasPortal() ? 'Y' : 'N')) === 'N') continue;      // after the deep audit: a partner's own screens show only to a login that has a partner portal
+            $dup = null; foreach ($secs[$m->parent_id]['items'] ?? [] as $di => $have) if ($have['route'] === $rt && ! $soon) { $dup = $di; break; }
+            if ($dup !== null) { $secs[$m->parent_id]['items'][$dup]['about'] = trim((string) ($secs[$m->parent_id]['items'][$dup]['about'] ?? '') . ' Also called: ' . $m->module_name . '.'); continue; }      // two menu names for one screen: one line, the other name kept in its help      // R-G_CORE-55: a screen not built yet = a muted "Soon" item, only the Owner sees it
             if ($soon && $role !== 'OWNER') continue;
             $fk = array_values(array_filter(array_map(fn ($f) => trim(explode('(', $f)[0]), preg_split('/[;,\s]+/', (string) $m->forms, -1, PREG_SPLIT_NO_EMPTY)), fn ($k) => Registry::exists($k) && Registry::table($k)));
             $subs = count($fk) > 1 ? array_values(array_map(fn ($k) => ['name' => (string) ($titles[$k] ?? ((Registry::fields($k)[0]['form_title'] ?? '') ?: ucfirst(str_replace('_', ' ', preg_replace('/^t_/', '', $k))))), 'route' => '#/list/' . $k], array_filter($fk, fn ($k) => \App\Services\Perm::has(Auth::user(), "form:$k:VIEW")))) : [];      // owner 26-11: a screen with several lists opens the next window (▸) with them

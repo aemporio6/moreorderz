@@ -10,6 +10,10 @@ use Illuminate\Support\Facades\DB;
  */
 class FormRules
 {
+    /** Steps of a purchase: [the boxes one of which must be given, how the first is called]. */
+    public const STEP_PARENT = ['t_src_production' => [['fk_id_po', 'fk_id_cycle'], 'purchase order'], 't_src_qc' => [['fk_id_po', 'fk_id_cycle'], 'purchase order'], 't_src_allocations' => [['fk_id_po', 'fk_id_cycle'], 'purchase order'],
+        't_src_shipments' => [['fk_id_po', 'fk_id_cycle'], 'purchase order'], 't_src_freight' => [['fk_id_shipment', 'fk_id_cycle'], 'shipment'], 't_src_customs' => [['fk_id_shipment', 'fk_id_cycle'], 'shipment'], 't_src_samples' => [['fk_id_cycle'], 'cycle']];
+
     /** form → field → [label, strict only?, clean, pattern, message] */
     private const COMPANY = [
         'company_utr' => ['strip', '/^\d{10}$/', 'UTR must be 10 digits.', true],
@@ -114,6 +118,16 @@ class FormRules
                 $co = (int) ($data['fk_id_ent'] ?? $old['fk_id_ent'] ?? Context::ent() ?? 0);
                 if (DB::table($table)->whereRaw("UPPER(REPLACE($cc, ' ', '')) = ?", [$c])->where(fn ($w) => $w->where('fk_id_ent', $co)->orWhere('fk_id_ent', 0)->orWhereNull('fk_id_ent'))->when($id, fn ($w) => $w->where('id', '<>', $id))->exists()) return [$cc => "The code $c is already used in this company."];
                 $data[$cc] = $c; }
+        }
+        if (isset(self::STEP_PARENT[$table])) {      // after the deep audit (04-12): a step of a purchase always belongs to one – its PO / shipment gives the cycle by itself; a step with neither is refused
+            $have = fn (string $c) => (int) ($data[$c] ?? $old[$c] ?? 0);
+            if (! $have('fk_id_cycle')) {
+                $cy = 0;
+                if ($have('fk_id_po') && Registry::hasColumn($table, 'fk_id_po')) $cy = (int) DB::table('t_src_po')->where('id', $have('fk_id_po'))->value('fk_id_cycle');
+                if (! $cy && $have('fk_id_shipment') && Registry::hasColumn($table, 'fk_id_shipment')) { $sh = DB::table('t_src_shipments')->where('id', $have('fk_id_shipment'))->first(['fk_id_cycle', 'fk_id_po']); $cy = (int) ($sh->fk_id_cycle ?? 0) ?: (int) ($sh && $sh->fk_id_po ? DB::table('t_src_po')->where('id', $sh->fk_id_po)->value('fk_id_cycle') : 0); }
+                if ($cy) $data['fk_id_cycle'] = $cy;
+                elseif (! $id && ! array_filter(self::STEP_PARENT[$table][0], $have)) return [self::STEP_PARENT[$table][0][0] => 'Choose the ' . self::STEP_PARENT[$table][1] . ' this belongs to – or open it from its cycle (Buying › the cycle › this step), where it is filled by itself.'];
+            }
         }
         if ($table === 't_src_shipments') Packaging::fillShipment($data, $old);      // owner 27-11: cartons, CBM and gross weight from the PO's packing when empty
         if ($table === 't_account_mobiles' && ($w = self::mobile($data, $old, $id))) return $w;

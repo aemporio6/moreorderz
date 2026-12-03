@@ -121,7 +121,7 @@ class StockService
             self::refreshCache($productId);
             $total = round($total, 2);
             if ($total > 0 && ($opt['post'] ?? true)) {      // cost of goods sold leaves the stock account in the same transaction
-                Ledger::post($ent, $date, 'SALE_CONFIRM', $saleId, [['account' => '5000', 'debit' => $total], ['account' => '1200', 'credit' => $total]], ['memo' => "Cost of sale #$saleId ({$p->SKU_VENDOR})"]);
+                Ledger::post($ent, $date, 'SALE_CONFIRM', $saleId, [['account' => '5000', 'debit' => $total], ['account' => '1200', 'credit' => $total]], ['memo' => "Cost of sale " . (DB::table('t_sales')->where('id', $saleId)->value('order_no') ?: 'no. ' . $saleId) . " ({$p->SKU_VENDOR})"]);
             }
             return ['cost' => $total, 'rows' => $rows];
         });
@@ -216,7 +216,7 @@ class StockService
             if (($loss = round($loss, 2)) > 0) {
                 Ledger::post($ent, Ledger::openDate($ent), 'RETURN_WRITE_OFF', $saleId, [['account' => '5500', 'debit' => $loss], ['account' => '5000', 'credit' => $loss]], ['memo' => "Return not received back (sale #$saleId) – written off as stock loss"]);
             }
-            if ($cost > 0) Ledger::post($ent, Ledger::openDate($ent), 'RETURN', $saleId, [['account' => '1200', 'debit' => $cost], ['account' => '5000', 'credit' => $cost]], ['memo' => "Return of sale #$saleId back into stock"]);
+            if ($cost > 0) Ledger::post($ent, Ledger::openDate($ent), 'RETURN', $saleId, [['account' => '1200', 'debit' => $cost], ['account' => '5000', 'credit' => $cost]], ['memo' => "Return of sale " . (DB::table('t_sales')->where('id', $saleId)->value('order_no') ?: 'no. ' . $saleId) . " back into stock"]);
             TaskEngine::close('SAL_RETURN_EXPECTED', [$saleId], 'The return was booked as received');
             return ['cost_back' => $cost, 'written_off' => $loss];
         });

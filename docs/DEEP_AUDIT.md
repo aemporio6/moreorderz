@@ -207,3 +207,16 @@ Tests: 1019 → 1026, all green. Migrations 000236 – 000239. Registry 4141 →
 
 
 
+
+## After the audit – the "noted for later" list (04-12, done)
+
+| Noted | Done |
+|---|---|
+| Step forms opened from their bare list carried no cycle | A production / QC / allocation / shipment needs its purchase order, a freight booking / customs entry its shipment, a sample its cycle – the cycle is then filled by itself from the PO or shipment; with none of them the form says what to choose. |
+| Held stock: the kind in small letters ("Damaged damaged") | The kind in words, and only where the place's own name does not already say it ("Dispatch area · packed, waiting for the courier"). |
+| Journal notes "Cost of sale #2" | New journals carry the sale's own order number. Journals already made keep their text (journals are never edited). |
+| My invoices / My investor account / My sales shown to the Owner | These three lines show only to a login that has a partner portal. |
+| Five pairs of menu names for one screen | One line per screen; the other name is kept in the line's help ("Also called: Reconciliation") so the search still knows it. |
+| Reading the Buying page repaired skipped steps (a write while reading) | A GET never writes: while a screen is read the step simply shows as un-skipped; the change is stored when the step's record is saved. |
+
+Still to look at on live once: "Add partner" opens with the Partner role chosen. Month close / Warehouse mode keep the setting names in capitals beside the values (useful to the Owner).

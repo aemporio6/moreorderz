@@ -320,6 +320,7 @@ class RecordService
             Learn::notePicks($formKey, $data);      // owner 03-12 19:23: a dropdown always filled the same way fills itself
             if ($table === 't_src_po_lines') PoLines::sync((int) $id);
             if ($table === 't_account_banks') SupplierBanks::afterSave((int) $id);
+            if (str_starts_with($table, 't_src_') && $table !== 't_src_cycles' && ($cyc = (int) ($data['fk_id_cycle'] ?? $old['fk_id_cycle'] ?? 0))) CycleAlerts::repair($cyc);      // the un-skipping of a step happens here, when its record is saved – not when a screen is read
             if ($table === 'cat_company_house') { try { PersonTree::fill((int) ($data['fk_id_ent'] ?? $ent ?? Context::ent() ?? 0) ?: (int) Context::ent()); } catch (\Throwable $e) {} }      // owner 03-12 23:55: a new company gets its code from its person
             if ($table === 't_account_banks') { try { BankCodes::fill(); } catch (\Throwable $e) {} }      // owner 03-12: a new bank account gets its code
             if ($table === 'cat_company_house') self::tenantMirror((int) $id);      // R-F_SETUP-50 the company marked "main" is the tenant row's name, code, address, phone

@@ -69,6 +69,13 @@ class CycleAlerts
         }
     }
 
+    /** After a step record of a cycle was saved: a skipped step that now has a record is un-skipped (stored + audit log). */
+    public static function repair(int $cycleId): void
+    {
+        $c = $cycleId ? DB::table('t_src_cycles')->where('id', $cycleId)->first() : null; if (! $c || trim((string) $c->skipped_steps) === '') return;
+        unset(self::$pre[$cycleId]); try { self::pipeline($c); } catch (\Throwable $e) {}
+    }
+
     public static function pipeline(object $c): array
     {
         $id = $c->id; $pre = self::$pre[(int) $id] ?? null; $po = $pre ? $pre['po'] : array_keys(self::poIds([$id])); $n = fn (string $t, string $col = 'fk_id_cycle', ?array $in = null) => (int) DB::table($t)->where('f_active', 1)->when($in === null, fn ($q) => $q->where($col, $id), fn ($q) => $q->whereIn($col, $in ?: [0]))->count();
@@ -78,8 +85,10 @@ class CycleAlerts
             'grn' => $n('t_src_grn'), 'landed_cost' => $n('t_src_inventory_receipts') + $n('t_src_landed_cost', 'fk_id_po', $po)];
         $skip = array_values(array_filter(array_map('trim', explode(',', (string) $c->skipped_steps))));
         $back = array_values(array_filter($skip, fn ($k) => ($cnt[$k] ?? 0) > 0));      // a record added to a skipped step un-skips it (R-17)
-        if ($back) {
-            $skip = array_values(array_diff($skip, $back)); DB::table('t_src_cycles')->where('id', $id)->update(['skipped_steps' => implode(',', $skip)]); $c->skipped_steps = implode(',', $skip);
+        $reading = app()->bound('request') && request()->route() !== null && request()->isMethod('GET');      // a GET never writes: while a screen is only read the step shows as un-skipped, the change itself is stored when the record is saved (repair) or by the nightly run
+        if ($back) { $skip = array_values(array_diff($skip, $back)); $c->skipped_steps = implode(',', $skip); }
+        if ($back && ! $reading) {
+            DB::table('t_src_cycles')->where('id', $id)->update(['skipped_steps' => implode(',', $skip)]);
             foreach ($back as $k) { DB::table('sys_workflow_state')->updateOrInsert(['workflow' => 'SRC_CYCLE', 'entity_id' => $id, 'step_key' => $k], ['status' => 'OPEN', 'reason' => 'STEP_UNSKIPPED', 'done_by' => Context::userId(), 'done_at' => now()]);
                 Audit::log('t_src_cycles', $id, 'UPDATE', ['STEP_UNSKIPPED' => self::GROUPS[$k]], 'A record was added to a skipped step'); }
         }
