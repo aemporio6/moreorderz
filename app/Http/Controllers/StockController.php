@@ -289,7 +289,15 @@ class StockController extends Controller
         $total = (clone $q)->count(); $page = max(1, (int) $r->query('page', 1));
         $cols = ['m.id', 'm.created_at', 'm.movement_type', 'm.qty_change', 'm.stock_after', 'm.source_type', 'm.source_id', 'm.notes', 'p.id as product_id', 'p.SKU_VENDOR as sku', 'c.location_name as location', 'l.lot_code', 'u.display_name as by'];
         if (\App\Services\Perm::has($r->user(), 'stock.MONEY')) $cols[] = 'm.unit_cost_gbp';
-        return ['total' => $total, 'page' => $page, 'rows' => $q->orderByDesc('m.id')->offset(($page - 1) * 50)->limit(50)->get($cols)];
+        $rows = $q->orderByDesc('m.id')->offset(($page - 1) * 50)->limit(50)->get($cols);
+        // deep audit 04-12: the source of a line by its own code and as a link ("GRN-0004", not "GRN #4")
+        $src = ['GRN' => ['t_src_grn', 'grn_code', '#/rec/t_src_grn/'], 'SALE' => ['t_sales', 'order_no', '#/rec/sale_line/']];
+        foreach ($src as $type => [$t, $c, $url]) {
+            $ids = $rows->where('source_type', $type)->pluck('source_id')->filter()->unique()->all(); if (! $ids || ! \Illuminate\Support\Facades\Schema::hasColumn($t, $c)) continue;
+            $codes = DB::table($t)->whereIn('id', $ids)->pluck($c, 'id');
+            foreach ($rows as $row) if ($row->source_type === $type && ($code = (string) ($codes[$row->source_id] ?? '')) !== '') { $row->source_code = $code; $row->source_url = $url . $row->source_id; }
+        }
+        return ['total' => $total, 'page' => $page, 'rows' => $rows];
     }
 
     public function lots(Request $r)

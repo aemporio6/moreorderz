@@ -36,7 +36,8 @@ class RecordLink
                 $s = Perm::mine(DB::table('t_sales'), 'fk_id_branch')->where('fk_id_ent', $ent)->where('order_no', $plain)->orderByDesc('id')->first(['id']);
                 return $s && ($r = $rec('t_sales', (int) $s->id)) ? ['url' => $r] : null;
             case 'supplier':
-                $s = DB::table('t_src_suppliers')->where('fk_id_ent', $ent)->where(fn ($w) => $w->where('supplier_name', $v)->orWhere('supplier_code', $plain))->first(['id']);
+                $parts = array_values(array_filter(array_map('trim', explode(' · ', $v))));      // "Name · CODE" as the dropdowns write it
+                $s = DB::table('t_src_suppliers')->where('fk_id_ent', $ent)->where(fn ($w) => $w->where('supplier_name', $v)->orWhere('supplier_code', $plain)->orWhereIn('supplier_code', $parts ?: [''])->orWhereIn('supplier_name', $parts ?: ['']))->first(['id']);
                 if ($s && ($r = $rec('t_src_suppliers', (int) $s->id))) return ['url' => $r];
                 $c = DB::table('cat_vendors')->whereIn('fk_id_ent', [0, $ent])->where(fn ($w) => $w->where('vendor_name', $v)->orWhere('vendor_company_name', $v))->first(['id']);
                 return $c && ($r = $rec('cat_vendors', (int) $c->id)) ? ['url' => $r] : null;

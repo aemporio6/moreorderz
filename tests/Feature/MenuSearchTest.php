@@ -78,7 +78,7 @@ class MenuSearchTest extends TestCase
         DB::table('sys_search_synonyms')->insert(['fk_id_ent' => 1, 'term' => 'zorbo', 'maps_to' => 'stock', 'synonym_kind' => 'ALIAS', 'target_url' => '#/stock', 'f_active' => 1, 'created_by' => 0, 'created_at' => now()]);
         $ref = new \ReflectionProperty(Finder::class, 'syn'); $ref->setValue(null, []);
         $this->assertContains('#/stock', array_column(collect(Finder::find('zorbo', $this->owner)['groups'])->flatMap(fn ($g) => $g['items'])->all(), 'url'), 'a word added in Settings › Search synonyms works at once');
-        $id = \App\Services\RecordService::save('brand', ['brand_name' => 'Quokkaline Home', 'f_active' => 1]);
+        $id = \App\Services\RecordService::save('brand', ['brand_name' => 'Quokkaline Home', 'f_active' => 1, 'company' => (int) DB::table('cat_company_house')->insertGetId(\App\Services\RecordService::fillNotNull('cat_company_house', ['fk_id_ent' => 1, 'company_name' => 'Quokka Ltd', 'f_active' => 1]))]);
         $this->assertContains('Quokkaline Home', array_column(collect(Finder::find('quokkaline', $this->owner)['groups'])->flatMap(fn ($g) => $g['items'])->all(), 'title'), 'a new record is searchable at once');
     }
 }

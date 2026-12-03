@@ -41,5 +41,31 @@ No script error on any screen.
 - The same screen under two menu names: Buying dashboard = Cycle workspace, Stock dashboard = Stock on hand, Bank & cash = Reconciliation, Audit dashboard = Month close, Partners dashboard = Statements. Harmless; to merge or split in round 2 with each module.
 - Empty lists on demo data are not faults.
 
-## Round 2 – inside each module (next)
-Open records, forms, every button and dropdown, numbers that should click through, links between records, the day's exchange rate on money, the owner's rules 0–5. Order: Buy & Receive → Inventory → Products & Selling → Money → Partners → Tasks → Team & Documents → Data & Reports → Setup.
+## Round 2 – inside each module
+
+Order: Buy & Receive → Inventory → Products & Selling → Money → Partners → Tasks → Team & Documents → Data & Reports → Setup. Each list: its rows, the record page, the New form (what can be typed, what is asked, an empty save), dropdowns, numbers shown as bare ids.
+
+### Module 1a – Buying (04-12): 17 lists + PO page, cycle page, research page, the three purchase screens
+
+| Checked | Found | Fixed |
+|---|---|---|
+| 21 lists, 12 record pages, 21 New forms, 11 screens | 13 | 13 |
+
+**Found and fixed**
+1. **The "Company" box of 31 forms offered the legal companies, but it is saved as the workspace of the record.** On live the box opened as "[Saved: 1] (re-select from list)"; had a company been chosen there, the record would have left the workspace (nothing was – every stored number is right). The box now offers the workspace(s) the person works in, already chosen; the save refuses a number that is not a workspace. A legal-company box (brand › company) now gets the workspace's main legal company, or stays empty.
+2. **"New" on the Cycles, Quick buy, Direct PO and Old purchase lists opened a plain form in which Product and Supplier could not be chosen** – it could never be saved. New now opens the real screen (Quick buy, Direct PO, Old purchase); "New cycle" asks how the purchase starts (new idea · Direct PO · Quick buy · Old purchase). "Record a purchase" on a product opens Quick buy with the product.
+3. **"Approved by", "Received by", "Researcher", "Picker", "Counted by"… (40 boxes) showed a bare number** or offered the wrong list: they hold a login, and offered people. They now offer the logins and show the name.
+4. **A form's "% complete" was worked out on the wrong table** for 8 forms (product on its investor rows, supplier on its bank rows, cycle / quick buy on cartons, task on its checklist). Now on the form's own table – the nightly run re-scores.
+5. **Supplier form: three bank boxes that could never be typed in.** A supplier's bank account is its own record (phone check + approval before the first payment). The boxes are gone; the supplier's page shows **Bank accounts** and has **＋ Bank account**.
+6. **Landed-cost and freight codes showed "NaN" on their record** (marked as money). Fixed.
+7. **Freight allocation method** (landed cost) and **Emergency relation** (person) were free text though a central list exists – now dropdowns from the list.
+8. **A supplier was shown by its code alone in every dropdown** – now "Name · code"; such a text still opens the supplier when pressed.
+9. Uploaded by (sourcing documents) – the login's name instead of a number.
+
+10. **Receiving screens** (first half): Held stock and Stock alerts offered "Add allocation", Putaway "Add grn" – each now offers its own things (stock adjustment, count, move) and short names keep their capitals (GRN, PO). The stock ledger's source reads "GRN-0004" and opens it (was "GRN #4"). A dropdown with nothing chosen showed "0" in lists – now "–".
+
+**Looked at, right as it is**: PO page (lines, terms, payments with the rate of their own day locked – "1,500.00 USD · rate 0.7900 = 1,185.00 GBP", shipments, lots, packing, supplier links, documents, messages); cycle page (12 steps, needs action, quantity check, contacts); an empty save says which box is missing and marks it; every form has Quick / Full, Undo, Fill from last, + Add on its dropdowns.
+
+**Noted for later**: step forms (production, QC, shipment, freight, customs) ask for nothing when opened from their bare list – inside a cycle they carry the cycle; the nine step lists could hide "New" outside a cycle.
+
+## Round 2 – next: the rest of Receiving & Warehouse (work screen, counts, SKU homes, warehouse mode), then Inventory

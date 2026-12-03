@@ -65,3 +65,5 @@ Live = 4b51d00 + this note. Suite 1000 tests OK. Done today: bank codes + merge/
 - 04-12 16th batch: 1018 tests. Person tree (PersonTree, migration 000235, #/person-tree, company_code, registry 4141). NEXT: THE DEEP AUDIT (owner said 03-12 23:55: after the person tree) – module by module, fix on the spot, end with built / fixed / waiting for owner.
 
 - 04-12 DEEP AUDIT round 1 done (docs/DEEP_AUDIT.md, tools/dev/audit-sweep.cjs; migration 000236). 1019 tests. Next: round 2, module by module, starting Buy & Receive.
+
+- 04-12 DEEP AUDIT round 2 module 1 (Buying + half of Receiving): migration 000237, registry 4138, 1021 tests. Tool: tools/dev/audit-inside.cjs (list → record → New form). Next: rest of Receiving & Warehouse, then Inventory.

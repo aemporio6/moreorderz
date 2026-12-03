@@ -198,7 +198,8 @@ class Registry
     ];
     /** Label of a row where the plain label column is not enough. */
     public const LABELS = ['cat_inventory_locations' => "CONCAT(CONCAT_WS(' › ', (SELECT s.location_name FROM cat_inventory_locations s WHERE s.id = t.fk_id_site AND s.id <> t.id), (SELECT z.location_name FROM cat_inventory_locations z WHERE z.id = t.fk_id_parent AND z.kind = 'ZONE'), t.location_name), CASE WHEN COALESCE(t.bin_type, '') <> '' THEN CONCAT(' (', UPPER(LEFT(REPLACE(t.bin_type, '_', ' '), 1)), LOWER(SUBSTRING(REPLACE(t.bin_type, '_', ' '), 2)), ')') ELSE '' END)",      /* R-H-2 path label WH1 › W3 › W3-B-2 (Shelf) */
-        't_product_vendors' => "CONCAT_WS(' · ', NULLIF(t.SKU_VENDOR,''), NULLIF(t.product_name_vendor,''))", 'cat_banks' => "COALESCE(NULLIF(t.bank_name,''), t.bank_short_name)"];
+        't_product_vendors' => "CONCAT_WS(' · ', NULLIF(t.SKU_VENDOR,''), NULLIF(t.product_name_vendor,''))", 'cat_banks' => "COALESCE(NULLIF(t.bank_name,''), t.bank_short_name)",
+        't_src_suppliers' => "CONCAT_WS(' · ', NULLIF(t.supplier_name,''), NULLIF(t.supplier_code,''))"];      // deep audit 04-12: a supplier is chosen by its name – the code alone said nothing
 
     private static function tableOptions(string $table, ?int $ent, ?string $q, int $limit, bool $loginOnly = false, ?array $onlyIds = null, array $where = []): array
     {
@@ -226,6 +227,7 @@ class Registry
         }
         if (isset(self::GROUPS[$table])) $x->addSelect(DB::raw(self::GROUPS[$table] . ' as grp'));
         foreach ($where as $c => $v) if (is_string($c) && self::hasColumn($table, $c)) $x->where('t.' . $c, $v);
+        if ($table === 't_enterprise') { $u = \Illuminate\Support\Facades\Auth::user(); if ($u && ($u->role_code ?? '') !== 'OWNER') $x->where('t.id', (int) ($u->fk_id_ent ?: $ent)); }      // deep audit 04-12: the "Company" of a record is the workspace – a person is offered only the one(s) he works in
         if ($table === 'fin_bank_accounts' && $ent) $x->where('t.company_id', $ent);      // R-FIN-5 bank accounts of the company only
         if ($table === 'cat_company_house' && ! array_key_exists('f_external', $where) && self::hasColumn($table, 'f_external')) $x->where(fn ($w) => $w->whereNull('t.f_external')->orWhere('t.f_external', 0));      // R-C-13 a supplier company (made from a contact) never shows in the own-company pickers
         if ($ent && self::hasColumn($table, 'fk_id_ent')) $x->where(fn ($w) => $w->where('t.fk_id_ent', $ent)->orWhere('t.fk_id_ent', 0)->orWhereNull('t.fk_id_ent'));
@@ -243,6 +245,16 @@ class Registry
         };
     }
 
+    /** The legal company marked "main" of a workspace (null when none is marked). */
+    public static function mainCompany(int $ent): ?int
+    {
+        if (! $ent || ! self::hasColumn('cat_company_house', 'f_tenant_main')) return null;
+        $own = fn () => DB::table('cat_company_house')->where('fk_id_ent', $ent)->where('f_active', 1)->where(fn ($w) => $w->whereNull('f_external')->orWhere('f_external', 0));
+        $id = $own()->where('f_tenant_main', 1)->value('id');
+        if (! $id && $own()->count() === 1) $id = $own()->value('id');      // the only company there is
+        return $id ? (int) $id : null;
+    }
+
     /** Default value of a field for a new record (registry column default_rule). */
     public static function defaultValue(array $f, array $ctx): mixed
     {
@@ -252,7 +264,7 @@ class Registry
         return match ($k) {
             'const' => $a === 'ZERO' ? 0 : $a,
             'today' => date('Y-m-d'),
-            'session.company' => $ctx['ent'] ?? null,
+            'session.company' => ($f['source'] ?? '') === 'table:cat_company_house' ? self::mainCompany((int) ($ctx['ent'] ?? 0)) : ($ctx['ent'] ?? null),      // deep audit 04-12: a legal-company box gets the workspace's main legal company, never the workspace number
             'session.user' => $ctx['user'] ?? null,
             'setting' => Settings::get($a, $ctx['ent'] ?? null),
             'rule' => $a === 'R-C-4' ? AccountCode::suggest((int) ($ctx['ent'] ?? Context::ent()), in_array($f['form_key'] ?? '', AccountCode::EXTERNAL_FORMS, true)) : null,      // account code suggestion

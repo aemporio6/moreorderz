@@ -31,7 +31,9 @@ class DqScore
 
     public static function masterForms(): array
     {
-        return DB::table('sys_registry')->where('is_master', 'Y')->whereNotNull('table_name')->where('table_name', '<>', '')->groupBy('form_key')->selectRaw('form_key, MIN(table_name) as t')->pluck('t', 'form_key')->all();
+        $out = [];      // deep audit 04-12: a form is scored on its OWN table (the first table by the alphabet scored a product on its investor rows, a supplier on its bank rows)
+        foreach (DB::table('sys_registry')->where('is_master', 'Y')->whereNotNull('table_name')->where('table_name', '<>', '')->distinct()->pluck('form_key') as $f) if ($t = Registry::table((string) $f)) $out[(string) $f] = $t;
+        return $out;
     }
 
     /** Score one record now and keep it; null when the form is not a master form. */

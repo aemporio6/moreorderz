@@ -280,6 +280,7 @@ class RecordService
     {
         return DB::transaction(function () use ($table, $pk, $id, $data, $old, $formKey, $opt) {
             $ent = Context::ent();
+            if (isset($data['fk_id_ent']) && (int) $data['fk_id_ent'] > 0 && Registry::hasColumn($table, 'fk_id_ent') && $table !== 't_enterprise' && ! DB::table('t_enterprise')->where('id', (int) $data['fk_id_ent'])->exists()) $data['fk_id_ent'] = $id ? ($old['fk_id_ent'] ?? $ent ?? 0) : ($ent ?? 0);      // deep audit 04-12: the workspace of a record is always a real workspace – never the number of a legal company picked in a "Company" box
             if ($id) {
                 $changes = [];
                 foreach ($data as $k => $v) if ((string) ($old[$k] ?? '') !== (string) ($v ?? '')) $changes[$k] = [$old[$k] ?? null, $v];
@@ -380,6 +381,11 @@ class RecordService
         if ($table === 'cat_company_house' && ($md = PersonTree::mainDirector((object) (DB::table('cat_company_house')->where('id', $id)->first() ?: [])))) $parents[] = ['label' => 'Belongs to', 'title' => PartnerService::name($md) . ' – everything under this person', 'url' => '#/person-tree/' . $md];
         if ($table === 'crm_customers') $parents[] = ['label' => 'Customer page', 'title' => 'All orders, refunds and cases of this buyer', 'url' => '#/customer/' . $id];      // MR-0072
         if ($table === 't_sales' && ($cu = (int) DB::table('t_sales')->where('id', $id)->value('fk_id_customer'))) $parents[] = ['label' => 'Customer', 'title' => (string) (DB::table('crm_customers')->where('id', $cu)->value('display_name') ?: 'Customer ' . $cu), 'url' => '#/customer/' . $cu];
+        if ($table === 't_src_suppliers') {      // deep audit 04-12: a supplier's bank accounts are their own records (phone check + approval) – shown here, added with "＋ Bank account"
+            $bk = SupplierBanks::ofSupplier($id); $st = ['APPROVED' => 'approved', 'PENDING' => 'waiting for the phone check / approval', 'REJECTED' => 'rejected'];
+            $sections['Bank accounts'] = $bk ? array_map(fn ($b) => ['label' => (string) ($b['bank'] ?: 'Bank'), 'type' => 'text', 'value' => trim(($b['beneficiary'] ?: '') . ($b['last4'] ? ' · ••' . $b['last4'] : '') . ' · ' . ($st[$b['status']] ?? strtolower((string) $b['status'])), ' ·')], $bk)
+                : [['label' => 'Bank accounts', 'type' => 'text', 'value' => 'None yet – press ＋ Bank account above.']];
+        }
         if ($table === 'cat_company_house') $sections['Accountancy Hub (read-only here)'] = AccHub::display($id);      // kept once, in the Hub (IC-17, R-F_SETUP-35)
         if ($table === 't_branches' && ! empty($row['fk_id_mp_profile']) && ($portal = (string) DB::table('mp_profiles')->where('id', $row['fk_id_mp_profile'])->value('seller_portal_url')) !== '' && preg_match('#^https?://#i', $portal)) $parents[] = ['label' => 'Seller portal', 'title' => 'Open the seller portal', 'url' => $portal, 'external' => true];      /* R-A_SALES-90 link button on the shop page */
         if ($table === 't_account') {      /* R-C-2 only the sections and tabs of the person's kind */
