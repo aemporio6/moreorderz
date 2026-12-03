@@ -1,0 +1,71 @@
+<?php
+
+namespace App\Services;
+
+use Illuminate\Support\Facades\DB;
+
+/**
+ * MR-0072 customer record (was a form only): every buyer becomes one customer by itself – the same name and postcode on the same marketplace –
+ * and the customer page shows everything of that buyer in one place: all orders with their shops, what was refunded or returned, open cases,
+ * what was spent and earned, and the return-abuse warning. Sale lines are linked every night and when the list is opened; nothing is typed.
+ */
+class Customers
+{
+    private static function norm(?string $s): string { return trim(preg_replace('/[^a-z0-9]+/', ' ', mb_strtolower((string) $s))); }
+
+    /** The buyer of a sale line: name + postcode (the same rule as the return-abuse check). Null = not enough to know who it is. */
+    public static function ref(object $s): ?string
+    {
+        $n = self::norm($s->ship_to_name ?: ($s->cust_name ?? '')); $p = str_replace(' ', '', self::norm($s->ship_to_postcode ?? ''));
+        return $n !== '' && $p !== '' ? mb_substr("$n|$p", 0, 120) : null;
+    }
+
+    /** Link sale lines without a customer to their customer (made when new). Returns [linked, made]. */
+    public static function sync(int $ent, int $max = 5000): array
+    {
+        $linked = 0; $made = 0; $prof = DB::table('t_branches')->where('fk_id_ent', $ent)->pluck('fk_id_mp_profile', 'id');
+        $rows = DB::table('t_sales')->where('fk_id_ent', $ent)->whereNull('fk_id_customer')->whereNotNull('ship_to_postcode')->where('ship_to_postcode', '<>', '')->orderBy('id')->limit($max)
+            ->get(['id', 'fk_id_branch', 'cust_name', 'ship_to_name', 'ship_to_postcode', 'd_order']);
+        $groups = []; foreach ($rows as $s) { if (! ($ref = self::ref($s))) continue; $groups[(int) ($prof[$s->fk_id_branch] ?? 0) . '|' . $ref][] = $s; }
+        foreach ($groups as $k => $list) {
+            [$mp, $ref] = explode('|', $k, 2); $dates = array_filter(array_map(fn ($s) => substr((string) $s->d_order, 0, 10), $list)); sort($dates);
+            $c = DB::table('crm_customers')->where('fk_id_ent', $ent)->where('fk_id_mp_profile', (int) $mp)->where('buyer_ref', $ref)->first(['id', 'first_order_date', 'last_order_date']);
+            if (! $c) { $id = (int) DB::table('crm_customers')->insertGetId(RecordService::fillNotNull('crm_customers', ['fk_id_ent' => $ent, 'fk_id_mp_profile' => (int) $mp, 'buyer_ref' => $ref, 'display_name' => mb_substr(trim((string) ($list[0]->ship_to_name ?: $list[0]->cust_name)), 0, 150),
+                    'first_order_date' => $dates[0] ?? null, 'last_order_date' => end($dates) ?: null, 'f_flagged' => 0, 'created_at' => now(), 'updated_at' => now()])); $made++; }
+            else { $id = (int) $c->id; $set = array_filter(['first_order_date' => $dates && (! $c->first_order_date || $dates[0] < substr((string) $c->first_order_date, 0, 10)) ? $dates[0] : null, 'last_order_date' => $dates && (! $c->last_order_date || end($dates) > substr((string) $c->last_order_date, 0, 10)) ? end($dates) : null]);
+                if ($set) DB::table('crm_customers')->where('id', $id)->update($set + ['updated_at' => now()]); }
+            $linked += DB::table('t_sales')->whereIn('id', array_map(fn ($s) => $s->id, $list))->update(['fk_id_customer' => $id]);
+        }
+        return ['linked' => $linked, 'made' => $made];
+    }
+
+    /** Everything of one buyer. */
+    public static function page(int $ent, int $id, ?object $u): array
+    {
+        $c = DB::table('crm_customers as c')->leftJoin('mp_profiles as m', 'm.id', '=', 'c.fk_id_mp_profile')->where('c.id', $id)->where('c.fk_id_ent', $ent)->first(['c.*', 'm.name as profile_name']) ?? throw new \InvalidArgumentException('Customer not found.');
+        $q = DB::table('t_sales as s')->leftJoin('t_branches as b', 'b.id', '=', 's.fk_id_branch')->where('s.fk_id_ent', $ent)->where('s.fk_id_customer', $id); if ($u) $q = Perm::mine($q, 's.fk_id_branch');
+        $lines = $q->orderByDesc('s.d_order')->orderByDesc('s.id')->limit(500)->get(['s.id', 's.order_no', 's.d_order', 's.sku', 's.product_info', 's.qty', 's.total_amount', 's.total_amount_gbp', 's.profit', 's.status', 's.refunded_at', 's.refund_reason', 's.refund_loss_amount', 's.tracking_no',
+            's.fk_product_id', 's.ship_to_city', 's.ship_to_postcode', 's.ship_to_country_code', 'b.shop_name']);
+        $form = RecordService::formOfTable('t_sales'); $money = fn ($s) => (float) ($s->total_amount_gbp ?? $s->total_amount);
+        $live = $lines->filter(fn ($s) => $s->status !== 'Cancelled'); $ref = $lines->filter(fn ($s) => $s->refunded_at);
+        $cases = DB::table('t_sale_order_reminders')->where('fk_id_customer', $id)->orderByDesc('id')->limit(50)->get(['ebay_order_no', 'e_status', 'd_reply_by', 'priority'])->map(fn ($x) => ['order' => $x->ebay_order_no, 'status' => $x->e_status, 'reply_by' => $x->d_reply_by ? substr((string) $x->d_reply_by, 0, 10) : null, 'priority' => $x->priority,
+            'overdue' => $x->e_status === 'PENDING' && $x->d_reply_by && substr((string) $x->d_reply_by, 0, 10) < date('Y-m-d')])->all();
+        $warn = null; if ($first = $lines->first()) { try { $warn = ReturnAbuse::warning($ent, (int) $first->id); } catch (\Throwable $e) { } }
+        $last = $lines->first();
+        return ['customer' => ['id' => (int) $c->id, 'name' => $c->display_name ?: 'Customer ' . $c->id, 'marketplace' => $c->profile_name, 'first' => $c->first_order_date, 'last' => $c->last_order_date, 'flagged' => (bool) $c->f_flagged, 'notes' => $c->notes,
+                'place' => $last ? trim(implode(', ', array_filter([$last->ship_to_city, $last->ship_to_postcode, $last->ship_to_country_code]))) : null, 'record' => ($f = RecordService::formOfTable('crm_customers')) ? "#/rec/$f/$id" : null],
+            'stats' => ['orders' => $live->pluck('order_no')->unique()->count(), 'lines' => $live->count(), 'units' => (int) $live->sum('qty'), 'spent' => round($live->sum($money), 2), 'profit' => round((float) $live->sum('profit'), 2), 'refunds' => $ref->count(),
+                'refund_rate' => $live->count() ? round(100 * $ref->count() / $live->count()) : 0, 'refund_loss' => round((float) $ref->sum('refund_loss_amount'), 2), 'shops' => $lines->pluck('shop_name')->filter()->unique()->values()->all()],
+            'orders' => $lines->map(fn ($s) => ['id' => (int) $s->id, 'url' => $form ? "#/rec/$form/{$s->id}" : null, 'order' => $s->order_no, 'date' => substr((string) $s->d_order, 0, 10), 'shop' => $s->shop_name, 'sku' => $s->sku, 'product' => $s->fk_product_id ? (int) $s->fk_product_id : null, 'name' => mb_substr((string) $s->product_info, 0, 70),
+                'qty' => (int) $s->qty, 'amount' => round($money($s), 2), 'profit' => $s->profit !== null ? round((float) $s->profit, 2) : null, 'status' => $s->status, 'refunded' => $s->refunded_at ? substr((string) $s->refunded_at, 0, 10) : null, 'refund_reason' => $s->refund_reason, 'tracking' => $s->tracking_no])->all(),
+            'cases' => $cases, 'warning' => $warn, 'currency' => Fx::base($ent)];
+    }
+
+    public static function flag(int $ent, int $id, bool $on, ?string $notes): string
+    {
+        $c = DB::table('crm_customers')->where('id', $id)->where('fk_id_ent', $ent)->first() ?? throw new \InvalidArgumentException('Customer not found.');
+        $set = ['f_flagged' => (int) $on, 'updated_at' => now()]; if ($notes !== null) $set['notes'] = mb_substr(trim($notes), 0, 2000) ?: null;
+        DB::table('crm_customers')->where('id', $id)->update($set); Audit::log('crm_customers', $id, 'UPDATE', ['f_flagged' => [(int) $c->f_flagged, (int) $on]] + ($notes !== null ? ['notes' => [$c->notes, $set['notes']]] : []), 'Customer page', $ent);
+        return $on ? 'Flagged – a warning shows on this buyer\'s next order.' : 'Saved.';
+    }
+}

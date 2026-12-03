@@ -49,3 +49,5 @@ Live = 4b51d00 + this note. Suite 1000 tests OK. Done today: bank codes + merge/
 - 03-12 8th batch: 1011 tests. Listing file from Products not listed (ListingFile), usual supplier learner (UsualSupplier), bank accounts without a person = Left as it is (never ask the owner to decide them). Deep audit waits for the owner's word.
 
 - 03-12 9th batch: live = 3edff05, 1012 tests. Listing readiness (ListingReady, #/listing-ready, migration 000231). Next: Register PARTIAL lines that need no owner; deep audit waits for the owner's word.
+
+- 03-12 10th batch: 1013 tests. Customer page (Customers, #/customer/{id}, nightly Customers::sync), audit/recheck_03dec.csv. Next register candidates that need no owner: MR-1434 holidays list, MR-1437 lost parcel / label void, MR-1272 cover a shortage from the pool, MR-0131 sale report charts, MR-0050 legal texts on labels.

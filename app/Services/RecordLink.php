@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\DB;
 class RecordLink
 {
     /** column heading (screen) → kind */
-    public const KINDS = ['sku' => 'Product', 'po' => 'Purchase order', 'order' => 'Order', 'supplier' => 'Supplier', 'partner' => 'Partner', 'lot' => 'Stock lot', 'shop' => 'Shop', 'cycle' => 'Sourcing cycle', 'task' => 'Task', 'rec' => 'Record'];
+    public const KINDS = ['customer' => 'Customer', 'sku' => 'Product', 'po' => 'Purchase order', 'order' => 'Order', 'supplier' => 'Supplier', 'partner' => 'Partner', 'lot' => 'Stock lot', 'shop' => 'Shop', 'cycle' => 'Sourcing cycle', 'task' => 'Task', 'rec' => 'Record'];
 
     public static function resolve(string $kind, string $v, object $u): ?array
     {
@@ -25,6 +25,10 @@ class RecordLink
                 if (! $p && preg_match('/^(.+?)\s+[·–-]\s+/u', $v, $m)) $p = DB::table('t_product_vendors')->where('fk_id_ent', $ent)->where('SKU_VENDOR', trim($m[1]))->first(['id']);      // "SKU · name"
                 if (! $p) $p = DB::table('t_product_vendors')->where('fk_id_ent', $ent)->where('product_name_vendor', $v)->first(['id']);
                 return $p ? ['url' => '#/inventory/' . $p->id] : null;
+            case 'customer':      // MR-0072: a buyer's name opens the customer page
+                if (! Perm::has($u, 'orders.SEE')) return null;
+                $c = DB::table('crm_customers')->where('fk_id_ent', $ent)->where('display_name', $v)->orderByDesc('last_order_date')->first(['id']);
+                return $c ? ['url' => '#/customer/' . $c->id] : null;
             case 'po':
                 $po = DB::table('t_src_po')->where('fk_id_ent', $ent)->where(fn ($w) => $w->where('po_code', $plain)->orWhere('po_number', $plain)->when($num, fn ($x) => $x->orWhere('id', $num)))->first(['id']);
                 return $po ? ['url' => '#/po/' . $po->id] : null;

@@ -432,6 +432,11 @@ class OrdersController extends Controller
         $this->can($r, 'orders.saleImport'); if ($r->query('format') !== 'csv') return ['rows' => \App\Services\SalesImport::unmatched($id)];
         return $this->run(function () use ($r, $id) { $x = \App\Services\DsMatch::csv(['batch' => $id], $r->user()); return response($x['body'], 200, ['Content-Type' => 'text/csv; charset=UTF-8', 'Content-Disposition' => 'attachment; filename="' . $x['name'] . '"']); });
     }
+    // MR-0072 the customer page: everything of one buyer
+    public function customer(Request $r, int $id) { $this->can($r, 'orders.SEE'); try { return \App\Services\Customers::page((int) Context::ent(), $id, $r->user()); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 404); } }
+    public function customerFlag(Request $r, int $id) { $this->can($r, 'orders.ENTER'); $d = $r->validate(['on' => 'required|boolean', 'notes' => 'nullable|string|max:2000']);
+        try { return ['message' => \App\Services\Customers::flag((int) Context::ent(), $id, (bool) $d['on'], $d['notes'] ?? null)]; } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 404); } }
+    public function customersSync(Request $r) { $this->can($r, 'orders.SEE'); return \App\Services\Customers::sync((int) Context::ent(), 3000); }
     public function saleImportSku(Request $r) { $this->can($r, 'orders.saleImport'); return $r->query('q') !== null ? ['rows' => \App\Services\SalesImport::skuSearch((string) $r->query('q'))] : \App\Services\SalesImport::skuCheck((string) $r->query('sku')); }
     public function saleImportLink(Request $r, int $id) { return $this->run(fn () => \App\Services\SalesImport::link($id, (string) $r->input('sku'), $r->user())); }
     public function saleImportDelete(Request $r, int $id) { return $this->run(fn () => \App\Services\SalesImport::deleteBatch($id, $r->user())); }
