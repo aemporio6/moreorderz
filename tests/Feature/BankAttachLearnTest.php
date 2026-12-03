@@ -25,7 +25,7 @@ class BankAttachLearnTest extends TestCase
         BankCodes::fill(1);
         $this->assertSame('AT9-ZED1', DB::table('t_account_banks')->where('id', $a)->value('bank_code')); $this->assertSame('B-ZED1', DB::table('t_account_banks')->where('id', $orphan)->value('bank_code'), 'no person is made up – its code is the bank alone');
         $this->actingAs($this->owner);
-        $row = collect($this->getJson('/api/owner-options')->assertOk()->json('banks'))->firstWhere('id', $orphan); $this->assertSame(['no person', true, 'OPEN'], [$row['holder'], $row['no_person'], $row['state']]);
+        $row = collect($this->getJson('/api/owner-options')->assertOk()->json('banks'))->firstWhere('id', $orphan); $this->assertSame(['no person', true, 'LEFT'], [$row['holder'], $row['no_person'], $row['state']], 'it simply stays as it is – nothing is asked');
 
         $this->postJson("/api/owner-options/bank/$orphan/attach", ['brands' => [$brand], 'companies' => $co, 'persons' => [$person]])->assertOk();
         $this->assertSame(4, DB::table('t_account_bank_links')->where('fk_id_bank', $orphan)->count()); $this->assertSame($co[0], (int) DB::table('t_account_banks')->where('id', $orphan)->value('fk_id_company_house'), 'the one-company field follows the first company');
