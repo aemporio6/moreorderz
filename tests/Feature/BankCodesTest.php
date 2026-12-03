@@ -29,6 +29,8 @@ class BankCodesTest extends TestCase
         $this->postJson("/api/owner-options/bank/$a/merge", ['into' => $a])->assertStatus(422);
         $this->postJson("/api/owner-options/bank/$b/merge", ['split' => true])->assertOk(); $this->assertNull(DB::table('t_account_banks')->where('id', $b)->value('fk_merged_into'));
         $this->actingAs($this->makeUser('MANAGER'))->postJson("/api/owner-options/bank/$b/merge", ['into' => $a])->assertStatus(403);
+        $no = (int) DB::table('t_account')->insertGetId(RecordService::fillNotNull('t_account', ['fk_id_ent' => 1, 'account_code' => '', 'first_name' => 'No', 'sur_name' => 'Code', 'f_active' => 1]));
+        $this->assertGreaterThanOrEqual(1, \App\Services\AccountCode::fill(1)); $this->assertMatchesRegularExpression('/^\d+$/', (string) DB::table('t_account')->where('id', $no)->value('account_code'));
         // people by code (default), name only when chosen
         $this->assertSame('BC77', PartnerService::name($acc));
         \App\Services\Settings::set('PEOPLE_SHOWN_AS', 'CODE_NAME', 1); \Illuminate\Support\Facades\Cache::flush();

@@ -28,6 +28,17 @@ class AccountCode
         return '';
     }
 
+    /** Owner 03-12: everybody is known by a code – give the next number to every person who has none. Returns how many. */
+    public static function fill(int $ent): int
+    {
+        $n = 0;
+        foreach (DB::table('t_account')->where('fk_id_ent', $ent)->where(fn ($w) => $w->whereNull('account_code')->orWhere('account_code', ''))->orderBy('id')->pluck('id') as $id) {
+            $c = self::suggest($ent); if ($c === '') break;
+            DB::table('t_account')->where('id', $id)->update(['account_code' => $c]); $n++;
+        }
+        return $n;
+    }
+
     /** Server check for the person forms. $data is changed in place (upper case). Returns errors. */
     public static function check(string $formKey, array &$data, array $old, ?int $id): array
     {

@@ -442,7 +442,8 @@ class BuyingController extends Controller
     public function fx(Request $r)
     {
         $this->can($r, 'buying.fx');
-        if ($r->isMethod('get')) return ['rates' => DB::table('fin_fx_rates')->orderByDesc('rate_date')->orderBy('currency')->limit(200)->get(), 'base' => Fx::base(Context::ent())];
+        if ($r->isMethod('get')) return ['rates' => DB::table('fin_fx_rates')->orderByDesc('rate_date')->orderBy('currency')->limit(200)->get(), 'base' => Fx::base(Context::ent()),
+            'moves' => (function () { try { return \App\Services\FxMove::page((int) Context::ent()); } catch (\Throwable $e) { return null; } })()];      // owner 27-11 09:33: rate moved since the deal
         $d = $r->validate(['currency' => 'required|string|size:3', 'date' => 'required|date', 'rate' => 'required|numeric|gt:0']);
         return $this->run(function () use ($d) { Fx::set($d['currency'], $d['date'], (float) $d['rate']); Audit::log('fin_fx_rates', 0, 'UPDATE', [$d['currency'] . ' ' . $d['date'] => [null, $d['rate']]]); return ['message' => 'Rate saved']; });
     }
