@@ -551,13 +551,24 @@ class PrintService
         return $o . '</table></div>';
     }
 
+    /** One own brand in the parcel → "www… · legal line"; several brands or none → nothing (a mixed parcel carries no single brand's words). */
+    public static function brandFoot(int $ent, array $brandIds): string
+    {
+        if (count($brandIds) !== 1) return '';
+        $b = DB::table('cat_brands')->where('id', $brandIds[0])->where('fk_id_ent', $ent)->where('f_own', 1)->first(['brand_name', 'website', 'legal_line']); if (! $b) return '';
+        $web = strtoupper((string) Settings::get('WH_PACKSLIP_BRAND_WEBSITE', $ent, 'N')) === 'Y';      // off by default: marketplaces do not allow sending their buyers to another site
+        $t = array_filter([$web ? preg_replace('~^https?://~i', '', trim((string) $b->website)) : '', trim((string) $b->legal_line)]);
+        return $t ? '<div class="c" style="margin-top:2mm;font-size:7pt">' . self::e(implode(' · ', $t)) . '</div>' : '';
+    }
+
     private static function pSlip(int $ent, int $id, float $w): string
     {
         $p = DB::table('wh_parcels as p')->leftJoin('t_branches as b', 'b.id', '=', 'p.fk_id_branch')->leftJoin('t_carriers as c', 'c.id', '=', 'p.fk_id_carrier')->where('p.id', $id)->where('p.fk_id_ent', $ent)
             ->first(['p.id', 'p.parcel_code', 'p.order_no', 'p.tracking_no', 'p.status', 'p.label_status', 'b.shop_name', 'c.carrier_name']) ?? throw new \InvalidArgumentException('Parcel not found.');
         if ($p->status === 'VOID' || $p->label_status === 'VOIDED') throw new \InvalidArgumentException("Parcel {$p->parcel_code} is voided – it cannot be printed.");
         $lines = DB::table('wh_parcel_lines as l')->join('t_product_vendors as v', 'v.id', '=', 'l.fk_id_product')->leftJoin('t_sales as s', 's.id', '=', 'l.fk_id_sale')->where('l.fk_id_parcel', $id)
-            ->get(['v.SKU_VENDOR as sku', 'v.product_name_vendor as name', 'l.qty_packed', 'l.qty', 's.d_order', 's.cust_name', 's.ship_to_address', 's.ship_to_city', 's.ship_to_postcode']);
+            ->get(['v.SKU_VENDOR as sku', 'v.product_name_vendor as name', 'v.fk_id_brand', 'l.qty_packed', 'l.qty', 's.d_order', 's.cust_name', 's.ship_to_address', 's.ship_to_city', 's.ship_to_postcode']);
+        $brandFoot = self::brandFoot($ent, $lines->pluck('fk_id_brand')->filter()->unique()->values()->all());      // MR-0050: the own brand's website and legal line on its packing slip
         $f = $lines->first(); $small = $w < 150; $bw = $small ? min(70, $w - 12) : 62;
         $o = '<div class="in"><h1>Packing slip</h1><div class="big">' . self::e($p->shop_name) . '</div><div class="mut">Order ' . self::e($p->order_no) . ($f && $f->d_order ? ' · ' . date('d M Y', strtotime($f->d_order)) : '')
             . ($p->carrier_name ? ' · ' . self::e($p->carrier_name) : '') . '</div>';
@@ -569,7 +580,7 @@ class PrintService
         $c = DB::table('t_enterprise')->where('id', $ent)->first(['ent_name', 'ent_address']);
         return $o . '</table><div style="margin-top:4mm" class="c"><img src="' . self::barcode($p->parcel_code) . '" style="width:' . $bw . 'mm;height:11mm"><div style="font-size:7pt">' . self::e($p->parcel_code) . '</div></div>'
             . '<div class="mut" style="margin-top:3mm">Thank you for your order. If something is wrong, please contact us through the shop where you ordered before sending anything back.'
-            . ($c && $c->ent_name ? '<br>' . self::e($c->ent_name) : '') . '</div></div>';
+            . ($c && $c->ent_name ? '<br>' . self::e($c->ent_name) : '') . '</div>' . $brandFoot . '</div>';
     }
 
     private static function pManifest(int $ent, int $id): string

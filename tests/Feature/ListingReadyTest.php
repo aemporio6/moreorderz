@@ -29,6 +29,16 @@ class ListingReadyTest extends TestCase
         $dry = $this->postJson('/api/listing-ready/family', ['brand' => $brand])->assertOk()->json(); $this->assertSame([true, 'LR-BLACK-2', 'LR-GREY-2'], [$dry['dry'], $dry['rows'][0]['sku'], $dry['rows'][0]['from']]); $this->assertNull(DB::table('t_product_vendors')->where('id', $sis)->value('pack_weight_g'));
         $this->postJson('/api/listing-ready/family', ['brand' => $brand, 'save' => true])->assertOk();
         $this->assertSame([480, 212, 111, 47], array_values(array_map('intval', (array) DB::table('t_product_vendors')->where('id', $sis)->first(['pack_weight_g', 'pack_l_mm', 'pack_w_mm', 'pack_h_mm'])))); $this->assertNull(DB::table('t_product_vendors')->where('id', $other)->value('pack_weight_g'), 'another size is not the same parcel');
+        // the text is written on the screen and the listing file reads it
+        $this->assertSame(['', '', '', '', ''], $this->getJson("/api/listing-ready/$sis/text")->assertOk()->json('bullets'));
+        $t = $this->postJson("/api/listing-ready/$sis/text", ['description' => 'Soft bristles.', 'bullets' => ['Cleans under the rim', '', 'Dries fast']])->assertOk()->json(); $this->assertNotContains('text', $t['row']['need']);
+        $this->assertSame(['Cleans under the rim', '', 'Dries fast', '', ''], $this->getJson("/api/listing-ready/$sis/text")->json('bullets'));
+        $shop = (int) DB::table('t_branches')->insertGetId(RecordService::fillNotNull('t_branches', ['fk_id_ent' => 1, 'shop_name' => 'LR Shop', 'f_active' => 1, 'fk_id_marketplace' => 1, 'iso_branch' => 'R' . random_int(100, 999)]));
+        $lf = \App\Services\ListingFile::rows(1, $shop, [$sis])['rows'][0]; $this->assertSame([['Cleans under the rim', 'Dries fast'], 'Soft bristles.'], [$lf['bullets'], $lf['description']]);
+        $this->postJson("/api/listing-ready/$sis/text", ['description' => '', 'bullets' => []])->assertOk(); $this->assertContains('text', collect($this->getJson("/api/listing-ready?brand=$brand")->json('rows'))->firstWhere('id', $sis)['need']);
+        $this->assertSame('', \App\Services\PrintService::brandFoot(1, [$brand]), 'nothing typed on the brand: nothing printed');
+        DB::table('cat_brands')->where('id', $brand)->update(['website' => 'https://www.ready.example', 'legal_line' => 'Keep dry']); $this->assertStringContainsString('>Keep dry<', \App\Services\PrintService::brandFoot(1, [$brand])); $this->assertStringNotContainsString('ready.example', \App\Services\PrintService::brandFoot(1, [$brand]), 'the website only when the setting says so');
+        $this->assertSame('', \App\Services\PrintService::brandFoot(1, [$brand, 99]), 'a mixed parcel carries no brand words');
         $this->actingAs($this->makeUser('VIEWER'))->postJson("/api/listing-ready/$sis", ['price' => '1'])->assertStatus(403);
     }
 }

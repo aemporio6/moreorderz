@@ -65,6 +65,12 @@ class StockController extends Controller
         \App\Services\Perm::need($r->user(), 'form:t_product_vendor:EDIT');
         try { return \App\Services\ListingReady::save((int) Context::ent(), $id, $r->only(array_keys(\App\Services\ListingReady::EDIT))); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); }
     }
+    public function listingReadyText(Request $r, int $id)
+    {
+        \App\Services\Perm::need($r->user(), $r->isMethod('post') ? 'form:t_product_vendor:EDIT' : 'stock.notListed');
+        try { return $r->isMethod('post') ? \App\Services\ListingReady::saveText((int) Context::ent(), $id, $r->validate(['description' => 'nullable|string|max:8000', 'bullets' => 'nullable|array|max:5', 'bullets.*' => 'nullable|string|max:500'])) : \App\Services\ListingReady::text((int) Context::ent(), $id); }
+        catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); }
+    }
     public function listingReadyFamily(Request $r) { \App\Services\Perm::need($r->user(), 'form:t_product_vendor:EDIT'); return \App\Services\ListingReady::familyFill((int) Context::ent(), ! $r->boolean('save'), $r->only(['brand'])); }
     public function notListedTasks(Request $r)
     {

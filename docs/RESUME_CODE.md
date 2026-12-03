@@ -57,3 +57,5 @@ Live = 4b51d00 + this note. Suite 1000 tests OK. Done today: bank codes + merge/
 - 03-12 12th batch: 1015 tests. Brand legal texts → labels (migration 000233, LabelDesigner fields brand / website / responsible / marks / legal; registry CSV +6 rows = 4139). Next: MR-1272 cover a shortage from the pool, MR-1437 lost parcel / label void.
 
 - 03-12 13th batch: 1017 tests. PoolCover (stock/pool/cover), brand page label-text chips. Open register: 56 PARTIAL + 9 FORM ONLY (mostly broad 'everywhere' principles, real-device tests, owner keys).
+
+- 03-12 14th batch: 1017 tests. Listing text editor (listing-ready/{id}/text), packing-slip brand line (PrintService::brandFoot, setting WH_PACKSLIP_BRAND_WEBSITE). Work that needs no owner is nearly used up – next: universal search over settings / screen words; then the deep audit when the owner says.

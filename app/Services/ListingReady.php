@@ -64,6 +64,38 @@ class ListingReady
         return ['saved' => count($set), 'row' => collect(self::rows($ent, ['brand' => $p->fk_id_brand, 'q' => $p->SKU_VENDOR]))->firstWhere('id', $id)];
     }
 
+    /** The marketplace the product's bullet points are kept under: where it already has some, else the one that has bullet fields, else the first active one. */
+    private static function textMarket(int $ent, int $id): int
+    {
+        $have = DB::table('t_product_marketplace_values as v')->join('cat_marketplace_fields as f', 'f.id', '=', 'v.fk_id_field')->where('v.fk_id_product', $id)->where('f.field_name', 'like', 'bullet_%')->value('v.fk_id_marketplace'); if ($have) return (int) $have;
+        $any = DB::table('cat_marketplace_fields as f')->join('cat_marketplaces as m', 'm.id', '=', 'f.fk_id_marketplace')->whereIn('m.fk_id_ent', [0, $ent])->where('f.field_name', 'bullet_1')->orderBy('f.fk_id_marketplace')->value('f.fk_id_marketplace'); if ($any) return (int) $any;
+        return (int) (DB::table('cat_marketplaces')->whereIn('fk_id_ent', [0, $ent])->where('f_active', 1)->orderBy('id')->value('id') ?: DB::table('t_product_marketplace_values')->where('fk_id_product', $id)->value('fk_id_marketplace') ?: DB::table('cat_marketplaces')->orderBy('id')->value('id') ?: DB::table('t_branches')->where('fk_id_ent', $ent)->orderBy('id')->value('fk_id_marketplace'));
+    }
+
+    /** Description and bullet points of one product, as the listing file will use them. */
+    public static function text(int $ent, int $id): array
+    {
+        $p = DB::table('t_product_vendors')->where('id', $id)->where('fk_id_ent', $ent)->first(['id', 'SKU_VENDOR', 'product_name_vendor', 'product_description']) ?? throw new \InvalidArgumentException('Product not found.');
+        $v = DB::table('t_product_marketplace_values as v')->join('cat_marketplace_fields as f', 'f.id', '=', 'v.fk_id_field')->where('v.fk_id_product', $id)->where('f.field_name', 'like', 'bullet_%')->orderByRaw('v.fk_id_marketplace = ? DESC', [self::textMarket($ent, $id)])->get(['f.field_name', 'v.field_value']);
+        $b = []; foreach ($v as $r) $b[$r->field_name] ??= (string) $r->field_value;
+        return ['id' => (int) $p->id, 'sku' => $p->SKU_VENDOR, 'name' => $p->product_name_vendor, 'description' => (string) $p->product_description, 'bullets' => array_map(fn ($i) => $b["bullet_$i"] ?? '', [1, 2, 3, 4, 5])];
+    }
+
+    public static function saveText(int $ent, int $id, array $in): array
+    {
+        $p = DB::table('t_product_vendors')->where('id', $id)->where('fk_id_ent', $ent)->first(['id', 'product_description', 'fk_id_brand', 'SKU_VENDOR']) ?? throw new \InvalidArgumentException('Product not found.');
+        $desc = mb_substr(trim((string) ($in['description'] ?? '')), 0, 8000); $bul = array_map(fn ($x) => mb_substr(trim((string) $x), 0, 500), array_pad(array_slice(array_values((array) ($in['bullets'] ?? [])), 0, 5), 5, ''));
+        $mp = self::textMarket($ent, $id); if (! $mp) throw new \InvalidArgumentException('Add a marketplace first.');
+        DB::transaction(function () use ($ent, $id, $p, $desc, $bul, $mp) {
+            if ((string) $p->product_description !== $desc) { DB::table('t_product_vendors')->where('id', $id)->update(['product_description' => $desc ?: null]); Audit::log('t_product_vendors', $id, 'UPDATE', ['product_description' => [mb_substr((string) $p->product_description, 0, 80), mb_substr($desc, 0, 80)]], 'Listing readiness', $ent); }
+            foreach ($bul as $i => $t) { $k = 'bullet_' . ($i + 1);
+                $fid = (int) (DB::table('cat_marketplace_fields')->where('fk_id_marketplace', $mp)->where('field_name', $k)->value('id') ?: DB::table('cat_marketplace_fields')->insertGetId(RecordService::fillNotNull('cat_marketplace_fields', ['fk_id_marketplace' => $mp, 'field_label' => AmazonCatalog::FIELDS[$k], 'field_name' => $k, 'field_type' => 'text', 'f_active' => 1, 'sort_order' => 100 + $i, 'created_at' => now()])));
+                if ($t === '') DB::table('t_product_marketplace_values')->where(['fk_id_product' => $id, 'fk_id_marketplace' => $mp, 'fk_id_field' => $fid])->delete();
+                else DB::table('t_product_marketplace_values')->updateOrInsert(['fk_id_product' => $id, 'fk_id_marketplace' => $mp, 'fk_id_field' => $fid], ['field_value' => $t, 'updated_at' => now()]); }
+        });
+        return ['message' => 'Saved – the listing file uses it from now on.', 'row' => collect(self::rows($ent, ['brand' => $p->fk_id_brand, 'q' => $p->SKU_VENDOR]))->firstWhere('id', $id)];
+    }
+
     /** Sisters of one parent with the same size (only the colour differs) share parcel weight, size and description – filled only where empty. */
     public static function familyFill(int $ent, bool $dry, array $f = []): array
     {
