@@ -15,8 +15,12 @@ class PartnerService
 {
     public static function name(int $id): string
     {
-        $a = DB::table('t_account')->where('id', $id)->first(['first_name', 'sur_name', 'account_code']);
-        return $a ? (trim(($a->first_name ?? '') . ' ' . ($a->sur_name ?? '')) ?: (string) $a->account_code) : 'Partner ' . $id;
+        $a = DB::table('t_account')->where('id', $id)->first(['first_name', 'sur_name', 'account_code', 'fk_id_ent']);
+        if (! $a) return 'Partner ' . $id;
+        $name = trim(($a->first_name ?? '') . ' ' . ($a->sur_name ?? '')); $code = trim((string) $a->account_code);
+        $how = Choices::get('PEOPLE_SHOWN_AS', (int) ($a->fk_id_ent ?: 1));      // owner 03-12: known by code, not name
+        if ($how === 'NAME' || $code === '') return $name ?: ($code ?: 'Partner ' . $id);
+        return $how === 'CODE_NAME' && $name ? "$code · $name" : $code;
     }
 
     /** Which partner is this login? (role PARTNER sees only his own figures) */

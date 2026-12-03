@@ -32,6 +32,7 @@ class MoNightly extends Command
             $step('WarehouseSlotting::compute', fn () => \App\Services\WarehouseSlotting::compute((int) $ent));      /* R-H-50 ABC classes + slotting suggestions */
             $step('AccHubAdmin::job', fn () => \App\Services\AccHubAdmin::job((int) $ent));      // R-ACC-9 the daily schedule run, then R-ACC-12 the reminder digest – its own job row (R-ACC-22)
             $low = StockService::lowStockTasks((int) $ent);
+            $step('BankCodes::fill', fn () => \App\Services\BankCodes::fill((int) $ent));      // owner 03-12
             $step('BuyingService::staleResearch', fn () => \App\Services\BuyingService::staleResearch((int) $ent));
             $step('CycleAlerts::sweep', fn () => \App\Services\CycleAlerts::sweep((int) $ent));
             $step('DueEngine::run', fn () => \App\Services\DueEngine::run((int) $ent));

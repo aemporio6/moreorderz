@@ -241,6 +241,8 @@ Route::middleware(['auth', SetContext::class])->group(function () {
         Route::get('owner-options', [AdminController::class, 'ownerOptions']);      // owner 27-11 07:24
         Route::post('owner-options/workspace/{id}', [AdminController::class, 'ownerWorkspace'])->whereNumber('id');
         Route::post('owner-options/bank/{id}', [AdminController::class, 'ownerBank'])->whereNumber('id');
+        Route::post('owner-options/bank/{id}/code', [AdminController::class, 'ownerBankCode'])->whereNumber('id');      // owner 03-12
+        Route::post('owner-options/bank/{id}/merge', [AdminController::class, 'ownerBankMerge'])->whereNumber('id');
         Route::post('setup/tick', [AdminController::class, 'setupTick']);
         Route::get('sessions', [AdminController::class, 'sessions']);
         Route::get('accounts-dash', [AdminController::class, 'accounts']);

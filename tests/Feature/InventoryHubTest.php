@@ -34,7 +34,7 @@ class InventoryHubTest extends TestCase
         $this->assertSame([30, 30, 10, 12, 4], [(int) $x['stock']['warehouse'], (int) $x['stock']['available'], (int) $x['stock']['transit'], $x['stock']['fba'], $x['stock']['fba_inbound']]);
         $this->assertEquals(90, $x['value']); $this->assertSame(['B0INV1'], $x['asin']); $this->assertSame(['Inv Shop A'], $x['private']); $this->assertSame(1, $x['listings']['count']);
         $this->assertSame(15, $x['sold30']); $this->assertSame(84, $x['cover_days'], '(30 available + 12 FBA) ÷ 0.5 a day'); $this->assertGreaterThan(180, $x['age_days']);
-        $this->assertEqualsCanonicalizing(['Company', 'Zara Partner'], array_column($x['owners'], 'name'));
+        $this->assertCount(2, $x['owners']); $this->assertContains('Company', array_column($x['owners'], 'name'));      // owner 03-12: the partner shows by his code
         $this->assertSame([$p], array_column($this->getJson('/api/inventory?state=aged&q=INV')->json('rows'), 'id'), 'aged filter');
         $s = $this->getJson("/api/inventory/$p")->assertOk()->json(); $this->assertCount(2, $s['where']); $this->assertSame('Inv Shop A', $s['listings'][0]['shop_name']);
         // a person limited to shop B sees only the product of shop B, and not the story of the other

@@ -13,6 +13,8 @@ class Choices
         'PROFIT_SHARE_AFTER_OVERHEADS' => ['Partners share the profit of a shop …', 'Overheads are expenses that belong to no shop. They are split between the shops by their confirmed sales of the month.', '1', [
             '1' => ['after its share of the overheads', 'A partner earns on what is really left. This is what the profit rules of the specification say.'],
             '0' => ['before overheads', 'A partner earns on the shop\'s own profit; the company carries all overheads alone.']]],
+        'PEOPLE_SHOWN_AS' => ['Partners and investors: shown by code or by name?', 'Owner 03-12: people are known by their code (e.g. 12-EX), not their name. Lists, reports and exports follow this; the name stays inside the person\'s own record.', 'CODE', [
+            'CODE' => ['Code only', 'Suggested: e.g. 12-EX – the name is not shown in lists and reports.'], 'CODE_NAME' => ['Code and name', 'e.g. 12-EX · Ali'], 'NAME' => ['Name only', 'As before.']]],
         'WH_LOSS_LOT_RULE' => ['Writing off missing units: which lots lose them?', 'Units left in Missing after the write-off days are written off as stock loss.', 'FIFO', [
             'FIFO' => ['The oldest lots first (FIFO)', 'Suggested, as every other stock loss.'], 'PRO_RATA' => ['Each owner in proportion', 'Every lot owner loses in proportion to his units in Missing.']]],
         'TYPED_CODE_CHECKS' => ['Typed outside codes (HS code, ISP code): how strict?', 'They are typed, never numbered by the system.', 'STRICT', [

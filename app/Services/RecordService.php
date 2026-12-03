@@ -309,6 +309,7 @@ class RecordService
             FormAssist::remember($formKey, $data);   // for the "you used this last time" chips
             if ($table === 't_src_po_lines') PoLines::sync((int) $id);
             if ($table === 't_account_banks') SupplierBanks::afterSave((int) $id);
+            if ($table === 't_account_banks') { try { BankCodes::fill(); } catch (\Throwable $e) {} }      // owner 03-12: a new bank account gets its code
             if ($table === 'cat_company_house') self::tenantMirror((int) $id);      // R-F_SETUP-50 the company marked "main" is the tenant row's name, code, address, phone
             if ($table === 't_src_investments') SourcingCapital::sync((int) $id);      // MR-0301 capital into a cycle = the partner's CAPITAL_IN
             if ($table === 't_src_products') SourcingProducts::sync((int) $id);      // MR-1408 one product master: linked by SKU, empty fields shared both ways

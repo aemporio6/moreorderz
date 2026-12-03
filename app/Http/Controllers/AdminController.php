@@ -171,6 +171,13 @@ class AdminController extends Controller
     public function ownerBank(Request $r, int $id) { $this->owner($r);
         try { return ['message' => \App\Services\OwnerOptions::bank((int) Context::ent(), $id, $r->only(['company', 'money', 'apart']))]; } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); } }
 
+    /** Owner 03-12: bank account code, merge two that are one, split again. */
+    public function ownerBankCode(Request $r, int $id) { $this->owner($r); $d = $r->validate(['code' => 'required|string|max:24']);
+        try { return ['message' => \App\Services\BankCodes::set((int) Context::ent(), $id, $d['code'])]; } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); } }
+    public function ownerBankMerge(Request $r, int $id) { $this->owner($r); $d = $r->validate(['into' => 'nullable|integer', 'split' => 'nullable|boolean']);
+        try { return ['message' => ! empty($d['split']) ? \App\Services\BankCodes::split((int) Context::ent(), $id) : \App\Services\BankCodes::merge((int) Context::ent(), $id, (int) ($d['into'] ?? 0))]; }
+        catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); } }
+
     /** Owner 27-11 11:55: a SKU / PO / order / supplier / partner / lot / shop / cycle / task written on any screen opens its record. */
     public function recordLink(Request $r) { $d = $r->validate(['k' => 'required|in:' . implode(',', array_keys(\App\Services\RecordLink::KINDS)), 'v' => 'required|string|max:120']);
         $x = \App\Services\RecordLink::resolve($d['k'], $d['v'], $r->user());
