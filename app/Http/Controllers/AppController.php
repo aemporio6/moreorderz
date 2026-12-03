@@ -277,7 +277,9 @@ class AppController extends Controller
     public function form(string $key)
     {
         Rights::check('VIEW', $key);
-        return Registry::definition($key, Context::role()) + ['blank' => RecordService::blank($key)];
+        $def = Registry::definition($key, Context::role()); $blank = RecordService::blank($key);
+        if ($why = \App\Services\Learn::formDefaults($key, $blank)) foreach ($def['sections'] as &$sec) foreach ($sec['fields'] as &$fl) if (isset($why[$fl['name']])) $fl['default_why'] = $why[$fl['name']];      // owner 03-12 19:23: learned defaults
+        unset($sec, $fl); return $def + ['blank' => $blank];
     }
 
     /** Options of a dropdown: narrowed by what is typed (q) and by the fields it follows (parent[field]=value); with the person's last used values. */

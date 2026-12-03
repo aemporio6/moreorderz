@@ -52,4 +52,16 @@ class BankAttachLearnTest extends TestCase
         $this->postJson('/api/learned/' . $row['id'], ['action' => 'forget'])->assertOk(); $this->assertSame(0, DB::table('sys_learned_choices')->where('id', $row['id'])->count());
         $this->actingAs($this->makeUser('MANAGER'))->getJson('/api/learned')->assertStatus(403);
     }
+    public function test_a_dropdown_filled_the_same_way_fills_itself_for_that_person(): void
+    {
+        $this->actingAs($this->owner); $f = collect(\App\Services\Registry::fields('t_product_vendor'))->firstWhere('field_name', 'cost_method'); $this->assertTrue(Learn::pickable($f));
+        $prod = collect(\App\Services\Registry::fields('t_product_vendor'))->first(fn ($x) => str_starts_with((string) $x['source'], 'table:t_')); if ($prod) $this->assertFalse(Learn::pickable($prod), 'a record (supplier, product…) is never a learned default');
+        $opt = (string) \App\Services\Registry::options($f, 1)[0][0]; $col = $f['column_name'];
+        $this->assertArrayNotHasKey('cost_method', collect($this->getJson('/api/form/t_product_vendor')->assertOk()->json('sections'))->flatMap(fn ($s) => $s['fields'])->filter(fn ($x) => str_contains((string) ($x['default_why'] ?? ''), 'learned'))->keyBy('name')->all());
+        foreach ([1, 2, 3] as $i) Learn::notePicks('t_product_vendor', ['cost_method' => $opt]);
+        $d = $this->getJson('/api/form/t_product_vendor')->assertOk()->json(); $this->assertSame($opt, (string) $d['blank'][$col]);
+        $this->assertStringContainsString('learned', collect($d['sections'])->flatMap(fn ($s) => $s['fields'])->firstWhere('name', 'cost_method')['default_why']);
+        $row = collect(collect($this->getJson('/api/learned')->json('areas'))->firstWhere('code', 'pick')['rows'])->firstWhere('key', 'cost_method'); $this->assertSame(['AUTO', 3], [$row['state'], $row['times']]);
+        $this->actingAs($this->makeUser('MANAGER')); $this->assertNotSame($opt, (string) ($this->getJson('/api/form/t_product_vendor')->json('blank')[$col] ?? ''), 'another person keeps his own habits');
+    }
 }

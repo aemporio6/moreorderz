@@ -307,6 +307,7 @@ class RecordService
             SearchIndex::put($formKey, $table, $id, $ent);
             if (! empty($opt['event'])) EventBus::fire($opt['event'], $table, $id, ['form' => $formKey, 'created' => $created], $ent);
             FormAssist::remember($formKey, $data);   // for the "you used this last time" chips
+            Learn::notePicks($formKey, $data);      // owner 03-12 19:23: a dropdown always filled the same way fills itself
             if ($table === 't_src_po_lines') PoLines::sync((int) $id);
             if ($table === 't_account_banks') SupplierBanks::afterSave((int) $id);
             if ($table === 't_account_banks') { try { BankCodes::fill(); } catch (\Throwable $e) {} }      // owner 03-12: a new bank account gets its code
