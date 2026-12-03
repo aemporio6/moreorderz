@@ -292,7 +292,7 @@ class StockController extends Controller
         $this->can($r, 'stock.SEE');
         $ent = Context::ent(); $q = $r->query('q');
         return [
-            'products' => DB::table('t_product_vendors')->where('fk_id_ent', $ent)->where('f_active', 1)->when($q, fn ($x) => $x->where(fn ($w) => $w->where('SKU_VENDOR', 'like', "%$q%")->orWhere('product_name_vendor', 'like', "%$q%")))
+            'products' => DB::table('t_product_vendors')->where('fk_id_ent', $ent)->where('f_active', 1)->when($q, fn ($x) => $x->where(function ($w) use ($q, $ent) { $w->where('SKU_VENDOR', 'like', "%$q%")->orWhere('product_name_vendor', 'like', "%$q%"); \App\Services\ProductFind::orListing($w, 'id', (int) $ent, (string) $q); }))
                 ->orderBy('SKU_VENDOR')->limit(300)->get(['id', 'SKU_VENDOR as sku', 'product_name_vendor as name']),
             'locations' => DB::table('cat_inventory_locations')->where(fn ($w) => $w->where('fk_id_ent', $ent)->orWhereNull('fk_id_ent'))->where(fn ($w) => $w->where('f_active', 1)->orWhereNull('f_active'))->orderBy('location_name')->limit(500)->get(['id', 'location_name as name', 'kind']),
             'owners' => DB::table('t_account')->where('fk_id_ent', $ent)->where('f_active', 1)->orderBy('first_name')->limit(300)->get(['id', DB::raw("TRIM(CONCAT_WS(' ', first_name, sur_name)) as name")]),

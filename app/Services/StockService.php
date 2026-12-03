@@ -369,7 +369,7 @@ class StockService
     public static function onHand(int $ent, ?string $q = null, int $limit = 200): array
     {
         $rows = DB::table('t_product_vendors as p')->leftJoin('fin_lots as l', fn ($j) => $j->on('l.fk_id_product', '=', 'p.id')->where('l.company_id', $ent))->leftJoin('fin_lot_balances as b', 'b.fk_id_lot', '=', 'l.id')
-            ->where('p.fk_id_ent', $ent)->when($q, fn ($x) => $x->where(fn ($w) => $w->where('p.SKU_VENDOR', 'like', "%$q%")->orWhere('p.product_name_vendor', 'like', "%$q%")))
+            ->where('p.fk_id_ent', $ent)->when($q, fn ($x) => $x->where(function ($w) use ($q, $ent) { $w->where('p.SKU_VENDOR', 'like', "%$q%")->orWhere('p.product_name_vendor', 'like', "%$q%"); ProductFind::orListing($w, 'p.id', $ent, $q, 'p'); }))
             ->groupBy('p.id', 'p.SKU_VENDOR', 'p.product_name_vendor', 'p.stock', 'p.min_level')->orderByRaw('COALESCE(SUM(b.qty),0) DESC')->limit($limit)
             ->get(['p.id', 'p.SKU_VENDOR as sku', 'p.product_name_vendor as name', 'p.stock as cached', 'p.min_level', DB::raw('COALESCE(SUM(b.qty),0) as units'), DB::raw('COALESCE(SUM(b.qty * l.unit_cost_gbp),0) as value')]);
         return $rows->map(fn ($r) => ['id' => $r->id, 'sku' => $r->sku, 'name' => $r->name, 'units' => (int) $r->units, 'available' => self::available($r->id), 'value' => round((float) $r->value, 2),

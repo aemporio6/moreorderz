@@ -112,7 +112,7 @@ class ProductsList
         if (in_array($ty = strtoupper((string) ($f['type'] ?? '')), self::OWNER_TYPES, true)) self::typeFilter($q, $ty, ! empty($f['mp']) ? (int) $f['mp'] : null);      // R-D-25 filter by the chip
         /* R-D-36 search: name / SKU / UPC / EAN, any letter case; "MP-123" (or "mp-123") finds the product with id 123 */
         if (($t = trim((string) ($f['q'] ?? ''))) !== '') { $like = '%' . addcslashes($t, '%_\\') . '%'; $mpId = preg_match('/^mp-?(\d+)$/i', $t, $m) ? (int) $m[1] : -1;
-            $q->where(fn ($w) => $w->where('p.product_name_vendor', 'like', $like)->orWhere('p.SKU_VENDOR', 'like', $like)->orWhere('p.ean', 'like', $like)->orWhere('p.upc', 'like', $like)->orWhere('p.id', $mpId)); }
+            $q->where(fn ($w) => $w->where('p.product_name_vendor', 'like', $like)->orWhere('p.SKU_VENDOR', 'like', $like)->orWhere('p.ean', 'like', $like)->orWhere('p.upc', 'like', $like)->orWhere('p.id', $mpId)->orWhereIn('p.id', ProductFind::ids($ent, $t))); }
         self::filters($q, $f, $ent);
         return $q;
     }

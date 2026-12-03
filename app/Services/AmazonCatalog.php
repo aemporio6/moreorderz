@@ -100,6 +100,7 @@ class AmazonCatalog
         };
         $dry ? $run() : DB::transaction($run);
         $extra = count($skus) - count($byAsin); if ($extra > 0) $out['notes'][] = "$extra SKU(s) share an ASIN with another SKU (returns, FBM twin) – kept as a note on the main listing.";
+        if (! $dry && ($fk = RecordService::formOfTable('t_product_vendors'))) foreach (DB::table('t_product_listings')->where('fk_id_branch', $shop->id)->whereNotNull('fk_id_product')->where('last_report_at', '>=', $now)->pluck('fk_id_product')->unique() as $ip) { try { SearchIndex::put($fk, 't_product_vendors', (int) $ip, $ent); } catch (\Throwable $e) { } }      // found in the search by ASIN / FNSKU at once
         if (! $dry) Audit::log('t_product_listings', 0, 'UPDATE', ['amazon_catalog' => [null, json_encode(array_diff_key($out, ['notes' => 1, 'brands' => 1]))]], 'Amazon listings loaded for ' . $shop->shop_name, $ent);
         return $out + ['dry' => $dry];
     }

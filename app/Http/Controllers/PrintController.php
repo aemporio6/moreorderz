@@ -56,7 +56,7 @@ class PrintController extends Controller
     {
         $this->can($r, 'print.kind_OWN_LABEL'); $q = trim((string) $r->query('q', ''));
         return ['rows' => \Illuminate\Support\Facades\DB::table('t_product_vendors')->where('fk_id_ent', Context::ent())->where('f_active', 1)
-            ->when($q !== '', fn ($w) => $w->where(fn ($x) => $x->where('SKU_VENDOR', 'like', '%' . addcslashes($q, '%_\\') . '%')->orWhere('product_name_vendor', 'like', '%' . addcslashes($q, '%_\\') . '%')))
+            ->when($q !== '', fn ($w) => $w->where(function ($x) use ($q) { $x->where('SKU_VENDOR', 'like', '%' . addcslashes($q, '%_\\') . '%')->orWhere('product_name_vendor', 'like', '%' . addcslashes($q, '%_\\') . '%'); \App\Services\ProductFind::orListing($x, 'id', (int) Context::ent(), $q, ''); }))
             ->orderBy('SKU_VENDOR')->limit(20)->get(['id', 'SKU_VENDOR as sku', 'product_name_vendor as name'])];
     }
     public function designSave(Request $r) { $this->can($r, 'print.SETUP'); return $this->run(fn () => ['id' => \App\Services\LabelDesigner::save((int) Context::ent(), $r->all(), $r->user()->id), 'message' => 'Label design saved']); }

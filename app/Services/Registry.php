@@ -218,10 +218,11 @@ class Registry
             $alt = $table === 't_src_po' && $lc === 'po_code' ? 'po_number' : null;      // a PO saved without its auto code is shown by its PO number, never as a bare id
             $expr = self::LABELS[$table] ?? ($alt ? "COALESCE(NULLIF(t.$lc, ''), t.$alt)" : "t.$lc");
             $x = DB::table($table . ' as t')->select('t.' . $pk . ' as id', DB::raw("$expr as lbl"));
-            if ($q) $x->whereRaw("$expr like ?", ["%$q%"]);
+            if ($q) $x->where(function ($w) use ($expr, $q, $table, $ent) { $w->whereRaw("$expr like ?", ["%$q%"]); if ($table === ProductScope::TABLE) ProductFind::orListing($w, 't.id', $ent, $q, 't'); });      // owner 03-12: a product is found by ASIN / FNSKU / marketplace SKU / EAN too
             if ($table === 'cat_country' && self::hasColumn($table, 'f_order')) { $x->orderByRaw('COALESCE(t.f_order, 2)'); if (self::hasColumn($table, 'f_active')) $x->where('t.f_active', 1); }      // R-F_SETUP-40 pinned countries first, active only, everywhere
             $x->orderByRaw($expr);
-            if ($table === ProductScope::TABLE) ProductScope::apply($x, \Illuminate\Support\Facades\Auth::user(), 't');      // R-D-21: product dropdowns too
+            if ($table === ProductScope::TABLE) { ProductScope::apply($x, \Illuminate\Support\Facades\Auth::user(), 't');      // R-D-21: product dropdowns too
+                $x->addSelect(DB::raw("(SELECT MIN(pl.asin) FROM t_product_listings pl WHERE pl.fk_id_product = t.id AND pl.f_active = 1 AND pl.asin <> '') as x_asin")); }      // owner 03-12: the ASIN beside the SKU
         }
         if (isset(self::GROUPS[$table])) $x->addSelect(DB::raw(self::GROUPS[$table] . ' as grp'));
         foreach ($where as $c => $v) if (is_string($c) && self::hasColumn($table, $c)) $x->where('t.' . $c, $v);
@@ -229,7 +230,7 @@ class Registry
         if ($table === 'cat_company_house' && ! array_key_exists('f_external', $where) && self::hasColumn($table, 'f_external')) $x->where(fn ($w) => $w->whereNull('t.f_external')->orWhere('t.f_external', 0));      // R-C-13 a supplier company (made from a contact) never shows in the own-company pickers
         if ($ent && self::hasColumn($table, 'fk_id_ent')) $x->where(fn ($w) => $w->where('t.fk_id_ent', $ent)->orWhere('t.fk_id_ent', 0)->orWhereNull('t.fk_id_ent'));
         if (self::hasColumn($table, 'f_active')) $x->where('t.f_active', 1);
-        return $x->limit($limit)->get()->map(fn ($r) => isset(self::GROUPS[$table]) ? [(string) $r->id, (string) ($r->lbl ?? $r->id), (string) ($r->grp ?? '') ?: 'Other'] : [(string) $r->id, (string) ($r->lbl ?? $r->id)])->all();
+        return $x->limit($limit)->get()->map(function ($r) { if (! empty($r->x_asin)) $r->lbl = $r->lbl . ' · ' . $r->x_asin; return $r; })->map(fn ($r) => isset(self::GROUPS[$table]) ? [(string) $r->id, (string) ($r->lbl ?? $r->id), (string) ($r->grp ?? '') ?: 'Other'] : [(string) $r->id, (string) ($r->lbl ?? $r->id)])->all();
     }
 
     /** Why a new record already has a value in this field – shown as the "default" tag. Null = no default. */

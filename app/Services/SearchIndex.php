@@ -25,6 +25,7 @@ class SearchIndex
                 $amount ??= (float) $v;
             }
         }
+        if ($table === 't_product_vendors') $parts = array_merge($parts, array_filter([$row['SKU_VENDOR'] ?? null, $row['ean'] ?? null]), ProductFind::words($id));      // owner 03-12: found by ASIN / FNSKU / marketplace SKU
         $lc = Registry::labelColumn($table);
         if ($lc && ! empty($row[$lc])) $title = (string) $row[$lc];
         $code = null;

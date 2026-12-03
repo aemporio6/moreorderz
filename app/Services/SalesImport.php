@@ -575,7 +575,7 @@ class SalesImport
     public static function skuSearch(string $q, int $limit = 8): array
     {
         $q = trim($q); if (mb_strlen($q) < 2) return [];
-        return DB::table('t_product_vendors')->where('fk_id_ent', Context::ent())->where(fn ($w) => $w->where('SKU_VENDOR', 'like', '%' . addcslashes($q, '%_\\') . '%')->orWhere('product_name_vendor', 'like', '%' . addcslashes($q, '%_\\') . '%'))->orderBy('SKU_VENDOR')->limit($limit)->get(['SKU_VENDOR as sku', 'product_name_vendor as name'])->map(fn ($r) => (array) $r)->all();
+        return DB::table('t_product_vendors')->where('fk_id_ent', Context::ent())->where(function ($w) use ($q) { $w->where('SKU_VENDOR', 'like', '%' . addcslashes($q, '%_\\') . '%')->orWhere('product_name_vendor', 'like', '%' . addcslashes($q, '%_\\') . '%'); ProductFind::orListing($w, 'id', (int) Context::ent(), $q, ''); })->orderBy('SKU_VENDOR')->limit($limit)->get(['SKU_VENDOR as sku', 'product_name_vendor as name'])->map(fn ($r) => (array) $r)->all();
     }
 
     public static function link(int $saleId, string $sku, ?object $u): array
