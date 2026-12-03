@@ -220,7 +220,7 @@ va_statement,VA monthly statement,module,Figures,2,8,va_share_pct,VA %,number,,,
 va_statement,VA monthly statement,module,Figures,2,9,va_share_amount,VA share,money,,,,,,,all,auto,,,,,,,,va_statements,va_share_amount,,Y,,,,
 va_statement,VA monthly statement,module,Figures,2,10,net_to_store,Net to store,money,,,,,,,all,auto,,,,,,,,va_statements,net_to_store,,Y,,,,
 va_statement,VA monthly statement,module,Approval,3,1,status,Status,select,list:STATEMENT_STATUS,,,,,,all,auto,,,,,,,,va_statements,status,,Y,,,,
-va_statement,VA monthly statement,module,Approval,3,2,approved_by,Approved by,select,table:t_account,,,,,,all,auto,,,,,,,,va_statements,approved_by,,Y,,,,
+va_statement,VA monthly statement,module,Approval,3,2,approved_by,Approved by,select,table:t_users,,,,,,all,auto,,,,,,,,va_statements,approved_by,,Y,,,,
 va_statement,VA monthly statement,module,Approval,3,3,approved_at,Approved at,date,,,,,,,all,auto,,,,,,,,va_statements,approved_at,,Y,,,,
 va_statement,VA monthly statement,module,Approval,3,4,pdf_file,Statement PDF,file,,,,,,,all,auto,,,,,,,,va_statements,pdf_file,,Y,,,,
 fin_commitment,Money commitment (payable),module,Commitment,1,1,fk_id_payee,Payee,select,table:t_account,,Y,Y,,,all,,,,,,,,,fin_cash_commitments,fk_id_payee,t_account,Y,,,,
@@ -367,16 +367,16 @@ sale_line,Sale line,module,Warehouse,4,3,qty_shipped,Units handed over,number,,,
 sale_line,Sale line,module,Warehouse,4,4,qty_returned_unconfirmed,Units returned before confirm,number,,,,,,,all,auto,,,,,Use the − / + buttons or type a number.,,,t_sales,qty_returned_unconfirmed,,Y,,,,t_sales
 sale_line,Sale line,module,Warehouse,4,5,f_ship_backfill,Shipped by backfill at Confirm,check,,,,,,,all,auto,,,,,Yes / No.,,,t_sales,f_ship_backfill,,Y,,,,t_sales
 sale_line,Sale line,module,Refund,5,1,fk_id_refund_proposal,Refund proposal,select,table:t_sale_refund_proposals,,,,,,all,,,,,,,,,t_sales,fk_id_refund_proposal,sale_refund_proposal,Y,,,,t_sales
-sale_line,Sale line,module,Refund,5,2,refund_loss_nature,Nature of the loss,select,ref:LOSS_NATURE,,Y,,,,all,,,,,,,,,t_sales,refund_loss_nature,reference_value,Y,,,,t_sales
-sale_line,Sale line,module,Refund,5,3,refund_loss_amount,Loss amount,money,,,Y,,,,all,,,,0,,,,,t_sales,refund_loss_amount,,Y,,,,t_sales
-sale_line,Sale line,module,Refund,5,4,refund_reason,Reason,textarea,,,Y,,,,all,,,,,,,,,t_sales,refund_reason,,Y,,,,t_sales
-sale_line,Sale line,module,Refund,5,5,refunded_by,Refunded by,select,table:t_account,,,,,,all,auto,,,,,,,,t_sales,refunded_by,,Y,,,,t_sales
+sale_line,Sale line,module,Refund,5,2,refund_loss_nature,Nature of the loss,select,ref:LOSS_NATURE,,,,,,all,,,,,,,,,t_sales,refund_loss_nature,reference_value,Y,refunded_at!=,,,t_sales
+sale_line,Sale line,module,Refund,5,3,refund_loss_amount,Loss amount,money,,,,,,,all,,,,0,,,,,t_sales,refund_loss_amount,,Y,refunded_at!=,,,t_sales
+sale_line,Sale line,module,Refund,5,4,refund_reason,Reason,textarea,,,,,,,all,,,,,,,,,t_sales,refund_reason,,Y,refunded_at!=,,,t_sales
+sale_line,Sale line,module,Refund,5,5,refunded_by,Refunded by,select,table:t_users,,,,,,all,auto,,,,,,,,t_sales,refunded_by,,Y,,,,t_sales
 sale_line,Sale line,module,Refund,5,6,refunded_at,Refunded at,date,,,,,,,all,auto,,,,,,,,t_sales,refunded_at,,Y,,,,t_sales
 sale_refund,Sale line › Refund,module,Refund,1,1,fk_id_refund_proposal,Refund proposal,select,table:t_sale_refund_proposals,,,,,,all,,,,,,,,,t_sales,fk_id_refund_proposal,sale_refund_proposal,QUICK:sale_line,,,,t_sales
 sale_refund,Sale line › Refund,module,Refund,1,2,refund_loss_nature,Nature of the loss,select,ref:LOSS_NATURE,,Y,Y,,,all,,,,,,,,,t_sales,refund_loss_nature,reference_value,QUICK:sale_line,,,,t_sales
 sale_refund,Sale line › Refund,module,Refund,1,3,refund_loss_amount,Loss amount,money,,,Y,Y,,,all,,,,0,,,,,t_sales,refund_loss_amount,,QUICK:sale_line,,,,t_sales
 sale_refund,Sale line › Refund,module,Refund,1,4,refund_reason,Reason,textarea,,,Y,,,,all,,,,,,,,,t_sales,refund_reason,,QUICK:sale_line,,,,t_sales
-sale_refund,Sale line › Refund,module,Refund,1,5,refunded_by,Refunded by,select,table:t_account,,,,,,all,auto,,,,,,,,t_sales,refunded_by,,QUICK:sale_line,,,,t_sales
+sale_refund,Sale line › Refund,module,Refund,1,5,refunded_by,Refunded by,select,table:t_users,,,,,,all,auto,,,,,,,,t_sales,refunded_by,,QUICK:sale_line,,,,t_sales
 sale_refund,Sale line › Refund,module,Refund,1,6,refunded_at,Refunded at,date,,,,,,,all,auto,,,,,,,,t_sales,refunded_at,,QUICK:sale_line,,,,t_sales
 sale_refund_proposal,Refund proposal,module,Proposal,1,1,fk_id_sale,Sale line,select,table:t_sales,,Y,,,,all,auto,,,,,,,,t_sale_refund_proposals,fk_id_sale,,Y,,,,
 sale_refund_proposal,Refund proposal,module,Proposal,1,2,fk_id_batch,Money report batch,select,table:imp_batches,,,,,,all,auto,,,,,,,,t_sale_refund_proposals,fk_id_batch,,Y,,,,
@@ -385,7 +385,7 @@ sale_refund_proposal,Refund proposal,module,Proposal,1,4,refund_kind,Refund kind
 sale_refund_proposal,Refund proposal,module,Proposal,1,5,amount,Refund amount,money,,,,,,,all,auto,,,,,,,,t_sale_refund_proposals,amount,,Y,,,,
 sale_refund_proposal,Refund proposal,module,Proposal,1,6,status,Status,select,list:PROPOSAL_STATUS,,Y,,OPEN,,all,,,,,,,const:OPEN,,t_sale_refund_proposals,status,,Y,,,,
 sale_refund_proposal,Refund proposal,module,Proposal,1,7,reject_reason,Reject reason,textarea,,,,,,,all,,,,,,,,,t_sale_refund_proposals,reject_reason,,Y,status=REJECTED,status=REJECTED,,
-sale_refund_proposal,Refund proposal,module,Proposal,1,8,decided_by,Decided by,select,table:t_account,,,,,,all,auto,,,,,,,,t_sale_refund_proposals,decided_by,,Y,,,,
+sale_refund_proposal,Refund proposal,module,Proposal,1,8,decided_by,Decided by,select,table:t_users,,,,,,all,auto,,,,,,,,t_sale_refund_proposals,decided_by,,Y,,,,
 sale_refund_proposal,Refund proposal,module,Proposal,1,9,decided_at,Decided at,date,,,,,,,all,auto,,,,,,,,t_sale_refund_proposals,decided_at,,Y,,,,
 task_template,Tasks › Template,module,Template,1,1,name,Template name,text,,,Y,Y,,,all,,,,,,,,,task_templates,name,,Y,,,,t_tasks
 task_template,Tasks › Template,module,Template,1,2,linked_module,Link to,select,list:LINK_MODULE,,,,,,all,,,,,,,,,task_templates,linked_module,,Y,,,,t_tasks
@@ -620,7 +620,7 @@ product,Product,library,Supplier,3,4,moq,MOQ,number,,,,,,,all,,,,,,Use the − /
 product,Product,library,Supplier,3,5,lead_time_days,Lead Time (days),number,,,,,,,all,,,,,,Use the − / + buttons or type a number.,,,t_product_vendors,lead_time_days,,QUICK:t_product_vendor,,,,
 product,Product,library,Supplier,3,6,url_ebay,URL Sourcing,link,,,,,,,all,,,,,,Paste a Google Drive link. The file stays in Drive; the tool keeps the link.,,,t_product_vendors,url_ebay,,QUICK:t_product_vendor,,,,
 product,Product,library,Supplier,3,7,vendor_notes,Vendor Notes,textarea,,,,,,,all,,,,,,Free text – shown on the record and searchable.,,,t_product_vendors,vendor_notes,,QUICK:t_product_vendor,,,,
-product,Product,library,Stock,4,1,stock,Opening Stock,number,,,Y,Y,calc:stock_from_ledger,,all,calc,,,,,Use the − / + buttons or type a number.,calc:stock_from_ledger,,t_product_vendors,,,QUICK:t_product_vendor,,,,
+product,Product,library,Stock,4,1,stock,Stock now (from the ledger),number,,,,Y,calc:stock_from_ledger,,all,calc,,,,,Use the − / + buttons or type a number.,calc:stock_from_ledger,,t_product_vendors,,,QUICK:t_product_vendor,,,,
 product,Product,library,Stock,4,2,min_level,Min Level,number,,,Y,Y,,,all,,,,,,Use the − / + buttons or type a number.,const:ZERO,,t_product_vendors,min_level,,QUICK:t_product_vendor,,,,
 product,Product,library,Stock,4,3,f_alert_min_level,Min. Alert,check,,,,,,,all,,,,,,Yes / No.,const:1,,t_product_vendors,f_alert_min_level,,QUICK:t_product_vendor,,,,
 product,Product,library,Stock,4,4,f_out_of_stock,Out of Stock,check,,,,,,,all,,,,,,Yes / No.,const:0,,t_product_vendors,f_out_of_stock,,QUICK:t_product_vendor,,,,
@@ -744,7 +744,7 @@ subscription,Subscription / tool account,library,Access,3,1,login,Login e-mail,e
 subscription,Subscription / tool account,library,Access,3,2,vault,Password manager link,link,,,,Y,,,all,,,,,,The password itself is never kept in the tool.,,,t_account_subscriptions,vault_ref,,QUICK:t_account_subscription,,,,
 customer_case,Customer service case,library,Case,1,1,sale,Order,select,table:t_sale_orders,,Y,Y,,,all,,,,,,Choose from the list. Press + to add a new value – it is saved to the list and selected here.,,,t_sale_order_reminders,fk_id_t_sale_orders,,QUICK:t_sale_order_reminders,,,,
 customer_case,Customer service case,library,Case,1,2,type,Case type,select,ref:CS_TYPE,,Y,Y,,,all,,,,,,Choose from the list. Press + to add a new value – it is saved to the list and selected here.,,,t_sale_order_reminders,fk_id_rem_type,reference_value,QUICK:t_sale_order_reminders,,,,
-customer_case,Customer service case,library,Case,1,3,owner,Handled by,select,party:VA,,,,,,all,,,,,,Choose from the list. Press + to add a new value – it is saved to the list and selected here.,,,t_sale_order_reminders,fk_id_t_users,party,QUICK:t_sale_order_reminders,,,,
+customer_case,Customer service case,library,Case,1,3,owner,Handled by,select,table:t_users,,,,,,all,,,,,,Choose from the list. Press + to add a new value – it is saved to the list and selected here.,,,t_sale_order_reminders,fk_id_t_users,,QUICK:t_sale_order_reminders,,,,
 customer_case,Customer service case,library,Case,1,4,note,What the customer said,textarea,,,Y,Y,,,all,,,,,,Free text – shown on the record and searchable.,,,t_sale_order_reminders,va_remarks,,QUICK:t_sale_order_reminders,,,,
 customer_case,Customer service case,library,Case,1,5,action,Action taken,select,list:ACTION,Replied | Replacement sent | Refund offered | Return label sent | Escalated,,,,,all,,,,,,Choose from the list. Press + to add a new value – it is saved to the list and selected here.,,"[[""Replied"",""Replied""],[""Replacement sent"",""Replacement sent""],[""Refund offered"",""Refund offered""],[""Return label sent"",""Return label sent""],[""Escalated"",""Escalated""]]",t_sale_order_reminders,admin_remarks,,QUICK:t_sale_order_reminders,,,,
 customer_case,Customer service case,library,Case,1,6,status,Status,select,list:CASE_STATUS,,,,PENDING,,all,,,,,,Choose from the list. Press + to add a new value – it is saved to the list and selected here.,const:PENDING,,t_sale_order_reminders,e_status,,QUICK:t_sale_order_reminders,,,,

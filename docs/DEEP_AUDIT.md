@@ -86,5 +86,27 @@ Order: Buy & Receive → Inventory → Products & Selling → Money → Partners
 
 **Noted for later**: Held stock shows the kind in small letters beside the place ("Damaged damaged"); warehouse mode shows the switch codes (WH_ZONES_ON) under their names – fine for the Owner.
 
-## Round 2 – next: Products & Selling (products, listings, brands, orders, sales, returns, dispatch)
+### Module 3 – Products & Selling (04-12): Products & Listings, Selling, Dispatch, Returns & Customers
+
+| Checked | Found | Fixed |
+|---|---|---|
+| 37 screens, 16 lists with their record pages and New forms | 9 | 9 |
+
+**Found and fixed**
+1. **A product's record page was headed "#3"** – now "SKU · name", the same words as in the dropdowns.
+2. **Every sale line said "Finish this record: Nature of the loss, Reason are still empty"** – the refund's details were asked for on every sale. Only a refunded line needs them now.
+3. **A saved choice whose record is gone or switched off showed as a bare number** (shop › Default carrier "3"). A value that is only no longer offered shows its name; one whose record is gone says "No longer in the list (no. 3)".
+4. **A dropdown with nothing chosen showed "0" on record pages** (product › Type) – now "–".
+5. Five more boxes that hold a login offered the people list: case owner, refund decided by, refunded by (two forms), VA statement approved by.
+6. **Sales lines asked to choose a marketplace even when there is only one** – it now opens by itself (the last scope used was already remembered).
+7. New product: "Opening Stock *" was a figure worked out from the ledger shown as a required box – now "Stock now (from the ledger)", not asked for.
+8. Customers: the "With a refund" tile had no number – it has one now.
+9. Customers, Lost parcels, Repeated returns, Print queue, Month confirm…: nothing is added there by hand – the button is plain "Add ▾" (was "Add customer", "Add parcel", "Add return").
+
+**Looked at, right as it is**: orders to dispatch (reserve → pick → pack → handover, packed parcels, overdue marks), sales lines with their filters and reports, fulfilment orders, hubs, refunds, returns, drop shipping orders, account health, calculator, print queue, tracking upload, my brands, listing readiness, not listed, inventory sharing, data quality, allocation plan – no script error, no junk text.
+
+**Noted for later**: a shop's record is headed by its code ("D1") – "D1 · Demo Shop" would read better (the dropdowns already show both).
+
+## Round 2 – next: Money (bank, payouts, expenses, approvals, capital calls, FX, forecast, loans, budgets, ledger, fee check), Month close & audit, Invoicing
+
 

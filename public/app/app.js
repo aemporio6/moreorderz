@@ -275,15 +275,17 @@
     '#/stock-alerts': ['stock_adjust', 'stock_count', 'stock_transfer'], '#/stock/held': ['stock_adjust', 'stock_transfer'], '#/putaway': ['stock_transfer', 't_src_grn'], '#/stock/counts': ['stock_count'], '#/stock/ledger': ['stock_adjust', 'stock_transfer'], '#/stock/pool': ['ownership_transfer', 'stock_transfer'] };      // deep audit 04-12: held stock / stock alerts offered "Add allocation"
   const lowKeep = t => String(t).split(' ').map(w => /^[A-Z0-9]{2,5}$/.test(w) ? w : w.toLowerCase()).join(' ');      // "Add GRN", not "Add grn"
   const addable = c => !/(\bListing$|^T |Params|^List of |\bquick view\b|Entity$)/i.test(c.title);      // read-only lists of the old tool are not things to add
+  const ADD_PLAIN = new Set(['#/customers', '#/lost-parcels', '#/return-abuse', '#/print-queue', '#/gen1', '#/confirm', '#/close', '#/purchase-audit', '#/audit', '#/my-portal', '#/my-sales']);      // made by the system or by a step of the screen itself – nothing is "added" here by a form
   function addChoices(route, it, h1) {
     const cl = crList().filter(addable), byKey = k => cl.find(c => c.key === k), base = route.split('?')[0], out = [], put = c => { if (c && !out.includes(c)) out.push(c); };
     (ADD_PREF[base] || []).forEach(k => put(byKey(k)));
     if (it) (it.forms || []).forEach(k => put(byKey(k)));
-    out.sure = out.length;      // deep audit 04-12: only the screen's own forms name the button – a guess by a shared word ("Stock on hand → Add allocation") goes under ▾
+    if (ADD_PLAIN.has(base)) { out.length = 0; out.sure = -1; }
+    else out.sure = out.length;      // deep audit 04-12: only the screen's own forms name the button – a guess by a shared word ("Stock on hand → Add allocation") goes under ▾
     const stem = w => w.toLowerCase().replace(/(ies)$/, 'y').replace(/(ses|xes)$/, s => s.slice(0, -2)).replace(/s$/, '');
     const words = new Set(((it ? it.name : '') + ' ' + h1).split(/[^A-Za-z]+/).filter(w => w.length > 3 && !/^(your|with|from|this|that|list|lists|screen|view|views|page|book|board|setup|settings|report|reports|check|all)$/i.test(w)).map(stem));
     const whole = c => { const tw = String(c.title).replace(/\s*[—–(].*$/, '').split(/[^A-Za-z]+/).filter(w => w.length > 2); return tw.length > 0 && !/^(audit|sales?|investors?|import anything)$/i.test(tw.join(' ')) && tw.every(w => words.has(stem(w))); };      // every word of the form's name is in the screen's name ("Stock counts" → Stock count)
-    if (words.size && !out.sure) { cl.filter(whole).slice(0, 2).forEach(put); out.sure = out.length; }
+    if (words.size && out.sure === 0) { cl.filter(whole).slice(0, 2).forEach(put); out.sure = out.length; }
     if (words.size) cl.filter(c => c.title.split(/[^A-Za-z]+/).some(w => w.length > 3 && words.has(stem(w)))).slice(0, 6).forEach(put);
     const sec = it ? (S.boot.menu.find(sx => sx.items.includes(it)) || {}).name || '' : '';
     if (out.length < 2 && sec) { const sw = sec.toLowerCase().split(/[^a-z]+/).filter(w => w.length > 3).map(stem); cl.filter(c => sw.some(w => stem(c.dept.split(/[^A-Za-z]+/)[0] || '') === w || c.dept.toLowerCase().includes(w))).slice(0, 8).forEach(put); }
@@ -291,7 +293,7 @@
   }
   function addButton(act, route, it, h1) {
     if (!S.boot || !(S.boot.create || []).length || act.querySelector('#pfAdd')) return;
-    const ch = addChoices(route, it, h1), first = ch.sure ? ch[0] : null, own = ADD_LABEL[route.split('?')[0]], label = c => c === first && own ? own : String(c.title).replace(/\s*[—–(].*$/, '');
+    const ch = addChoices(route, it, h1), first = ch.sure > 0 ? ch[0] : null, own = ADD_LABEL[route.split('?')[0]], label = c => c === first && own ? own : String(c.title).replace(/\s*[—–(].*$/, '');
     if (first && [...act.querySelectorAll('button, a.btn')].some(b => b.textContent.toLowerCase().includes(label(first).toLowerCase()))) return;      // the screen already has this very button
     act.insertAdjacentHTML('afterbegin', `<span class="pf-add" style="display:inline-flex"><button class="btn primary" type="button" id="pfAdd" title="${first ? 'Add a new ' + esc(lowKeep(label(first))) : 'Create anything'}">${ic('plus')} ${first ? 'Add ' + esc(lowKeep(label(first))) : 'Add'}</button><button class="btn primary" type="button" id="pfAddMore" title="Other things to add here" style="padding:0 8px;margin-left:1px">▾</button></span>`);
     const open = c => c ? crOpen(c) : openCreate();
@@ -2261,7 +2263,8 @@
     setTimeout(() => { const a = $('#main .page-head .actions'); if (a && !$('#slMonths')) { a.insertAdjacentHTML('afterbegin', '<button class="btn" id="slMonths">Months</button>'); $('#slMonths').onclick = () => monthStatusPanel((SL.f || {}).shop, (SL.f || {}).from, (SL.f || {}).to); } }, 0);
     busy(true); let d;
     try {
-      if (!SL.f) { const first = await api('sales'); SL.f = { ...(first.scope || {}), per_page: 50, page: 1 }; if (!SL.f.marketplace) d = first; }   // the scope you used last, on any device
+      if (!SL.f) { const first = await api('sales'); SL.f = { ...(first.scope || {}), per_page: 50, page: 1 }; if (!SL.f.marketplace && (first.marketplaces || []).length === 1) SL.f.marketplace = first.marketplaces[0].id ?? first.marketplaces[0].value ?? first.marketplaces[0][0];      /* deep audit 04-12: one marketplace only – nothing to choose, it opens */
+        if (!SL.f.marketplace) d = first; }   // the scope you used last, on any device
       const f = batch ? { batch, page: SL.bp || 1, per_page: SL.f.per_page } : SL.f;
       if (!d || batch) d = await api('sales?' + new URLSearchParams(Object.entries(f).filter(([, v]) => v !== '' && v != null)));
     } catch (e) { busy(false); $('#main').innerHTML = `<div class="card"><div class="empty">${ic('alert')}<div>${esc(e.message)}</div></div></div>`; return; }
@@ -2490,7 +2493,7 @@
 
   // ---------- record page: details, links both ways, tasks, history ----------
   const chipFor = s => ({ DONE: 'done', APPROVED: 'done', DOING: 'prog', STUCK: 'err', TODO: 'pend', REWORK: 'warn', CANCELLED: 'lock' }[s] || 'pend');
-  const showVal = f => { const v = f.shown ?? f.value; if (v === null || v === undefined || v === '') return '<span class="faint">—</span>'; if (f.type === 'check') return +v ? 'Yes' : 'No';
+  const showVal = f => { const v = f.shown ?? f.value; if (v === null || v === undefined || v === '' || ((f.type === 'select' || f.type === 'multiselect') && String(v) === '0')) return '<span class="faint">—</span>'; if (f.type === 'check') return +v ? 'Yes' : 'No';
     if (f.type === 'money') return (+v).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); if (f.type === 'link') return `<a href="${esc(v)}" target="_blank" rel="noopener">${esc(v)}</a>`; if (f.type === 'applink') return `<a href="${esc(f.value)}">${esc(f.shown || 'Open')}</a>`; return esc(v); };
   // ---------- documents of any record (MR-1266 / MR-1418): view, open in Drive, edit, new version, remove, add ----------
   async function docsCard(box, key, id) {
@@ -2929,7 +2932,7 @@
     busy(true); let d; try { d = await api('customers?' + new URLSearchParams(Object.entries(f).filter(([, v]) => v))); } finally { busy(false); }
     const n = v => (+v || 0).toLocaleString('en-GB'), t = d.totals, go5 = ch => go('#/customers?' + new URLSearchParams(Object.entries({ ...f, page: '', ...ch }).filter(([, v]) => v)));
     $('#main').innerHTML = `<div class="page-head"><div><h1>Customers</h1><div class="sub">Every buyer is one customer by itself (the same name and postcode on the same marketplace) – nothing is typed. Who buys again comes first; open one to see all the orders, refunds and cases.</div></div></div>
-      <div class="kpis inv-kpis">${[['', 'Customers', t.customers, ''], ['repeat', 'Bought more than once', t.repeat, t.customers ? Math.round(100 * t.repeat / t.customers) + ' % of all' : ''], ['flagged', 'Flagged', t.flagged, ''], ['refunds', 'With a refund', null, 'show them']].map(([k, l, v, sub]) => `<a href="#" class="card kpi" data-cuo="${k}" style="text-decoration:none;color:inherit;${(f.only || '') === k ? 'outline:2px solid var(--brand,#1f7a6d)' : ''}"><div class="bar"></div><div class="lbl">${l}</div><div class="val">${v === null ? '›' : n(v)}</div><div class="small muted">${sub}</div></a>`).join('')}</div>
+      <div class="kpis inv-kpis">${[['', 'Customers', t.customers, ''], ['repeat', 'Bought more than once', t.repeat, t.customers ? Math.round(100 * t.repeat / t.customers) + ' % of all' : ''], ['flagged', 'Flagged', t.flagged, ''], ['refunds', 'With a refund', t.refunds ?? null, t.customers && t.refunds != null ? Math.round(100 * t.refunds / t.customers) + ' % of all' : 'show them']].map(([k, l, v, sub]) => `<a href="#" class="card kpi" data-cuo="${k}" style="text-decoration:none;color:inherit;${(f.only || '') === k ? 'outline:2px solid var(--brand,#1f7a6d)' : ''}"><div class="bar"></div><div class="lbl">${l}</div><div class="val">${v === null ? '›' : n(v)}</div><div class="small muted">${sub}</div></a>`).join('')}</div>
       <div class="list-bar"><input class="q" id="cuQ" placeholder="Find a buyer by name…" value="${esc(f.q || '')}" style="min-width:0">${t.unlinked ? `<span class="small muted" title="Too little on the sale line to tell who the buyer is">${n(t.unlinked)} sale lines have no buyer details</span>` : ''}</div>
       <div class="card"><div class="tbl-wrap"><table class="t"><thead><tr><th>Buyer</th><th>Marketplace</th><th class="num">Orders</th><th class="num">Units</th><th class="num">Spent ${esc(d.currency || '')}</th><th class="num">Our profit</th><th class="num">Refunds</th><th>Last order</th></tr></thead><tbody>
         ${d.rows.map(r => `<tr><td><a href="#/customer/${r.id}"><b>${esc(r.name)}</b></a>${r.flagged ? ' <span class="chip err plain">flagged</span>' : ''}</td><td>${esc(r.marketplace || '')}</td><td class="num">${n(r.orders)}</td><td class="num">${n(r.units)}</td><td class="num">${money(r.spent)}</td><td class="num">${money(r.profit)}</td><td class="num ${r.refund_rate >= 30 && r.refunds > 1 ? 'inv-bad' : ''}">${r.refunds ? n(r.refunds) + ' · ' + r.refund_rate + ' %' : '–'}</td><td>${esc(r.last)}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">Nobody here.</td></tr>'}</tbody></table></div>

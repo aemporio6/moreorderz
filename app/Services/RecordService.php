@@ -344,12 +344,14 @@ class RecordService
         foreach (Registry::fields($formKey) as $f) {
             $c = $f['column_name'];
             if (! $c || ! array_key_exists($c, $row) || ! Registry::visible($f, Context::role())) continue;
-            $v = $row[$c]; $label = null;
+            $v = $row[$c]; $label = null; $gone = false;
             if ($table === 't_account' && $c === 'whatsapp_number' && $v && (int) (\Illuminate\Support\Facades\Auth::user()->fk_id_account ?? 0) !== (int) $id) { $sections[$f['section'] ?: 'Details'][] = ['label' => $f['label'], 'type' => 'text', 'value' => PersonChannels::mask((string) $v), 'shown' => PersonChannels::mask((string) $v)]; continue; }      // R-G_CORE-48 masked to others
             if ($v !== null && $v !== '' && in_array($f['type'], ['select', 'multiselect'], true) && $f['source']) {
                 foreach (Registry::options($f, Context::ent(), null, 2000) as [$ov, $ol]) if ((string) $ov === (string) $v) { $label = $ol; break; }
+                if ($label === null && (string) $v !== '0' && ! is_array($v)) { $sl = FormAssist::savedLabels($formKey, (string) $f['field_name'], [(string) $v])[(string) $v] ?? null; if ($sl !== null && (string) $sl !== (string) $v) $label = $sl; }
+                if ($label === null && ctype_digit((string) $v) && (int) $v > 0 && in_array(explode(':', (string) $f['source'])[0], ['table', 'own', 'party'], true)) { $label = 'No longer in the list (no. ' . $v . ')'; $gone = true; }      // deep audit 04-12: a saved value that is no longer offered (switched off, a carrier preset) showed as a bare number
                 [$kind, $arg] = array_pad(explode(':', (string) $f['source'], 2), 2, '');
-                if ($label !== null && in_array($kind, ['table', 'party'], true)) {
+                if ($label !== null && ! $gone && in_array($kind, ['table', 'party'], true)) {
                     $pt = $kind === 'party' ? 't_account' : explode('?', $arg)[0];
                     $pf = self::formOfTable($pt);
                     if ($pf) $parents[] = ['label' => $f['label'], 'title' => $label, 'url' => "#/rec/$pf/$v"];
@@ -393,7 +395,7 @@ class RecordService
             $hide = PersonKind::hiddenTables($kind); $children = array_filter($children, fn ($ct) => ! in_array($ct, $hide, true), ARRAY_FILTER_USE_KEY);
         }
         $lc = Registry::labelColumn($table);
-        return ['form_key' => $formKey, 'table' => $table, 'id' => $id, 'form_title' => Registry::fields($formKey)[0]['form_title'], 'title' => (string) ($row[$lc] ?? "#$id"),
+        return ['form_key' => $formKey, 'table' => $table, 'id' => $id, 'form_title' => Registry::fields($formKey)[0]['form_title'], 'title' => (string) ((isset(Registry::LABELS[$table]) ? DB::table($table . ' as t')->where('t.' . Registry::pk($table), $id)->selectRaw(Registry::LABELS[$table] . ' as l')->value('l') : null) ?: ($row[$lc] ?? null) ?: "#$id"),      /* deep audit 04-12: a product's page was headed "#3" – the same words as in the dropdowns */
             'sections' => $sections, 'parents' => $parents, 'children' => array_values($children), 'tasks' => $tasks, 'history' => $hist,
             'field_labels' => collect(Registry::fields($formKey))->filter(fn ($f) => $f['column_name'])->mapWithKeys(fn ($f) => [$f['column_name'] => $f['label']])->all()];
     }
