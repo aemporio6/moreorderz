@@ -202,7 +202,9 @@ class Registry
     public const LABELS = ['cat_inventory_locations' => "CONCAT(CONCAT_WS(' › ', (SELECT s.location_name FROM cat_inventory_locations s WHERE s.id = t.fk_id_site AND s.id <> t.id), (SELECT z.location_name FROM cat_inventory_locations z WHERE z.id = t.fk_id_parent AND z.kind = 'ZONE'), t.location_name), CASE WHEN COALESCE(t.bin_type, '') <> '' THEN CONCAT(' (', UPPER(LEFT(REPLACE(t.bin_type, '_', ' '), 1)), LOWER(SUBSTRING(REPLACE(t.bin_type, '_', ' '), 2)), ')') ELSE '' END)",      /* R-H-2 path label WH1 › W3 › W3-B-2 (Shelf) */
         't_product_vendors' => "CONCAT_WS(' · ', NULLIF(t.SKU_VENDOR,''), NULLIF(t.product_name_vendor,''))", 'cat_banks' => "COALESCE(NULLIF(t.bank_name,''), t.bank_short_name)",
         't_src_suppliers' => "CONCAT_WS(' · ', NULLIF(t.supplier_name,''), NULLIF(t.supplier_code,''))",
-        't_branches' => "CONCAT_WS(' · ', NULLIF(t.iso_branch,''), NULLIF(t.shop_name,''))"];      // deep audit 04-12: a supplier is chosen by its name – the code alone said nothing
+        't_branches' => "CONCAT_WS(' · ', NULLIF(t.iso_branch,''), NULLIF(t.shop_name,''))",
+        't_account' => "TRIM(CONCAT_WS(' ', NULLIF(t.first_name,''), NULLIF(t.sur_name,'')))",      // record titles only – the people dropdown has its own rule above
+        'fin_investor_agreements' => "CONCAT_WS(' · ', (SELECT TRIM(CONCAT_WS(' ', NULLIF(a.first_name,''), NULLIF(a.sur_name,''))) FROM t_account a WHERE a.id = t.investor_id), t.scope, CONCAT(TRIM(TRAILING '.' FROM TRIM(TRAILING '0' FROM t.profit_share_pct)), ' %'))"];      // deep audit 04-12: a supplier is chosen by its name – the code alone said nothing
 
     private static function tableOptions(string $table, ?int $ent, ?string $q, int $limit, bool $loginOnly = false, ?array $onlyIds = null, array $where = []): array
     {

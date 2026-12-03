@@ -46,7 +46,7 @@ class TaskLists
                 'may_approve' => $t->status === 'DONE' && $t->source !== 'RULE' && TaskScore::refusal($t, $u) === null, 'preview' => $t->status === 'DONE' ? TaskScore::parts($t, 'GOOD') : null,
                 'band' => $t->score !== null ? TaskScore::band((float) $t->score) : null, 'proof' => $n ? "✓ $n file" . ($n === 1 ? '' : 's') : ((int) $t->evidence_required ? 'required' : 'not needed'), 'evidence_count' => $n,
                 'helpers' => collect($help[$t->id] ?? [])->map(fn ($h) => strtok((string) $h->display_name, ' '))->values()->all(), 'source_label' => self::SOURCES[$t->source] ?? $t->source,
-                'linked' => $t->linked_module ? $t->linked_module . ($t->linked_record_id ? ' #' . $t->linked_record_id : '') : null,
+                'linked' => $t->linked_module ? RecordService::refText((string) $t->linked_module, $t->linked_record_id ? (int) $t->linked_record_id : null) : null,      // deep audit 04-12: was "t_branches #1"
                 'absent' => $t->owner_user_id && in_array($t->status, self::OPEN, true) && (bool) TaskOwner::absent((int) $t->owner_user_id)];      // R-G_CORE-16 "Absent" chip
             if (! $partner) unset($a['amount_gbp']);      // the amount column is for Partners only
             return $a;

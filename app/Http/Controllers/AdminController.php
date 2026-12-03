@@ -456,7 +456,7 @@ class AdminController extends Controller
             ],
             'due' => array_slice($due, 0, 200), 'expired' => count(array_filter($due, fn ($d) => $d['state'] === 'EXPIRED')), 'soon' => count(array_filter($due, fn ($d) => $d['state'] === 'SOON')),
             'reveals' => DB::table('sys_audit_log as l')->leftJoin('t_users as u', 'u.id', '=', 'l.user_id')->where('l.action', 'REVEAL')->when($ent, fn ($x) => $x->where('l.fk_id_ent', $ent))->orderByDesc('l.id')->limit(20)
-                ->get(['l.created_at', 'l.table_name', 'l.record_id', 'l.changes_json', 'u.login_id'])->map(fn ($x) => ['at' => $x->created_at, 'table' => $x->table_name, 'id' => $x->record_id, 'who' => $x->login_id, 'field' => json_decode((string) $x->changes_json, true)['field'] ?? '', 'result' => json_decode((string) $x->changes_json, true)['result'] ?? '']),
+                ->get(['l.created_at', 'l.table_name', 'l.record_id', 'l.changes_json', 'u.login_id'])->map(fn ($x) => ['at' => $x->created_at, 'table' => $x->table_name, 'id' => $x->record_id, 'who' => $x->login_id, 'what' => \App\Services\RecordService::refText((string) $x->table_name, (int) $x->record_id), 'field_label' => ($fk = \App\Services\RecordService::formOfTable((string) $x->table_name)) ? \App\Services\Registry::labelOf($fk, (string) (json_decode((string) $x->changes_json, true)['field'] ?? '')) : null, 'field' => json_decode((string) $x->changes_json, true)['field'] ?? '', 'result' => json_decode((string) $x->changes_json, true)['result'] ?? '']),
         ];
     }
 

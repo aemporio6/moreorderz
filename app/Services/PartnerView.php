@@ -55,9 +55,21 @@ class PartnerView
         return (string) (DB::table('t_inv_parties')->where('fk_id_account', $acc)->value('display_name') ?: PartnerService::name($acc));
     }
 
-    public static function summary(int $ent, int $acc): array
+    /** His products and his share of each: the old product ↔ investor links (InvestorPortal) and – deep audit 04-12 – the stock lots he owns
+     *  (Pool said "Demo Partner owns 600 units", this page said 0). A lot owner's share of a product = his units left ÷ all units left. */
+    public static function products(int $ent, int $acc): array
     {
         $mine = InvestorPortal::products($ent, $acc);
+        $own = DB::table('fin_lots')->where('company_id', $ent)->where('fk_id_owner', $acc)->where('qty_left', '>', 0)->where(fn ($w) => $w->whereNull('lot_status')->orWhere('lot_status', 'ACTIVE'))->groupBy('fk_id_product')->selectRaw('fk_id_product p, SUM(qty_left) q')->pluck('q', 'p');
+        if (! $own->count()) return $mine;
+        $all = DB::table('fin_lots')->where('company_id', $ent)->whereIn('fk_id_product', $own->keys())->where('qty_left', '>', 0)->where(fn ($w) => $w->whereNull('lot_status')->orWhere('lot_status', 'ACTIVE'))->groupBy('fk_id_product')->selectRaw('fk_id_product p, SUM(qty_left) q')->pluck('q', 'p');
+        foreach ($own as $pid => $q) if ($pid && ! isset($mine[(int) $pid]) && (float) ($all[$pid] ?? 0) > 0) $mine[(int) $pid] = min(1, (float) $q / (float) $all[$pid]);
+        return $mine;
+    }
+
+    public static function summary(int $ent, int $acc): array
+    {
+        $mine = self::products($ent, $acc);
         $inv = self::inventory($ent, $mine);
         $per = DB::table('t_inv_period_investors as x')->join('t_inv_periods as p', 'p.id', '=', 'x.fk_id_period')->where('p.fk_id_ent', $ent)->where('x.fk_id_investor_account', $acc)->where('p.status', 'CONFIRMED')
             ->selectRaw('COALESCE(SUM(x.revenue),0) rev, COALESCE(SUM(x.profit_before_split),0) pbs, COALESCE(SUM(x.share_amount),0) sh, COALESCE(SUM(x.units),0) un, COALESCE(SUM(x.capital),0) cap')->first();
@@ -92,7 +104,7 @@ class PartnerView
     public static function one(int $ent, object $u, int $acc): array
     {
         $only = self::only($u); if ($only && $only !== $acc) throw new \InvalidArgumentException('You can see only your own account.');
-        $sum = self::summary($ent, $acc); $mine = InvestorPortal::products($ent, $acc);
+        $sum = self::summary($ent, $acc); $mine = self::products($ent, $acc);
         $products = []; foreach (array_chunk(array_keys($mine), 200) as $ids) foreach (InventoryHub::fill(DB::table('t_product_vendors')->whereIn('id', $ids)->get(['id', 'SKU_VENDOR as sku', 'product_name_vendor as name', 'product_img', 'f_parent', 'f_id_parent', 'e_product_type as mode', 'stock', 'min_level', 'sale_price', 'landing_price', 'raw_price', 'icc_status', 'icc_stock_out'])->all(), $ent, null) as $x)
             $products[] = $x + ['share' => round($mine[$x['id']] ?? 0, 4)];
         usort($products, fn ($a, $b) => ($b['stock']['total'] <=> $a['stock']['total']));

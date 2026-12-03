@@ -73,3 +73,5 @@ Live = 4b51d00 + this note. Suite 1000 tests OK. Done today: bank codes + merge/
 - 04-12 DEEP AUDIT round 2 module 3 (Products & Selling): migration 000238, 1023 tests. Next: Money, Month close & audit, Invoicing.
 
 - 04-12 DEEP AUDIT round 2 module 4 (Money, Month close, Invoicing): migration 000239, 1024 tests. Next: Partners & Investors, Tasks, Team & Documents.
+
+- 04-12 DEEP AUDIT round 2 module 5 (Partners, People, Tasks, Documents): PartnerView::products (lots), RecordService::refText. 1025 tests. Next (last): Import Center, Reports, Setup, then the closing list built / fixed / waiting for owner.

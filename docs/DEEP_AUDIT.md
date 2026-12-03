@@ -124,7 +124,23 @@ Order: Buy & Receive → Inventory → Products & Selling → Money → Partners
 
 **Noted for later**: journal notes say "Cost of sale #2" (the sale's own number would read better); Month close shows the setting names in capitals beside the statuses.
 
-## Round 2 – next: Partners & Investors, then Tasks, Team & Documents
+### Module 5 – Partners & Investors, People & Accounts, Tasks, Documents (04-12)
+
+| Checked | Found | Fixed |
+|---|---|---|
+| 31 screens with their tabs, 11 lists with their record pages and New forms | 5 | 5 |
+
+**Found and fixed**
+1. **Each partner showed 0 products and 0 units for a partner who owns stock lots** – the Pool screen said the same partner owns 600 units. The page counted only the old product ↔ investor links. It now also counts the lots he owns (his share of a product = his units left ÷ all units left); "His stock in Inventory" filters the same way.
+2. **Tasks named their record as "t_branches #1", "t_sales #2", "print_jobs #26"** – now in words: "Shop / seller account · D1 · Demo Shop", "Sale line · WEB-m-89949", "Print queue · PJ-…".
+3. **Accounts › Secrets opened** showed "t_account_banks #2 · memorable_word" – now "Person › Bank accounts · •••• 3344 · Memorable Word".
+4. **A person's or company's record was headed "#6"** – now its name.
+5. **An investor agreement was headed "1"** – now "Demo Partner · POOL · 40 %".
+
+**Looked at, right as it is**: Partners & investors, waterfall, investor map, accounts, contacts & chat, everything under a person, workspaces & bank links, subscriptions, merges, deadlines, task board / dashboard / all / my / weekly / templates / calendar, messages, documents, drive folders, from suppliers – no script error, no junk text.
+
+## Round 2 – next (last module): Import Center, Reports, Setup – then the closing list: built / fixed / waiting for the owner
+
 
 
 
