@@ -136,9 +136,16 @@ class InventoryHub
             ->map(fn ($x) => ['at' => $x->created_at, 'what' => $x->movement_code ?: $x->movement_type, 'qty' => (float) $x->qty_change, 'after' => $x->stock_after !== null ? (float) $x->stock_after : null, 'location' => $x->location_name, 'owner' => $x->fk_id_owner ? PartnerService::name((int) $x->fk_id_owner) : null, 'source' => trim(($x->source_type ?? '') . ' ' . ($x->source_id ?? '')), 'notes' => $x->notes, 'by' => $x->by])->all();
         $shops = Perm::shops($u);
         $listings = DB::table('t_product_listings as l')->join('t_branches as b', 'b.id', '=', 'l.fk_id_branch')->leftJoin('cat_marketplaces as m', 'm.id', '=', 'b.fk_id_marketplace')->where('l.fk_id_product', $id)->when($shops !== null, fn ($q) => $q->whereIn('l.fk_id_branch', $shops ?: [0]))
-            ->get(['l.id', 'b.shop_name', 'm.marketplace_short as mp', 'l.price', 'l.status', 'l.asin', 'l.item_id', 'l.marketplace_sku', 'l.listing_url'])
+            ->get(['l.id', 'b.shop_name', 'm.marketplace_short as mp', 'l.price', 'l.status', 'l.asin', 'l.item_id', 'l.marketplace_sku', 'l.listing_url', 'l.listing_title', 'l.fnsku'])
             ->map(fn ($x) => (array) $x + ['offered' => (function () use ($x) { try { return ListingQty::qty(DB::table('t_product_listings')->where('id', $x->id)->first()); } catch (\Throwable $e) { return null; } })()])->all();
-        $children = DB::table('t_product_vendors')->where('f_id_parent', $id)->where('f_active', 1)->limit(200)->get(['id', 'SKU_VENDOR as sku', 'product_name_vendor as name', 'stock']);
-        return ['product' => $line, 'where' => $where, 'moves' => $moves, 'listings' => $listings, 'children' => $children, 'parent' => $p->f_id_parent ? DB::table('t_product_vendors')->where('id', $p->f_id_parent)->first(['id', 'SKU_VENDOR as sku', 'product_name_vendor as name']) : null];
+        $children = DB::table('t_product_vendors')->where('f_id_parent', $id)->where('f_active', 1)->orderBy('SKU_VENDOR')->limit(200)->get(['id', 'SKU_VENDOR as sku', 'product_name_vendor as name', 'stock', 'product_img']);
+        $kidAsin = DB::table('t_product_listings')->whereIn('fk_id_product', $children->pluck('id'))->whereNotNull('asin')->pluck('asin', 'fk_id_product');
+        $children = $children->map(fn ($c) => ['id' => (int) $c->id, 'sku' => $c->sku, 'name' => $c->name, 'stock' => $c->stock, 'asin' => $kidAsin[$c->id] ?? null, 'image' => ProductVault::imageUrl($c->product_img)]);
+        // owner 03-12: the listing as the marketplace shows it – pictures in order, bullet points, search words
+        $imgs = DB::table('t_product_vendors_images as i')->leftJoin('cat_marketplaces as m', 'm.id', '=', 'i.fk_id_marketplace')->where('i.fk_id_product_vendors', $id)->orderByDesc('i.f_main')->orderBy('i.sort_no')->orderBy('i.id')->limit(30)
+            ->get(['i.image_url', 'm.marketplace_short as mp'])->map(fn ($i) => ['url' => ProductVault::imageUrl($i->image_url), 'mp' => $i->mp])->filter(fn ($i) => $i['url'])->values();
+        $vals = DB::table('t_product_marketplace_values as v')->join('cat_marketplace_fields as f', 'f.id', '=', 'v.fk_id_field')->where('v.fk_id_product', $id)->whereNotNull('v.field_value')->where('v.field_value', '<>', '')->orderBy('f.sort_order')->pluck('v.field_value', 'f.field_name');
+        $page = ['images' => $imgs, 'bullets' => array_values(array_filter(array_map(fn ($i) => $vals['bullet_' . $i] ?? null, [1, 2, 3, 4, 5]))), 'words' => $vals['search_words'] ?? null, 'colour' => $vals['colour'] ?? null, 'size' => $vals['size'] ?? null, 'other_skus' => $vals['other_skus'] ?? null];
+        return ['page' => $page, 'product' => $line, 'where' => $where, 'moves' => $moves, 'listings' => $listings, 'children' => $children, 'parent' => $p->f_id_parent ? DB::table('t_product_vendors')->where('id', $p->f_id_parent)->first(['id', 'SKU_VENDOR as sku', 'product_name_vendor as name']) : null];
     }
 }
