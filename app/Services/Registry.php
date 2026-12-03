@@ -99,9 +99,11 @@ class Registry
             if (! self::visible($f, $role)) continue;
             $sections[$f['section_no']] ??= ['no' => $f['section_no'], 'title' => $f['section'] ?: 'Details', 'fields' => []];
             $stored = $f['column_name'] && self::baseTable($f['table_name']) === $table && self::hasColumn($table, $f['column_name']);
+            $engine = $table === 't_account' && in_array($f['field_name'], PersonRoles::KEYS, true);      // deep audit 04-12: kept by its own engine (a person's roles) – typed here though it lives in another table
+            $dead = ! $stored && ! $engine && ! (bool) $f['readonly'] && ! in_array(explode(':', (string) $f['default_rule'])[0], ['calc', 'linked', 'rule', 'history', 'copy', 'numbering'], true);      // a box of another table that nothing fills: never shown empty on a new record
             $sections[$f['section_no']]['fields'][] = [
                 'name' => $f['field_name'], 'col' => $f['column_name'], 'label' => $f['label'], 'type' => $f['type'], 'source' => $f['source'],
-                'required' => ((bool) $f['required'] || in_array($f['field_name'], $extraReq, true)) && ! str_starts_with((string) $f['default_rule'], 'numbering:'), 'quick' => (bool) $f['in_quick'], 'readonly' => (bool) $f['readonly'] || ! $stored || Perm::fieldMode(\Illuminate\Support\Facades\Auth::user(), $formKey, (string) $f['field_name']) === 'READONLY',
+                'required' => ((bool) $f['required'] || in_array($f['field_name'], $extraReq, true)) && ! str_starts_with((string) $f['default_rule'], 'numbering:') && ($stored || $engine),      /* a box that cannot be typed here is never asked for (deep audit 04-12) */ 'quick' => (bool) $f['in_quick'], 'dead' => $dead, 'readonly' => (bool) $f['readonly'] || (! $stored && ! $engine) || Perm::fieldMode(\Illuminate\Support\Facades\Auth::user(), $formKey, (string) $f['field_name']) === 'READONLY',
                 'stored' => $stored, 'help' => $f['help'], 'step' => $f['step'], 'min' => $f['min'], 'max' => $f['max'],
                 'cascades_from' => $f['cascades_from'], 'show_if' => $f['show_if'], 'required_if' => $f['required_if'],
                 'add_form' => ($way = FormAssist::addWay($f))['form'] ?? null, 'add_inline' => ! empty($way['inline']), 'secret' => (bool) $f['secret'], 'auto_correct' => $f['auto_correct'],

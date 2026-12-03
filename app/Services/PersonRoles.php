@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\DB;
  */
 class PersonRoles
 {
-    public const KEYS = ['account_role[]', 'account_role'];
+    public const KEYS = ['account_role[]', 'account_role', 'roles'];      // 'roles' = the box of the Person or company form (deep audit 04-12: it was shown but never saved)
 
     /** The roles sent with a person form, or null when the form did not send the field. */
     public static function given(array $input): ?array

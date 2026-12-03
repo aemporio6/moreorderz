@@ -271,6 +271,7 @@
   const ADD_LABEL = { '#/partners': 'partner', '#/inventory': 'product', '#/product-families': 'product', '#/listing-ready': 'product', '#/amazon-reports': 'product', '#/contacts': 'person or company' };
   const ADD_PREF = { '#/partners': ['party', 'fin_investor_agreement', 't_src_investments'], '#/inventory': ['product', 'stock_adjust', 'stock_transfer', 'stock_count'], '#/product-families': ['product'], '#/listing-ready': ['product'], '#/amazon-reports': ['product'], '#/tasks': ['task', 'task_template', 'task_absence'],
     '#/products': ['product', 'listing', 'brand'], '#/my-brands': ['brand', 'product'], '#/contacts': ['party'], '#/money': ['fin_bank_account'], '#/sales': ['listing'], '#/people': ['party'],
+    '#/accounts': ['party'], '#/person-tree': ['party'], '#/merges': ['party'], '#/task-templates': ['task_template', 'task'], '#/tasks/calendar': ['task_absence', 'task'], '#/shop-stock-check': ['listing'], '#/inventory-setup': ['location', 'warehouse'], '#/stock': ['stock_adjust', 'stock_transfer', 'stock_count'], '#/data-quality': ['product'],
     '#/stock-alerts': ['stock_adjust', 'stock_count', 'stock_transfer'], '#/stock/held': ['stock_adjust', 'stock_transfer'], '#/putaway': ['stock_transfer', 't_src_grn'], '#/stock/counts': ['stock_count'], '#/stock/ledger': ['stock_adjust', 'stock_transfer'], '#/stock/pool': ['ownership_transfer', 'stock_transfer'] };      // deep audit 04-12: held stock / stock alerts offered "Add allocation"
   const lowKeep = t => String(t).split(' ').map(w => /^[A-Z0-9]{2,5}$/.test(w) ? w : w.toLowerCase()).join(' ');      // "Add GRN", not "Add grn"
   const addable = c => !/(\bListing$|^T |Params|^List of |\bquick view\b|Entity$)/i.test(c.title);      // read-only lists of the old tool are not things to add
@@ -278,8 +279,11 @@
     const cl = crList().filter(addable), byKey = k => cl.find(c => c.key === k), base = route.split('?')[0], out = [], put = c => { if (c && !out.includes(c)) out.push(c); };
     (ADD_PREF[base] || []).forEach(k => put(byKey(k)));
     if (it) (it.forms || []).forEach(k => put(byKey(k)));
+    out.sure = out.length;      // deep audit 04-12: only the screen's own forms name the button – a guess by a shared word ("Stock on hand → Add allocation") goes under ▾
     const stem = w => w.toLowerCase().replace(/(ies)$/, 'y').replace(/(ses|xes)$/, s => s.slice(0, -2)).replace(/s$/, '');
     const words = new Set(((it ? it.name : '') + ' ' + h1).split(/[^A-Za-z]+/).filter(w => w.length > 3 && !/^(your|with|from|this|that|list|lists|screen|view|views|page|book|board|setup|settings|report|reports|check|all)$/i.test(w)).map(stem));
+    const whole = c => { const tw = String(c.title).replace(/\s*[—–(].*$/, '').split(/[^A-Za-z]+/).filter(w => w.length > 2); return tw.length > 0 && !/^(audit|sales?|investors?|import anything)$/i.test(tw.join(' ')) && tw.every(w => words.has(stem(w))); };      // every word of the form's name is in the screen's name ("Stock counts" → Stock count)
+    if (words.size && !out.sure) { cl.filter(whole).slice(0, 2).forEach(put); out.sure = out.length; }
     if (words.size) cl.filter(c => c.title.split(/[^A-Za-z]+/).some(w => w.length > 3 && words.has(stem(w)))).slice(0, 6).forEach(put);
     const sec = it ? (S.boot.menu.find(sx => sx.items.includes(it)) || {}).name || '' : '';
     if (out.length < 2 && sec) { const sw = sec.toLowerCase().split(/[^a-z]+/).filter(w => w.length > 3).map(stem); cl.filter(c => sw.some(w => stem(c.dept.split(/[^A-Za-z]+/)[0] || '') === w || c.dept.toLowerCase().includes(w))).slice(0, 8).forEach(put); }
@@ -287,7 +291,7 @@
   }
   function addButton(act, route, it, h1) {
     if (!S.boot || !(S.boot.create || []).length || act.querySelector('#pfAdd')) return;
-    const ch = addChoices(route, it, h1), first = ch[0], own = ADD_LABEL[route.split('?')[0]], label = c => c === first && own ? own : String(c.title).replace(/\s*[—–(].*$/, '');
+    const ch = addChoices(route, it, h1), first = ch.sure ? ch[0] : null, own = ADD_LABEL[route.split('?')[0]], label = c => c === first && own ? own : String(c.title).replace(/\s*[—–(].*$/, '');
     if (first && [...act.querySelectorAll('button, a.btn')].some(b => b.textContent.toLowerCase().includes(label(first).toLowerCase()))) return;      // the screen already has this very button
     act.insertAdjacentHTML('afterbegin', `<span class="pf-add" style="display:inline-flex"><button class="btn primary" type="button" id="pfAdd" title="${first ? 'Add a new ' + esc(lowKeep(label(first))) : 'Create anything'}">${ic('plus')} ${first ? 'Add ' + esc(lowKeep(label(first))) : 'Add'}</button><button class="btn primary" type="button" id="pfAddMore" title="Other things to add here" style="padding:0 8px;margin-left:1px">▾</button></span>`);
     const open = c => c ? crOpen(c) : openCreate();
@@ -295,10 +299,10 @@
       if (first && first.key === 'party' && /^#\/partners/.test(route)) {      // owner 27-11: "Add partner" opens with the Partner role already chosen
         let preset = {}; try { const o = (await api('options/party/roles')).options || []; const r = o.find(x => /^(business )?partner$/i.test(x.label)) || o.find(x => /partner/i.test(x.label)) || o.find(x => /investor/i.test(x.label)); if (r) preset = { roles: String(r.value) }; } catch (e) {}
         return openForm('party', null, { preset, kindChosen: true, onSaved: () => render() }); }
-      first ? (first.screen ? go(first.screen) : openForm(first.key, null, { onSaved: () => render() })) : openCreate(); };
+      first ? (first.screen ? go(first.screen) : openForm(first.key, null, { onSaved: () => render() })) : (ch.length ? $('#pfAddMore').click() : openCreate()); };
     $('#pfAddMore').onclick = e => { e.stopPropagation(); const old = $('#pfAddMenu'); if (old) return old.remove(); const rc = e.currentTarget.getBoundingClientRect(), mn = document.createElement('div'); mn.id = 'pfAddMenu';
       mn.style.cssText = `position:fixed;z-index:60;top:${rc.bottom + 4}px;left:${Math.max(8, Math.min(rc.right - 260, innerWidth - 268))}px;width:260px;background:var(--surface,#fff);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.12);padding:6px;max-height:60vh;overflow:auto`;
-      const more = ch.slice(1), dept = first ? crList().filter(addable).filter(c => c.dept === first.dept && !ch.includes(c)).slice(0, 10) : [];
+      const more = first ? ch.slice(1) : ch, dept = first ? crList().filter(addable).filter(c => c.dept === first.dept && !ch.includes(c)).slice(0, 10) : [];
       mn.innerHTML = [...more, ...dept].map((c, i) => `<a href="#" class="mn-add" data-i="${i}" style="display:block;padding:7px 9px;border-radius:7px;color:inherit;text-decoration:none">${ic('plus')} ${esc(c.title)}</a>`).join('') + `<a href="#" class="mn-add" data-all="1" style="display:block;padding:7px 9px;border-top:1px solid var(--line);margin-top:4px;color:var(--accent)">Everything you can create…</a>`;
       document.body.appendChild(mn); const all = [...more, ...dept];
       $$('.mn-add', mn).forEach(a => { a.onmouseenter = () => a.style.background = 'var(--surface-2,#f3f6f5)'; a.onmouseleave = () => a.style.background = ''; a.onclick = ev => { ev.preventDefault(); mn.remove(); a.dataset.all ? openCreate() : open(all[+a.dataset.i]); }; });
@@ -706,6 +710,11 @@
       if ((mt = r.match(/^#\/cycle-extras\/(\d+)/))) { const qp = new URLSearchParams(r.split('?')[1] || ''); S.preCp = qp.get('cp') || ''; await pageCycleExtras(+mt[1]); if (qp.get('add') === '1' && $('#smAdd')) $('#smAdd').click(); S.preCp = ''; return; }      // R-B_SOURCING-42 Next from the products grid: Samples with the product chosen and Add open
       if ((mt = r.match(/^#\/cycle-journey\/(\d+)/))) return await pageCycleJourney(+mt[1]);
       if ((mt = r.match(/^#\/src-landed\/(\d+)/))) return await pageSrcLanded(+mt[1]);
+      if ((mt = r.match(/^#\/create\/(\w+)/))) {      // deep audit 04-12: "#/create/<form>" was linked from three menu lines and two buttons but opened nothing
+        const k = mt[1], qp = Object.fromEntries(new URLSearchParams(r.split('?')[1] || '')); if (FORM_SCREEN[k]) return go(FORM_SCREEN[k] + (qp.product ? '?product=' + qp.product : ''));
+        try { await pageList(k); } catch (e) { $('#main').innerHTML = `<div class="page-head"><div><h1>New</h1><div class="sub">Fill the form – it is saved where it belongs.</div></div></div>`; }
+        return openForm(k, null, Object.keys(qp).length ? { preset: qp } : {});
+      }
       if (r.startsWith('#/src-outstanding')) return await pageSrcOutstanding();
       if (r.startsWith('#/src-transit')) return await pageSrcTransit();
       if (r.startsWith('#/src-inventory')) return await pageSrcInventory((r.match(/as_of=([\d-]+)/) || [])[1]);
@@ -2827,7 +2836,7 @@
       <div class="card-b" style="display:flex;gap:8px"><input class="q" id="isNew" placeholder="New reason…" style="flex:1" data-ap-skip><button class="btn primary" id="isAdd" type="button">Add</button></div>
       <div class="tbl-wrap"><table class="t"><thead><tr><th>Reason</th><th class="num">Used</th><th>Active</th><th></th></tr></thead><tbody>${d.reasons[k].map(r => `<tr><td><input class="q" data-rn="${r.id}" value="${esc(r.name)}" ${r.system ? 'disabled title="A system reason keeps its name"' : ''} data-ap-skip>${r.system ? ' <span class="chip plain">system</span>' : ''}</td><td class="num">${n(r.used)}</td>
         <td><label class="small"><input type="checkbox" data-ra="${r.id}" ${r.active ? 'checked' : ''} ${r.system ? 'disabled' : ''}> active</label></td><td></td></tr>`).join('') || '<tr><td colspan="4" class="muted">None yet.</td></tr>'}</tbody></table></div></div>`;
-    const body = T === 'locations' ? `<div class="card"><div class="card-h"><h3>Locations</h3><span class="small muted">site › zone › bin, with the units in each</span><span style="margin-left:auto;display:flex;gap:6px"><button class="btn sm primary" id="isLoc">+ New location</button><a class="btn sm" href="#/list/locations">Full list</a><a class="btn sm" href="#/create/location_generator">Make many bins</a></span></div>
+    const body = T === 'locations' ? `<div class="card"><div class="card-h"><h3>Locations</h3><span class="small muted">site › zone › bin, with the units in each</span><span style="margin-left:auto;display:flex;gap:6px"><button class="btn sm primary" id="isLoc">+ New location</button><a class="btn sm" href="#/list/locations">Full list</a><button class="btn sm" id="isBins" title="One bin per level and position of a zone, coded by your location format">Make many bins</button></span></div>
         <div class="tbl-wrap"><table class="t"><thead><tr><th>Location</th><th>Code</th><th>Type</th><th>Sellable</th><th class="num">Units</th><th>Active</th></tr></thead><tbody>${d.locations.map(l => `<tr data-go="#/rec/location/${l.id}"><td style="padding-left:${12 + l.depth * 18}px">${l.depth ? '└ ' : ''}${esc(l.name)}${l.orphan ? ' <span class="chip warn plain">no parent found</span>' : ''}</td><td class="small">${esc(l.code || '')}</td><td class="small">${esc((l.kind || '').toLowerCase())}</td><td>${l.sellable ? 'yes' : 'no'}</td><td class="num">${n(l.units)}</td><td>${l.active ? '' : '<span class="chip plain">off</span>'}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No location yet.</td></tr>'}</tbody></table></div></div>`
       : T === 'kinds' ? `<div class="card"><div class="card-h"><h3>Location types</h3><span class="small muted">from the central list – the system types drive the stock rules and cannot be switched off</span><a class="btn sm" href="#/settings" style="margin-left:auto">Central lists</a></div>
         <div class="tbl-wrap"><table class="t"><thead><tr><th>Type</th><th>Code</th><th class="num">Locations</th><th></th></tr></thead><tbody>${d.kinds.map(k => `<tr><td>${esc(k.label)}</td><td class="small">${esc(k.value)}</td><td class="num">${n(k.locations)}</td><td>${k.system ? '<span class="chip plain">system</span>' : ''}${k.active ? '' : ' <span class="chip plain">off</span>'}</td></tr>`).join('')}</tbody></table></div></div>` : reasons(T);
@@ -2836,6 +2845,7 @@
     $$('[data-ist]').forEach(b => b.onclick = () => { pageInvSetup.t = b.dataset.ist; pageInvSetup(); });
     $$('#main tr[data-go]').forEach(tr => tr.onclick = () => go(tr.dataset.go));
     const loc = $('#isLoc'); if (loc) loc.onclick = () => openForm('location', null, { onSaved: () => pageInvSetup() });
+    if ($('#isBins')) $('#isBins').onclick = () => binGenerator(() => pageInvSetup());
     const say = async (body) => { try { toast((await api('inventory-setup/' + T, { method: 'POST', body })).message); } catch (e) { toast(e.message, 'err'); } pageInvSetup(); };
     const add = $('#isAdd'); if (add) { add.onclick = () => { const v = $('#isNew').value.trim(); if (v) say({ name: v }); }; $('#isNew').onkeydown = e => { if (e.key === 'Enter') add.click(); }; }
     $$('[data-rn]').forEach(i => i.onchange = () => say({ id: +i.dataset.rn, name: i.value }));
@@ -7268,7 +7278,7 @@
   // ---------- New task (R-G_CORE-2): category = SLA preset, pick-only record link, dependency by name, absence cover, weekly-limit warning ----------
   // R-C-10: External Contact quick form – roles as pills (paid role opens Payment Terms), repeatable rows that follow the current country, banks per country
   // R-C-3 "Who are you adding?" – the two kinds as cards; the segmented switch on both forms carries the typed name / mobile / e-mail across
-  const FORM_SCREEN = { quick_buy: '#/quick-buy', t_src_direct: '#/direct-po', old_entry: '#/old-entry', t_src_historical: '#/old-entry' };
+  const FORM_SCREEN = { quick_buy: '#/quick-buy', t_src_direct: '#/direct-po', old_entry: '#/old-entry', t_src_historical: '#/old-entry', stock_transfer: '#/stock/ledger?act=transfer', stock_adjust: '#/stock/ledger?act=adjust', capital_call: '#/capital-calls' };
   function buyChooser() {      // deep audit 04-12: "New cycle" – a cycle starts in one of four ways; each has its own screen
     const card = (k, t, d) => `<button type="button" class="card" data-bway="${k}" style="text-align:left;padding:14px;cursor:pointer;border:1px solid var(--line);border-radius:10px;background:var(--card,#fff)"><b>${esc(t)}</b><div class="small muted" style="margin-top:6px">${esc(d)}</div></button>`;
     const m = modal('Start a purchase', 'How does this buying cycle begin? Each way makes the cycle and everything under it by itself.', `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px">
@@ -7414,6 +7424,8 @@
     if (key === 't_account' && !id && !opt.kindChosen && !opt.preset) return personChooser(opt.onSaved);      // R-C-3 "Who are you adding?"
     if (!id && FORM_SCREEN[key]) { const pr = (opt.preset || {}).fk_id_product || (opt.preset || {}).product; return go(FORM_SCREEN[key] + (pr && /quick-buy|direct-po/.test(FORM_SCREEN[key]) ? '?product=' + pr : '')); }      // deep audit 04-12: a purchase is made on its own screen (lines, supplier, payment in one save) – the plain form could not choose a product
     if (!id && (key === 'src_cycle' || key === 't_src_cycles')) return buyChooser();
+    if (key === 'party' && !id && !opt.kindChosen && !opt.preset) return personChooser(opt.onSaved);      // the same question as for a person: managed account or outside contact
+    if (key === 'location_generator' && !id) return binGenerator(opt.onSaved);
     if (key === 'task' && !id) return taskNew(opt.preset || {}, opt.onSaved);      // R-G_CORE-2: the task form with SLA prefill and pick-only links
     if (S.boot && S.boot.all_companies && !S.reqEnt) { try { S.reqEnt = await pickCompany(id ? 'You are looking at all companies. Choose the company of this record.' : 'You are looking at all companies. Choose the company the new record belongs to.'); S.reqEntAt = Date.now(); } catch (e) { return toast(e.message, 'warn'); } }      // R-G_CORE-102
     busy(true); let def, rec, vinfo = {};
@@ -7440,7 +7452,7 @@
     $('.modal-h', ov).insertBefore(bar, $('.x', ov));
     if (cycIn && $('#fWhy', ov)) $('#fWhy', ov).insertAdjacentHTML('beforebegin', `<div class="small" style="padding:4px 4px 0">Cycle: <a href="#/cycle/${cycIn}" id="fCyLink">${esc((vinfo.labels || {})[cycF.name] || 'open the cycle')}</a> <span class="muted">– this record belongs to it (read-only here)</span></div>`), $('#fCyLink', ov).onclick = () => close();
     const cond = ex => { const m = ex.match(/^([\w.]+)\s*(!=|=|>|<)\s*(.*)$/); if (!m) return true; const h = String(val[m[1].replace(/^parent\./, '')] ?? ''); return m[2] === '=' ? h === m[3] : m[2] === '!=' ? h !== m[3] : m[2] === '>' ? +h > +m[3] : +h < +m[3]; };
-    const shown = f => (mode === 'full' || f.quick || f.required || f._lock) && (!f.show_if || cond(f.show_if));
+    const shown = f => !(f.dead && !id && (val[f.name] === '' || val[f.name] == null)) && (mode === 'full' || f.quick || f.required || f._lock) && (!f.show_if || cond(f.show_if));      // deep audit 04-12: a box that belongs to another record and cannot be typed here is not shown empty (it had a red star and was dead)
     const empty = n => val[n] === '' || val[n] == null;
     const kids = name => flds.filter(f => (f.cascades_from || '').split(',').map(x => x.trim()).some(c => c === name || c === (flds.find(x => x.name === name) || {}).col || ((c === 'company' || c === 'companies') && (flds.find(x => x.name === name) || {}).col === 'fk_id_ent')));
     const parentsOf = () => { const p = {}; flds.forEach(f => { if (!empty(f.name) && (f.has_options || f.col === 'fk_id_ent')) p[f.name] = val[f.name]; }); return p; };

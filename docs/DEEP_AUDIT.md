@@ -68,4 +68,23 @@ Order: Buy & Receive → Inventory → Products & Selling → Money → Partners
 
 **Noted for later**: step forms (production, QC, shipment, freight, customs) ask for nothing when opened from their bare list – inside a cycle they carry the cycle; the nine step lists could hide "New" outside a cycle.
 
-## Round 2 – next: the rest of Receiving & Warehouse (work screen, counts, SKU homes, warehouse mode), then Inventory
+### Module 1b + 2 – rest of Receiving, Inventory, and every form of the tool (04-12)
+
+| Checked | Found | Fixed |
+|---|---|---|
+| 18 screens with their tabs, the product story (13 tabs), all 235 forms of Create, the Add button of 170 screens | 8 | 8 |
+
+**Found and fixed**
+1. **"#/create/<form>" opened nothing** – three menu lines (Quick buy, Old purchase entry, Direct PO), "Make many bins" and "+ New PO" on a product pointed there. It now opens the form (or the form's real screen).
+2. **Person or company form: Roles could not be chosen and a role given by "Add partner" was never saved**; Companies, E-mail, Mobile, ID boxes stood there dead with red stars. Roles are now chosen and saved; "New person or company" asks first who is being added (managed account / outside contact) like everywhere else.
+3. **Dead boxes on forms, the general rule:** a box that belongs to another record and that nothing fills is no longer shown empty on a new record, and a box that cannot be typed is never marked as required (product "Opening stock *", invoice settings "Effective from *"…). All 235 forms opened one by one: none has a required box that cannot be typed any more.
+4. **Stock transfer, Stock adjustment, Capital call in Create** opened a plain form that could not do the job (a transfer had no "To"). They now open the real ones (Move stock, Adjust stock, Capital calls).
+5. **"Make many bins"** opens the bin maker (was a dead link).
+6. **The + Add button named the wrong thing on about 45 screens** (Stock on hand → "Add allocation", My partner account → "Add SKU home", Plan & progress → "Add allocation", Month close → "Add profit route", Inventory setup → "Add ICC inputs"…). It names a thing only when that thing is the screen's own (its forms, or every word of the form's name is in the screen's name: Stock counts → "Add stock count"); otherwise it is plain "Add ▾" with the nearest things inside.
+7. Shop quantity check → Add listing; Inventory setup → Add location; Accounts / Everything under a person → Add person or company; Task templates → Add task template; Who is away → Add absence.
+8. Work screen tabs, counts, SKU homes, warehouse mode, pool, FBA check, shop quantity check, group variations, Amazon reports, the product story's 13 tabs: no script error, no junk text.
+
+**Noted for later**: Held stock shows the kind in small letters beside the place ("Damaged damaged"); warehouse mode shows the switch codes (WH_ZONES_ON) under their names – fine for the Owner.
+
+## Round 2 – next: Products & Selling (products, listings, brands, orders, sales, returns, dispatch)
+

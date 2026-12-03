@@ -67,3 +67,5 @@ Live = 4b51d00 + this note. Suite 1000 tests OK. Done today: bank codes + merge/
 - 04-12 DEEP AUDIT round 1 done (docs/DEEP_AUDIT.md, tools/dev/audit-sweep.cjs; migration 000236). 1019 tests. Next: round 2, module by module, starting Buy & Receive.
 
 - 04-12 DEEP AUDIT round 2 module 1 (Buying + half of Receiving): migration 000237, registry 4138, 1021 tests. Tool: tools/dev/audit-inside.cjs (list → record → New form). Next: rest of Receiving & Warehouse, then Inventory.
+
+- 04-12 DEEP AUDIT round 2 module 2 (rest of Receiving, Inventory, all forms): Registry 'dead' / engine boxes, #/create route, FORM_SCREEN, Add button rule. 1022 tests. Tools: tools/dev/audit-dead-boxes.cjs, audit-tabs.cjs. Live deploy: P=/opt/alt/php83/usr/bin/php. Next: Products & Selling.

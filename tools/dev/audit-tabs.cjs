@@ -1,0 +1,14 @@
+// click every tab of a screen; report errors, junk, thin tabs.  node tabs.js <S> <route>...
+const { chromium } = require('playwright'); const fs = require('fs'); const S = process.argv[2];
+(async () => { const b = await chromium.launch(); const p = await (await b.newContext({ viewport: { width: 1380, height: 900 } })).newPage(); p.on('dialog', d => d.dismiss());
+  let errs = [], bad = []; p.on('pageerror', e => errs.push(e.message.slice(0, 140))); p.on('console', m => { if (m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text())) errs.push('c:' + m.text().slice(0, 120)); });
+  p.on('response', r => { const u = r.url(); if (u.includes('/api/') && r.status() >= 400) bad.push(r.status() + ' ' + u.split('/api/')[1].slice(0, 60)); });
+  await p.goto('http://127.0.0.1:8123/'); await p.fill('#login', 'uicheck@demo.test'); await p.fill('#password', fs.readFileSync(S + '/pw', 'utf8').trim()); await p.keyboard.press('Enter'); await p.waitForTimeout(4000);
+  const info = () => p.evaluate(() => { const m = document.querySelector('#main'); const t = m.innerText; return { len: t.length, junk: (t.match(/\bundefined\b|\bNaN\b|\[object Object\]|Invalid Date|\bnull\b/g) || []).slice(0, 3), raw: (t.match(/(?:^|\s)#\d{1,6}\b/g) || []).slice(0, 4), first: t.replace(/\s+/g, ' ').slice(0, 0) }; });
+  for (const r of process.argv.slice(3)) { errs = []; bad = []; await p.goto('http://127.0.0.1:8123/' + r); await p.reload(); await p.waitForTimeout(3000); await p.evaluate(() => { const x = document.querySelector('#gnX'); if (x) x.click(); });
+    const tabs = await p.evaluate(() => [...document.querySelectorAll('#main [data-tab], #main .tabs button, #main .tabs a, #main [data-t], #main .seg button')].filter(e => e.offsetWidth).map((e, i) => { e.dataset.__i = i; return (e.innerText || '').trim().slice(0, 22); }));
+    const i0 = await info(); console.log('== ' + r + ' len ' + i0.len + (i0.junk.length ? ' JUNK ' + i0.junk : '') + (i0.raw.length ? ' raw ' + i0.raw.join('') : '') + ' tabs: ' + tabs.length);
+    for (let i = 0; i < tabs.length && i < 16; i++) { const ok = await p.evaluate(i => { const e = document.querySelector('#main [data-__i="' + i + '"]') || [...document.querySelectorAll('#main [data-tab], #main .tabs button, #main .tabs a, #main [data-t], #main .seg button')].filter(e => e.offsetWidth)[i]; if (!e) return false; e.click(); return true; }, i); await p.waitForTimeout(1500);
+      const x = await info(); const fl = (x.junk.length ? ' JUNK ' + x.junk : '') + (x.len < 150 ? ' THIN ' + x.len : '') + (x.raw.length ? ' raw ' + x.raw.join('') : ''); if (fl || !ok) console.log('   tab ' + tabs[i] + (ok ? '' : ' GONE') + fl); }
+    if (errs.length || bad.length) console.log(' !! ' + [...new Set(errs)].join(' ; ') + ' API ' + [...new Set(bad)].join(' ; ')); }
+  await b.close(); })();
