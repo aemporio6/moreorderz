@@ -397,6 +397,16 @@
   }
   document.addEventListener('click', async e => { const c = e.target.closest && e.target.closest('.rl[data-rk]'); if (!c || e.target.closest('a,button,input,select')) return; e.preventDefault(); e.stopPropagation();
     try { const r = await api(`record-link?k=${encodeURIComponent(c.dataset.rk)}&v=${encodeURIComponent(c.dataset.rv)}`); go(r.url); } catch (er) { toast(er.message, 'warn'); } }, true);
+  // owner 03-12: like Amazon – hold the mouse over a small product picture and it shows large beside it
+  (function imgZoom() { let box = null, cur = null;
+    const hide = () => { if (box) box.style.display = 'none'; cur = null; };
+    document.addEventListener('mouseover', e => { const im = e.target && e.target.tagName === 'IMG' ? e.target : null;
+      if (!im || im.closest('.lgo-cell, .cn-logo, .mb-hero, .mb-btn, #imgZoom, header, #side') || im.classList.contains('lgo') || im.classList.contains('mb-img')) return;
+      const r = im.getBoundingClientRect(); if (r.width > 260 || r.width < 20 || !im.currentSrc || /favicon|\/api\/logo\//.test(im.currentSrc)) return;
+      if (!box) { box = document.createElement('div'); box.id = 'imgZoom'; box.innerHTML = '<img alt="">'; document.body.appendChild(box); }
+      const S2 = Math.min(460, innerWidth * 0.42, innerHeight - 24); box.style.width = box.style.height = S2 + 'px'; box.firstChild.src = im.dataset.full || im.currentSrc;
+      const left = r.right + 12 + S2 < innerWidth ? r.right + 12 : Math.max(8, r.left - 12 - S2); box.style.left = left + 'px'; box.style.top = Math.max(8, Math.min(innerHeight - S2 - 8, r.top + r.height / 2 - S2 / 2)) + 'px'; box.style.display = 'block'; cur = im; });
+    document.addEventListener('mouseout', e => { if (cur && e.target === cur) hide(); }); addEventListener('scroll', hide, true); addEventListener('hashchange', hide); })();
   function trackDecorate(root) {
     if (!root || !S.boot || !S.boot.tracking) return;
     root.querySelectorAll('table.t').forEach(t => { const hr = t.tHead && t.tHead.rows[0]; if (!hr) return; const H = [...hr.cells].map(c => c.textContent.trim());
