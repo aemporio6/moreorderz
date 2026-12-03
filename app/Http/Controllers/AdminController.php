@@ -249,7 +249,8 @@ class AdminController extends Controller
         $total = (clone $q)->count();
         $page = max(1, (int) $r->query('page', 1));
         return ['total' => $total, 'page' => $page, 'rows' => $q->orderByDesc('a.id')->offset(($page - 1) * 50)->limit(50)
-            ->get(['a.id', 'a.created_at', 'a.action', 'a.table_name', 'a.record_id', 'a.changes_json', 'a.reason', 'a.ip', 'u.display_name', 'u.login_id'])];
+            ->get(['a.id', 'a.created_at', 'a.action', 'a.table_name', 'a.record_id', 'a.changes_json', 'a.reason', 'a.ip', 'u.display_name', 'u.login_id'])
+            ->map(function ($x) { $x->what = $x->table_name ? \App\Services\RecordService::refText((string) $x->table_name, (int) $x->record_id ?: null) : null; return $x; })];      // deep audit 04-12: the record in words (was "t_src_cycles #4")
     }
 
     public function health(Request $r)
@@ -263,7 +264,7 @@ class AdminController extends Controller
             'temp_cleanup' => \App\Services\TempCleanup::last(), 'task_worker' => \App\Services\TaskWorker::log() /* R-G_CORE-35 */, 'warnings' => array_merge((array) \App\Services\TaskWeekly::missed(), \App\Services\TaskTemplates::health(), \App\Services\EventCatalogue::check(), \App\Services\JobLog::late(), \App\Services\TaskRoles::health()), 'jobs' => \App\Services\JobLog::overview() /* R-G_CORE-110 */,      // + R-G_CORE-25 (d)      // R-G_CORE-44 "weekly report missed"
             'events' => DB::table('sys_events')->selectRaw('status, COUNT(*) n')->groupBy('status')->pluck('n', 'status'),
             'failed' => DB::table('sys_events')->where('status', 'FAILED')->orderByDesc('id')->limit(50)->get(['id', 'event_code', 'entity', 'entity_id', 'attempts', 'last_error', 'created_at']),
-            'recent' => DB::table('sys_events')->orderByDesc('id')->limit(30)->get(['id', 'event_code', 'entity', 'entity_id', 'status', 'created_at']),
+            'recent' => DB::table('sys_events')->orderByDesc('id')->limit(30)->get(['id', 'event_code', 'entity', 'entity_id', 'status', 'created_at'])->map(function ($x) { $x->what = \App\Services\RecordService::refText((string) $x->entity, (int) $x->entity_id ?: null); return $x; }),
             'counts' => ['records_indexed' => DB::table('sys_search_index')->count(), 'audit_rows' => DB::table('sys_audit_log')->count(), 'open_tasks' => DB::table('tasks')->whereNotIn('status', ['DONE', 'APPROVED', 'CANCELLED'])->count(), 'users' => DB::table('t_users')->where('f_active', 1)->count()],
         ];
     }

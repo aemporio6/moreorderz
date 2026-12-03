@@ -139,7 +139,70 @@ Order: Buy & Receive → Inventory → Products & Selling → Money → Partners
 
 **Looked at, right as it is**: Partners & investors, waterfall, investor map, accounts, contacts & chat, everything under a person, workspaces & bank links, subscriptions, merges, deadlines, task board / dashboard / all / my / weekly / templates / calendar, messages, documents, drive folders, from suppliers – no script error, no junk text.
 
-## Round 2 – next (last module): Import Center, Reports, Setup – then the closing list: built / fixed / waiting for the owner
+### Module 6 – Import Center, Reports, Setup, Home, Research (04-12)
+
+| Checked | Found | Fixed |
+|---|---|---|
+| 47 screens with their tabs, 15 lists with their record pages and New forms | 6 | 6 |
+
+**Found and fixed**
+1. **A form that asks for nothing saved an empty line.** 78 forms have no required box; pressing Save on an empty one made a country without a name, an opening balance of nothing, a device without a name. An empty new form now says "Nothing is filled in yet – fill at least one box, then save."
+2. **"New" on Invoice calculations made an empty settled period** – it now opens the month-settling screen.
+3. **Audit log and System health named records as "t_src_cycles #4", "print_jobs #27"** – now in words ("Sourcing cycle · SC-…", "Sale line · PO-000-0001"); the audit line still opens its record.
+4. **Lists: a saved choice that is no longer offered showed as a bare number** (Central list values › List "70") – now its name; a central list is known by its heading.
+5. **What the system has learned: "nothing chosen" (0) was learned as a habit**, and the page showed the raw box and form names ("fk_id_marketplace · invoice_calculation") – 0 is no longer learned; the page shows the box's label and the form's title.
+6. Import anything, import history, watched folders, connections, MY TOOL link, decisions, reports, first-time setup, logos, carriers, printers, label designer, registry, permissions, sessions, settings, sourcing / warehouse settings, what's new, Home for each role, research: no script error, no junk text.
+
+**About the audit itself (said plainly):** the first version of the audit tool pressed Save on empty forms. On the developer's DEMO copy this made five empty lines (a country, an opening balance, a company-settings line, a device, an invoice period), three learned habits and some access-card switches of a demo user. All were found and removed, the tool now never presses Save and clicks only real tabs. **Live was never touched by the tool** – on live only read-only checks and the deploys ran. It is how fault 1 above was found.
+
+**Noted for later**: opening the Buying page un-skips a cycle step that has got a record (written to the audit log) – a repair done while reading; could move to the moment the record is saved.
+
+---
+
+## Closing list (rounds 1 and 2, 04-12)
+
+| Part | Checked | Found | Fixed |
+|---|---|---|---|
+| Round 1 – every menu line | 232 menu lines | 5 | 5 |
+| Buying + first half of Receiving | 21 lists, 12 record pages, 21 forms, 11 screens | 13 | 13 |
+| Rest of Receiving, Inventory, every form | 18 screens, 235 forms, the Add button of 170 screens | 8 | 8 |
+| Products & Selling | 37 screens, 16 lists | 9 | 9 |
+| Money, Month close, Invoicing | 33 screens, 8 lists | 5 | 5 |
+| Partners, People, Tasks, Documents | 31 screens, 11 lists | 5 | 5 |
+| Import, Reports, Setup, Home, Research | 47 screens, 15 lists | 6 | 6 |
+| **Total** | | **51** | **51** |
+
+Tests: 1019 → 1026, all green. Migrations 000236 – 000239. Registry 4141 → 4138 boxes.
+
+### The faults that mattered most
+1. **Wrong list behind a box (four kinds of numbers mixed up).** "Company" of 43 forms offered legal companies though it is saved as the workspace; about 50 "… by" boxes offered people though they hold a login. Nothing was damaged on live (every stored number was right), but a record saved with a choice from the wrong list would have left the workspace.
+2. **Forms that could not do their job.** New cycle / quick buy / direct PO / old purchase / stock transfer / adjustment / capital call / invoice calculation opened a plain form with dead boxes; "#/create/…" links opened nothing; a person's roles were never saved; an empty form saved an empty line.
+3. **Numbers instead of names.** Record pages headed "#3", "1"; lists, tasks, the audit log and health showing "table #id"; a gone choice as a bare number.
+4. **Wrong sums.** "% complete" worked out on the wrong table for 8 forms; Each partner missing the lots a partner owns.
+5. **A day's exchange rate could not be corrected.**
+
+### Noted for later (small, nothing is wrong with the figures)
+- Step forms (production, QC, shipment, freight, customs) opened from their bare list carry no cycle – inside a cycle they do.
+- Held stock: the kind in small letters beside the place ("Damaged damaged").
+- Journal notes say "Cost of sale #2" – the sale's own number would read better.
+- Month close and Warehouse mode show setting names in capitals beside their values.
+- Five pairs of menu names open the same screen (Buying dashboard = Cycle workspace, Stock dashboard = Stock on hand, Bank & cash = Reconciliation, Audit dashboard = Month close, Partners dashboard = Statements).
+- My invoices / My investor account / My sales tell the Owner he has no investor portal – they are the partner's own screens.
+- "Add partner" with the Partner role already chosen could not be checked on demo data (no Partner role there) – one look on live.
+- Reading the Buying page repairs skipped steps (see module 6).
+
+### Waiting for the owner (unchanged by the audit)
+- Connections that need his sign-in or keys: Google (Sheets, Gmail, Calendar, Drive folder per product), Microsoft, Wise, WorldFirst, PayPal, Etsy, Shopify, WeChat, marketplace API keys.
+- WhatsApp way 2 (the tool's own number).
+- MY TOOL link key (he pastes it himself).
+- Real printer and carrier label tests.
+- The Seller Central Category Listings Report dropped once more (pictures of 7 listings, parcel sizes).
+- Server move, if bought.
+
+### Live facts seen during the audit
+- Money has no company bank account yet (Money › Add company bank account).
+- No stock lot belongs to a partner yet (all "Company"), no legal company is marked as the main one.
+
 
 
 

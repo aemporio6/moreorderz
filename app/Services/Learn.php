@@ -69,7 +69,7 @@ class Learn
     {
         $u = (int) (Context::userId() ?? 0); $ent = (int) (Context::ent() ?? 0); if (! $u || ! $ent) return;
         foreach (Registry::fields($formKey) as $f) { if (! self::pickable($f)) continue;
-            $v = $values[$f['field_name']] ?? ($f['column_name'] ? ($values[$f['column_name']] ?? null) : null); if ($v === null || $v === '' || is_array($v)) continue;
+            $v = $values[$f['field_name']] ?? ($f['column_name'] ? ($values[$f['column_name']] ?? null) : null); if ($v === null || $v === '' || is_array($v) || (string) $v === '0') continue;      // deep audit 04-12: "nothing chosen" (0) was learned as a habit
             self::note($ent, self::pickCtx($formKey, $u), (string) $f['field_name'], (string) $v); }
     }
 
@@ -104,7 +104,7 @@ class Learn
             elseif ($base === 'po.supplier') $shown = (string) (DB::table('t_src_suppliers')->where('id', (int) $v)->value('supplier_name') ?: $v);
             elseif ($base === 'amazon.brand') $shown = trim((string) ($name['BRAND'][(int) $v] ?? $v));
             $areas[$base] ??= ['code' => $base, 'area' => $a[0], 'comes' => $a[1], 'chosen' => $a[2], 'rows' => []];
-            $areas[$base]['rows'][] = ['id' => (int) $r->id, 'key' => $r->input_key, 'sub' => $base === 'pick' ? (function () use ($r, $users) { $p = explode(':', $r->context); return ($p[1] ?? '') . ' · ' . ($users[(int) ltrim($p[2] ?? '', 'u')] ?? 'person'); })() : (str_contains($r->context, ':') ? explode(':', $r->context, 2)[1] : null), 'value' => $shown, 'times' => (int) $r->times, 'last' => substr((string) $r->last_at, 0, 16),
+            $areas[$base]['rows'][] = ['id' => (int) $r->id, 'key' => $r->input_key, 'label' => $base === 'pick' ? (Registry::labelOf(explode(':', $r->context)[1] ?? '', (string) $r->input_key) ?: $r->input_key) : null, 'sub' => $base === 'pick' ? (function () use ($r, $users) { $p = explode(':', $r->context); $ft = Registry::fields($p[1] ?? '')[0]['form_title'] ?? ($p[1] ?? ''); return $ft . ' · ' . ($users[(int) ltrim($p[2] ?? '', 'u')] ?? 'person'); })() : (str_contains($r->context, ':') ? explode(':', $r->context, 2)[1] : null), 'value' => $shown, 'times' => (int) $r->times, 'last' => substr((string) $r->last_at, 0, 16),
                 'off' => (bool) $r->f_off, 'state' => $r->f_off ? 'OFF' : ((int) $r->times >= $n ? 'AUTO' : 'SUGGEST')];
         }
         $all = array_merge(...array_values(array_map(fn ($a) => $a['rows'], $areas)) ?: [[]]);

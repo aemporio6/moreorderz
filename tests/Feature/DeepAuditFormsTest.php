@@ -34,4 +34,13 @@ class DeepAuditFormsTest extends TestCase
         $f = collect($this->getJson("/api/page/shop/$s")->assertOk()->json('sections'))->flatten(1)->firstWhere('label', 'Default carrier');
         $this->assertStringContainsString('No longer in the list', (string) ($f['shown'] ?? ''));
     }
+
+    public function test_an_empty_form_is_never_saved(): void
+    {
+        $this->actingAs($this->owner); $n = \Illuminate\Support\Facades\DB::table('cat_country')->count();
+        $this->postJson('/api/record/cat_country', ['values' => []])->assertStatus(422);
+        $this->postJson('/api/record/fin_opening_balance', ['values' => ['amount' => '']])->assertStatus(422);
+        $this->assertSame($n, \Illuminate\Support\Facades\DB::table('cat_country')->count(), 'a country without a name is not made');
+        $this->postJson('/api/record/cat_country', ['values' => ['country_name' => 'Auditland', 'iso_code' => 'AU9']])->assertOk();
+    }
 }

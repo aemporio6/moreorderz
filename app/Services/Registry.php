@@ -203,6 +203,7 @@ class Registry
         't_product_vendors' => "CONCAT_WS(' · ', NULLIF(t.SKU_VENDOR,''), NULLIF(t.product_name_vendor,''))", 'cat_banks' => "COALESCE(NULLIF(t.bank_name,''), t.bank_short_name)",
         't_src_suppliers' => "CONCAT_WS(' · ', NULLIF(t.supplier_name,''), NULLIF(t.supplier_code,''))",
         't_branches' => "CONCAT_WS(' · ', NULLIF(t.iso_branch,''), NULLIF(t.shop_name,''))",
+        'cat_references' => "COALESCE(NULLIF(t.reference_heading,''), t.ref_code)",      // a central list is known by its heading (was its description – mostly empty, so lists showed its number)
         't_account' => "TRIM(CONCAT_WS(' ', NULLIF(t.first_name,''), NULLIF(t.sur_name,'')))",      // record titles only – the people dropdown has its own rule above
         'fin_investor_agreements' => "CONCAT_WS(' · ', (SELECT TRIM(CONCAT_WS(' ', NULLIF(a.first_name,''), NULLIF(a.sur_name,''))) FROM t_account a WHERE a.id = t.investor_id), t.scope, CONCAT(TRIM(TRAILING '.' FROM TRIM(TRAILING '0' FROM t.profit_share_pct)), ' %'))"];      // deep audit 04-12: a supplier is chosen by its name – the code alone said nothing
 

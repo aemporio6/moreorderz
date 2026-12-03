@@ -189,7 +189,7 @@ class RecordService
         $table = Registry::table($formKey) ?? abort(404);
         $pk = Registry::pk($table);
         $quick = ! empty($opt['quick']);
-        $data = []; $errors = [];
+        $data = []; $errors = []; $typed = 0; $cand = 0;
         $old = $id ? (array) (DB::table($table)->where($pk, $id)->first() ?? abort(404)) : [];
         if (! $id && ($table === 't_account' || str_starts_with($table, 't_account_'))) $input = PartyDefaults::input($formKey, $table, $input);      /* R-C-12 derived defaults of a person's rows */
         foreach (self::storedFields($formKey, $table, true) as $f) {
@@ -201,6 +201,7 @@ class RecordService
             if (! $given && $id) continue;                        // edit: untouched fields stay as they are
             if (! $given && ! $id) $v = Registry::defaultValue($f, ['ent' => Context::ent(), 'user' => Context::userId()]);
             $v = self::clean($f, $v);
+            if (! $f['default_rule'] && $f['type'] !== 'check') { $cand++; if ($given && $v !== null && $v !== '' && $v !== []) $typed++; }
             $numbered = str_starts_with((string) $f['default_rule'], 'numbering:');
             $must = $f['required'] && (! $quick || $f['in_quick']) && ! $numbered;
             if (! $must && $f['required_if']) $must = self::cond($f['required_if'], $input + $old);
@@ -213,6 +214,7 @@ class RecordService
             if ($v === '' ) $v = null;
             $data[$col] = is_array($v) ? implode(',', $v) : $v;
         }
+        if (! $id && ! $errors && $cand > 0 && $typed === 0 && empty($opt['allow_empty'])) $errors['_form'] = 'Nothing is filled in yet – fill at least one box, then save.';      // deep audit 04-12: 78 forms ask for nothing; an empty one saved an empty line (a country without a name, an opening balance of nothing)
         /* R-B_SOURCING-62 requested by = the person logged in (a system field: what the form posts is ignored, an edit never changes it); a PRODUCT line needs its product */
         if (in_array($table . '.requested_by', self::SYSTEM_USER_FIELDS, true)) { if (! $id) $data['requested_by'] = Context::userId(); else unset($data['requested_by']); }
         if ($table === 't_src_cycle_products' && array_key_exists('fk_id_product', $data + $old) && empty($data['fk_id_product'] ?? $old['fk_id_product'] ?? null))
@@ -511,6 +513,8 @@ class RecordService
             $vals = $rows->pluck($f['column_name'])->filter(fn ($v) => $v !== null && $v !== '')->unique();
             if ($vals->isEmpty()) continue;
             foreach (Registry::options($f, Context::ent(), null, 1000) as [$v, $l]) $out[$f['column_name']][$v] = $l;
+            $miss = $vals->filter(fn ($v) => ! is_array($v) && (string) $v !== '0' && ! isset($out[$f['column_name']][(string) $v]))->map(fn ($v) => (string) $v)->values()->all();      // deep audit 04-12: a saved value that is no longer offered (switched off, beyond the first 1000) showed as a bare number in lists
+            if ($miss && ! empty($f['form_key'])) foreach (FormAssist::savedLabels((string) $f['form_key'], (string) $f['field_name'], $miss) as $v => $l) if ((string) $l !== (string) $v) $out[$f['column_name']][$v] = $l;
         }
         return $out;
     }
