@@ -42,6 +42,24 @@ class Customers
         return ['linked' => $linked, 'made' => $made, 'last' => $rows->isEmpty() ? null : (int) $rows->last()->id];      // 'last' lets a long first run go on past lines nobody can be told from
     }
 
+    /** The customers list: who buys again first. $f: q (name), only (repeat | flagged | refunds), page. */
+    public static function list(int $ent, ?object $u, array $f = []): array
+    {
+        $per = 50; $pg = max(1, (int) ($f['page'] ?? 1));
+        $agg = DB::table('t_sales as s')->where('s.fk_id_ent', $ent)->whereNotNull('s.fk_id_customer')->where('s.status', '<>', 'Cancelled'); if ($u) $agg = Perm::mine($agg, 's.fk_id_branch');
+        $agg->groupBy('s.fk_id_customer')->selectRaw('s.fk_id_customer cid, COUNT(DISTINCT s.order_no) orders, SUM(s.qty) units, SUM(COALESCE(s.total_amount_gbp, s.total_amount)) spent, SUM(s.profit) profit, SUM(s.refunded_at IS NOT NULL) refunds, COUNT(*) line_n, MAX(s.d_order) last_order');
+        $q = DB::table('crm_customers as c')->joinSub($agg, 'a', 'a.cid', '=', 'c.id')->leftJoin('mp_profiles as m', 'm.id', '=', 'c.fk_id_mp_profile')->where('c.fk_id_ent', $ent);
+        if (($s = trim((string) ($f['q'] ?? ''))) !== '') $q->where(fn ($w) => $w->where('c.display_name', 'like', '%' . addcslashes($s, '%_\\') . '%')->orWhere('c.buyer_ref', 'like', '%' . addcslashes(mb_strtolower($s), '%_\\') . '%'));
+        $only = (string) ($f['only'] ?? ''); if ($only === 'repeat') $q->where('a.orders', '>', 1); elseif ($only === 'flagged') $q->where('c.f_flagged', 1); elseif ($only === 'refunds') $q->where('a.refunds', '>', 0);
+        $count = (clone $q)->count();
+        $rows = $q->orderByDesc('c.f_flagged')->orderByDesc('a.orders')->orderByDesc('a.spent')->offset(($pg - 1) * $per)->limit($per)->get(['c.id', 'c.display_name', 'c.f_flagged', 'm.name as marketplace', 'a.orders', 'a.units', 'a.spent', 'a.profit', 'a.refunds', 'a.line_n', 'a.last_order'])
+            ->map(fn ($r) => ['id' => (int) $r->id, 'name' => $r->display_name ?: 'Customer ' . $r->id, 'flagged' => (bool) $r->f_flagged, 'marketplace' => $r->marketplace, 'orders' => (int) $r->orders, 'units' => (int) $r->units, 'spent' => round((float) $r->spent, 2), 'profit' => round((float) $r->profit, 2),
+                'refunds' => (int) $r->refunds, 'refund_rate' => $r->line_n ? (int) round(100 * $r->refunds / $r->line_n) : 0, 'last' => substr((string) $r->last_order, 0, 10)])->all();
+        $tot = ReadCache::remember('cust:tot:' . $ent . ':' . ($u->id ?? 0), 600, fn () => ['customers' => (int) DB::table('crm_customers')->where('fk_id_ent', $ent)->count(), 'repeat' => (int) DB::query()->fromSub((clone $agg), 'a')->where('a.orders', '>', 1)->count(),
+            'flagged' => (int) DB::table('crm_customers')->where('fk_id_ent', $ent)->where('f_flagged', 1)->count(), 'unlinked' => (int) DB::table('t_sales')->where('fk_id_ent', $ent)->whereNull('fk_id_customer')->count()]);
+        return ['rows' => $rows, 'count' => $count, 'page' => $pg, 'pages' => (int) ceil($count / $per), 'totals' => $tot, 'currency' => Fx::base($ent)];
+    }
+
     /** Everything of one buyer. */
     public static function page(int $ent, int $id, ?object $u): array
     {

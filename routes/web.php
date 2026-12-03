@@ -702,6 +702,7 @@ Route::middleware(['auth', SetContext::class])->group(function () {
         Route::get('customer/{id}', [OrdersController::class, 'customer'])->whereNumber('id');      // MR-0072 customer page
         Route::post('customer/{id}/flag', [OrdersController::class, 'customerFlag'])->whereNumber('id');
         Route::post('customers/sync', [OrdersController::class, 'customersSync']);
+        Route::get('customers', [OrdersController::class, 'customers']);
         Route::post('sales/import/restore', [OrdersController::class, 'saleImportRestore']);
         Route::get('sales/import/{id}/errors', [OrdersController::class, 'saleImportErrors'])->whereNumber('id');
         Route::get('sales/import/{id}/unmatched', [OrdersController::class, 'saleImportUnmatched'])->whereNumber('id');

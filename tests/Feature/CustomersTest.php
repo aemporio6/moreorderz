@@ -33,6 +33,8 @@ class CustomersTest extends TestCase
         $this->postJson("/api/customer/$c/flag", ['on' => true, 'notes' => 'Claims every time'])->assertOk(); $this->assertTrue($this->getJson("/api/customer/$c")->json('customer.flagged'));
         $this->assertSame("#/customer/$c", RecordLink::resolve('customer', 'Jane  Buyer', $this->owner)['url']);
         $rec = $this->getJson('/api/page/' . RecordService::formOfTable('t_sales') . '/' . $ids[0])->assertOk()->json(); $this->assertContains("#/customer/$c", array_column($rec['parents'] ?? [], 'url'), 'the order opens its customer');
+        $l = $this->getJson('/api/customers')->assertOk()->json(); $this->assertSame([$c, 2, 1, 50], [$l['rows'][0]['id'], $l['rows'][0]['orders'], $l['rows'][0]['refunds'], $l['rows'][0]['refund_rate']], 'flagged and repeat buyers come first');
+        $this->assertSame([4, 2, 1], [$l['totals']['customers'], $l['totals']['repeat'], $l['totals']['flagged']]); $this->assertSame(2, $this->getJson('/api/customers?only=repeat')->json('count')); $this->assertSame(1, $this->getJson('/api/customers?q=other')->json('count'));
         $this->getJson('/api/customer/999999')->assertStatus(404);
     }
 }
