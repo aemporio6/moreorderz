@@ -19,7 +19,8 @@ class LabelDesigner
     public const BARCODES = ['CODE128' => 'Code 128', 'EAN13' => 'EAN-13', 'QR' => 'QR code', 'NONE' => 'No barcode'];
     public const FIELDS = ['sku' => 'SKU', 'name' => 'Product name', 'variant' => 'Variant (colour / size)', 'ean' => 'EAN / UPC', 'fnsku' => 'FNSKU', 'asin' => 'ASIN',
         'qty' => 'Quantity', 'units_per_carton' => 'Units per carton', 'batch' => 'Batch (lot)', 'count' => 'Carton / pallet no. (x / y)', 'weight' => 'Weight (kg)',
-        'carton_weight' => 'Carton gross weight (kg)', 'origin' => 'Made in', 'date' => 'Date', 'company' => 'Company', 'text' => 'Own text'];
+        'carton_weight' => 'Carton gross weight (kg)', 'origin' => 'Made in', 'date' => 'Date', 'company' => 'Company', 'text' => 'Own text',
+        'brand' => 'Brand', 'website' => 'Brand website', 'responsible' => 'Responsible person', 'marks' => 'Compliance marks (UKCA, CE…)', 'legal' => 'Legal line of the brand'];      // MR-0050: kept once on the brand, never typed on a label
     /** a ready design per kind, so the designer never starts empty */
     public const START = ['PRODUCT' => [['sku', 'big'], ['name', 'normal'], ['variant', 'small'], ['ean', 'small']], 'CARTON' => [['sku', 'big'], ['name', 'normal'], ['units_per_carton', 'normal', true], ['count', 'big', true], ['carton_weight', 'small', true], ['origin', 'small', true]],
         'FNSKU' => [['fnsku', 'normal'], ['name', 'small'], ['variant', 'small']], 'PALLET' => [['company', 'normal'], ['sku', 'big'], ['qty', 'big', true], ['count', 'big', true], ['date', 'small', true]],
@@ -80,12 +81,16 @@ class LabelDesigner
         $p = DB::table('t_product_vendors')->where('id', $productId)->where('fk_id_ent', $ent)->first() ?? throw new \InvalidArgumentException('Product not found.');
         $listing = DB::table('t_product_listings')->where('fk_id_product', $productId)->where(fn ($w) => $w->whereNotNull('fnsku')->where('fnsku', '<>', '')->orWhereNotNull('asin'))->orderByRaw("fnsku IS NULL OR fnsku = ''")->first(['fnsku', 'asin']);
         $origin = ($c = (int) ($p->fk_id_origin_country ?: $p->fk_id_country_make)) ? DB::table('cat_country')->where('id', $c)->value('country_name') : null;
+        $b = $p->fk_id_brand ? DB::table('cat_brands')->where('id', $p->fk_id_brand)->first(['brand_name', 'website', 'responsible_person', 'compliance_marks', 'legal_line', 'fk_id_company_house']) : null;
+        $co = $b && $b->fk_id_company_house ? DB::table('cat_company_house')->where('id', $b->fk_id_company_house)->first(['company_name', 'trading_address', 'company_address']) : null;      // no responsible person typed → the brand's own company
+        $resp = $b ? (trim((string) $b->responsible_person) ?: ($co ? trim(implode(', ', array_filter([trim((string) $co->company_name), trim((string) ($co->trading_address ?: $co->company_address))]))) : '')) : '';
         $num = fn ($v) => is_numeric($v) && (float) $v > 0 ? rtrim(rtrim(number_format((float) $v, 3, '.', ''), '0'), '.') : '';
         return ['sku' => (string) $p->SKU_VENDOR, 'name' => (string) $p->product_name_vendor, 'variant' => trim(implode(' / ', array_filter([$p->f_color ?? null, $p->f_size ?? null]))),
             'ean' => (string) ($p->ean ?: $p->upc ?: ''), 'fnsku' => (string) ($listing->fnsku ?? ''), 'asin' => (string) ($listing->asin ?? ''), 'qty' => (string) $qty,
             'units_per_carton' => (string) ((int) $p->units_per_carton ?: ''), 'batch' => (string) (DB::table('fin_lots')->where('fk_id_product', $productId)->whereNull('voided_at')->orderByDesc('received_date')->orderByDesc('id')->value('lot_code') ?? ''),
             'weight' => $num($p->unit_gross_weight ?: $p->weight), 'carton_weight' => $num($p->carton_gross_weight), 'origin' => (string) ($origin ?? ''), 'date' => date('d M Y'),
-            'company' => (string) (DB::table('t_enterprise')->where('id', $ent)->value('ent_name') ?? '')];
+            'company' => (string) (DB::table('t_enterprise')->where('id', $ent)->value('ent_name') ?? ''),
+            'brand' => $b ? trim((string) $b->brand_name) : '', 'website' => $b ? preg_replace('~^https?://~i', '', trim((string) $b->website)) : '', 'responsible' => preg_replace('/\s*\R\s*/', ', ', $resp), 'marks' => $b ? trim((string) $b->compliance_marks) : '', 'legal' => $b ? trim((string) $b->legal_line) : ''];
     }
 
     private static function code(string $type, string $value, float $wMm): string
@@ -106,7 +111,7 @@ class LabelDesigner
                 $v['count'] = $i . ' / ' . $copies; $html = '';
                 foreach ($design['fields'] as $f) { $val = $v[$f['field']] ?? ''; if ($val === '') continue;
                     $pt = ['big' => $base + 5, 'small' => $base - 2][$f['size']] ?? $base;
-                    $html .= '<div style="font-size:' . $pt . 'pt;line-height:1.15;' . ($f['size'] === 'big' ? 'font-weight:bold;' : '') . 'overflow:hidden;white-space:nowrap">' . ($f['caption'] ? '<span style="font-weight:normal;font-size:' . max(5, $pt - 2) . 'pt">' . self::e(self::FIELDS[$f['field']]) . ': </span>' : '') . self::e($val) . '</div>'; }
+                    $html .= '<div style="font-size:' . $pt . 'pt;line-height:1.15;' . ($f['size'] === 'big' ? 'font-weight:bold;' : '') . 'overflow:hidden;' . (in_array($f['field'], ['responsible', 'legal'], true) ? '' : 'white-space:nowrap') . '">' . ($f['caption'] ? '<span style="font-weight:normal;font-size:' . max(5, $pt - 2) . 'pt">' . self::e(self::FIELDS[$f['field']]) . ': </span>' : '') . self::e($val) . '</div>'; }
                 $code = self::code((string) $design['barcode'], (string) ($v[$design['barcode_field']] ?? ''), $w);
                 $pages[] = '<div style="padding:' . ($w < 60 ? 1.5 : 3) . 'mm">' . $html . ($code ? '<div style="margin-top:1mm">' . $code . '<div style="font-size:' . max(5, $base - 2) . 'pt">' . self::e($v[$design['barcode_field']] ?? '') . '</div></div>' : '') . '</div>';
             }

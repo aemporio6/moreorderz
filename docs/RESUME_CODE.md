@@ -53,3 +53,5 @@ Live = 4b51d00 + this note. Suite 1000 tests OK. Done today: bank codes + merge/
 - 03-12 10th batch: 1013 tests. Customer page (Customers, #/customer/{id}, nightly Customers::sync), audit/recheck_03dec.csv. Next register candidates that need no owner: MR-1434 holidays list, MR-1437 lost parcel / label void, MR-1272 cover a shortage from the pool, MR-0131 sale report charts, MR-0050 legal texts on labels.
 
 - 03-12 11th batch: 1014 tests. Customers list (#/customers, migration 000232), BankHolidays (gov.uk, mo:bank-holidays monthly). Next register candidates: MR-1272 cover a shortage from the pool, MR-1437 lost parcel / label void, MR-0050 legal texts on labels.
+
+- 03-12 12th batch: 1015 tests. Brand legal texts → labels (migration 000233, LabelDesigner fields brand / website / responsible / marks / legal; registry CSV +6 rows = 4139). Next: MR-1272 cover a shortage from the pool, MR-1437 lost parcel / label void.
