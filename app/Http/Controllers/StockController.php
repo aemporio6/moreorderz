@@ -37,6 +37,27 @@ class StockController extends Controller
         $f = $r->only(['shop', 'type', 'preset', 'packing']);
         return \App\Services\NotListed::summary($ent, $f) + ['lines' => ! empty($f['shop']) || $r->boolean('lines') ? \App\Services\NotListed::lines($ent, $f) : null, 'can_task' => \App\Services\Perm::has($r->user(), 'stock.notListed')];
     }
+    // owner 03-12: the listing file of not-listed products, made from the tool's own data
+    private function listingIds(Request $r): array
+    {
+        $ent = (int) Context::ent(); $shop = (int) $r->input('shop'); $ids = array_filter(array_map('intval', is_array($r->input('ids')) ? $r->input('ids') : explode(',', (string) $r->input('ids', ''))));
+        if (! $ids) $ids = array_column(array_filter(\App\Services\NotListed::lines($ent, ['shop' => $shop] + $r->only(['type', 'preset', 'packing']))['rows'], fn ($x) => $x['shop'] === $shop), 'product');
+        return [$ent, $shop, array_slice($ids, 0, 2000)];
+    }
+    public function notListedPreview(Request $r)
+    {
+        \App\Services\Perm::need($r->user(), 'stock.notListed'); [$ent, $shop, $ids] = $this->listingIds($r);
+        try { $d = \App\Services\ListingFile::rows($ent, $shop, $ids); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); }
+        return ['ebay' => $d['ebay'], 'shop' => trim($d['shop']->shop_no . ' ' . $d['shop']->shop_name), 'rows' => array_map(fn ($x) => ['id' => $x['id'], 'sku' => $x['sku'], 'title' => $x['title'], 'price' => $x['price'], 'qty' => $x['qty'], 'pictures' => count($x['pictures']), 'picture' => $x['pictures'][0] ?? null, 'need' => $x['need']], $d['rows']),
+            'ready' => count(array_filter($d['rows'], fn ($x) => ! $x['need']))];
+    }
+    public function notListedFile(Request $r)
+    {
+        \App\Services\Perm::need($r->user(), 'stock.notListed'); [$ent, $shop, $ids] = $this->listingIds($r);
+        try { [$name, $csv] = \App\Services\ListingFile::csv($ent, $shop, $ids); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); }
+        \App\Services\Audit::log('t_product_listings', 0, 'EXPORT', ['listing_file' => $name, 'products' => count($ids), 'shop' => $shop]);
+        return response($csv, 200, ['Content-Type' => 'text/csv; charset=UTF-8', 'Content-Disposition' => 'attachment; filename="' . $name . '"']);
+    }
     public function notListedTasks(Request $r)
     {
         \App\Services\Perm::need($r->user(), 'stock.notListed');
