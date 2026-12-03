@@ -131,7 +131,8 @@ class AppController extends Controller
         if ($no === '13.3') return '#/tasks';
         if ($no === '3.1' || $no === '3.3') return '#/buying';
         if ($no === '6.3') return '#/fulfilment';
-        if (in_array($no, ['7.1', '7.2', '7.3', '7.5'], true)) return '#/orders';
+        if ($no === '7.1') return '#/orders';
+        if (in_array($no, ['7.2', '7.3', '7.5'], true)) return '#/work?tab=' . ['7.2' => 'pick', '7.3' => 'pack', '7.5' => 'handover'][$no];      /* deep audit 04-12: Pick lists, Pack and Courier handover all opened the orders page – each opens its own tab of the Work screen */
         if ($no === '4.3') return '#/work';
         if ($no === '6.2') return '#/sales';
         if ($no === '6.5') return '#/confirm';
@@ -178,6 +179,7 @@ class AppController extends Controller
             $key = trim(explode('(', $f)[0], " `");
             if ($key && Registry::exists($key) && Registry::table($key)) return '#/list/' . $key;
         }
+        if (str_starts_with((string) $m->url, '#/') && ! str_starts_with((string) $m->url, '#/screen/')) return (string) $m->url;      /* deep audit 04-12: a numbered line that carries its own address is built (Putaway, Inbound, Stock alerts, Lost parcels, Warehouse mode, Sourcing / Warehouse settings, Gen-1, Sourcing reports showed as "Coming soon") */
         return '#/screen/' . $no;
     }
 

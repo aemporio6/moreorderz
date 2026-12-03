@@ -18,7 +18,7 @@ class MenuSoonTest extends TestCase
     {
         $o = $this->items('OWNER');
         $soon = $o->where('soon', true);
-        $this->assertGreaterThan(0, $soon->count(), 'unbuilt screens show as Soon for the Owner');
+        $this->assertSame(0, $soon->count(), 'deep audit 04-12: the nine lines that showed as Soon were built screens with their own address – nothing is unbuilt now (a line without an address would still show as Soon, for the Owner only)');
         foreach ($soon as $i) $this->assertStringStartsWith('#/screen/', $i['route']);
         $this->assertTrue($o->where('soon', false)->every(fn ($i) => ! str_starts_with($i['route'], '#/screen/')), 'built items are never Soon');
         foreach (['MANAGER', 'VA'] as $r) $this->assertSame(0, $this->items($r)->where('soon', true)->count(), "$r never sees Soon items");
