@@ -221,10 +221,10 @@ bin csv,warehouse locations and SKU homes by CSV,VOCAB,#/wh-csv
 bin list upload,warehouse locations and SKU homes by CSV,VOCAB,#/wh-csv
 bin location,locations and bins,VOCAB,#/list/location
 bins,locations and bins,VOCAB,#/list/location
-blacklist,customers,VOCAB,#/list/crm_customer
+blacklist,customers,VOCAB,#/customers
 blind count,stock counts,VOCAB,#/stock/counts
 blind dropship,drop shipping orders,VOCAB,#/ds-orders
-blocked buyer,customers,VOCAB,#/list/crm_customer
+blocked buyer,customers,VOCAB,#/customers
 blocked stock,held stock,VOCAB,#/stock/held
 board view,task board,VOCAB,#/tasks/board
 bol,shipments,VOCAB,#/list/t_src_shipments
@@ -286,10 +286,10 @@ buy postage,carrier labels,VOCAB,#/labels
 buy shipping,carrier labels,VOCAB,#/labels
 buybox,listings,VOCAB,#/list/listing
 buyer,sales lines,VOCAB,#/sales
-buyer list,customers,VOCAB,#/list/crm_customer
+buyer list,customers,VOCAB,#/customers
 buyer message,customer service cases,VOCAB,#/list/customer_case
 buyer name,sales lines,VOCAB,#/sales
-buyers,customers,VOCAB,#/list/crm_customer
+buyers,customers,VOCAB,#/customers
 buying,buying dashboard,VOCAB,#/buying
 buying agent,buying dashboard,VOCAB,#/buying
 buying board,buying dashboard,VOCAB,#/buying
@@ -403,8 +403,8 @@ click & drop,carrier labels,VOCAB,#/labels
 click & drop csv,carrier file layouts,VOCAB,#/fulfilment
 click and drop,carrier labels,VOCAB,#/labels
 click and drop file,carrier file layouts,VOCAB,#/fulfilment
-client,customers,VOCAB,#/list/crm_customer
-clients,customers,VOCAB,#/list/crm_customer
+client,customers,VOCAB,#/customers
+clients,customers,VOCAB,#/customers
 close checks,month close,VOCAB,#/close
 close month,month close,VOCAB,#/close
 close sales month,month confirm,VOCAB,#/confirm
@@ -508,7 +508,7 @@ credit card,bank and cash,VOCAB,#/bank
 credit note,invoices and credit notes,VOCAB,#/invoices
 credit notes,invoices and credit notes,VOCAB,#/invoices
 creditors,supplier payment schedule,VOCAB,#/supplier-schedule
-crm,customers,VOCAB,#/list/crm_customer
+crm,customers,VOCAB,#/customers
 crn,companies,VOCAB,#/list/company
 cron,system health,VOCAB,#/health
 cs,customer service cases,VOCAB,#/list/customer_case
@@ -526,13 +526,13 @@ currency conversion,fx rates,VOCAB,#/list/fin_fx_rate
 currency list,catalog masters,VOCAB,#/list/cat_country
 current stock,stock on hand,VOCAB,#/stock
 custom field,field registry,VOCAB,#/registry
-customer,customers,VOCAB,#/list/crm_customer
-customer list,customers,VOCAB,#/list/crm_customer
+customer,customers,VOCAB,#/customers
+customer list,customers,VOCAB,#/customers
 customer message,customer service cases,VOCAB,#/list/customer_case
 customer order,sales lines,VOCAB,#/sales
 customer return,returns,VOCAB,#/returns
 customer service,customer service cases,VOCAB,#/list/customer_case
-customers,customers,VOCAB,#/list/crm_customer
+customers,customers,VOCAB,#/customers
 customs,customs,VOCAB,#/list/t_src_customs
 customs broker,customs,VOCAB,#/list/t_src_customs
 customs clearance,customs,VOCAB,#/list/t_src_customs
@@ -1118,7 +1118,7 @@ link without login,supplier link without login,VOCAB,#/buying
 linnworks,api connections,VOCAB,#/connections
 liquidity,cash forecast,VOCAB,#/forecast
 list,reference register,VOCAB,#/list/reference_value
-list products,products not listed,VOCAB,#/list/t_products_shop_not_listed
+list products,products not listed,VOCAB,#/not-listed
 listing,listings,VOCAB,#/list/listing
 listing health,listings,VOCAB,#/list/listing
 listing id,listings,VOCAB,#/list/listing
@@ -1242,7 +1242,7 @@ minimum order,rfq and quotations,VOCAB,#/list/src_rfq
 minimum order quantity,rfq and quotations,VOCAB,#/list/src_rfq
 missing cartons,inbound and grn,VOCAB,#/list/t_src_grn
 missing item,cases on sales,VOCAB,#/sale-cases
-missing listings,products not listed,VOCAB,#/list/t_products_shop_not_listed
+missing listings,products not listed,VOCAB,#/not-listed
 missing stock,held stock,VOCAB,#/stock/held
 mme1,fc and 3pl inbound shipments,VOCAB,#/list/fba_shipment
 mobile,work screen phone,VOCAB,#/work
@@ -1322,7 +1322,7 @@ nominal ledger,ledger,VOCAB,#/ledger
 nominee,people and companies,VOCAB,#/list/party
 non working day,non working days,VOCAB,#/list/non_working_day
 not as described,cases on sales,VOCAB,#/sale-cases
-not listed,products not listed,VOCAB,#/list/t_products_shop_not_listed
+not listed,products not listed,VOCAB,#/not-listed
 not on the high street,marketplace operations hubs,VOCAB,#/hubs
 not received,cases on sales,VOCAB,#/sale-cases
 nothing was saved,external contact quick form,VOCAB,#/list/party
@@ -1628,7 +1628,7 @@ production schedule,production,VOCAB,#/list/t_src_production
 production status,production,VOCAB,#/list/t_src_production
 products,products,VOCAB,#/list/product
 products grid,cycle step map,VOCAB,#/buying
-products not listed,products not listed,VOCAB,#/list/t_products_shop_not_listed
+products not listed,products not listed,VOCAB,#/not-listed
 professional plan,subscriptions,VOCAB,#/subscriptions
 profile,my account,VOCAB,#/me
 profile tabs,person sections by kind,VOCAB,#/person-sections
@@ -1767,7 +1767,7 @@ reorder qty,replenishment and icc reorder,VOCAB,#/list/icc
 reorder quantity,replenishment and icc reorder,VOCAB,#/list/icc
 repayment,loans,VOCAB,#/loans
 repayments,loans,VOCAB,#/loans
-repeat customer,customers,VOCAB,#/list/crm_customer
+repeat customer,customers,VOCAB,#/customers
 repeat order,buying dashboard,VOCAB,#/buying
 repeat po,direct po repeat order,VOCAB,#/list/t_src_direct
 replenish,replenishment and icc reorder,VOCAB,#/list/icc
@@ -2229,7 +2229,7 @@ title,products,VOCAB,#/list/product
 tl,va statements,VOCAB,#/va-statements
 tm,brands,VOCAB,#/list/brand
 to do,my tasks,VOCAB,#/tasks
-to list,products not listed,VOCAB,#/list/t_products_shop_not_listed
+to list,products not listed,VOCAB,#/not-listed
 to ship,orders to dispatch,VOCAB,#/orders
 to-do,my tasks,VOCAB,#/tasks
 today,home,VOCAB,#/home
@@ -2296,7 +2296,7 @@ unit price,rfq and quotations,VOCAB,#/list/src_rfq
 units,catalog masters,VOCAB,#/list/cat_country
 units sold,sales lines,VOCAB,#/sales
 unknown carrier value,old carrier values,VOCAB,#/carrier-values
-unlisted,products not listed,VOCAB,#/list/t_products_shop_not_listed
+unlisted,products not listed,VOCAB,#/not-listed
 unloading,inbound and grn,VOCAB,#/list/t_src_grn
 unmatched,bank and cash,VOCAB,#/bank
 unmatched lines,bank and cash,VOCAB,#/bank
@@ -2366,7 +2366,7 @@ vetted supplier,suppliers and forwarders,VOCAB,#/list/supplier
 vinted,marketplace operations hubs,VOCAB,#/hubs
 vinted payout,payouts and settlements,VOCAB,#/settlements
 vinted sales,import sales,VOCAB,#/sales-import
-vip customer,customers,VOCAB,#/list/crm_customer
+vip customer,customers,VOCAB,#/customers
 virgin money,bank and cash,VOCAB,#/bank
 virtual assistant,va statements,VOCAB,#/va-statements
 virtual preset,old carrier values,VOCAB,#/carrier-values
@@ -2454,3 +2454,33 @@ yuan,payments and terms,VOCAB,#/list/src_payment
 zapier,api connections,VOCAB,#/connections
 zebra,print queue,VOCAB,#/print-queue
 zone,carriers and postage rates,VOCAB,#/carriers
+repeat buyers,customers,VOCAB,#/customers
+repeat customers,customers,VOCAB,#/customers
+flagged buyer,customers,VOCAB,#/customers
+listing readiness,listing readiness,VOCAB,#/listing-ready
+ready to list,listing readiness,VOCAB,#/listing-ready
+parcel weight,listing readiness,VOCAB,#/listing-ready
+parcel size,listing readiness,VOCAB,#/listing-ready
+missing ean,listing readiness,VOCAB,#/listing-ready
+listing file,products not listed,VOCAB,#/not-listed
+ebay listing file,products not listed,VOCAB,#/not-listed
+tiktok listing,products not listed,VOCAB,#/not-listed
+create listings,products not listed,VOCAB,#/not-listed
+all listings report,amazon reports,VOCAB,#/amazon-reports
+category listings report,amazon reports,VOCAB,#/amazon-reports
+manage fba inventory,amazon reports,VOCAB,#/amazon-reports
+amazon reports,amazon reports,VOCAB,#/amazon-reports
+group variations,group variations,VOCAB,#/product-families
+parent child,group variations,VOCAB,#/product-families
+what the system has learned,what the system has learned,VOCAB,#/learned
+system learning,what the system has learned,VOCAB,#/learned
+usual supplier,what the system has learned,VOCAB,#/learned
+learned defaults,what the system has learned,VOCAB,#/learned
+attach bank,workspaces and bank links,VOCAB,#/owner-options
+bank codes,workspaces and bank links,VOCAB,#/owner-options
+merge bank accounts,workspaces and bank links,VOCAB,#/owner-options
+bank without person,workspaces and bank links,VOCAB,#/owner-options
+cover from pool,pool,VOCAB,#/stock/pool
+pool shortage,pool,VOCAB,#/stock/pool
+legal texts,my brands,VOCAB,#/my-brands
+compliance marks,my brands,VOCAB,#/my-brands

@@ -59,3 +59,5 @@ Live = 4b51d00 + this note. Suite 1000 tests OK. Done today: bank codes + merge/
 - 03-12 13th batch: 1017 tests. PoolCover (stock/pool/cover), brand page label-text chips. Open register: 56 PARTIAL + 9 FORM ONLY (mostly broad 'everywhere' principles, real-device tests, owner keys).
 
 - 03-12 14th batch: 1017 tests. Listing text editor (listing-ready/{id}/text), packing-slip brand line (PrintService::brandFoot, setting WH_PACKSLIP_BRAND_WEBSITE). Work that needs no owner is nearly used up – next: universal search over settings / screen words; then the deep audit when the owner says.
+
+- 04-12: 1017 tests. Lists: ready views + instant search (pageList, READY, LSEQ); vocabulary + routes 8.3 → #/customers, 5.8 → #/not-listed (migration 000234). NEXT (owner 23:55): person tree – company codes from the person's code, 'Everything under this person' page, filter by person code; THEN the deep audit starts.

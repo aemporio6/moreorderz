@@ -1349,7 +1349,9 @@
   const treeRules = w => (w && w.rules) || [];
   const setColRule = (w, col, rule) => { const rules = treeRules(w).filter(r => r.rules || r.f !== col); if (rule) rules.push(rule); return rules.length ? { op: (w && w.op) || 'AND', rules } : null; };
   const countRules = w => treeRules(w).reduce((n, r) => n + (r.rules ? countRules(r) : 1), 0);
+  let LSEQ = 0;
   async function pageList(key, st = {}) {
+    const lseq = ++LSEQ;      // owner 03-12 23:55: typing searches at once – an older answer never overwrites a newer one
     busy(true);
     let V = { views: [], can_share: false }, P = { list: {}, all: {} };
     try { [V, P, FMETA] = await Promise.all([api('views/list:' + key), api('prefs/list:' + key).catch(() => P), FMETA || api('filter-meta')]); } catch (e) { /* the list still works without its views */ }
@@ -1361,6 +1363,7 @@
     Object.entries(st.filter || {}).forEach(([k, v]) => { if (v !== '') qs.append(`filter[${k}]`, v); });
     if (st.where) qs.set('where', JSON.stringify(st.where));
     let d; try { d = await api(`list/${key}?` + qs); } finally { busy(false); }
+    if (lseq !== LSEQ) return;
     { const u = new URLSearchParams(); Object.entries(st.filter || {}).forEach(([k, v]) => { if (v !== '' && v != null) u.append(`f[${k}]`, v); }); if (st.q) u.set('q', st.q); if (st.page > 1) u.set('page', st.page); if (st.sort) { u.set('sort', st.sort); u.set('dir', st.dir || 'desc'); } if (st.where) u.set('where', JSON.stringify(st.where));
       const step = (S.route.match(/[?&]step=(\w+)/) || [])[1]; if (step) u.set('step', step);
       const h = '#/list/' + key + (u.toString() ? '?' + u.toString().replace(/%5B/g, '[').replace(/%5D/g, ']') : '');
@@ -1368,6 +1371,13 @@
     const [, it] = findItem(i => i.route === '#/list/' + key);
     const pages = Math.max(1, Math.ceil(d.total / d.per_page)), nF = countRules(d.where) + Object.values(st.filter || {}).filter(v => v !== '').length;
     const colOf = n => d.all_columns.find(c => c.name === n) || { name: n, label: n, group: 'text' };
+    // owner 03-12 23:55: the Views box is never empty – ready views are made from the list's own columns (switch, dates, missing key boxes); saved views come under them
+    const READY = (() => { const A = d.all_columns.filter(c => !c.computed), one = (f, o, v) => ({ op: 'AND', rules: [v === undefined ? { f, o } : { f, o, v }] }), out = [];
+      const act = A.find(c => c.group === 'check' && /^(f_)?(is_)?active$/i.test(c.name)); if (act) out.push({ name: 'Active only', where: one(act.name, 'yes') }, { name: 'Switched off', where: one(act.name, 'no') });
+      const notDay = c => !/birth|dob|expir|valid|until|due|incorporat/i.test(c.name + ' ' + c.label), made = A.find(c => c.group === 'date' && notDay(c) && /creat|added|order|invoice|receiv|paid|entered|po_date/i.test(c.name)) || A.find(c => c.group === 'date' && notDay(c));
+      if (made) out.push({ name: made.label + ': last 7 days', where: one(made.name, 'preset', 'last_7') }, { name: made.label + ': this month', where: one(made.name, 'preset', 'this_month') }, { name: made.label + ': last month', where: one(made.name, 'preset', 'last_month') });
+      A.filter(c => c.group === 'text' && /code|e-?mail|phone|mobile|whatsapp|ean\b|sku/i.test(c.name + ' ' + c.label) && !/old|post|zip|iso|sort|swift|hs_/i.test(c.name + ' ' + c.label)).slice(0, 3).forEach(c => out.push({ name: 'No ' + c.label.replace(/[.:]+$/, '').toLowerCase() + ' yet', where: one(c.name, 'empty') }));
+      return out; })();
     const ruleOf = n => treeRules(d.where).find(r => !r.rules && r.f === n);
     const numc = c => ['number', 'money'].includes(c.type) ? 'num' : '';
     const pad = DENSITY === 'compact' ? 'padding:3px 8px;font-size:12.5px' : '';
@@ -1375,9 +1385,9 @@
     $('#main').innerHTML = `<div class="page-head"><div><h1>${esc(it ? it.name : d.title || key)}</h1><div class="sub">${d.total.toLocaleString('en-GB')} record${d.total === 1 ? '' : 's'}${nF ? ' · filtered' : ''}</div></div>
         <div class="actions"><button class="btn ${nF ? 'primary' : ''}" id="lFilt">${ic('filter')} Filters${nF ? ' · ' + nF : ''}</button><button class="btn" id="lExp" title="Download or copy this list – the columns you see, in your order, with your filters">${ic('ext')} Export</button>${d.table === 'cat_inventory_locations' && ['OWNER', 'MANAGER'].includes(S.boot.user.role) ? `<button class="btn" id="lBins">Make bins</button>` : ''}${d.table === 'cat_inventory_locations' && ['OWNER', 'MANAGER', 'WAREHOUSE'].includes(S.boot.user.role) ? `<button class="btn" id="lBinLbl">${ic('file')} Print bin labels</button>` : ''}<button class="btn primary" id="lNew">${ic('plus')} New</button></div></div>
       <div id="lGuide"></div>
-      <div class="card"><div class="list-bar"><select class="q" id="lView" style="min-width:0;max-width:220px" aria-label="Saved views"><option value="">Views…</option>${V.views.map(v => `<option value="${v.id}" ${st._view == v.id ? 'selected' : ''}>${esc(v.name)}${v.default ? ' ★' : ''}${v.shared && !v.mine ? ' (shared)' : ''}</option>`).join('')}</select><button class="btn sm" id="lCols" title="Choose the columns and their order">Columns${(st.cols || []).length ? ' · ' + st.cols.length : ''}</button><button class="btn sm" id="lViewSave" title="Keep this search, these filters, this order, these columns and their widths as a view">Save view</button>${st._view && (V.views.find(v => v.id == st._view) || {}).mine ? '<button class="btn sm" id="lViewDel">Remove view</button>' : ''}
+      <div class="card"><div class="list-bar"><select class="q" id="lView" style="min-width:0;max-width:220px" aria-label="Saved views"><option value="">View: everything</option>${READY.length ? `<optgroup label="Ready views">${READY.map((v, i) => `<option value="r:${i}" ${st._ready === i ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</optgroup>` : ''}${V.views.length ? `<optgroup label="Saved views">${V.views.map(v => `<option value="${v.id}" ${st._view == v.id ? 'selected' : ''}>${esc(v.name)}${v.default ? ' ★' : ''}${v.shared && !v.mine ? ' (shared)' : ''}</option>`).join('')}</optgroup>` : '<optgroup label="Saved views – none yet: set filters, then Save view"></optgroup>'}</select><button class="btn sm" id="lCols" title="Choose the columns and their order">Columns${(st.cols || []).length ? ' · ' + st.cols.length : ''}</button><button class="btn sm" id="lViewSave" title="Keep this search, these filters, this order, these columns and their widths as a view">Save view</button>${st._view && (V.views.find(v => v.id == st._view) || {}).mine ? '<button class="btn sm" id="lViewDel">Remove view</button>' : ''}
         <span style="flex:1"></span><select class="q" id="lPer" style="min-width:0" title="Rows per page">${(FMETA.per_page || [25, 50, 100, 250]).map(n => `<option value="${n}" ${n == d.per_page ? 'selected' : ''}>${n} rows</option>`).join('')}</select><button class="btn sm" id="lDen" title="Row height">${DENSITY === 'compact' ? 'Compact' : 'Comfortable'}</button></div>
-      <div class="list-bar"><input class="q" id="lQ" placeholder="Search this list… (words in any order)" value="${esc(st.q || '')}">
+      <div class="list-bar"><input class="q" id="lQ" placeholder="Type to find – a name, code, number, any words in any order…" value="${esc(st.q || '')}" autocomplete="off" title="The list answers while you type. Enter on a single result opens it.">
         ${treeRules(d.where).map((r, i) => `<span class="chip accent plain" title="${esc(d.where_text)}">${r.rules ? 'Group of ' + countRules(r) : esc(colOf(r.f).label) + ' ' + esc(((FMETA.ops[colOf(r.f).group] || {})[r.o]) || r.o) + (r.o === 'preset' ? ' ' + esc(FMETA.presets[r.v]) : Array.isArray(r.v) ? ' ' + esc(r.v.length > 2 ? r.v.length + ' values' : r.v.map(x => x === '' ? '(empty)' : x).join(r.o === 'between' ? ' – ' : ', ')) : r.v != null ? ' ' + esc(r.v) : '')} <a href="#" data-unr="${i}" title="Remove this filter">✕</a></span>${i < treeRules(d.where).length - 1 ? `<span class="small muted">${d.where.op === 'OR' ? 'or' : 'and'}</span>` : ''}`).join('')}
         ${Object.entries(st.filter || {}).filter(([, v]) => v !== '').map(([k, v]) => `<span class="chip accent plain">${esc(colOf(k).label)}: ${esc(v)} <a href="#" data-unf="${esc(k)}" title="Remove this filter">✕</a></span>`).join('')}${nF ? '<a href="#" class="small" id="lClrAll">Clear all</a>' : ''}</div>
       <div class="list-bar" id="lBulk" hidden style="background:rgba(15,118,110,.07)"></div>
@@ -1389,7 +1399,7 @@
     const again = x => pageList(key, { ...st, _touched: true, ...x });
     const savePrefs = b => api('prefs/list:' + key, { method: 'POST', body: b }).catch(() => {});
     const viewState = () => ({ q: st.q || '', sort: st.sort || '', dir: st.dir || 'desc', filter: st.filter || {}, cols: d.columns.map(c => c.name), where: d.where, per: d.per_page, widths });
-    $('#lView').onchange = e => { const v = V.views.find(x => x.id == e.target.value); pageList(key, v ? { ...v.state, _touched: true, _view: v.id } : { _touched: true, cols: P.list.cols || [], widths: P.list.widths || {} }); };
+    $('#lView').onchange = e => { if (String(e.target.value).startsWith('r:')) { const i = +e.target.value.slice(2), rv = READY[i]; return pageList(key, { _touched: true, cols: st.cols || P.list.cols || [], widths: P.list.widths || {}, where: rv.where || null, sort: rv.sort || '', dir: rv.dir || 'desc', _ready: i }); } const v = V.views.find(x => x.id == e.target.value); pageList(key, v ? { ...v.state, _touched: true, _view: v.id } : { _touched: true, cols: P.list.cols || [], widths: P.list.widths || {} }); };
     $('#lViewSave').onclick = () => miniForm('Save this view', 'The search text, the filters, the order, the chosen columns with their order and widths, and the rows per page are kept under a name. Your default view opens by itself.', [{ name: 'name', label: 'Name', required: true, value: (V.views.find(v => v.id == st._view && v.mine) || {}).name || '' }, { name: 'def', label: 'Open this view by default', type: 'check' }, ...(V.can_share ? [{ name: 'shared', label: 'Share with everybody', type: 'check' }] : [])],
       async v => { const r = await api('views', { method: 'POST', body: { page: 'list:' + key, name: v.name, state: viewState(), default: !!v.def, shared: !!v.shared } }); pageList(key, { ...st, _touched: true, _view: r.id }); return r; }, 'Save view');
     // columns: tick, and drag (or the arrows) to put them in order – remembered for you on this list
@@ -1407,7 +1417,9 @@
       $('#lcOk', ov).onclick = () => { const pick = order.filter(n => on.has(n)); if (!pick.length) { $('#lcMsg', ov).textContent = 'Tick at least one column.'; return; } close(); savePrefs({ cols: pick }); again({ cols: pick, sort: pick.includes(st.sort) ? st.sort : '' }); }; };
     if ($('#lViewDel')) $('#lViewDel').onclick = () => act(`views/${st._view}/remove`, {}, () => pageList(key, { _touched: true }));
     $('#lNew').onclick = () => openForm(key, null, { onSaved: () => again({}), ...((st.filter || {}).fk_id_cycle ? { preset: { fk_id_cycle: +st.filter.fk_id_cycle } } : {}) });      // R-B_SOURCING-22 a step list of a cycle: the new record carries the cycle
-    $('#lQ').onkeydown = e => { if (e.key === 'Enter') again({ q: e.target.value, page: 1 }); };
+    $('#lQ').onkeydown = e => { if (e.key === 'Enter') { clearTimeout(pageList.t); const one = $$('#lTbl tbody tr[data-id]'); if (one.length === 1 && e.target.value === (st.q || '')) return one[0].click(); again({ q: e.target.value, page: 1, _fq: 1 }); } };      // Enter on a single result opens it
+    $('#lQ').oninput = e => { clearTimeout(pageList.t); const v = e.target.value; pageList.t = setTimeout(() => { if ($('#lQ') && $('#lQ').value === v && v !== (st.q || '')) again({ q: v, page: 1, _fq: 1 }); }, 320); };      // owner 03-12 23:55: the list answers while you type
+    if (st._fq) { st._fq = 0; const q = $('#lQ'); try { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } catch (e) {} }
     $('#pPrev').onclick = () => again({ page: d.page - 1 }); $('#pNext').onclick = () => again({ page: d.page + 1 });
     $('#lPer').onchange = e => { savePrefs({ per: +e.target.value }); again({ per: +e.target.value, page: 1 }); };
     $('#lDen').onclick = () => { DENSITY = DENSITY === 'compact' ? 'comfortable' : 'compact'; api('prefs/*', { method: 'POST', body: { density: DENSITY } }).catch(() => {}); again({}); };

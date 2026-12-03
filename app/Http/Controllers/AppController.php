@@ -119,6 +119,8 @@ class AppController extends Controller
         $no = (string) $m->screen_no;
         if ($no === '' && str_starts_with((string) $m->url, '#/')) return (string) $m->url;      /* a row added after the numbered screens carries its own address (Inventory sharing, Data quality, Allocation plan, Task board) */
         if (str_starts_with($no, '1.')) return ['1.2' => '#/my-account', '1.3' => '#/home?role=MANAGER', '1.4' => '#/home?role=VA', '1.5' => '#/home?role=WAREHOUSE', '1.6' => '#/home?role=FINANCE', '1.7' => '#/home?role=ACCOUNTANT'][$no] ?? '#/home';      // owner 26-11 21:59: every Home button opens its own page (all were '#/home', so a click on the page you were on did nothing)
+        if ($no === '5.8') return '#/not-listed';      /* owner 03-12: Products not listed opens its own screen (per shop, listing tasks, Listing file) – it opened a bare list before */
+        if ($no === '8.3') return '#/customers';      /* MR-0072 the customers list (repeat buyers first) with the customer page */
         if ($no === '3.5') return '#/old-entry';      /* R-B_SOURCING-5 / 13 old purchases */
         if ($no === '10.4') return '#/purchase-audit';      /* R-A_SALES-60 … 64 audit runs */
         if ($no === '10.7') return '#/invoices';
