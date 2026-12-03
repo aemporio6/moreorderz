@@ -47,3 +47,5 @@ Live = 4b51d00 + this note. Suite 1000 tests OK. Done today: bank codes + merge/
 - 03-12 6th batch: live = 0c04f60 (+ notes). 1009 tests. Owner's 19:23 list done (pictures, bank Attach…, learning centre + dropdown habits, ADAM_GEE draft word mark in resources/brand-drafts). Deep audit waits for the owner's word. Until then: open roadmap lines that need no owner (listing shipping weight / size per marketplace, carton marks, Drive folder per product, Register PARTIAL lines).
 
 - 03-12 8th batch: 1011 tests. Listing file from Products not listed (ListingFile), usual supplier learner (UsualSupplier), bank accounts without a person = Left as it is (never ask the owner to decide them). Deep audit waits for the owner's word.
+
+- 03-12 9th batch: live = 3edff05, 1012 tests. Listing readiness (ListingReady, #/listing-ready, migration 000231). Next: Register PARTIAL lines that need no owner; deep audit waits for the owner's word.
