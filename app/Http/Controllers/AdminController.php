@@ -529,6 +529,11 @@ class AdminController extends Controller
         catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage(), 'errors' => ['_form' => [$e->getMessage()]]], 422); }
     }
 
+    /** Owner 04-12 17:55 (8.2f): person codes 001, 002 … – the Owner only. */
+    public function personCodes(Request $r) { abort_unless($r->user()->role_code === 'OWNER', 403, 'Person codes are changed by the Owner.'); return \App\Services\CodeRenumber::preview((int) Context::ent()); }
+    public function personCodesApply(Request $r) { abort_unless($r->user()->role_code === 'OWNER', 403, 'Person codes are changed by the Owner.'); try { return \App\Services\CodeRenumber::apply((int) Context::ent(), (array) $r->input('codes', []), (int) $r->user()->id); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); } }
+    public function personCodesUndo(Request $r, int $id) { abort_unless($r->user()->role_code === 'OWNER', 403); try { return \App\Services\CodeRenumber::undo((int) Context::ent(), $id); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); } }
+
     /** THE BIG PLAN 8.1f: hand over from a person who left to the one who takes his place (Owner / Manager, like merges). */
     public function handoverPreview(Request $r, int $id) { \App\Services\Perm::need($r->user(), 'admin.merges'); try { return \App\Services\Handover::preview((int) Context::ent(), $id, (int) $r->query('to'), $r->query('date') ?: null); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); } }
     public function handoverRun(Request $r, int $id) { \App\Services\Perm::need($r->user(), 'admin.mergeDo'); $d = $r->validate(['to' => 'required|integer', 'date' => 'required|date', 'groups' => 'nullable|array', 'reason' => 'required|string|max:255', 'switch_off' => 'nullable|boolean']);

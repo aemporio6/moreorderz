@@ -884,6 +884,7 @@
       if (r === '#/auto-steps' || r.startsWith('#/auto-steps?')) { const q3 = new URLSearchParams(r.split('?')[1] || ''); if (q3.get('result')) AST.result = q3.get('result'); return await pageAutoSteps(); }      // THE BIG PLAN 3.1 (5.3: ?result= from a tile)
       if (r === '#/alarms' || r.startsWith('#/alarms?')) return await pageAlarms();      // THE BIG PLAN 3.3
       if (r === '#/paths') return await pagePaths();      // THE BIG PLAN 4.1
+      if (r === '#/person-codes') return await pagePersonCodes();      // 8.2f
       if (r === '#/ask' || r.startsWith('#/ask?')) return await pageAsk(new URLSearchParams(r.split('?')[1] || '').get('q') || '');      // THE BIG PLAN 5.1
       if (r.startsWith('#/path/')) return await pagePath(r.split('/')[2].split('?')[0]);
       if (r.startsWith('#/connect-device')) return await pageConnectDevice();
@@ -1630,6 +1631,33 @@
     $('#capOut').innerHTML = `<div class="card" style="margin-top:12px;border-left:4px solid var(--done,#1f7a4d)"><div class="card-b" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:220px"><b>${esc(r.message)}</b>${r.where ? `<div class="small muted">${esc(r.where)}</div>` : ''}</div>
       ${rel ? `<a class="btn" href="${esc(rel)}">Open</a>` : ''}<button class="btn primary" id="capMore" type="button">${CAP.queue.some(p => !p.sent) ? `Next shared item (${CAP.queue.filter(p => p.sent).length + 1} of ${CAP.total})` : 'Capture another'}</button></div></div>`;
     $('#capIn').hidden = true; $('#capMore').onclick = () => pageCapture(CAP.queue.some(p => !p.sent)); placeBadge();
+  }
+
+  /* Owner 04-12 17:55 (8.2f): person codes 001, 002 … – old → new for everybody (each line can be changed), clashes in red, one press with the company and bank codes made from them, Undo. */
+  async function pagePersonCodes() {
+    busy(true); let d; try { d = await api('person-codes'); } catch (e) { busy(false); return toast(e.message, 'err'); } busy(false);
+    const m = $('#main'); let show = 'change';
+    const draw = () => {
+      const rows = d.rows.filter(r => show === 'all' || r.change || r.clash);
+      m.innerHTML = `<div class="page-head"><div><div class="small muted"><a href="#/accounts">People & Accounts</a> ›</div><h1>Person codes 001, 002 …</h1><div class="sub">Every person by a 3-digit code: 101 → 001, 104-SO → 004-SO, ADMIN-101 → ADMIN-001. A code used twice or made by mistake (80810 …) gets the next free number. Change any new code in its box. Nothing changes until you press Apply; the company codes (116-C1) and bank codes (116-HSBC1) made from a person's code change with it. Undo puts everything back.</div></div></div>
+        <div class="kpis"><div class="card kpi"><div class="bar"></div><div class="lbl">People</div><div class="val">${d.rows.length}</div></div><div class="card kpi warn"><div class="bar"></div><div class="lbl">Codes to change</div><div class="val" id="pcN">${d.changes}</div></div><div class="card kpi ${Object.keys(d.dups_now).length ? 'err' : ''}"><div class="bar"></div><div class="lbl">Used twice now</div><div class="val">${Object.keys(d.dups_now).length}</div><div class="foot">${esc(Object.entries(d.dups_now).map(([c, n]) => c + ' ×' + n).join(' · '))}</div></div></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0"><button class="btn sm ${show === 'change' ? 'primary' : ''}" data-pcs="change">To change · ${d.changes}</button><button class="btn sm ${show === 'all' ? 'primary' : ''}" data-pcs="all">Everybody · ${d.rows.length}</button><span style="flex:1"></span><button class="btn primary" id="pcGo">Apply the new codes</button></div>
+        <div class="card"><div class="tbl-wrap"><table class="t"><thead><tr><th>Now</th><th>New code</th><th>Person / company</th><th>Changes with it</th></tr></thead><tbody>${rows.map(r => `<tr data-pcr="${r.id}" style="${r.clash ? 'background:color-mix(in srgb,var(--err,#c0392b) 10%,transparent)' : ''}"><td><b>${esc(r.old || '–')}</b></td>
+          <td><input class="q" data-pcn="${r.id}" value="${esc(r.new)}" maxlength="10" style="width:120px;font-weight:600"> ${r.clash ? '<span class="chip err">used twice</span>' : ''}</td>
+          <td><a href="#/person-tree/${r.id}">${esc(r.name || '#' + r.id)}</a> <span class="small muted">${esc(r.kind)}${r.active ? '' : ' · switched off'}</span></td><td class="small">${r.with ? esc(r.with_list.join(' · ')) + (r.with > r.with_list.length ? ' …' : '') : '<span class="muted">–</span>'}</td></tr>`).join('') || `<tr><td colspan="4"><div class="empty">${ic('check')}<div>Every code is already 001, 002 …</div></div></td></tr>`}</tbody></table></div></div>
+        ${d.history.length ? `<div class="card" style="margin-top:12px"><div class="card-h"><h3>Changed before</h3></div><div class="card-b">${d.history.map(h => `<div class="ask-l"><div style="flex:1">${esc(String(h.created_at).slice(0, 16))} · ${h.people} person code(s), ${h.rows - h.people} company / bank code(s)${h.undone_at ? ' · <b>undone</b>' : ''}</div>${h.undone_at ? '' : `<button class="btn sm" data-pcu="${h.id}">Undo</button>`}</div>`).join('')}</div></div>` : ''}`;
+      const check = () => { const vals = {}; d.rows.forEach(r => { const i = $(`[data-pcn="${r.id}"]`); vals[r.id] = (i ? i.value : r.new).trim().toUpperCase(); }); const cnt = {}; Object.values(vals).forEach(v => { if (v) cnt[v] = (cnt[v] || 0) + 1; });
+        $$('[data-pcr]').forEach(tr => { const v = vals[tr.dataset.pcr]; tr.style.background = v && cnt[v] > 1 ? 'color-mix(in srgb,var(--err,#c0392b) 10%,transparent)' : ''; });
+        $('#pcN').textContent = d.rows.filter(r => vals[r.id] !== r.old).length; return vals; };
+      $$('[data-pcn]').forEach(i => i.oninput = check);
+      $$('[data-pcs]').forEach(b => b.onclick = () => { show = b.dataset.pcs; draw(); });
+      $('#pcGo').onclick = async () => { const vals = check(), codes = {}; d.rows.forEach(r => { if (vals[r.id] && vals[r.id] !== r.old) codes[r.id] = vals[r.id]; });
+        if (!Object.keys(codes).length) return toast('Nothing to change.', 'err');
+        const mm = modal('Change ' + Object.keys(codes).length + ' person codes?', '', `<p>Every one of these people gets the new code, with the company and bank codes made from it. Undo puts everything back.</p>`, `<button class="btn" id="pcNo">Cancel</button><button class="btn primary" id="pcYes">Change them</button>`);
+        $('#pcNo', mm.ov).onclick = mm.close; $('#pcYes', mm.ov).onclick = async () => { mm.close(); try { toast((await api('person-codes', { method: 'POST', body: { codes } })).message); pagePersonCodes(); } catch (e) { toast(e.message, 'err'); } }; };
+      $$('[data-pcu]').forEach(b => b.onclick = async () => { try { toast((await api('person-codes/' + b.dataset.pcu + '/undo', { method: 'POST' })).message); pagePersonCodes(); } catch (e) { toast(e.message, 'err'); } });
+    };
+    draw();
   }
 
   /* THE BIG PLAN 6.1: phone first. On a phone (≤ 700 px) the work screens show their tables as cards (each value with its column name) and the

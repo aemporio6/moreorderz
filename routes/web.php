@@ -773,6 +773,7 @@ Route::middleware(['auth', SetContext::class])->group(function () {
         Route::get('merges', [AdminController::class, 'merges']);
         Route::post('merges', [AdminController::class, 'mergeDo']);
         Route::post('merges/{id}/undo', [AdminController::class, 'mergeUndo'])->whereNumber('id');
+        Route::get('person-codes', [AdminController::class, 'personCodes']); Route::post('person-codes', [AdminController::class, 'personCodesApply']); Route::post('person-codes/{id}/undo', [AdminController::class, 'personCodesUndo'])->whereNumber('id');      // 8.2f
         Route::get('people/{id}/handover', [AdminController::class, 'handoverPreview'])->whereNumber('id'); Route::post('people/{id}/handover', [AdminController::class, 'handoverRun'])->whereNumber('id'); Route::post('handovers/{id}/undo', [AdminController::class, 'handoverUndo'])->whereNumber('id');      // THE BIG PLAN 8.1f
         Route::post('merges/dismiss', [AdminController::class, 'mergeDismiss']);
         Route::get('registry', [AdminController::class, 'registry']);
