@@ -1459,30 +1459,32 @@
       img.onload = () => {
         URL.revokeObjectURL(url);
         let cv = document.createElement('canvas'); cv.width = img.naturalWidth; cv.height = img.naturalHeight; cv.getContext('2d').drawImage(img, 0, 0);
-        const hist = []; let tool = 'pen', color = '#e0242b';
+        const hist = [], redo = []; let tool = 'pen', color = '#e0242b', thick = 1, num = 1;      /* owner 05-12: numbering, highlight, thickness, size of your own, flip, redo */
         const ov = document.createElement('div'); ov.className = 'modal-ov'; ov.style.cssText = 'position:fixed;inset:0;z-index:200;background:rgba(10,16,20,.92);display:flex;flex-direction:column';
-        const T = [['crop', '✂ Crop'], ['pen', '✎ Mark'], ['arrow', '➜ Arrow'], ['circle', '◯ Circle'], ['box', '▭ Box'], ['blur', '▦ Blur'], ['text', 'T Text']];
+        const T = [['crop', '✂ Crop'], ['pen', '✎ Mark'], ['hl', '▮ Highlight'], ['arrow', '➜ Arrow'], ['circle', '◯ Circle'], ['box', '▭ Box'], ['num', '① Number'], ['text', 'T Text'], ['blur', '▦ Blur']];
         ov.innerHTML = `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:10px max(12px,env(safe-area-inset-left));background:#17232b">${T.map(([k, l]) => `<button class="btn sm" data-t="${k}" type="button">${l}</button>`).join('')}
           <input type="color" value="${color}" id="ieCol" title="Colour" style="width:34px;height:30px;border:0;background:none">
-          <select id="ieSize" class="q" style="width:auto" title="Size of the picture"><option value="1">Full size</option><option value=".75">75 %</option><option value=".5">50 %</option><option value=".35">35 %</option></select>
-          <button class="btn sm" id="ieRot" type="button" title="Turn">⟳</button><button class="btn sm" id="ieUndo" type="button">↶ Undo</button>
+          <select id="ieThick" class="q" style="width:auto" title="Line / letters"><option value=".6">Thin</option><option value="1" selected>Medium</option><option value="1.8">Thick</option></select>
+          <select id="ieSize" class="q" style="width:auto" title="Size of the picture"><option value="1">Full size</option><option value=".75">75 %</option><option value=".5">50 %</option><option value=".35">35 %</option><option value="w">Width…</option></select><input id="ieW" class="q" type="number" min="20" max="20000" hidden style="width:90px" title="Width in pixels (the height follows)" placeholder="px wide">
+          <button class="btn sm" id="ieRot" type="button" title="Turn">⟳</button><button class="btn sm" id="ieFlip" type="button" title="Mirror">⇋</button><button class="btn sm" id="ieUndo" type="button">↶ Undo</button><button class="btn sm" id="ieRedo" type="button">↷ Redo</button>
           <span style="flex:1"></span><button class="btn sm" id="ieNo" type="button">Cancel</button><button class="btn sm primary" id="ieOk" type="button">${ic('check')} Use it</button></div>
           <div id="ieWrap" style="flex:1;display:flex;align-items:center;justify-content:center;overflow:hidden;position:relative;touch-action:none"><canvas id="ieView" style="max-width:96%;max-height:96%;background:#fff;box-shadow:0 4px 30px rgba(0,0,0,.5)"></canvas></div>
-          <div class="small" style="color:#c9d6dc;padding:6px 14px 10px">Drag on the picture: Crop keeps the part you draw · Mark draws freely · Arrow, Circle, Box point at a figure · Blur hides a name, number or face · Text writes a note.</div>`;
+          <div class="small" style="color:#c9d6dc;padding:6px 14px 10px">Drag on the picture: Crop keeps the part you draw · Mark draws freely · Highlight marks a line or a figure · Arrow, Circle, Box point at it · Number puts ① ② ③ where you tap · Text writes a note · Blur hides a name, number or face.</div>`;
         document.body.appendChild(ov);
         const view = $('#ieView', ov), vx = view.getContext('2d');
         const draw = () => { view.width = cv.width; view.height = cv.height; vx.drawImage(cv, 0, 0); };
-        const push = () => { hist.push(cv); if (hist.length > 25) hist.shift(); const c2 = document.createElement('canvas'); c2.width = cv.width; c2.height = cv.height; c2.getContext('2d').drawImage(cv, 0, 0); cv = c2; };
+        const push = () => { redo.length = 0; hist.push(cv); if (hist.length > 25) hist.shift(); const c2 = document.createElement('canvas'); c2.width = cv.width; c2.height = cv.height; c2.getContext('2d').drawImage(cv, 0, 0); cv = c2; };
         const pick = k => { tool = k; $$('[data-t]', ov).forEach(b => b.classList.toggle('primary', b.dataset.t === k)); };
         $$('[data-t]', ov).forEach(b => b.onclick = () => pick(b.dataset.t)); pick('pen');
         $('#ieCol', ov).oninput = e => { color = e.target.value; };
         const pt = e => { const r = view.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
-        const lw = () => Math.max(3, Math.round(Math.max(cv.width, cv.height) / 250));
+        const lw = () => Math.max(2, Math.round(Math.max(cv.width, cv.height) / 250 * thick));
         const shape = (x, a, b, final) => { x.save(); x.strokeStyle = color; x.fillStyle = color; x.lineWidth = lw(); x.lineCap = 'round'; x.lineJoin = 'round';
           const [x0, y0] = a, [x1, y1] = b, w = x1 - x0, h = y1 - y0;
           if (tool === 'arrow') { x.beginPath(); x.moveTo(x0, y0); x.lineTo(x1, y1); x.stroke(); const an = Math.atan2(h, w), L = lw() * 5; x.beginPath(); x.moveTo(x1, y1); x.lineTo(x1 - L * Math.cos(an - .45), y1 - L * Math.sin(an - .45)); x.lineTo(x1 - L * Math.cos(an + .45), y1 - L * Math.sin(an + .45)); x.closePath(); x.fill(); }
           else if (tool === 'circle') { x.beginPath(); x.ellipse(x0 + w / 2, y0 + h / 2, Math.abs(w / 2), Math.abs(h / 2), 0, 0, Math.PI * 2); x.stroke(); }
           else if (tool === 'box') x.strokeRect(x0, y0, w, h);
+          else if (tool === 'hl') { x.globalAlpha = .35; x.fillStyle = color === '#e0242b' ? '#ffd400' : color; x.fillRect(x0, y0, w, h); }
           else if ((tool === 'crop' || tool === 'blur') && !final) { x.setLineDash([lw() * 2, lw() * 2]); x.strokeStyle = tool === 'crop' ? '#1f9d6a' : '#555'; x.strokeRect(x0, y0, w, h); }
           x.restore(); };
         let a = null, last = null;
@@ -1490,6 +1492,7 @@
           if (tool === 'text') { a = null; const p = pt(e); let fdone = 0; const box = document.createElement('input'); box.className = 'q'; box.placeholder = 'Write, then Enter'; box.style.cssText = `position:fixed;left:${e.clientX}px;top:${e.clientY}px;z-index:210;width:220px`; ov.appendChild(box); box.focus();
             const fin = () => { if (fdone++) return; const v = box.value.trim(); box.remove(); if (!v) return; push(); const x = cv.getContext('2d'); x.fillStyle = color; x.font = `bold ${lw() * 6}px sans-serif`; x.fillText(v, p[0], p[1]); draw(); };
             box.onkeydown = k => { if (k.key === 'Enter') fin(); if (k.key === 'Escape') box.remove(); }; box.onblur = fin; return; }
+          if (tool === 'num') { a = null; const p = pt(e); push(); const x = cv.getContext('2d'), r = lw() * 4.5; x.save(); x.fillStyle = color; x.beginPath(); x.arc(p[0], p[1], r, 0, Math.PI * 2); x.fill(); x.fillStyle = '#fff'; x.font = `bold ${Math.round(r * 1.2)}px sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(String(num++), p[0], p[1] + 1); x.restore(); draw(); return; }
           if (tool === 'pen') push(); });
         view.addEventListener('pointermove', e => { if (!a) return; const b = pt(e);
           if (tool === 'pen') { const x = cv.getContext('2d'); x.strokeStyle = color; x.lineWidth = lw(); x.lineCap = 'round'; x.beginPath(); x.moveTo(last[0], last[1]); x.lineTo(b[0], b[1]); x.stroke(); last = b; draw(); return; }
@@ -1501,12 +1504,16 @@
           else if (tool === 'blur') { push(); const x = cv.getContext('2d'), k = Math.max(6, Math.round(Math.min(w, h) / 6)); const sm = document.createElement('canvas'); sm.width = Math.max(1, Math.round(w / k)); sm.height = Math.max(1, Math.round(h / k)); const sx = sm.getContext('2d'); sx.drawImage(cv, x0, y0, w, h, 0, 0, sm.width, sm.height); x.imageSmoothingEnabled = false; x.drawImage(sm, 0, 0, sm.width, sm.height, x0, y0, w, h); }
           else { push(); shape(cv.getContext('2d'), s0, b, true); }
           draw(); });
-        $('#ieUndo', ov).onclick = () => { if (hist.length) { cv = hist.pop(); draw(); } };
+        $('#ieUndo', ov).onclick = () => { if (hist.length) { redo.push(cv); cv = hist.pop(); if (tool === 'num' && num > 1) num--; draw(); } };
+        $('#ieRedo', ov).onclick = () => { if (redo.length) { hist.push(cv); cv = redo.pop(); draw(); } };
+        $('#ieThick', ov).onchange = e => { thick = +e.target.value || 1; };
+        $('#ieFlip', ov).onclick = () => { push(); const c2 = document.createElement('canvas'); c2.width = cv.width; c2.height = cv.height; const x = c2.getContext('2d'); x.translate(c2.width, 0); x.scale(-1, 1); x.drawImage(cv, 0, 0); cv = c2; draw(); };
+        $('#ieSize', ov).onchange = e => { const wi = $('#ieW', ov); wi.hidden = e.target.value !== 'w'; if (!wi.hidden) { wi.value = Math.round(cv.width / 2); wi.focus(); } };
         $('#ieRot', ov).onclick = () => { hist.push(cv); const c2 = document.createElement('canvas'); c2.width = cv.height; c2.height = cv.width; const x = c2.getContext('2d'); x.translate(c2.width, 0); x.rotate(Math.PI / 2); x.drawImage(cv, 0, 0); cv = c2; draw(); };
         const end = f => { ov.remove(); resolve(f); };
         $('#ieNo', ov).onclick = () => end(null);
-        $('#ieOk', ov).onclick = () => { const k = +$('#ieSize', ov).value || 1; let out = cv; if (k < 1) { out = document.createElement('canvas'); out.width = Math.round(cv.width * k); out.height = Math.round(cv.height * k); out.getContext('2d').drawImage(cv, 0, 0, out.width, out.height); }
-          out.toBlob(b => end(new File([b], (file.name || 'picture').replace(/\.[a-z0-9]+$/i, '') + (hist.length || k < 1 ? ' (edited)' : '') + '.jpg', { type: 'image/jpeg' })), 'image/jpeg', .9); };
+        $('#ieOk', ov).onclick = () => { const sv = $('#ieSize', ov).value, k = sv === 'w' ? Math.max(.02, Math.min(4, (+$('#ieW', ov).value || cv.width) / cv.width)) : (+sv || 1); let out = cv; if (k !== 1) { out = document.createElement('canvas'); out.width = Math.round(cv.width * k); out.height = Math.round(cv.height * k); out.getContext('2d').drawImage(cv, 0, 0, out.width, out.height); }
+          out.toBlob(b => end(new File([b], (file.name || 'picture').replace(/\.[a-z0-9]+$/i, '') + (hist.length || k !== 1 ? ' (edited)' : '') + '.jpg', { type: 'image/jpeg' })), 'image/jpeg', .9); };
         draw();
       };
       img.onerror = () => { URL.revokeObjectURL(url); resolve(file); };
@@ -1514,6 +1521,27 @@
     });
   }
   MO.editImage = editImage;
+  /* owner 05-12: a PDF is marked like a picture – every page shown, tap one → the same editor (mark, highlight, arrow, ① numbers, text, blur, crop);
+     "Use the marked PDF" makes one PDF of all pages again (the marked ones in place), named "… (marked).pdf". */
+  async function editPdf(file) {
+    try { await ixLoad('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js'); window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+      await ixLoad('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js'); } catch (e) { toast(e.message, 'err'); return null; }
+    const doc = await window.pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise; const n = Math.min(doc.numPages, 30); const pages = [];
+    for (let i = 1; i <= n; i++) { const pg = await doc.getPage(i); const vp = pg.getViewport({ scale: 1.6 }); const cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height; await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+      pages.push({ blob: await new Promise(r => cv.toBlob(r, 'image/jpeg', .9)), w: cv.width, h: cv.height, edited: false }); }
+    return new Promise(resolve => {
+      const ov = document.createElement('div'); ov.className = 'modal-ov'; ov.style.cssText = 'position:fixed;inset:0;z-index:190;background:rgba(10,16,20,.94);display:flex;flex-direction:column';
+      const draw = () => { ov.innerHTML = `<div style="display:flex;gap:6px;align-items:center;padding:10px 14px;background:#17232b;color:#fff"><b style="flex:1">${esc(file.name)} – ${n} page${n === 1 ? '' : 's'}${doc.numPages > n ? ' (first ' + n + ')' : ''} · tap a page to mark it</b><button class="btn sm" data-pdx type="button">Cancel</button><button class="btn sm primary" data-pdok type="button">${ic('check')} Use the marked PDF</button></div>
+        <div style="flex:1;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px;padding:14px">${pages.map((p, i) => `<button type="button" data-pg="${i}" style="background:#fff;border:${p.edited ? '3px solid #1f9d6a' : '1px solid #555'};border-radius:8px;padding:4px;cursor:pointer"><img src="${URL.createObjectURL(p.blob)}" style="width:100%;display:block"><span class="small">Page ${i + 1}${p.edited ? ' ✎' : ''}</span></button>`).join('')}</div>`;
+        $$('[data-pg]', ov).forEach(b => b.onclick = async () => { const i = +b.dataset.pg; const f = await editImage(new File([pages[i].blob], 'page ' + (i + 1) + '.jpg', { type: 'image/jpeg' })); if (f) { const im = await createImageBitmap(f); pages[i] = { blob: f, w: im.width, h: im.height, edited: true }; } draw(); });
+        $('[data-pdx]', ov).onclick = () => { ov.remove(); resolve(null); };
+        $('[data-pdok]', ov).onclick = async () => { const { jsPDF } = window.jspdf; let pdf = null;
+          for (const p of pages) { const o = p.w > p.h ? 'l' : 'p'; if (!pdf) pdf = new jsPDF({ orientation: o, unit: 'px', format: [p.w, p.h] }); else pdf.addPage([p.w, p.h], o);
+            const du = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(p.blob); }); pdf.addImage(du, 'JPEG', 0, 0, p.w, p.h); }
+          ov.remove(); resolve(new File([pdf.output('blob')], file.name.replace(/\.pdf$/i, '') + (pages.some(p => p.edited) ? ' (marked)' : '') + '.pdf', { type: 'application/pdf' })); }; };
+      document.body.appendChild(ov); draw();
+    });
+  }
 
   /* THE BIG PLAN 2.1: the capture screen – one thing in, edited, read, understood and placed, without going anywhere else. */
   const CAP = { item: null, file: null, text: '', kinds: null, queue: [], part: null, total: 0 };
@@ -1554,22 +1582,24 @@
     if (share && !next) { CAP.queue = await capQueue(); CAP.total = CAP.queue.length; if (/share=missed/.test(S.route) && !CAP.total) toast('Sharing works once MoreOrderz is opened on this device – open it once, then share again.', 'warn'); if (CAP.total) offerConnect(); }
     CAP.part = CAP.queue.find(p => !p.sent) || null;
     const mini = isMiniCap(); document.body.classList.toggle('mini-cap', mini);      // 8.2d the small window over another app – one card, no menu
-    $('#main').innerHTML = (mini ? `<div class="mini-head"><b>MoreOrderz</b><span class="small muted">Capture – what it is and where it goes</span><button class="btn sm ghost" id="capClose" type="button" aria-label="Close">✕</button></div>` : '') + `<div class="page-head"><div><h1>Capture</h1><div class="sub">Bring in anything – a picture, a screenshot, a file, words from a chat, a number, a link. Mark or blur it, correct what was read, and put it where it belongs with one press. Nothing is changed by itself – it is attached as evidence.</div></div>
+    $('#main').innerHTML = (mini ? `<div class="mini-head"><b>MoreOrderz</b><span class="small muted">Capture – what it is and where it goes</span><button class="btn sm ghost" data-mh="#/import" type="button" title="What waits to be placed">Inbox</button><button class="btn sm ghost" data-mh="#/captures" type="button" title="Everything that came in, where it went">History</button><button class="btn sm ghost" id="capClose" type="button" aria-label="Close">✕</button></div>` : '') + `<div class="page-head"><div><h1>Capture</h1><div class="sub">Bring in anything – a picture, a screenshot, a file, words from a chat, a number, a link. Mark or blur it, correct what was read, and put it where it belongs with one press. Nothing is changed by itself – it is attached as evidence.</div></div>
       <div class="actions"><a class="btn" href="#/import">To place</a></div></div>
       <style>@media (max-width:760px){#capIn .btn,#capOut .btn{min-height:46px;font-size:15px;padding:10px 16px}#capOut .ix-act .btn,#capGo{flex:1 1 100%}#capOut .ix-prop{padding:12px}#capIn textarea,#capIn input,#capOut input,#capOut textarea{font-size:16px}.page-head .sub{display:none}}</style>
       ${CAP.part ? `<div class="card" style="margin-bottom:10px;border-left:4px solid var(--accent)"><div class="card-b" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b>Shared item ${CAP.queue.filter(p => p.sent).length + 1} of ${CAP.total}</b><span class="small muted" style="flex:1 1 220px">${CAP.part.file ? 'a picture / file' : CAP.part.link && !CAP.part.text ? 'a link' : 'words'} from the share – mark it if needed, then Read it</span><button class="btn sm ghost" id="capLater" type="button">Later (To place)</button></div></div>` : ''}
       <div class="card" id="capIn"><div class="card-b">
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><label class="btn primary">${ic('import')} Picture / file<input type="file" id="capFile" hidden accept="image/*,application/pdf,.doc,.docx,.xls,.xlsx,.csv,.txt"></label><span class="small muted" style="align-self:center">or paste a screenshot here (Ctrl + V)</span></div>
         <textarea class="q" id="capText" rows="4" style="width:100%" placeholder="…or write / paste words, a chat, an amount, a tracking number"></textarea>
-        <div id="capTools" class="cap-tools" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><button class="btn sm" type="button" data-ct="lines" title="Each line on its own – move it up / down, change it, cut it">☰ Lines</button><button class="btn sm" type="button" data-ct="clean" title="Spaces and empty lines out">Clean</button><button class="btn sm" type="button" data-ct="nums" title="Keep only the numbers, amounts, codes and tracking numbers">Numbers only</button><button class="btn sm" type="button" data-ct="join" title="All lines into one">Join</button><button class="btn sm" type="button" data-ct="short" title="Keep the first 300 letters">Shorter</button><button class="btn sm" type="button" data-ct="upper" title="UPPER / lower case">Aa</button><button class="btn sm ghost" type="button" data-ct="undo">↶ Undo</button></div>
+        <div id="capTools" class="cap-tools" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><button class="btn sm" type="button" data-ct="lines" title="Each line on its own – move it up / down, change it, cut it">☰ Lines</button><button class="btn sm" type="button" data-ct="clean" title="Spaces and empty lines out">Clean</button><button class="btn sm" type="button" data-ct="nums" title="Keep only the numbers, amounts, codes and tracking numbers">Numbers only</button><button class="btn sm" type="button" data-ct="join" title="All lines into one">Join</button><button class="btn sm" type="button" data-ct="short" title="Keep the first 300 letters">Shorter</button><button class="btn sm" type="button" data-ct="upper" title="UPPER / lower case">Aa</button><button class="btn sm" type="button" data-ct="numb" title="1. 2. 3. in front of every line (again: off)">1. 2. 3.</button><button class="btn sm" type="button" data-ct="find" title="Find a word and change it everywhere">Find &amp; replace</button><button class="btn sm ghost" type="button" data-ct="undo">↶ Undo</button></div>
+        <div id="capFind" class="cap-find" hidden><input class="q" id="cfA" placeholder="Find" style="flex:1;min-width:100px"><input class="q" id="cfB" placeholder="Change to" style="flex:1;min-width:100px"><button class="btn sm primary" type="button" id="cfGo">Change all</button></div>
         <div id="capLines" hidden></div>
         <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><input class="q" id="capLink" style="flex:1;min-width:220px" placeholder="…or paste a link (Drive, a page)"><button class="btn primary" id="capGo" type="button">Read it</button></div>
         <div id="capFileBox" style="margin-top:10px"></div></div></div>
       <div id="capOut"></div>`;
     const showFile = () => { const b = $('#capFileBox'); if (!CAP.file) { b.innerHTML = ''; return; } const isImg = /^image\//.test(CAP.file.type);
       b.innerHTML = `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${isImg ? `<img src="${URL.createObjectURL(CAP.file)}" style="max-height:140px;max-width:220px;border:1px solid var(--line);border-radius:6px">` : `<span class="chip plain">${esc(CAP.file.name)}</span>`}
-        ${isImg ? `<button class="btn sm" id="capEdit" type="button">✎ Crop, mark, blur…</button>` : ''}<button class="btn sm ghost" id="capDrop" type="button">Remove</button></div>`;
+        ${isImg ? `<button class="btn sm" id="capEdit" type="button">✎ Crop, mark, blur…</button>` : ''}${/pdf/i.test(CAP.file.type + CAP.file.name) ? `<button class="btn sm" id="capPdf" type="button">✎ Mark the PDF pages…</button>` : ''}<button class="btn sm ghost" id="capDrop" type="button">Remove</button></div>`;
       if ($('#capEdit')) $('#capEdit').onclick = async () => { const f = await editImage(CAP.file); if (f) { CAP.file = f; showFile(); } };
+      if ($('#capPdf')) $('#capPdf').onclick = async () => { const f = await editPdf(CAP.file); if (f) { CAP.file = f; showFile(); } };
       $('#capDrop').onclick = () => { CAP.file = null; showFile(); }; };
     const takeFile = async f => { CAP.file = f; showFile(); if (/^image\//.test(f.type)) { const e = await editImage(f); if (e) { CAP.file = e; showFile(); } } };
     $('#capFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) takeFile(f); };
@@ -1579,6 +1609,7 @@
     if (!CAP.part && !next) { const w = (new URLSearchParams((S.route || '').split('?')[1] || '').get('text') || '').trim();      // THE BIG PLAN 2.5: words chosen on the phone → "MoreOrderz"
       if (w) { if (/^https?:\/\/\S+$/.test(w)) $('#capLink').value = w; else $('#capText').value = w; if (mini) setTimeout(() => capRead(), 50); else offerConnect(); } }      // 8.2d in the small window the words are read at once
     if ($('#capClose')) $('#capClose').onclick = miniClose;
+    $$('[data-mh]').forEach(b => b.onclick = () => { if (window.MoAndroid) window.MoAndroid.open(location.origin + '/' + b.dataset.mh); else go(b.dataset.mh); });      // owner 05-12: the inbox and the history from the small window
     capTextTools();      // owner 04-12 21:18: the words are worked on right there – lines up / down, cut, shorter, numbers only, undo
     if (mini && !next && !/[?&](text|pic)=/.test(S.route || '')) $('#capIn').insertAdjacentHTML('beforebegin', `<div class="card" style="margin-bottom:8px;border-left:4px solid var(--accent)"><div class="card-b small">Nothing copied and no new screenshot yet. <b>Select words</b>, <b>take a screenshot</b> or save a picture anywhere – the agent asks at once. A PDF or file: <b>Share → MoreOrderz</b>.</div></div>`);      // owner 21:13: never an empty window without saying what to do
     if (mini && !next && window.MoAndroid && window.MoAndroid.pendingImage) { const du = window.MoAndroid.pendingImage();      // owner 04-12 20:39: a screenshot the agent noticed / a shared picture – straight in and read at once
@@ -1603,6 +1634,7 @@
       $$('[data-lx]', box).forEach(b => b.onclick = () => { const L2 = lines(); L2.splice(+b.dataset.lx, 1); write(L2); });
       $('[data-lnadd]', box).onclick = () => write(lines().concat(['']));
       $('[data-lndone]', box).onclick = () => { box.hidden = true; ta.hidden = false; }; };
+    if ($('#cfGo')) $('#cfGo').onclick = () => { const a = $('#cfA').value; if (!a) return; const n = ta.value.split(a).length - 1; set(ta.value.split(a).join($('#cfB').value)); toast(n ? n + ' changed' : 'Not found', n ? 'ok' : 'warn'); };
     $$('[data-ct]', $('#capTools')).forEach(b => b.onclick = () => { const v = ta.value;
       switch (b.dataset.ct) {
         case 'lines': if (box.hidden) { ta.hidden = true; box.hidden = false; drawLines(); } else { box.hidden = true; ta.hidden = false; } return;
@@ -1611,6 +1643,8 @@
         case 'join': return set(v.split(/\r?\n/).map(x => x.trim()).filter(Boolean).join(' '));
         case 'short': return set(v.slice(0, 300));
         case 'upper': return set(v === v.toUpperCase() ? v.toLowerCase() : v.toUpperCase());
+        case 'numb': { const L = v.split(/\r?\n/); const on = L.filter(Boolean).every(x => /^\d+[.)] /.test(x)); let k = 0; return set(L.map(x => x.trim() === '' ? x : on ? x.replace(/^\d+[.)] /, '') : (++k) + '. ' + x).join('\n')); }
+        case 'find': { const f = $('#capFind'); f.hidden = !f.hidden; if (!f.hidden) $('#cfA').focus(); return; }
         case 'undo': if (hist.length) { ta.value = hist.pop(); if (!box.hidden) drawLines(); } return;
       } });
   }

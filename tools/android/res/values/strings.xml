@@ -5,4 +5,5 @@
     <string name="base_url">__BASE__</string>
     <string name="access_desc">MoreOrderz agent: when you select or copy words in any app, it asks at once \"Send them to MoreOrderz?\" and, on Send, copies them into its small window. Only the selection and the Copy menu are looked at, and nothing leaves the phone until you press Send.</string>
     <string name="access_label">MoreOrderz agent – see what I select</string>
+    <string name="share_label">MoreOrderz agent</string>
 </resources>

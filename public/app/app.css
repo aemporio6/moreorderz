@@ -218,3 +218,5 @@ body.mini-cap .mini-head{display:flex;align-items:center;gap:8px;margin:0 0 8px}
 /* owner 04-12 21:18: the small window shows the thing itself first – the link box and the paste hint stay out of the way */
 body.mini-cap #capLink,body.mini-cap #capIn label.btn,body.mini-cap #capIn label.btn+span.small{display:none!important}      /* owner 21:28: the window is for what is on the screen, not for fetching files */
 body.mini-cap #capIn textarea{min-height:120px}
+
+.cap-find:not([hidden]){display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
