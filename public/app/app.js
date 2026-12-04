@@ -553,9 +553,14 @@
   const byOrder = (arr, order, key) => { const at = new Map((order || []).map((k, i) => [String(k), i])); return arr.map((x, i) => [x, at.has(String(key(x))) ? at.get(String(key(x))) : 1000 + i]).sort((a, b) => a[1] - b[1]).map(a => a[0]); };
   function mySecs(secs) { const hid = new Set((MENU_P.hidden || []).map(String));
     return secs.map(s => ({ ...s, items: byOrder(s.items, (MENU_P.items || {})[s.name], i => i.id).filter(i => !hid.has(String(i.id))) })); }
+  /* THE BIG PLAN 1.3: the simple menu – Today and the 7 jobs with the screens of each the person may use, the rest under "More";
+     "Everything" (the full menu) only for the Owner and whoever has the right menu.everything – one press switches, remembered on this device. */
+  function menuMode() { if (!S.boot.everything) return 'jobs'; try { return localStorage.getItem('mo_menu_mode') || 'jobs'; } catch (e) { return 'jobs'; } }
+  function menuSource() { return menuMode() === 'all' || !(S.boot.menu_jobs || []).length ? (S.boot.menu_groups || []) : S.boot.menu_jobs; }
+  function setMenuMode(m) { try { localStorage.setItem('mo_menu_mode', m); } catch (e) {} drawSide(); }
   function menuGroups() {
     const secs = mySecs(S.boot.menu || []), used = new Set();
-    const G = (S.boot.menu_groups || []).map(g => ({ ...g, secs: g.sections.map(n => secs.find(s => s.name === n)).filter(Boolean) }));
+    const G = menuSource().map(g => ({ ...g, secs: g.sections.map(n => secs.find(s => s.name === n)).filter(Boolean) }));
     G.forEach(g => g.secs.forEach(s => used.add(s.id)));
     const rest = secs.filter(s => !used.has(s.id)); if (rest.length) G.push({ name: 'More', about: 'Other screens', icon: 'file', secs: rest });
     const all = (S.boot.menu || []).flatMap(s => s.items), pins = (MENU_P.pinned || []).map(id => all.find(i => String(i.id) === String(id))).filter(Boolean);
@@ -609,18 +614,21 @@
     $('#side').classList.add('mn'); flyClose();
     $('#side').innerHTML = `<div class="mn-label">Menu <a href="#/my-menu" class="small" style="float:right;text-transform:none;letter-spacing:0" title="Put the menu in your own order, pin, hide">Arrange</a></div>` + G.map((g, k) => `<div class="mn-g ${g.secs.some(s => s.items.some(i => i.id === cur)) ? 'cur' : ''}" data-g="${k}" tabindex="0" role="button" aria-haspopup="true">
         <span class="mn-ic">${ic(g.icon || 'file')}</span><span class="mn-t"><b>${esc(g.name)}</b><small>${esc(g.about || '')}</small></span><span class="mn-tri">▸</span></div>`).join('') +
+      (S.boot.everything ? `<div class="mn-g mn-mode" id="mnMode" tabindex="0" title="${menuMode() === 'all' ? 'Back to the simple menu: Today and the 7 jobs' : 'Every screen of the tool, by module'}"><span class="mn-ic">${ic(menuMode() === 'all' ? 'home' : 'file')}</span><span class="mn-t"><b>${menuMode() === 'all' ? 'Simple menu' : 'Everything'}</b><small>${menuMode() === 'all' ? 'Today and the 7 jobs' : 'Every screen of the tool'}</small></span></div>` : '') +
       `<div class="mn-foot small faint">Click a group to open it · ▸ shows more · right-click a screen to open it in a new tab</div>`;
-    $$('#side .mn-g').forEach(row => { const g = G[+row.dataset.g];
+    if ($('#mnMode')) $('#mnMode').onclick = () => setMenuMode(menuMode() === 'all' ? 'jobs' : 'all');
+    $$('#side .mn-g:not(.mn-mode)').forEach(row => { const g = G[+row.dataset.g];
       row.onclick = () => { if (FLY && FLY.dataset.g === row.dataset.g) flyClose(); else flyOpen(row, g); };
       row.onmouseenter = () => { if (FLY) { flyKeep(); if (FLY.dataset.g !== row.dataset.g) flyOpen(row, g); } };      /* once a window is open, pointing at another group shows that one */
       row.onmouseleave = () => { if (FLY) FLYT = setTimeout(flyClose, 450); };      /* owner 26-11 21:02: opens on a click only (not when the mouse passes); a second click, a click outside or Esc closes it */
       row.onkeydown = e => { if (e.key === 'Enter' || e.key === 'ArrowRight') { flyOpen(row, g); const f = $('.mn-s, a.mn-i', FLY); if (f) f.focus(); } }; });
   }
+  function foldOrder(secs) { const order = menuSource().flatMap(g => g.sections); const at = n => { const i = order.indexOf(n); return i < 0 ? 999 : i; }; return [...secs].sort((a, b) => at(a.name) - at(b.name)); }      // the phone menu in the order of the jobs too
   function drawSideFold() {
     $('#side').classList.remove('mn');
     const open = S.openSec, cur = currentItem();
     $('#side').innerHTML = `<div class="nav-label">Menu <span class="faint" style="text-transform:none;letter-spacing:0">· in the order of the work</span></div>` +
-      mySecs(S.boot.menu).map(s => `<div class="nav-sec ${open === s.id ? 'open' : ''}" data-sec="${s.id}"><div class="nav-head has">${ic(secIcon(s.name))}${esc(s.name)}<span class="faint small" style="margin-left:6px">${s.items.length}</span>${ic('chev', 'ico chev')}</div>
+      foldOrder(mySecs(S.boot.menu)).map(s => `<div class="nav-sec ${open === s.id ? 'open' : ''}" data-sec="${s.id}"><div class="nav-head has">${ic(secIcon(s.name))}${esc(s.name)}<span class="faint small" style="margin-left:6px">${s.items.length}</span>${ic('chev', 'ico chev')}</div>
         <div class="nav-items">${s.items.map(i => i.soon ? `<div class="nav-item lv1" title="Planned – not built yet"><span class="lbl" style="opacity:.55;cursor:default">${esc(i.name)} <span class="chip plain" style="font-size:10px">Soon</span></span></div>` : `<div class="nav-item lv1 ${i.id === cur ? 'active' : ''}"><a class="lbl" href="${esc(i.route)}">${esc(i.name)}${i.about ? `<small>${esc(i.about)}</small>` : ''}</a></div>`).join('')}</div></div>`).join('');
     $$('#side .nav-head').forEach(h => h.onclick = () => { const id = +h.parentNode.dataset.sec; S.openSec = S.openSec === id ? null : id; drawSideFold(); });
   }
@@ -629,8 +637,8 @@
   const ALL_ROUTES = /^(#\/?$|#\/(home|sales(\?|$)|sales-annual|sales-detailed|stock(\?|$)|stock\/lots|stock\/product\/|buying(\?|$|\/overview)|money(\?|$)|profit|reports|tasks(\?|$|\/dashboard|\/board)|list\/|rec\/))/;      // R-G_CORE-102 pages that add up every company
   async function render() { await renderPage(); afterRender(S.route); try { figureHelp(); if (S.tourAfter) { S.tourAfter = 0; setTimeout(screenTour, 900); } } catch (e) {} try { logoDecorate($('#main')); } catch (e) {} try { linkDecorate($('#main')); } catch (e) {} try { trackDecorate($('#main')); if (!trkObs.on && $('#main')) { trkObs.observe($('#main'), { childList: true, subtree: true }); trkObs.on = 1; } } catch (e) {} try { layApply(S.route); } catch (e) {} try { recordMessages(S.route); } catch (e) {} try { brandRec(S.route); } catch (e) {} }
   async function renderPage() {
-    if (S.boot && S.boot.partner_only && !/^#\/(my-account|my-invoices|my-portal|my-sales|me)\b/.test(S.route || '')) { location.hash = '#/my-account'; return; }      // R-FIN-2 a partner account sees only its own pages
-    if (S.boot && S.boot.landing && !S.landed && (!S.route || S.route === '#/home' || S.route === '#/')) { S.landed = true; location.hash = S.boot.landing; return; }      // each finance role lands on its own page
+    if (S.boot && S.boot.partner_only && !/^#\/(my-account|my-invoices|my-portal|my-sales|me)\b/.test(S.route || '')) { setTimeout(() => go('#/my-account', false), 0); return; }      // R-FIN-2 a partner account sees only its own pages
+    if (S.boot && S.boot.landing && !S.landed && (!S.route || S.route === '#/home' || S.route === '#/')) { S.landed = true; setTimeout(() => go(S.boot.landing, false), 0); return; }      /* the first page after sign-in: opened directly (a hash change before the app listens for it was lost – the screen stayed empty) */      // each finance role lands on its own page
     const m = $('#main'), r = S.route; let mt;
     drawSide();
     /* R-G_CORE-102: in All companies mode the added-up pages read every company; any other page works in ONE company – asked once when it opens */

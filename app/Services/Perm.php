@@ -181,6 +181,7 @@ class Perm
         $c['tax.use'] = ['Taxation: accounts worksheet, Corporation Tax, size test and deadlines', 'Money', ['OWNER', 'ACCOUNTANT', 'FINANCE']];
         $c['people.personal_data'] = ['See and change personal data: ID numbers, documents, salary, staff bank details, employment (HR)', 'Users and system', ['OWNER']];      /* D7 / M37: give it to an HR role */
         $c['stock.countApprove'] = ['Approve and post a stock count', 'Stock', ['OWNER', 'MANAGER']];
+        $c['menu.everything'] = ['See the full menu ("Everything") – everybody else gets the simple menu of his own jobs', 'Users and system', ['OWNER']];      // THE BIG PLAN 1.3
         $c['print.testPage'] = ['Print a printer test page', 'Printing', ['OWNER', 'MANAGER', 'WAREHOUSE']];
         foreach (self::PRINT_KINDS as $k => $roles) $c["print.kind_$k"] = ['Print: ' . ucfirst(strtolower(str_replace('_', ' ', $k))), 'Printing', $roles];
         $c['admin.permissions'] = ['Change roles and rights', 'Users and system', ['OWNER']];

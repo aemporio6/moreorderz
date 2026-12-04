@@ -13,6 +13,18 @@ return [
         ['name' => 'Data & Reports', 'about' => 'Files, connections and reports', 'icon' => 'reports', 'sections' => ['Import Center', 'Reports']],
         ['name' => 'Setup', 'about' => 'Settings, printers and rights', 'icon' => 'setup', 'sections' => ['Setup']],
     ],
+    /* THE BIG PLAN 1.3 (owner 04-12): the simple menu – Today and the 7 jobs, each with the screens of that job the person may use; what is left goes under "More".
+       The full menu above ("groups") is "Everything" – for the Owner and whoever he gives the right menu.everything to. */
+    'jobs' => [
+        ['name' => 'Today', 'about' => 'Your own work, most important first', 'icon' => 'home', 'sections' => ['Home']],
+        ['name' => 'Buy', 'about' => 'Ideas, suppliers, orders, payments – up to the goods arriving', 'icon' => 'buy', 'sections' => ['Research', 'Buying']],
+        ['name' => 'Receive', 'about' => 'Goods in, put away, counted – where every unit is', 'icon' => 'stock', 'sections' => ['Receiving & Warehouse', 'Inventory']],
+        ['name' => 'Listings', 'about' => 'Products and where they are listed', 'icon' => 'sell', 'sections' => ['Products & Listings']],
+        ['name' => 'Send orders', 'about' => 'Orders in – pick, pack, label, hand over', 'icon' => 'work', 'sections' => ['Selling', 'Dispatch']],
+        ['name' => 'Returns', 'about' => 'Parcels back, cases and buyers', 'icon' => 'people', 'sections' => ['Returns & Customers']],
+        ['name' => 'Money', 'about' => 'Bank, payouts, expenses, invoices and partners', 'icon' => 'money', 'sections' => ['Money', 'Invoicing', 'Partners & Investors']],
+        ['name' => 'Close month', 'about' => 'Check and lock each shop month, tax and filings', 'icon' => 'reports', 'sections' => ['Month Close & Audit']],
+    ],
     'sections' => [
         'Home' => 'The start page for each role', 'Research' => 'Ideas for new products and their numbers', 'Buying' => 'From quotation to landed cost, one cycle at a time',
         'Receiving & Warehouse' => 'Goods in, where they sit, what is on hand', 'Products & Listings' => 'Every product and where it is listed', 'Selling' => 'Orders, refunds and shop health',

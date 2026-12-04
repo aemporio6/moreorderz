@@ -63,7 +63,7 @@ class AppController extends Controller
             'view_as' => $va ? $va[1] : null,
             'ent' => Context::ent(), 'all_companies' => Context::all(), 'can_all' => \App\Services\AllCompanies::may($u), 'companies' => $companies, 'tracking' => \App\Services\TrackingLinks::catalogue((int) Context::ent()),      // owner 27-11: every tracking number a link
             'legal_companies' => DB::table('cat_company_house')->where('f_active', 1)->whereIn('fk_id_ent', [0, (int) Context::ent()])->orderBy('company_name')->limit(300)->get(['id', 'company_name as name']),      // owner 27-11: the companies of the old tool, in the top list too
-            'words' => \App\Services\SimpleWords::MAP /* owner 26-11: the one list of easy words */, 'menu' => self::menu($va ? $va[0] : $role), 'menu_groups' => config('menu_help.groups'), 'create' => self::createCatalogue($va ? $va[0] : $role),
+            'words' => \App\Services\SimpleWords::MAP /* owner 26-11: the one list of easy words */, 'menu' => self::menu($va ? $va[0] : $role), 'menu_groups' => config('menu_help.groups'), 'menu_jobs' => config('menu_help.jobs'), 'everything' => \App\Services\Perm::has($u, 'menu.everything'),      /* THE BIG PLAN 1.3 */ 'create' => self::createCatalogue($va ? $va[0] : $role),
             'setup_open' => $role === 'OWNER' && \App\Services\SetupWizard::open((int) Context::ent()),
             'landing' => \App\Services\FinanceRoles::landing($u), 'partner_only' => \App\Services\FinanceRoles::locked($u),      // R-FIN-2 each role's first page; a partner account sees its own pages only
             'task_header' => \App\Services\TaskRoles::header($u),      // R-G_CORE-20
