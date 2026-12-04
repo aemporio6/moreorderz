@@ -40,6 +40,6 @@ class FinanceRoles
     /** First page after login per finance role. */
     public static function landing(object $u): ?string
     {
-        return match (self::role($u)) { 'PARTNER_ACCOUNT' => '#/my-account', 'ACCOUNTANT' => '#/ledger', 'FINANCE_VA' => '#/bank', default => null };
+        return match (self::role($u)) { 'PARTNER_ACCOUNT' => '#/my-account', default => '#/today' };      // THE BIG PLAN 1.1: everybody starts on Today – his own work comes to him; a partner account keeps its own page
     }
 }

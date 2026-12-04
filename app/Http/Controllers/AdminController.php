@@ -28,6 +28,9 @@ class AdminController extends Controller
         \App\Services\Perm::need($r->user(), 'admin.owner');
     }
 
+    /** THE BIG PLAN 1.1: Today – one door, the work of this person only. */
+    public function today(Request $r) { return \App\Services\Today::for($r->user(), (int) Context::ent()); }
+
     public function home(Request $r)
     {
         $u = $r->user(); $t0 = microtime(true);

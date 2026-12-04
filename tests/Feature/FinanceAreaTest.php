@@ -58,7 +58,7 @@ class FinanceAreaTest extends TestCase
         $this->as($fin); $this->postJson('/api/close/lock', ['shop' => 1, 'month' => '2026-01'])->assertStatus(403);
         $this->assertTrue(Perm::has($fin, 'fin.reconcile')); $this->assertFalse(Perm::has($fin, 'fin.close_period'));
         $this->as($acct); $this->getJson('/api/ledger')->assertOk(); $this->assertFalse(Perm::has($acct, 'fin.reconcile'));
-        $this->assertSame('#/ledger', $this->getJson('/api/boot')->json('landing'));
+        $this->assertSame('#/today', $this->getJson('/api/boot')->json('landing'));      // THE BIG PLAN 1.1: everybody starts on Today (the ledger is one press away)
         // a partner account login sees only its own pages
         $partner = $this->makeUser('PARTNER'); $inv = $this->person('Partner P');
         DB::table('fin_partner_users')->insert(['user_id' => $partner->id, 'investor_id' => $inv, 'created_at' => now()]);

@@ -22,7 +22,7 @@ return [
         'Import Center' => 'Load marketplace, bank and carrier files', 'Reports' => 'Every report, grouped', 'Setup' => 'How the tool is set up for your business',
     ],
     'items' => [
-        'M_1_1_OWNER_HOME_COMMAND_CENTER_' => 'Every number of the business on one page', 'M_1_2_PARTNER_HOME_MY_PARTNER_ACCOUNT_' => 'A partner\'s own share, sales and statements',
+        'M_1_0_TODAY' => 'Your own work today – tasks, approvals, decisions and checks, most important first, one button each', 'M_1_1_OWNER_HOME_COMMAND_CENTER_' => 'Every number of the business on one page', 'M_1_2_PARTNER_HOME_MY_PARTNER_ACCOUNT_' => 'A partner\'s own share, sales and statements',
         'M_1_3_MANAGER_HOME' => 'The team\'s work and what needs a decision', 'M_1_4_VA_TL_HOME' => 'Today\'s tasks for a VA or team lead', 'M_1_5_WAREHOUSE_HOME' => 'What to receive, pick and pack today',
         'M_1_6_FINANCE_HOME' => 'Payments due, bank and approvals', 'M_1_7_ACCOUNTANT_HOME' => 'Ledger, month close and filings',
         'M_2_1_RESEARCH_BOARD' => 'Product ideas moving from idea to decision', 'M_2_2_RESEARCH_RECORD' => 'One idea with its costs, sales and margin',

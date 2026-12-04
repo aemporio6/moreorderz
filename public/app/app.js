@@ -131,7 +131,7 @@
   }
   const SHORTCUTS = [['/', 'Search everything'], ['Ctrl + K', 'Search everything (from anywhere, also while typing)'], ['n', 'Create'], ['g then h', 'Home'], ['g then t', 'My tasks'], ['g then o', 'Orders to dispatch'], ['g then l', 'Sales lines'], ['g then s', 'Stock'], ['g then b', 'Buying'], ['g then m', 'Money'], ['g then r', 'Reports'],
     ['[', 'Back'], [']', 'Forward'], ['r', 'Refresh the data (keeps filters)'], ['f', 'Favourite / un-favourite this page'], ['h', 'Help on / off'], ['Ctrl + S', 'Save the open form'], ['Ctrl + P', 'Pin a search result'], ['?', 'This list'], ['Esc', 'Close']];
-  const GOTO = { h: '#/home', t: '#/tasks', l: '#/sales', o: '#/orders', s: '#/stock', b: '#/buying', m: '#/money', r: '#/reports' };
+  const GOTO = { d: '#/today', h: '#/home', t: '#/tasks', l: '#/sales', o: '#/orders', s: '#/stock', b: '#/buying', m: '#/money', r: '#/reports' };
   function openShortcuts() { if ($('#kbHelp')) return; const { ov } = modal('Keyboard shortcuts', 'They work on every screen when you are not typing in a field.', `<div id="kbHelp" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:6px 24px">${SHORTCUTS.map(([k, l]) => `<div style="display:flex;gap:10px;align-items:center;padding:4px 0"><span style="min-width:96px">${k.split(' ').map(x => /then|\+/.test(x) ? `<span class="small muted">${x}</span>` : `<span class="kbd">${esc(x)}</span>`).join(' ')}</span><span>${esc(l)}</span></div>`).join('')}</div>`, '', false); }
   // "How to do this step": the playbooks of the workflow this screen belongs to
   const PB_ROUTES = [[/^#\/cycle/, 'SOURCING_CYCLE'], [/^#\/(buying|research|po|quick-buy)/, 'SOURCING_CYCLE'], [/^#\/close/, 'MONTH_CLOSE'], [/^#\/(orders|work|returns|stock\/counts|pick)/, 'WAREHOUSE'], [/^#\/import/, 'IMPORT'], [/^#\/(confirm|settlements|labels|refunds)/, 'SALES']];
@@ -520,7 +520,7 @@
     if (!$('#toTop')) { const t = document.createElement('button'); t.id = 'toTop'; t.className = 'btn sm'; t.title = 'Back to top'; t.textContent = '↑'; t.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:30;display:none;border-radius:50%;width:38px;height:38px;padding:0;box-shadow:var(--shadow-lg)';
       document.body.appendChild(t); addEventListener('scroll', () => { t.style.display = scrollY > 50 ? '' : 'none'; }, { passive: true }); t.onclick = () => scrollTo({ top: 0, behavior: 'smooth' }); }
     wireSearch();
-    $('#brand').onclick = () => go('#/home');
+    $('#brand').onclick = () => go('#/today');      // THE BIG PLAN 1.1: the logo opens Today
     $('#btnCreate').onclick = () => openCreate();
     $('#btnRefresh').onclick = async () => { S.fresh = true; const b = $('#btnRefresh'); b.classList.add('spin'); try { await render(); toast('Refreshed – the newest numbers', 'ok'); } finally { S.fresh = false; b.classList.remove('spin'); } };      // owner 27-11: Refresh reads past the 5-minute card memory
     if ($('#btnNewTab')) $('#btnNewTab').onclick = () => { try { window.open(location.href, '_blank', 'noopener'); } catch (e) {} };      // MR-1274 Seller-Central style: Home, Refresh, open in a new tab
@@ -849,6 +849,7 @@
       if (r === '#/my-brands' || r.startsWith('#/my-brands?')) return await pageMyBrands(+(new URLSearchParams(r.split('?')[1] || '').get('b') || 0));
       if (r === '#/guide' || r.startsWith('#/guide?')) return await pageGuide(new URLSearchParams(r.split('?')[1] || ''));
       if (r === '#/contacts' || r.startsWith('#/contacts')) { const m9 = r.match(/^#\/contacts\/(\w+)\/(\d+)/), q9 = new URLSearchParams(r.split('?')[1] || ''); return await pageContacts(m9 ? { type: m9[1].toUpperCase(), id: +m9[2] } : null, q9); }
+      if (r === '#/today' || r.startsWith('#/today?')) return await pageToday();      // THE BIG PLAN 1.1
       if ((mt = r.match(/^#\/screen\/([\d.]+)/))) return pageScreen(mt[1]);
       if (r && r !== '#/' && !r.startsWith('#/home')) {      /* R-G_CORE-121: an address the app does not know */
         m.innerHTML = `<div class="card"><div class="empty">${ic('alert')}<div style="font-size:16px">Page not found – search or go Home.</div><div style="display:flex;gap:8px;justify-content:center;margin-top:12px;flex-wrap:wrap"><input class="q" id="nfQ" placeholder="Search" style="max-width:260px"><button class="btn" id="nfGo">Search</button><a class="btn primary" href="#/home">Home</a></div></div></div>`;
@@ -1361,6 +1362,27 @@
     const end = async () => { $$('#main .lay-tools').forEach(x => x.remove()); bar.remove(); await laySave(k, L); render(); };
     $('#layDone').onclick = async () => { await end(); toast('This screen is arranged for you'); };
     $('#layReset').onclick = async () => { L = {}; await end(); toast('Back to the standard screen'); };
+  }
+
+  /* THE BIG PLAN 1.1 (owner 04-12-2026): Today – one door. Everything that needs this person, most important first, one button each. */
+  const TODAY = { g: 'all' };
+  async function pageToday() {
+    busy(true); let d; try { d = await api('today'); } catch (e) { busy(false); $('#main').innerHTML = `<div class="card"><div class="empty">${ic('alert')}<div>${esc(e.message)}</div></div></div>`; return; } busy(false);
+    const hr = new Date().getHours(), hello = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening', first = esc(String(d.name).split(' ')[0]);
+    const col = { late: 'var(--err)', approve: '#7a4fd6', check: 'var(--err)', decide: 'var(--accent)', today: '#e8a33d', place: '#2f80c2', next: 'var(--line)' };
+    const lines = d.lines.filter(l => TODAY.g === 'all' || l.group === TODAY.g);
+    const chip = (k, lbl, n) => `<button class="btn sm ${TODAY.g === k ? 'primary' : ''}" data-tg="${k}">${esc(lbl)}${n != null ? ` · ${n}` : ''}</button>`;
+    const dueTxt = l => { if (!l.due) return ''; if (l.group === 'late') { const days = Math.round((Date.parse(d.date) - Date.parse(l.due)) / 864e5); return `<span class="chip err plain">${days > 0 ? days + ' day' + (days === 1 ? '' : 's') + ' late' : 'late'}</span>`; } return l.due === d.date ? '<span class="chip warn plain">today</span>' : `<span class="chip plain">${esc(l.due)}</span>`; };
+    $('#main').innerHTML = `<div class="page-head"><div><h1>Today</h1><div class="sub">${hello}, ${first}. ${d.total ? `<b>${d.total}</b> thing${d.total === 1 ? '' : 's'} need${d.total === 1 ? 's' : ''} you` : 'Nothing needs you right now'}${d.done_today ? ` · ${d.done_today} done today` : ''}.</div></div>
+      <div class="actions">${S.boot.user.role === 'OWNER' ? '<a class="btn" href="#/home">All numbers</a>' : ''}<button class="btn" id="tdRe" title="Look again">↻</button></div></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">${chip('all', 'All', d.total)}${Object.entries(d.groups).filter(([k]) => d.counts[k]).map(([k, l]) => chip(k, l, d.counts[k])).join('')}</div>
+      <div id="tdList">${lines.length ? lines.map((l, i) => `<div class="card" style="margin-bottom:8px;border-left:4px solid ${col[l.group] || 'var(--line)'}"><div class="card-b" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+        <div style="flex:1;min-width:220px"><div style="font-weight:600">${esc(l.title)} ${dueTxt(l)}</div>${l.why ? `<div class="small muted" style="margin-top:2px">${esc(l.why)}</div>` : ''}</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">${l.approval ? `<button class="btn sm" data-tdok="${l.approval}" title="Approve it now – it is booked at once">Approve</button>` : ''}${l.more ? `<a class="btn sm ghost" href="${esc(l.more)}">Details</a>` : ''}<a class="btn sm primary" href="${esc(l.url)}">${esc(l.button)}</a></div></div></div>`).join('')
+        : `<div class="card"><div class="empty">${ic('check')}<div style="font-size:16px">${TODAY.g === 'all' ? 'Nothing needs you right now.' : 'Nothing here.'}</div><div class="small muted">New work comes here by itself – tasks, approvals, decisions, files to place and checks that turn red.</div></div></div>`}</div>`;
+    $$('#main [data-tg]').forEach(b => b.onclick = () => { TODAY.g = b.dataset.tg; pageToday(); });
+    $('#tdRe').onclick = () => pageToday();
+    $$('#main [data-tdok]').forEach(b => b.onclick = async () => { b.disabled = true; try { toast((await api('approvals/' + b.dataset.tdok, { method: 'POST', body: { approve: true } })).message || 'Approved'); pageToday(); } catch (e) { b.disabled = false; toast(e.message, 'err'); } });
   }
 
   async function pageHome() {
