@@ -1010,6 +1010,36 @@
     $$('#main [data-rc]').forEach(b => b.onclick = () => set({ bank: +b.dataset.rc }));
     $$('#main [data-cc]').forEach(b => b.onclick = () => { const m = modal('Company code', 'Made by itself from the person\'s code. Change it only when it must be different – its bank accounts are not re-coded by themselves.', `<input class="q" id="ccV" value="${esc(b.dataset.cur)}" maxlength="24" style="width:100%;text-transform:uppercase" autocomplete="off" data-ap-skip>`, '<button class="btn" id="ccN">Cancel</button><button class="btn primary" id="ccY">Save</button>');
       $('#ccN', m.ov).onclick = m.close; $('#ccY', m.ov).onclick = () => { const v = $('#ccV', m.ov).value.trim(); m.close(); set({ company: +b.dataset.cc, code: v }); }; });
+    handoverUi(d, again);      // THE BIG PLAN 8.1f
+  }
+  /* THE BIG PLAN 8.1f: a person who left keeps his code; "Hand over" moves what is still running to the person who takes his place (preview, Undo). */
+  function handoverUi(d, again) {
+    const p = d.person, h = d.handover || {}, head = $('#main .page-head');
+    let html = '';
+    if (h.left) html += `<div class="card" style="margin:0 0 12px;border-left:4px solid var(--warn,#e8a33d)"><div class="card-b" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:220px"><b>${esc(h.left.text)}</b><div class="small muted">${esc(h.left.reason || '')} · His code ${esc(p.code || '')} stays on every old record and is never given to anybody else.</div></div><a class="btn primary" href="#/person-tree/${h.left.to}">Open ${esc(h.left.to_label)}</a>${d.can_handover ? `<button class="btn" id="hoUndo">Undo the hand over</button>` : ''}</div></div>`;
+    (h.took_over || []).forEach(t => { html += `<div class="card" style="margin:0 0 12px;border-left:4px solid var(--accent)"><div class="card-b small">Took over from <a href="#/person-tree/${t.from}"><b>${esc(t.from_label)}</b></a> from ${esc(t.date)} – what was still running moved here; the past stays with the old code.</div></div>`; });
+    if (html && head) head.insertAdjacentHTML('afterend', html);
+    if ($('#hoUndo')) $('#hoUndo').onclick = async () => { try { toast((await api('handovers/' + h.left.id + '/undo', { method: 'POST' })).message); again(); } catch (e) { toast(e.message, 'err'); } };
+    const act = $('#main .page-head .actions');
+    if (!d.can_handover || h.left || !act) return;
+    act.insertAdjacentHTML('beforeend', `<button class="btn" id="hoGo" title="He left – another person takes his place">Hand over…</button>`);
+    $('#hoGo').onclick = () => {
+      const m = modal('Hand over ' + (p.code || '') + ' ' + p.name, 'When he leaves and another person takes his place: what is still running moves to the new person from a date. His code stays on the past and is never given again.',
+        `<label class="small muted">Who takes his place</label><input class="q" id="hoQ" placeholder="Code or name of the new person" style="width:100%"><div id="hoList" class="small" style="max-height:160px;overflow:auto;margin:4px 0 10px"></div>
+         <div style="display:flex;gap:10px;flex-wrap:wrap"><div><label class="small muted">From</label><br><input type="date" class="q" id="hoDate" value="${new Date().toISOString().slice(0, 10)}"></div><div style="flex:1;min-width:200px"><label class="small muted">Why</label><br><input class="q" id="hoWhy" maxlength="255" placeholder="e.g. Ali left – Bilal takes his place" style="width:100%"></div></div>
+         <label class="small" style="display:block;margin:8px 0"><input type="checkbox" id="hoOff" checked> Switch ${esc(p.code || 'him')} off (he keeps his code)</label><div id="hoPrev"></div>`,
+        `<button class="btn" id="hoNo">Cancel</button><button class="btn primary" id="hoYes" disabled>Hand over</button>`);
+      let to = 0, t0;
+      const look = async () => { const q = $('#hoQ', m.ov).value.trim(); if (q.length < 1) return; try { const r = await api('person-tree?q=' + encodeURIComponent(q)); $('#hoList', m.ov).innerHTML = r.rows.filter(x => x.id !== p.id).slice(0, 12).map(x => `<div><a href="#" data-ho="${x.id}"><b>${esc(x.code || '')}</b> ${esc(x.name)}</a></div>`).join('') || 'Nobody found.';
+        $$('[data-ho]', m.ov).forEach(a => a.onclick = e => { e.preventDefault(); to = +a.dataset.ho; $('#hoQ', m.ov).value = a.textContent.trim(); $('#hoList', m.ov).innerHTML = ''; prev(); }); } catch (e) {} };
+      const prev = async () => { if (!to) return; try { const r = await api(`people/${p.id}/handover?to=${to}&date=${$('#hoDate', m.ov).value}`);
+        $('#hoPrev', m.ov).innerHTML = `<div class="small muted" style="margin:6px 0">What moves to <b>${esc(r.to.label)}</b> from ${esc(r.date)} – untick what should stay:</div>${r.groups.map(g => `<label style="display:flex;gap:8px;align-items:flex-start;padding:5px 0;border-bottom:1px solid var(--line)"><input type="checkbox" data-hg="${g.key}" ${g.n ? 'checked' : 'disabled'}><span style="flex:1"><b>${esc(g.label)}</b> · ${g.n}${g.items.length ? `<div class="small muted">${g.items.map(esc).join(' · ')}${g.n > g.items.length ? ' …' : ''}</div>` : ''}${g.note ? `<div class="small muted">${esc(g.note)}</div>` : ''}</span></label>`).join('')}<div class="small muted" style="margin-top:6px">${esc(r.stays)}</div>`;
+        $('#hoYes', m.ov).disabled = false; } catch (e) { $('#hoPrev', m.ov).innerHTML = `<div class="small" style="color:var(--err)">${esc(e.message)}</div>`; } };
+      $('#hoQ', m.ov).oninput = () => { clearTimeout(t0); t0 = setTimeout(look, 250); }; $('#hoDate', m.ov).onchange = prev;
+      $('#hoNo', m.ov).onclick = m.close;
+      $('#hoYes', m.ov).onclick = async () => { const groups = $$('[data-hg]', m.ov).filter(x => x.checked).map(x => x.dataset.hg);
+        try { const r = await api(`people/${p.id}/handover`, { method: 'POST', body: { to, date: $('#hoDate', m.ov).value, groups, reason: $('#hoWhy', m.ov).value.trim(), switch_off: $('#hoOff', m.ov).checked } }); m.close(); toast(r.message); again(); } catch (e) { toast(e.message, 'err'); } };
+    };
   }
   async function pageLearned() {      // owner 03-12 19:23: the one place for what the system has learned
     busy(true); let d; try { d = await api('learned'); } finally { busy(false); }

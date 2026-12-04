@@ -180,6 +180,11 @@ class Finder
         $rank = fn ($g) => $g['name'] === 'Records' && $code && $g['best'] >= 50 ? 0 : ($g['name'] === 'Fields' && $fieldFirst ? 0.5 : $order[$g['name']]);
         usort($groups, fn ($a, $b) => $rank($a) <=> $rank($b));
         foreach ($groups as &$g) { if (in_array($g['name'], ['Fields', 'Rights', 'Settings', 'Help'], true)) $g['items'] = array_slice($g['items'], 0, 4); unset($g['best']); } unset($g);
+        // THE BIG PLAN 8.1f: the code of a person who left finds whoever took his place (the old code is never given again)
+        try { if (preg_match('/^[A-Za-z0-9][A-Za-z0-9-]{0,23}$/', $q) && ($ent = (int) Context::ent()) && ($h = Handover::successorOfCode($ent, $q)))
+            array_unshift($groups, ['name' => 'Records', 'items' => [['kind' => 'record', 'title' => strtoupper($q) . ' left – now ' . $h['to_label'], 'sub' => 'Taken over from ' . $h['date'] . ' · the old records stay with ' . strtoupper($q), 'url' => '#/person-tree/' . $h['to']],
+                ['kind' => 'record', 'title' => strtoupper($q) . ' – the person who left (his history)', 'sub' => $h['text'], 'url' => '#/person-tree/' . $h['from']]]]);
+        } catch (\Throwable $e) { report($e); }
         $n = array_sum(array_map(fn ($g) => count($g['items']), $groups));
         $out = ['q' => $q, 'groups' => $groups, 'count' => $n, 'scope' => $scope, 'scopes' => array_keys(self::SCOPES), 'hint' => null];
         if (! $n && ! $one) {

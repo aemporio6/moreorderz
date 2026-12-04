@@ -102,7 +102,7 @@ class PersonTree
         $own = $bq()->where('b.fk_id_account', $personId)->where(fn ($w) => $w->whereNull('b.fk_id_company_house')->orWhere('b.fk_id_company_house', 0))->orderBy('b.bank_code')->get()->map(fn ($b) => self::bankRow($b))->all();
         $partner = DB::table('fin_investor_agreements')->where('company_id', $ent)->where('investor_id', $personId)->exists() || DB::table('fin_investor_ledger')->where('company_id', $ent)->where('investor_id', $personId)->exists();
         $pform = RecordService::formOfTable('t_account');
-        return ['person' => ['id' => (int) $a->id, 'code' => $a->account_code, 'name' => trim($a->first_name . ' ' . $a->sur_name), 'kind' => $a->l_party_type === 'C' ? 'Company' : 'Person', 'url' => $pform ? "#/rec/$pform/{$a->id}" : null, 'partner' => $partner ? '#/partners/' . $a->id : null],
+        return ['handover' => Handover::of($ent, $personId) /* THE BIG PLAN 8.1f */, 'can_handover' => ($u = \Illuminate\Support\Facades\Auth::user()) ? Perm::has($u, 'admin.mergeDo') : false, 'person' => ['id' => (int) $a->id, 'code' => $a->account_code, 'name' => trim($a->first_name . ' ' . $a->sur_name), 'kind' => $a->l_party_type === 'C' ? 'Company' : 'Person', 'url' => $pform ? "#/rec/$pform/{$a->id}" : null, 'partner' => $partner ? '#/partners/' . $a->id : null],
             'companies' => $companies, 'banks' => $own,
             'counts' => ['companies' => count($companies), 'banks' => count($own) + array_sum(array_map(fn ($c) => count($c['banks']), $companies)), 'brands' => array_sum(array_map(fn ($c) => count($c['brands']), $companies)), 'shops' => array_sum(array_map(fn ($c) => count($c['shops']), $companies))]];
     }
