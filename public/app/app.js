@@ -1628,13 +1628,14 @@
 
   /* THE BIG PLAN 6.1: phone first. On a phone (≤ 700 px) the work screens show their tables as cards (each value with its column name) and the
      main action of the screen sits in a bar at the bottom, in thumb reach – the same button, pressed through (nothing new is done here). */
-  const PHONE_FIRST = ['#/today', '#/capture', '#/work', '#/putaway', '#/inbound', '#/approvals', '#/orders', '#/paths', '#/path/', '#/ask', '#/stock/counts', '#/returns', '#/captures', '#/stock/held'];
+  const PHONE_FIRST = ['#/today', '#/capture', '#/work', '#/putaway', '#/inbound', '#/approvals', '#/orders', '#/paths', '#/path/', '#/ask', '#/stock/counts', '#/returns', '#/captures', '#/stock/held',
+    '#/inventory', '#/inventory/', '#/sales', '#/customers', '#/customer/', '#/forecasts', '#/alarms'];      // 8.1c: the other everyday screens
   function phoneFirst() {
     const old = $('#phBar'); if (old) old.remove(); document.body.classList.remove('has-phbar');
     const on = innerWidth <= 700 && PHONE_FIRST.some(r => S.route === r || S.route.startsWith(r.endsWith('/') ? r : r + '?') || (r.endsWith('/') && S.route.startsWith(r)));
     document.body.classList.toggle('ph-first', on); if (!on) return;
     $$('#main table.t').forEach(t => { const heads = [...t.querySelectorAll('thead th')].map(th => th.textContent.trim()); t.querySelectorAll('tbody tr').forEach(tr => [...tr.children].forEach((td, i) => { if (heads[i] && !td.dataset.label) td.dataset.label = heads[i]; })); });
-    const vis = e => e && e.offsetParent !== null; const cand = [...$$('#main .btn.primary')].filter(e => vis(e) && !e.closest('.ph-bar, .modal, .pth-bar, .pf-add, .kpi') && !e.disabled), main = cand.find(e => !e.closest('.page-head')) || cand[0];      // the screen's own main action, not the general "Add"
+    const vis = e => e && e.offsetParent !== null; const here = S.route.split('?')[0], cand = [...$$('#main .btn.primary')].filter(e => vis(e) && !e.closest('.ph-bar, .modal, .pth-bar, .pf-add, .kpi') && !e.disabled && !(e.tagName === 'A' && (e.getAttribute('href') || '').split('?')[0] === here)), main = cand.find(e => !e.closest('.page-head')) || cand[0];      // the screen's own main action, not the general "Add"
     const bar = document.createElement('div'); bar.id = 'phBar'; bar.className = 'ph-bar';
     bar.innerHTML = `${S.route !== '#/today' ? `<a class="btn" href="#/today">${ic('home')} Today</a>` : `<a class="btn" href="#/capture">${ic('plus')} Capture</a>`}${main ? `<button class="btn primary" type="button" id="phGo">${esc(((main.innerText || main.value || 'Go').trim().split('\n')[0] || 'Go').slice(0, 28))}</button>` : `<a class="btn primary" href="#/ask">Ask</a>`}`;
     document.body.appendChild(bar); document.body.classList.add('has-phbar');
@@ -1752,13 +1753,13 @@
   }
   /* the path bar above the real screen while a path is open: Back to the step · Next · Skip */
   function pathBar() {
-    const old = $('#pthBar'); if (old) old.remove(); const p = pathNow();
+    const old = $('#pthBar'); if (old) old.remove(); document.body.classList.remove('has-pthbar'); const p = pathNow();
     if (!p || !S.route || S.route.startsWith('#/path') || S.route === '#/paths' || !$('#main')) return;
     const bar = document.createElement('div'); bar.id = 'pthBar'; bar.className = 'pth-bar';
     bar.innerHTML = `<span><b>${esc(p.title)}</b> · step ${p.step + 1} of ${p.n}</span><span style="flex:1"></span><a class="btn sm" href="#/path/${p.job}">Back to the step</a><button class="btn sm primary" id="pthBarNext">${p.step + 1 === p.n ? 'Finish' : 'Next step'}</button><button class="btn sm ghost" id="pthBarOff" title="Leave the path – it goes on where you were when you open it again">×</button>`;
-    $('#main').prepend(bar);
+    $('#main').prepend(bar); document.body.classList.add('has-pthbar');      // 8.1d: on a phone it sits at the bottom, above the action bar
     $('#pthBarNext').onclick = async () => { const x = await pathGo(p.job, 'next'); if (x) { pathKeep(x.finished ? null : { job: p.job, title: x.title, step: x.step, n: x.steps.length }); go('#/path/' + p.job); } };
-    $('#pthBarOff').onclick = () => { pathKeep(null); bar.remove(); };
+    $('#pthBarOff').onclick = () => { pathKeep(null); bar.remove(); document.body.classList.remove('has-pthbar'); };
   }
 
   /* THE BIG PLAN 3.3: Alarms – what must not slip through; each with its reason, Fix (the record) and "Not a problem". */
@@ -1903,6 +1904,9 @@
       ${d.morning ? `<div class="small muted" style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">${ic('clock')} <span>Morning summary of this list: every day at <b>${esc(d.morning.at)}</b> (${esc(d.morning.tz)}) – ${esc(d.morning.ways.join(', '))}${d.morning.not_yet.length ? ` · not yet: ${esc(d.morning.not_yet.join('; '))}` : ''}.</span> <a href="#" id="tdMorn">See it</a>${d.morning.change ? ` · <a href="${esc(d.morning.change)}">Change the time</a>` : ''}</div>` : ''}`;
     $$('#main [data-tg]').forEach(b => b.onclick = () => { TODAY.g = b.dataset.tg; pageToday(); });
     try { $('#main .page-head').insertAdjacentHTML('afterend', askBox()); askBind($('#main')); } catch (e) {}      // THE BIG PLAN 5.1
+    if (innerWidth <= 700) { const cards = $$('#tdList > .card'); if (cards.length > 6) {      // 8.1e: on a phone the first lines first, the rest folded
+      cards.slice(6).forEach(c => c.hidden = true); $('#tdList').insertAdjacentHTML('beforeend', `<button class="btn" id="tdMore" style="width:100%">Show ${cards.length - 6} more</button>`);
+      $('#tdMore').onclick = () => { cards.forEach(c => c.hidden = false); $('#tdMore').remove(); }; } }
     $('#tdRe').onclick = () => pageToday();
     if ($('#tdMorn')) $('#tdMorn').onclick = async e => { e.preventDefault(); try { const x = await api('tasks/digest-preview'); modal('Your morning summary', 'Exactly what you get at ' + d.morning.at + ' – ' + d.morning.ways.join(', ') + '.', `<pre style="white-space:pre-wrap;font:13px/1.5 var(--font,inherit);margin:0">${esc(x.text || '')}${x.team ? '\n\n' + esc(x.team) : ''}${x.exceptions ? '\n\n' + esc(x.exceptions) : ''}</pre>`); } catch (er) { toast(er.message, 'err'); } };      // THE BIG PLAN 1.7
     $$('#main [data-tdcap]').forEach(b => b.onclick = async () => { b.disabled = true; try { toast((await api(`capture/${b.dataset.tdcap}/money`, { method: 'POST', body: { state: b.dataset.st } })).message); pageToday(); } catch (e) { b.disabled = false; toast(e.message, 'err'); } });      // THE BIG PLAN 2.4

@@ -4,7 +4,7 @@
 "route": "#/today",
 "sideways": 0,
 "small": 0,
-"taps": 24,
+"taps": 22,
 "tinyIn": 0,
 "inputs": 1,
 "bar": true,
@@ -12,7 +12,9 @@
 "Capture",
 "Ask"
 ],
-"cards": true
+"cards": true,
+"pthTop": null,
+"h": 844
 },
 {
 "dev": "iPhone",
@@ -27,7 +29,9 @@
 "Today",
 "Picture / file"
 ],
-"cards": true
+"cards": true,
+"pthTop": null,
+"h": 844
 },
 {
 "dev": "iPhone",
@@ -42,7 +46,9 @@
 "Today",
 "Make a pick list \u00b7 2 order l"
 ],
-"cards": true
+"cards": true,
+"pthTop": null,
+"h": 844
 },
 {
 "dev": "iPhone",
@@ -57,7 +63,9 @@
 "Today",
 "Ask"
 ],
-"cards": true
+"cards": true,
+"pthTop": null,
+"h": 844
 },
 {
 "dev": "iPhone",
@@ -72,7 +80,9 @@
 "Today",
 "Add shipment"
 ],
-"cards": true
+"cards": true,
+"pthTop": null,
+"h": 844
 },
 {
 "dev": "iPhone",
@@ -87,7 +97,9 @@
 "Today",
 "Ask"
 ],
-"cards": true
+"cards": true,
+"pthTop": null,
+"h": 844
 },
 {
 "dev": "iPhone",
@@ -102,7 +114,9 @@
 "Today",
 "Start handover"
 ],
-"cards": true
+"cards": true,
+"pthTop": null,
+"h": 844
 },
 {
 "dev": "iPhone",
@@ -117,7 +131,9 @@
 "Today",
 "Start"
 ],
-"cards": true
+"cards": true,
+"pthTop": null,
+"h": 844
 },
 {
 "dev": "iPhone",
@@ -132,14 +148,16 @@
 "Today",
 "Next"
 ],
-"cards": true
+"cards": true,
+"pthTop": null,
+"h": 844
 },
 {
 "dev": "iPhone",
 "route": "#/ask",
 "sideways": 0,
 "small": 0,
-"taps": 18,
+"taps": 20,
 "tinyIn": 0,
 "inputs": 1,
 "bar": true,
@@ -147,7 +165,9 @@
 "Today",
 "Ask"
 ],
-"cards": true
+"cards": true,
+"pthTop": 677,
+"h": 844
 },
 {
 "dev": "iPhone",
@@ -162,7 +182,9 @@
 "Today",
 "New count"
 ],
-"cards": true
+"cards": true,
+"pthTop": 677,
+"h": 844
 },
 {
 "dev": "iPhone",
@@ -177,14 +199,118 @@
 "Today",
 "New return"
 ],
-"cards": true
+"cards": true,
+"pthTop": 677,
+"h": 844
+},
+{
+"dev": "iPhone",
+"route": "#/inventory",
+"sideways": 0,
+"small": 0,
+"taps": 16,
+"tinyIn": 0,
+"inputs": 7,
+"bar": true,
+"barBtns": [
+"Today",
+"Ask"
+],
+"cards": true,
+"pthTop": 677,
+"h": 844
+},
+{
+"dev": "iPhone",
+"route": "#/inventory/<id>",
+"sideways": 0,
+"small": 0,
+"taps": 35,
+"tinyIn": 0,
+"inputs": 1,
+"bar": true,
+"barBtns": [
+"Today",
+"Move units"
+],
+"cards": true,
+"pthTop": 677,
+"h": 844
+},
+{
+"dev": "iPhone",
+"route": "#/sales",
+"sideways": 0,
+"small": 0,
+"taps": 41,
+"tinyIn": 0,
+"inputs": 15,
+"bar": true,
+"barBtns": [
+"Today",
+"New sale"
+],
+"cards": true,
+"pthTop": 677,
+"h": 844
+},
+{
+"dev": "iPhone",
+"route": "#/customers",
+"sideways": 0,
+"small": 0,
+"taps": 7,
+"tinyIn": 0,
+"inputs": 1,
+"bar": true,
+"barBtns": [
+"Today",
+"Ask"
+],
+"cards": true,
+"pthTop": 677,
+"h": 844
+},
+{
+"dev": "iPhone",
+"route": "#/forecasts",
+"sideways": 0,
+"small": 0,
+"taps": 10,
+"tinyIn": 0,
+"inputs": 0,
+"bar": true,
+"barBtns": [
+"Today",
+"Ask"
+],
+"cards": true,
+"pthTop": 677,
+"h": 844
+},
+{
+"dev": "iPhone",
+"route": "#/alarms",
+"sideways": 0,
+"small": 0,
+"taps": 17,
+"tinyIn": 0,
+"inputs": 0,
+"bar": true,
+"barBtns": [
+"Today",
+"Look now"
+],
+"cards": true,
+"pthTop": 677,
+"h": 844
 },
 {
 "dev": "S25 Ultra",
 "route": "#/today",
 "sideways": 0,
 "small": 0,
-"taps": 24,
+"taps": 22,
 "tinyIn": 0,
 "inputs": 1,
 "bar": true,
@@ -192,7 +318,9 @@
 "Capture",
 "Ask"
 ],
-"cards": true
+"cards": true,
+"pthTop": null,
+"h": 915
 },
 {
 "dev": "S25 Ultra",
@@ -207,7 +335,9 @@
 "Today",
 "Picture / file"
 ],
-"cards": true
+"cards": true,
+"pthTop": null,
+"h": 915
 },
 {
 "dev": "S25 Ultra",
@@ -222,7 +352,9 @@
 "Today",
 "Make a pick list \u00b7 2 order l"
 ],
-"cards": true
+"cards": true,
+"pthTop": null,
+"h": 915
 },
 {
 "dev": "S25 Ultra",
@@ -237,7 +369,9 @@
 "Today",
 "Ask"
 ],
-"cards": true
+"cards": true,
+"pthTop": null,
+"h": 915
 },
 {
 "dev": "S25 Ultra",
@@ -252,7 +386,9 @@
 "Today",
 "Add shipment"
 ],
-"cards": true
+"cards": true,
+"pthTop": null,
+"h": 915
 },
 {
 "dev": "S25 Ultra",
@@ -267,7 +403,9 @@
 "Today",
 "Ask"
 ],
-"cards": true
+"cards": true,
+"pthTop": null,
+"h": 915
 },
 {
 "dev": "S25 Ultra",
@@ -282,7 +420,9 @@
 "Today",
 "Start handover"
 ],
-"cards": true
+"cards": true,
+"pthTop": null,
+"h": 915
 },
 {
 "dev": "S25 Ultra",
@@ -297,7 +437,9 @@
 "Today",
 "Start"
 ],
-"cards": true
+"cards": true,
+"pthTop": null,
+"h": 915
 },
 {
 "dev": "S25 Ultra",
@@ -312,14 +454,16 @@
 "Today",
 "Next"
 ],
-"cards": true
+"cards": true,
+"pthTop": null,
+"h": 915
 },
 {
 "dev": "S25 Ultra",
 "route": "#/ask",
 "sideways": 0,
 "small": 0,
-"taps": 18,
+"taps": 20,
 "tinyIn": 0,
 "inputs": 1,
 "bar": true,
@@ -327,7 +471,9 @@
 "Today",
 "Ask"
 ],
-"cards": true
+"cards": true,
+"pthTop": 748,
+"h": 915
 },
 {
 "dev": "S25 Ultra",
@@ -342,7 +488,9 @@
 "Today",
 "New count"
 ],
-"cards": true
+"cards": true,
+"pthTop": 748,
+"h": 915
 },
 {
 "dev": "S25 Ultra",
@@ -357,6 +505,110 @@
 "Today",
 "New return"
 ],
-"cards": true
+"cards": true,
+"pthTop": 748,
+"h": 915
+},
+{
+"dev": "S25 Ultra",
+"route": "#/inventory",
+"sideways": 0,
+"small": 0,
+"taps": 16,
+"tinyIn": 0,
+"inputs": 7,
+"bar": true,
+"barBtns": [
+"Today",
+"Ask"
+],
+"cards": true,
+"pthTop": 748,
+"h": 915
+},
+{
+"dev": "S25 Ultra",
+"route": "#/inventory/<id>",
+"sideways": 0,
+"small": 0,
+"taps": 35,
+"tinyIn": 0,
+"inputs": 1,
+"bar": true,
+"barBtns": [
+"Today",
+"Move units"
+],
+"cards": true,
+"pthTop": 748,
+"h": 915
+},
+{
+"dev": "S25 Ultra",
+"route": "#/sales",
+"sideways": 0,
+"small": 0,
+"taps": 41,
+"tinyIn": 0,
+"inputs": 15,
+"bar": true,
+"barBtns": [
+"Today",
+"New sale"
+],
+"cards": true,
+"pthTop": 748,
+"h": 915
+},
+{
+"dev": "S25 Ultra",
+"route": "#/customers",
+"sideways": 0,
+"small": 0,
+"taps": 7,
+"tinyIn": 0,
+"inputs": 1,
+"bar": true,
+"barBtns": [
+"Today",
+"Ask"
+],
+"cards": true,
+"pthTop": 748,
+"h": 915
+},
+{
+"dev": "S25 Ultra",
+"route": "#/forecasts",
+"sideways": 0,
+"small": 0,
+"taps": 10,
+"tinyIn": 0,
+"inputs": 0,
+"bar": true,
+"barBtns": [
+"Today",
+"Ask"
+],
+"cards": true,
+"pthTop": 748,
+"h": 915
+},
+{
+"dev": "S25 Ultra",
+"route": "#/alarms",
+"sideways": 0,
+"small": 0,
+"taps": 17,
+"tinyIn": 0,
+"inputs": 0,
+"bar": true,
+"barBtns": [
+"Today",
+"Look now"
+],
+"cards": true,
+"pthTop": 748,
+"h": 915
 }
 ]

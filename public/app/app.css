@@ -191,3 +191,20 @@ img.lgo.lgo-b{max-width:110px;height:24px;border-radius:0;vertical-align:-6px}
 @media (max-width:700px){body.ph-first #main table.t td[data-label]>*{justify-self:start}}
 /* 8.1b: room at the bottom so the floating "Guide me" never covers the last button */
 #main::after{content:"";display:block;height:64px}
+/* 8.1d: the path bar on a phone sits at the bottom, just above the action bar, in thumb reach */
+@media (max-width:700px){
+  .pth-bar{position:fixed;left:8px;right:8px;top:auto;bottom:calc(8px + env(safe-area-inset-bottom,0px));margin:0;z-index:61;box-shadow:0 -2px 12px rgba(0,0,0,.12)}
+  body.has-phbar .pth-bar{bottom:calc(74px + env(safe-area-inset-bottom,0px))}
+  body.has-pthbar #main{padding-bottom:170px}
+  body.has-pthbar #gnBtn{bottom:150px}
+}
+@media (max-width:700px){
+  #main .kpi .val{font-size:clamp(18px,6.2vw,26px);overflow-wrap:anywhere;line-height:1.15}
+  .pth-bar{gap:6px}
+  .pth-bar>span:first-child{flex:1 1 100%}
+  .pth-bar>span[style*="flex:1"]{display:none}
+  .pth-bar .btn{flex:1 1 0;white-space:nowrap}
+  .pth-bar #pthBarOff{flex:0 0 44px}
+  body.has-pthbar #gnBtn{bottom:210px}
+}
+@media (max-width:700px){#main .kpi .val{white-space:normal!important;font-size:clamp(16px,5.2vw,24px)!important;overflow:visible!important;text-overflow:clip!important}}

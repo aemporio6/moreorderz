@@ -14,7 +14,8 @@ class PhoneFirstTest extends TestCase
     public function test_the_phone_sweep_passed_on_every_work_screen_and_both_phones(): void
     {
         $rows = json_decode((string) file_get_contents(base_path('tests/fixtures/phone.json')), true);
-        $need = ['#/today', '#/capture', '#/work', '#/putaway', '#/inbound', '#/approvals', '#/orders', '#/paths', '#/path/send', '#/ask', '#/stock/counts', '#/returns'];
+        $need = ['#/today', '#/capture', '#/work', '#/putaway', '#/inbound', '#/approvals', '#/orders', '#/paths', '#/path/send', '#/ask', '#/stock/counts', '#/returns',
+            '#/inventory', '#/inventory/<id>', '#/sales', '#/customers', '#/forecasts', '#/alarms'];      // 8.1c
         foreach (['iPhone', 'S25 Ultra'] as $dev) $this->assertEqualsCanonicalizing($need, array_column(array_filter($rows, fn ($r) => $r['dev'] === $dev), 'route'), "every work screen swept on $dev");
         foreach ($rows as $r) {
             $at = $r['dev'] . ' ' . $r['route'];
@@ -23,6 +24,8 @@ class PhoneFirstTest extends TestCase
             $this->assertSame(0, $r['tinyIn'], "$at has inputs under 16 px");
             $this->assertTrue($r['bar'] && count($r['barBtns']) === 2, "$at has the bottom bar with the main action");
             $this->assertTrue($r['cards'], "$at shows tables as cards");
+            if ($r['pthTop'] !== null) $this->assertGreaterThan($r['h'] / 2, $r['pthTop'], "$at: the path bar sits at the bottom, in thumb reach");      // 8.1d
+            $this->assertNotContains('Cash · 13 weeks', $r['barBtns'], "$at: a tab of the same screen is not the main action");
         }
     }
 
@@ -35,5 +38,7 @@ class PhoneFirstTest extends TestCase
         $this->assertStringContainsString('env(safe-area-inset-bottom', $css);
         foreach (['#/today', '#/capture', '#/work', '#/putaway', '#/approvals'] as $r) $this->assertMatchesRegularExpression('/const PHONE_FIRST = \[[^\]]*\'' . preg_quote($r, '/') . '\'/', $js);
         $this->assertStringContainsString('try { phoneFirst(); } catch (e) {}', $js);
+        $this->assertStringContainsString("id=\"tdMore\"", $js, '8.1e: Today on a phone folds the long list');
+        $this->assertStringContainsString('body.has-phbar .pth-bar{bottom:calc(74px', $css, '8.1d: the path bar above the action bar');
     }
 }
