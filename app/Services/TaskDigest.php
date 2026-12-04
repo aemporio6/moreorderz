@@ -75,7 +75,7 @@ class TaskDigest
     public static function today(int $userId): array
     {
         $u = DB::table('t_users')->where('id', $userId)->first(); if (! $u) return [];
-        $heads = ['approval' => 'TO APPROVE', 'decision' => 'DECISIONS', 'control' => 'CHECKS TO LOOK AT', 'task_rule' => 'FOUND BY THE RULES', 'capture_money' => 'CAPTURED MONEY TO BOOK'];
+        $heads = ['approval' => 'TO APPROVE', 'decision' => 'DECISIONS', 'control' => 'CHECKS TO LOOK AT', 'task_rule' => 'FOUND BY THE RULES', 'capture_money' => 'CAPTURED MONEY TO BOOK', 'alarm' => 'ALARMS'];
         $skip = ['task', 'task_check', 'task_stuck', 'task_cover', 'place'];
         $ent = (int) ($u->fk_id_ent ?: Context::ent() ?: 1); $was = [Context::ent(), Context::userId()];
         Context::set($ent, (int) $u->id);      // the night / morning worker has no signed-in person: his company and him, as when he opens Today

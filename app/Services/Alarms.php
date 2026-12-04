@@ -1,0 +1,143 @@
+<?php
+
+namespace App\Services;
+
+use Illuminate\Support\Facades\DB;
+
+/**
+ * THE BIG PLAN 3.3 (owner 04-12-2026): alarms – what must not slip through, each in the Today of the person who fixes it, with its reason and Fix.
+ * New detectors (read-only; run every night and on "Look now"):
+ *   NEG_MARGIN  a sale line that lost money (profit below 0, product and cost known)
+ *   PRICE_JUMP  a selling price changed by more than ALARM_PRICE_PCT % in one step (a typing error costs every sale)
+ *   DUP_ORDER   the same order + SKU in two shops of one marketplace (a file loaded into the wrong shop, or twice)
+ *   DUP_PAYMENT two payments to one supplier of the same amount within ALARM_DUP_DAYS days (paid twice?)
+ * Already watched elsewhere and only shown here (never a second alarm): a payout that does not match its bank deposit (task FIN_PAYOUT_DIFF),
+ * a supplier bank change (held for approval, SUP_BANK – with the phone check), negative stock (Control room), a dropship line with a
+ * negative margin (task SAL_DS_MARG).
+ * Each alarm is kept once (code + what); it clears by itself when the problem is gone; "Not a problem" closes it for good.
+ */
+class Alarms
+{
+    /** code → [title, who fixes it, fix link] */
+    public const CODES = [
+        'NEG_MARGIN' => ['Sales that lost money', ['OWNER', 'MANAGER'], '#/alarms?code=NEG_MARGIN'],
+        'PRICE_JUMP' => ['Big price changes', ['OWNER', 'MANAGER'], '#/alarms?code=PRICE_JUMP'],
+        'DUP_ORDER' => ['The same order in two shops', ['OWNER', 'MANAGER', 'FINANCE'], '#/alarms?code=DUP_ORDER'],
+        'DUP_PAYMENT' => ['Paid twice?', ['OWNER', 'FINANCE', 'ACCOUNTANT'], '#/alarms?code=DUP_PAYMENT'],
+    ];
+    private const PRICE_KEYS = ['sale_price', 'list_price', 'price', 'listing_price', 'sale_rate', 'selling_price'];
+
+    private static function back(int $ent): string { return date('Y-m-d', strtotime('-' . ((int) (Choices::get('ALARM_LOOKBACK', $ent) ?: 30)) . ' days')); }
+
+    /** Look again (read-only on the records; only the alarm list is written). */
+    public static function scan(int $ent): array
+    {
+        $found = [];
+        foreach (array_keys(self::CODES) as $code) {
+            try { $items = self::{'find' . str_replace('_', '', ucwords(strtolower($code), '_'))}($ent); } catch (\Throwable $e) { report($e); continue; }
+            $keys = [];
+            foreach ($items as $it) {
+                $keys[] = $it['key']; $w = ['fk_id_ent' => $ent, 'code' => $code, 'ref_key' => mb_substr($it['key'], 0, 190)];
+                $was = DB::table('sys_alarms')->where($w)->first();
+                $row = ['title' => mb_substr($it['title'], 0, 255), 'detail' => mb_substr((string) ($it['detail'] ?? ''), 0, 255), 'amount' => $it['amount'] ?? null, 'link' => $it['link'] ?? null, 'last_seen' => now()];
+                if (! $was) DB::table('sys_alarms')->insert($w + $row + ['status' => 'OPEN', 'first_seen' => now()]);
+                elseif ($was->status !== 'DISMISSED') DB::table('sys_alarms')->where('id', $was->id)->update($row + ['status' => 'OPEN', 'closed_at' => null]);      // "Not a problem" stays closed for good
+            }
+            $q = DB::table('sys_alarms')->where('fk_id_ent', $ent)->where('code', $code)->where('status', 'OPEN'); if ($keys) $q->whereNotIn('ref_key', $keys);
+            $q->update(['status' => 'CLEARED', 'closed_at' => now()]);      // the problem is gone
+            $found[$code] = count($items);
+        }
+        \Illuminate\Support\Facades\Cache::forever('alarms_last_' . $ent, now()->toDateTimeString());
+        return $found;
+    }
+
+    private static function findNegMargin(int $ent): array
+    {
+        return DB::table('t_sales')->where('fk_id_ent', $ent)->where('d_order', '>=', self::back($ent))->where('fk_product_id', '>', 0)->where('sale_source', '<>', 'unmatched')
+            ->where('profit', '<', -0.005)->where(fn ($w) => $w->whereNull('line_status')->orWhere('line_status', '<>', 'CANCELLED'))->orderBy('profit')->limit(500)
+            ->get(['id', 'order_no', 'sku', 'profit', 'total_amount', 'cost_gbp', 'd_order'])
+            ->map(fn ($s) => ['key' => 'sale:' . $s->id, 'amount' => round((float) $s->profit, 2), 'title' => "Order {$s->order_no} lost " . number_format(abs((float) $s->profit), 2),
+                'detail' => "{$s->sku} sold for " . number_format((float) $s->total_amount, 2) . ' – cost ' . number_format((float) $s->cost_gbp, 2) . ' (' . substr((string) $s->d_order, 0, 10) . ')',
+                'link' => '#/rec/' . (RecordService::formOfTable('t_sales') ?: 'sale_line') . '/' . $s->id])->all();
+    }
+
+    private static function findPriceJump(int $ent): array
+    {
+        $pct = (float) (Choices::get('ALARM_PRICE_PCT', $ent) ?: 30); $out = [];
+        foreach (DB::table('sys_audit_log')->where('fk_id_ent', $ent)->where('action', 'UPDATE')->whereIn('table_name', ['t_product_marketplace_prices', 't_variation_marketplace_prices', 't_product_listings', 't_product_vendors'])
+            ->where('created_at', '>=', self::back($ent))->where('changes_json', 'like', '%price%')->orderByDesc('id')->limit(2000)->get(['id', 'table_name', 'record_id', 'changes_json', 'created_at']) as $a) {
+            foreach (json_decode((string) $a->changes_json, true) ?: [] as $k => $v) {
+                if (! in_array($k, self::PRICE_KEYS, true) || ! is_array($v)) continue;
+                $old = (float) ($v[0] ?? 0); $new = (float) ($v[1] ?? 0); if ($old <= 0) continue;
+                $ch = ($new - $old) / $old * 100; if (abs($ch) < $pct) continue;
+                $what = RecordService::refText($a->table_name, (int) $a->record_id) ?? $a->table_name;
+                $out[] = ['key' => 'audit:' . $a->id . ':' . $k, 'amount' => round($new - $old, 2), 'title' => "Price of $what: " . number_format($old, 2) . ' → ' . number_format($new, 2) . ' (' . ($ch > 0 ? '+' : '') . round($ch) . ' %)',
+                    'detail' => str_replace('_', ' ', $k) . ' changed on ' . substr((string) $a->created_at, 0, 16) . ' – check it is not a typing error', 'link' => ($f = RecordService::formOfTable($a->table_name)) ? "#/rec/$f/{$a->record_id}" : null];
+            }
+        }
+        return $out;
+    }
+
+    private static function findDupOrder(int $ent): array
+    {
+        return DB::table('t_sales')->where('fk_id_ent', $ent)->where('d_order', '>=', self::back($ent))->where('order_no', '<>', '')
+            ->groupBy('fk_id_marketplace', DB::raw('LOWER(order_no)'), DB::raw('LOWER(sku)'))->havingRaw('COUNT(DISTINCT fk_id_branch) > 1')
+            ->selectRaw('fk_id_marketplace mp, MIN(order_no) o, MIN(sku) s, COUNT(DISTINCT fk_id_branch) n, GROUP_CONCAT(DISTINCT fk_id_branch) shops, SUM(total_amount) t')->limit(300)->get()
+            ->map(fn ($r) => ['key' => 'order:' . $r->mp . ':' . mb_strtolower($r->o) . ':' . mb_strtolower((string) $r->s), 'amount' => round((float) $r->t, 2), 'title' => "Order {$r->o} ({$r->s}) is in {$r->n} shops",
+                'detail' => 'shops ' . implode(', ', array_map(fn ($b) => RecordService::refText('t_branches', (int) $b) ?? $b, explode(',', (string) $r->shops))) . ' – a file loaded into the wrong shop, or twice?', 'link' => '#/sales?q=' . rawurlencode((string) $r->o)])->all();
+    }
+
+    private static function findDupPayment(int $ent): array
+    {
+        $days = (int) (Choices::get('ALARM_DUP_DAYS', $ent) ?: 7);
+        return DB::table('t_src_payments as a')->join('t_src_payments as b', fn ($j) => $j->on('b.fk_id_supplier', '=', 'a.fk_id_supplier')->on('b.id', '>', 'a.id'))
+            ->where('a.fk_id_ent', $ent)->where('b.fk_id_ent', $ent)->where('a.f_active', 1)->where('b.f_active', 1)->whereNotNull('a.fk_id_supplier')->where('a.fk_id_supplier', '>', 0)
+            ->where('a.payment_date', '>=', self::back($ent))->whereRaw('ABS(a.base_amount - b.base_amount) < 0.01')->where('a.base_amount', '>', 0)->whereRaw('ABS(DATEDIFF(a.payment_date, b.payment_date)) <= ?', [$days])
+            ->where(fn ($w) => $w->whereNull('a.status')->orWhereNotIn('a.status', ['CANCELLED', 'VOID']))->where(fn ($w) => $w->whereNull('b.status')->orWhereNotIn('b.status', ['CANCELLED', 'VOID']))
+            ->limit(200)->get(['a.id as a', 'b.id as b', 'a.payment_code as ca', 'b.payment_code as cb', 'a.base_amount as amt', 'a.payment_date as da', 'b.payment_date as db', 'a.fk_id_supplier as sup'])
+            ->map(fn ($r) => ['key' => 'pay:' . $r->a . '-' . $r->b, 'amount' => round((float) $r->amt, 2), 'title' => 'Paid twice? ' . ($r->ca ?: '#' . $r->a) . ' and ' . ($r->cb ?: '#' . $r->b) . ' – ' . number_format((float) $r->amt, 2) . ' each',
+                'detail' => (RecordService::refText('t_src_suppliers', (int) $r->sup) ?? 'one supplier') . ', ' . $r->da . ' and ' . $r->db, 'link' => '#/rec/t_src_payments/' . $r->b])->all();
+    }
+
+    /** What other parts already watch – shown on the page, never a second alarm. */
+    public static function watched(int $ent): array
+    {
+        $task = fn (string $rule) => DB::table('tasks')->where('rule_code', $rule)->whereNotIn('status', ['DONE', 'APPROVED', 'CANCELLED'])->where(fn ($w) => $w->where('fk_id_ent', $ent)->orWhere('fk_id_ent', 0))->count();
+        $neg = null; try { $neg = collect(ControlRoom::page($ent)['rows'])->firstWhere('key', 'negative_stock'); } catch (\Throwable $e) {}
+        return [
+            ['title' => 'A payout that does not match its bank deposit', 'n' => $task('FIN_PAYOUT_DIFF'), 'where' => 'a task on the Today of finance', 'link' => '#/tasks?scope=all&chip=open&source=RULE&rule=FIN_PAYOUT_DIFF'],
+            ['title' => 'A supplier bank change', 'n' => DB::table('sys_approvals')->where('fk_id_ent', $ent)->where('action_code', 'SUP_BANK')->where('status', 'PENDING')->count(), 'where' => 'held until the Owner approves it, after a phone check', 'link' => '#/approvals'],
+            ['title' => 'Negative stock', 'n' => $neg && $neg['status'] === 'red' ? 1 : 0, 'where' => 'Control room, every night', 'link' => '#/control'],
+            ['title' => 'A dropship line with a negative margin', 'n' => $task('SAL_DS_MARG'), 'where' => 'a task on the Today of the person of the shop', 'link' => '#/tasks?scope=all&chip=open&source=RULE&rule=SAL_DS_MARG'],
+        ];
+    }
+
+    public static function page(int $ent, ?string $code = null): array
+    {
+        $q = DB::table('sys_alarms')->where('fk_id_ent', $ent)->where('status', 'OPEN')->orderByDesc('last_seen'); if ($code) $q->where('code', $code);
+        $counts = DB::table('sys_alarms')->where('fk_id_ent', $ent)->where('status', 'OPEN')->groupBy('code')->selectRaw('code, COUNT(*) n, SUM(amount) a')->get()->keyBy('code');
+        return ['rows' => $q->limit(400)->get(['id', 'code', 'title', 'detail', 'amount', 'link', 'first_seen'])->all(), 'codes' => collect(self::CODES)->map(fn ($c, $k) => ['code' => $k, 'title' => $c[0], 'n' => (int) ($counts[$k]->n ?? 0)])->values(),
+            'watched' => self::watched($ent), 'last' => \Illuminate\Support\Facades\Cache::get('alarms_last_' . $ent),
+            'settings' => ['price_pct' => (int) (Choices::get('ALARM_PRICE_PCT', $ent) ?: 30), 'dup_days' => (int) (Choices::get('ALARM_DUP_DAYS', $ent) ?: 7), 'lookback' => (int) (Choices::get('ALARM_LOOKBACK', $ent) ?: 30)]];
+    }
+
+    /** Today: one line per kind of alarm, to the people who fix it. */
+    public static function todayLines(object $u, int $ent): array
+    {
+        $out = [];
+        foreach (DB::table('sys_alarms')->where('fk_id_ent', $ent)->where('status', 'OPEN')->groupBy('code')->selectRaw('code, COUNT(*) n, MIN(title) t')->get() as $g) {
+            [$title, $roles, $link] = self::CODES[$g->code] ?? [null, [], null]; if (! $title || ! in_array((string) ($u->role_code ?? ''), $roles, true)) continue;
+            $out[] = Today::line('alarm', 'check', 'Alarm: ' . ((int) $g->n === 1 ? $g->t : $g->n . ' × ' . strtolower($title)), (int) $g->n === 1 ? 'Look at it and fix it – or say "Not a problem".' : 'For example: ' . $g->t, $link, 'Fix', null, 85, ['more' => '#/alarms']);
+        }
+        return $out;
+    }
+
+    public static function dismiss(object $u, int $ent, int $id): array
+    {
+        $a = DB::table('sys_alarms')->where('id', $id)->where('fk_id_ent', $ent)->first() ?? throw new \InvalidArgumentException('Not found.');
+        if (! in_array((string) $u->role_code, self::CODES[$a->code][1] ?? [], true)) throw new \InvalidArgumentException('Only the people who fix this kind of alarm can close it.');
+        DB::table('sys_alarms')->where('id', $id)->update(['status' => 'DISMISSED', 'closed_at' => now(), 'closed_by' => $u->id]);
+        Audit::log('sys_alarms', $id, 'UPDATE', ['status' => [$a->status, 'DISMISSED']], 'Not a problem: ' . mb_substr($a->title, 0, 120), $ent);
+        return ['message' => 'Closed – it will not come again.'];
+    }
+}

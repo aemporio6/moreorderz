@@ -18,6 +18,7 @@ class MoFinanceHourly extends Command
         foreach (DB::table('t_enterprise')->where('f_active', 1)->pluck('id') as $ent) {
             Context::set((int) $ent, null);
             $r = JobLog::run('FIN_HOURLY', (int) $ent, fn () => JobLog::financeHourly((int) $ent));
+            try { \App\Services\Alarms::scan((int) $ent); } catch (\Throwable $e) { report($e); }      // THE BIG PLAN 3.3: alarms every hour
             $this->line("Company $ent: {$r['status']}" . (isset($r['items']) ? " ({$r['items']} matched / closed)" : ''));
         }
         return 0;

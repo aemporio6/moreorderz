@@ -17,6 +17,12 @@ class Choices
             'CODE' => ['Code only', 'Suggested: e.g. 12-EX – the name is not shown in lists and reports.'], 'CODE_NAME' => ['Code and name', 'e.g. 12-EX · Ali'], 'NAME' => ['Name only', 'As before.']]],
         'LEARN_AUTO_AFTER' => ['Learning: after how many times does the system do it by itself?', 'Owner 03-12: every choice made by hand is remembered (Setup › What the system has learned). Before this number it is only suggested; from this number on it is filled in by itself – still shown, still changeable.', '3', [
             '2' => ['After 2 times', 'Quick – good when the work is very regular.'], '3' => ['After 3 times', 'Suggested.'], '5' => ['After 5 times', 'Careful.'], '10' => ['After 10 times', 'Only what is very sure.']]],
+        'ALARM_PRICE_PCT' => ['Alarm: from how big is a price change an alarm?', 'THE BIG PLAN 3.3: a selling price changed by more than this (up or down) in one step is an alarm on Today – a typing error costs every sale.', '30', [
+            '20' => ['20 %', 'Careful.'], '30' => ['30 % – suggested', ''], '50' => ['50 %', 'Only very big changes.']]],
+        'ALARM_DUP_DAYS' => ['Alarm: two payments to one supplier of the same amount within how many days?', 'THE BIG PLAN 3.3: the same supplier, the same amount, close together – paid twice?', '7', [
+            '3' => ['3 days', ''], '7' => ['7 days – suggested', ''], '14' => ['14 days', '']]],
+        'ALARM_LOOKBACK' => ['Alarms: how many days back are sales and payments checked?', 'THE BIG PLAN 3.3: older ones are not raised again.', '30', [
+            '14' => ['14 days', ''], '30' => ['30 days – suggested', ''], '60' => ['60 days', '']]],
         'CONF_SURE' => ['Automatic steps: from how sure is a step done by itself?', 'THE BIG PLAN 3.1: every automatic step (bank line, sale SKU, payout, kind of a file, where a capture goes) has a confidence. From this level it is done by itself (and shown, with Undo or its reversing step); below it, it is only suggested. Money is never moved past the approvals.', '90', [
             '85' => ['85 % – more by itself', 'Less to press; check the Automatic steps page now and then.'], '90' => ['90 % – suggested', 'Only what can mean one thing.'], '95' => ['95 % – careful', 'Only exact matches and what was taught.'], '101' => ['Never by itself', 'Everything is suggested; a person presses each one.']]],
         'CONF_LIKELY' => ['Automatic steps: from how sure is a step suggested?', 'Below this level the tool does not guess – it asks.', '60', [

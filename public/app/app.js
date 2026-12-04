@@ -873,6 +873,7 @@
       if (r === '#/capture' || r.startsWith('#/capture?')) return await pageCapture();      // THE BIG PLAN 2.1
       if (r === '#/captures' || r.startsWith('#/captures?')) return await pageCaptureLog();      // THE BIG PLAN 2.4
       if (r === '#/auto-steps') return await pageAutoSteps();      // THE BIG PLAN 3.1
+      if (r === '#/alarms' || r.startsWith('#/alarms?')) return await pageAlarms();      // THE BIG PLAN 3.3
       if (r.startsWith('#/connect-device')) return await pageConnectDevice();
       if ((mt = r.match(/^#\/screen\/([\d.]+)/))) return pageScreen(mt[1]);
       if (r && r !== '#/' && !r.startsWith('#/home')) {      /* R-G_CORE-121: an address the app does not know */
@@ -1570,6 +1571,21 @@
     $('#capOut').innerHTML = `<div class="card" style="margin-top:12px;border-left:4px solid var(--done,#1f7a4d)"><div class="card-b" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:220px"><b>${esc(r.message)}</b>${r.where ? `<div class="small muted">${esc(r.where)}</div>` : ''}</div>
       ${rel ? `<a class="btn" href="${esc(rel)}">Open</a>` : ''}<button class="btn primary" id="capMore" type="button">${CAP.queue.some(p => !p.sent) ? `Next shared item (${CAP.queue.filter(p => p.sent).length + 1} of ${CAP.total})` : 'Capture another'}</button></div></div>`;
     $('#capIn').hidden = true; $('#capMore').onclick = () => pageCapture(CAP.queue.some(p => !p.sent)); placeBadge();
+  }
+
+  /* THE BIG PLAN 3.3: Alarms – what must not slip through; each with its reason, Fix (the record) and "Not a problem". */
+  async function pageAlarms(fresh) {
+    const code = new URLSearchParams((S.route.split('?')[1] || '')).get('code') || '';
+    busy(true); let d; try { d = fresh ? await api('alarms/scan', { method: 'POST' }) : await api('alarms' + (code ? '?code=' + encodeURIComponent(code) : '')); } catch (e) { busy(false); return toast(e.message, 'err'); } busy(false);
+    const rows = code ? d.rows.filter(x => x.code === code) : d.rows, st = d.settings;
+    $('#main').innerHTML = `<div class="page-head"><div><h1>Alarms</h1><div class="sub">Looked at every hour and every night (only read – nothing is changed): sales that lost money, a selling price changed by ${st.price_pct} % or more, the same order in two shops, two payments to one supplier of the same amount within ${st.dup_days} days – the last ${st.lookback} days. Each comes once; it goes by itself when the problem is gone. ${d.last ? 'Last look ' + esc(String(d.last).slice(0, 16)) + '.' : ''} <a href="#/settings">Change the levels</a></div></div>
+      <div class="actions"><button class="btn primary" id="alNow">Look now</button></div></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px"><a class="chip ${code ? 'plain' : 'accent'}" href="#/alarms">All · ${d.codes.reduce((a, c) => a + c.n, 0)}</a>${d.codes.map(c => `<a class="chip ${code === c.code ? 'accent' : (c.n ? 'warn' : 'plain')}" href="#/alarms?code=${c.code}">${esc(c.title)} · ${c.n}</a>`).join('')}</div>
+      <div class="card"><div class="card-b">${rows.length ? rows.map(x => `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:9px 0;border-bottom:1px solid var(--line)"><div style="flex:1;min-width:240px"><b>${esc(x.title)}</b><div class="small muted">${esc(x.detail || '')} · since ${esc(String(x.first_seen).slice(0, 10))}</div></div>
+        ${x.link ? `<a class="btn sm primary" href="${esc(x.link)}">Fix</a>` : ''}<button class="btn sm ghost" data-alok="${x.id}" title="It is right – close it for good">Not a problem</button></div>`).join('') : `<div class="empty">${ic('check')}<div>No alarm${code ? ' of this kind' : ''}.</div></div>`}</div></div>
+      <div class="card" style="margin-top:12px"><div class="card-h"><h3>Watched elsewhere – no second alarm</h3></div><div class="card-b">${d.watched.map(w => `<div style="display:flex;gap:10px;align-items:center;padding:6px 0;flex-wrap:wrap"><span class="chip ${w.n ? 'warn' : 'done'}" style="min-width:34px;text-align:center">${w.n}</span><div style="flex:1;min-width:220px"><b>${esc(w.title)}</b><div class="small muted">${esc(w.where)}</div></div><a class="btn sm ghost" href="${esc(w.link)}">Open</a></div>`).join('')}</div></div>`;
+    $('#alNow').onclick = () => pageAlarms(true);
+    $$('[data-alok]').forEach(b => b.onclick = async () => { b.disabled = true; try { toast((await api(`alarms/${b.dataset.alok}/dismiss`, { method: 'POST' })).message); } catch (e) { toast(e.message, 'err'); } pageAlarms(); });
   }
 
   /* THE BIG PLAN 3.1: one confidence scale – a small chip beside every automatic proposal, and the Automatic steps page. */
