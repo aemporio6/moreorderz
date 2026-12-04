@@ -89,3 +89,4 @@ Live = 4b51d00 + this note. Suite 1000 tests OK. Done today: bank codes + merge/
 - 04-12 BIG PLAN 1.3 ✅ simple menu (config menu_help.jobs, boot menu_jobs / everything, right menu.everything, sign-in landing fix). 1032 tests. NEXT: 1.4 own dashboard per role.
 
 - 04-12 BIG PLAN 1.4 ✅ role dashboards (RoleCards). 1033 tests. NEXT: 1.5 Control room.
+- 04-12 BIG PLAN 1.5: live = d3093fb, 1036 tests. Control room (ControlRoom, #/control, sys_control_runs migration 000241, nightly step, Today source 'control'). Live first run 12 green, 1 amber (5 FBA SKUs not linked). Next: 1.6 Undo. Next migration 000242.
