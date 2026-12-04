@@ -143,8 +143,8 @@ class ControlRoom
     {
         $snap = DB::table('fin_fba_stock_snapshots as s')->join('t_branches as b', 'b.id', '=', 's.branch_id')->where('b.fk_id_ent', $ent);
         $day = (clone $snap)->max('s.snapshot_date'); if (! $day) return self::ok('no report yet', 'No Amazon inventory report loaded yet.');
-        $n = (clone $snap)->where('s.snapshot_date', $day)->whereNotExists(fn ($q) => $q->select(DB::raw(1))->from('t_product_listings as pl')->whereColumn('pl.fk_id_branch', 's.branch_id')->where(fn ($w) => $w->whereColumn('pl.marketplace_sku', 's.sku')->orWhereColumn('pl.fnsku', 's.sku'))->whereNotNull('pl.fk_id_product'))
-            ->whereNotExists(fn ($q) => $q->select(DB::raw(1))->from('t_product_vendors as p')->whereColumn('p.SKU_VENDOR', 's.sku')->where('p.fk_id_ent', $ent))->distinct()->count('s.sku');
+        $n = (clone $snap)->where('s.snapshot_date', $day)->whereNotExists(fn ($q) => $q->select(DB::raw(1))->from('t_product_listings as pl')->whereColumn('pl.fk_id_branch', 's.branch_id')->where(fn ($w) => $w->whereRaw('pl.marketplace_sku COLLATE utf8mb4_unicode_ci = s.sku COLLATE utf8mb4_unicode_ci')->orWhereRaw('pl.fnsku COLLATE utf8mb4_unicode_ci = s.sku COLLATE utf8mb4_unicode_ci'))->whereNotNull('pl.fk_id_product'))
+            ->whereNotExists(fn ($q) => $q->select(DB::raw(1))->from('t_product_vendors as p')->whereRaw('p.SKU_VENDOR COLLATE utf8mb4_unicode_ci = s.sku COLLATE utf8mb4_unicode_ci')->where('p.fk_id_ent', $ent))->distinct()->count('s.sku');
         return ! $n ? self::ok('all linked', "Every SKU of the report of $day is linked to a product.") : self::bad('warn', "$n not linked", "SKUs of Amazon's report of $day without their product – link each once on FBA check.");
     }
 

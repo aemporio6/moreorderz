@@ -24,6 +24,16 @@ class ControlRoomTest extends TestCase
         $this->assertNotEmpty($this->getJson('/api/control')->json('history'));
     }
 
+    public function test_fba_skus_of_the_last_report_without_a_product_are_counted(): void
+    {
+        $f = fn ($t, $d) => \App\Services\RecordService::fillNotNull($t, $d);
+        $br = (int) DB::table('t_branches')->insertGetId($f('t_branches', ['fk_id_ent' => 1, 'shop_no' => '9', 'shop_name' => 'FBA shop', 'iso_branch' => 'F9', 'f_active' => 1]));
+        DB::table('t_product_vendors')->insert($f('t_product_vendors', ['fk_id_ent' => 1, 'SKU_VENDOR' => 'AUDIT-LINKED-1', 'f_active' => 1]));
+        foreach (['AUDIT-NOT-LINKED-1', 'AUDIT-LINKED-1'] as $k) DB::table('fin_fba_stock_snapshots')->insert($f('fin_fba_stock_snapshots', ['branch_id' => $br, 'snapshot_date' => date('Y-m-d'), 'sku' => $k]));
+        $r = collect($this->actingAs($this->owner)->postJson('/api/control/run')->assertOk()->json('rows'))->firstWhere('key', 'fba_linked');
+        $this->assertSame(['warn', '1 not linked'], [$r['status'], $r['value']], json_encode($r));
+    }
+
     public function test_a_red_goes_to_the_today_of_who_fixes_it_and_nobody_else(): void
     {
         $res = ['trial_balance' => ['status' => 'red', 'value' => 'differs by 5.00', 'detail' => 'Audit: debits are not credits'], 'events' => ['status' => 'ok', 'value' => 'none', 'detail' => 'fine']];
