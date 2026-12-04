@@ -44,10 +44,12 @@ class DeviceController extends Controller
 
     // ---- the tool side (signed in) ----
     /** THE BIG PLAN 2.5: the Android app (MoreOrderz in the text menu and in Share) – built by tools/android/build.sh. */
+    public static function androidVersion(): string { return preg_match('/android:versionName="([^"]+)"/', (string) @file_get_contents(base_path('tools/android/AndroidManifest.xml')), $m) ? $m[1] : ''; }
     public function androidApp(Request $r)
     {
         $f = base_path('tools/android/MoreOrderzCapture.apk'); abort_unless(is_file($f), 404, 'The Android app is not built yet.');
-        return response()->download($f, 'MoreOrderzCapture.apk', ['Content-Type' => 'application/vnd.android.package-archive']);
+        $v = preg_match('/android:versionName="([^"]+)"/', (string) @file_get_contents(base_path('tools/android/AndroidManifest.xml')), $m) ? $m[1] : '';
+        return response()->download($f, 'MoreOrderzCapture' . ($v !== '' ? '-v' . $v : '') . '.apk', ['Content-Type' => 'application/vnd.android.package-archive', 'Cache-Control' => 'no-store']);      // owner 04-12 22:37: the version in the file name – an old download is never opened by mistake
     }
 
     /** THE BIG PLAN 2.3: the Chrome extension as a zip, made for THIS tool (its address inside; no key – the extension links itself with one press). */
@@ -63,7 +65,7 @@ class DeviceController extends Controller
         return response()->download($tmp, 'moreorderz-capture.zip', ['Content-Type' => 'application/zip'])->deleteFileAfterSend();
     }
 
-    public function list(Request $r) { return Devices::list($r->user()); }
+    public function list(Request $r) { return Devices::list($r->user()) + ['android_version' => self::androidVersion()]; }
     public function pending(Request $r, string $code) { return $this->run(fn () => Devices::pending($code)); }
     public function allow(Request $r) { return $this->run(fn () => Devices::allow($r->user(), (int) Context::ent(), (string) $r->input('pair'), $r->boolean('yes', true))); }
     public function here(Request $r) { return $this->run(fn () => Devices::here($r->user(), (int) Context::ent(), (string) $r->input('kind', 'PHONE'), $r->input('name'), $r->userAgent(), $r->ip())); }

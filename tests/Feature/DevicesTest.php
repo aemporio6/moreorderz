@@ -88,7 +88,7 @@ class DevicesTest extends TestCase
         $dex = (string) $z->getFromName('classes.dex'); $this->assertStringContainsString('android.intent.action.PROCESS_TEXT', $dex); $this->assertStringContainsString('/#/capture', $dex);
         $this->assertStringContainsString('/#/capture?mini=1', $dex, '8.2d: the small window over the same screen, not the tool'); $this->assertStringContainsString('MoAndroid', $dex);
         $man = (string) file_get_contents(base_path('tools/android/AndroidManifest.xml'));
-        $this->assertStringContainsString('android:versionCode="5"', $man);
+        $this->assertStringContainsString('android:versionCode="6"', $man);
         $this->assertStringContainsString('android.permission.BIND_ACCESSIBILITY_SERVICE', $man, 'owner 21:13: selected words are noticed');
         foreach (['SYSTEM_ALERT_WINDOW', 'FOREGROUND_SERVICE', 'READ_MEDIA_IMAGES', 'RECEIVE_BOOT_COMPLETED', '<service android:name=".Agent"', 'android:mimeType="image/*"'] as $x) $this->assertStringContainsString($x, $man, "owner 20:39: the agent stays on the screen – $x");
         foreach (['Lcom/moreorderz/capture/Agent;', 'Lcom/moreorderz/capture/Start;', 'Lcom/moreorderz/capture/Boot;', 'Lcom/moreorderz/capture/Seen;', 'latestShot', ' – send it to MoreOrderz?', 'New picture', 'pendingImage', 'readFile'] as $x) $this->assertStringContainsString($x, $dex, $x);

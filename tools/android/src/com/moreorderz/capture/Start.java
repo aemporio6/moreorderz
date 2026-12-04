@@ -33,7 +33,8 @@ public class Start extends Activity {
     @Override protected void onCreate(Bundle s) {
         super.onCreate(s);
         LinearLayout l = new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL); l.setPadding(dp(20), dp(24), dp(20), dp(24)); l.setBackgroundColor(Color.WHITE);
-        TextView h = new TextView(this); h.setText("MoreOrderz agent"); h.setTextSize(24); h.setTextColor(Color.parseColor("#0F766E")); h.getPaint().setFakeBoldText(true); l.addView(h);
+        String ver = ""; try { ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception e) { }
+        TextView h = new TextView(this); h.setText("MoreOrderz agent  v" + ver); h.setTextSize(24); h.setTextColor(Color.parseColor("#0F766E")); h.getPaint().setFakeBoldText(true); l.addView(h);
         TextView t = new TextView(this); t.setTextSize(15); t.setTextColor(Color.parseColor("#1F2933")); t.setPadding(0, dp(8), 0, dp(4));
         t.setText("Stays on your screen as a small MO bubble.\n\n• Select words anywhere → it asks at once: send them to MoreOrderz? (button 4)\n• Take a screenshot → it asks at once: send it to MoreOrderz?\n• Tap MO → what you copied, or your latest screenshot, is already in.\n• Share a picture → MoreOrderz.\n\nA small window says what it is and where it goes – Do it / Keep it – and you are back where you were.\n\nPress these once:");
         l.addView(t);
