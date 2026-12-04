@@ -36,7 +36,13 @@ class Today
         $counts = array_fill_keys(array_keys(self::GROUPS), 0); foreach ($lines as $l) $counts[$l['group']] = ($counts[$l['group']] ?? 0) + 1;
         $doneToday = (int) DB::table('tasks')->where('owner_user_id', $u->id)->whereIn('status', ['DONE', 'APPROVED'])->whereDate('done_at', date('Y-m-d'))->count();
         return ['lines' => array_slice($lines, 0, 300), 'counts' => $counts, 'groups' => self::GROUPS, 'total' => count($lines), 'done_today' => $doneToday,
-            'name' => trim((string) ($u->display_name ?? '')) ?: 'there', 'role' => (string) ($u->role_code ?? ''), 'date' => date('Y-m-d'), 'skipped' => $skipped];
+            'name' => trim((string) ($u->display_name ?? '')) ?: 'there', 'role' => (string) ($u->role_code ?? ''), 'date' => date('Y-m-d'), 'skipped' => $skipped, 'morning' => self::morning($u)];
+    }
+
+    /** THE BIG PLAN 1.7: when and how the morning summary of this Today reaches him. */
+    private static function morning(object $u): ?array
+    {
+        try { $h = TaskDigest::how($u); $f = $h['account'] ? RecordService::formOfTable('t_account') : null; return $h + ['change' => $f ? "#/rec/$f/{$h['account']}" : null]; } catch (\Throwable $e) { report($e); return null; }
     }
 
     /** His tasks: late, due today, then the coming week; tasks waiting for his check, people stuck on him, tasks he covers. */

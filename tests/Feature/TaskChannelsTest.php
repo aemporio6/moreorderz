@@ -83,7 +83,7 @@ class TaskChannelsTest extends TestCase
         for ($i = 1; $i <= 10; $i++) $this->task(['owner_user_id' => $a->id, 'title' => "Late job $i", 'due_at' => '2026-11-0' . min(5, $i % 5 + 1) . ' 23:59:59']);
         $this->task(['owner_user_id' => $a->id, 'title' => 'Today job', 'due_at' => '2026-11-06 23:59:59']);
         $txt = TaskDigest::text($a->id, '2026-11-06');
-        $this->assertStringStartsWith("Good morning Asad – your tasks for Fri 06 Nov:\nLATE (10)\n- T-", $txt);
+        $this->assertStringStartsWith("Good morning Asad – your day, Fri 06 Nov:\nLATE (10)\n- T-", $txt);
         $this->assertStringContainsString("- ... and 2 more\nDUE TODAY (1)\n- T-", $txt);
         $this->assertSame(8, substr_count(explode("DUE TODAY", $txt)[0], '- T-'));
         $this->assertStringContainsString("\nOpen My Tasks: ", $txt);

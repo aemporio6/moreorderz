@@ -58,8 +58,37 @@ class TaskDigest
         if ($place->count()) { $n += $place->count(); $out[] = 'TO PUT IN PLACE (' . $place->count() . ')';
             foreach ($place->take(self::MAX_LINES) as $p) $out[] = '- ' . mb_substr((string) $p->name, 0, 60) . ($p->source === 'SHARE' ? ' (shared ' : ' (') . date('d M', strtotime((string) $p->created_at)) . ')';
             if ($place->count() > self::MAX_LINES) $out[] = '- ... and ' . ($place->count() - self::MAX_LINES) . ' more'; }
+        foreach (self::today($userId) as $head => $rows) {      // THE BIG PLAN 1.7: the rest of his Today – approvals, decisions, the Control room's checks, what the rules found
+            $n += count($rows); $out[] = "$head (" . count($rows) . ')';
+            foreach (array_slice($rows, 0, self::MAX_LINES) as $l) $out[] = '- ' . mb_substr($l['title'], 0, 90) . ($l['why'] !== '' ? ' – ' . mb_substr($l['why'], 0, 80) : '');
+            if (count($rows) > self::MAX_LINES) $out[] = '- ... and ' . (count($rows) - self::MAX_LINES) . ' more';
+        }
         if (! $n && ! $evenEmpty && ! (int) AlertRules::threshold('digest_send_empty')) return null;
-        return "Good morning $first – your tasks for " . date('D d M', strtotime($date)) . ":\n" . ($n ? implode("\n", $out) : 'Nothing due. Well done.') . "\nOpen My Tasks: " . self::link();
+        $base = rtrim((string) config('app.url'), '/');
+        return "Good morning $first – your day, " . date('D d M', strtotime($date)) . ":\n" . ($n ? implode("\n", $out) : 'Nothing due. Well done.') . "\nOpen Today: $base/#/today\nOpen My Tasks: " . self::link();
+    }
+
+    /** THE BIG PLAN 1.7: the lines of his Today that the task sections above do not carry, by heading (only his own – Today is scoped per person). */
+    public static function today(int $userId): array
+    {
+        $u = DB::table('t_users')->where('id', $userId)->first(); if (! $u) return [];
+        $heads = ['approval' => 'TO APPROVE', 'decision' => 'DECISIONS', 'control' => 'CHECKS TO LOOK AT', 'task_rule' => 'FOUND BY THE RULES'];
+        $skip = ['task', 'task_check', 'task_stuck', 'task_cover', 'place'];
+        try { $lines = Today::for($u, (int) ($u->fk_id_ent ?: Context::ent() ?: 1))['lines']; } catch (\Throwable $e) { report($e); return []; }
+        $out = [];
+        foreach ($lines as $l) { if (in_array($l['kind'], $skip, true)) continue; $out[$heads[$l['kind']] ?? 'ALSO FOR YOU'][] = ['title' => (string) $l['title'], 'why' => (string) ($l['why'] ?? '')]; }
+        return $out;
+    }
+
+    /** THE BIG PLAN 1.7: how and when this person gets his morning summary (shown on Today). */
+    public static function how(object $u): array
+    {
+        $acc = PersonChannels::account((int) $u->id); $ent = (int) ($u->fk_id_ent ?: Context::ent() ?: 1);
+        $ways = ['in the app (bell)'];
+        if ($acc && (int) ($acc->email_enabled ?? 1) && Connect\Messenger::emailReady()) $ways[] = 'by e-mail';
+        if ($acc && (int) ($acc->wa_enabled ?? 1) && ! empty($acc->whatsapp_number) && Connect\Messenger::waConnection($ent)) $ways[] = 'on WhatsApp';
+        $not = []; if (! Connect\Messenger::emailReady()) $not[] = 'e-mail (no sender set up yet)'; if (! Connect\Messenger::waConnection($ent)) $not[] = 'WhatsApp (way 2 – the business number – not connected yet)';
+        return ['at' => substr((string) ($acc->digest_time ?? '') ?: '08:00', 0, 5), 'tz' => PersonChannels::tz($acc), 'ways' => $ways, 'not_yet' => $not, 'account' => $acc->id ?? null];
     }
 
     /** The team digest of a boss: LATE by person, STUCK, WAITING APPROVAL, OVER LIMIT names. */
@@ -131,6 +160,9 @@ class TaskDigest
             'exceptions' => $u && self::getsExceptions($u) ? self::exceptions($userId, $date) : null];
     }
 
+    /** Already sent today (any channel)? Then the summary is not built again every minute of the catch-up window (it reads the whole Today). */
+    private static function sent(string $key): bool { return DB::table('tm_messages')->where('event_key', 'like', $key . '|%')->exists(); }
+
     /** The worker (every minute): send each digest that is due in the person's zone, once per local day, inside the 3-hour catch-up window. */
     public static function run(?\DateTimeInterface $nowUtc = null): int
     {
@@ -139,7 +171,7 @@ class TaskDigest
             $acc = PersonChannels::account((int) $u->id); $local = $now->setTimezone(new \DateTimeZone(PersonChannels::tz($acc))); $date = $local->format('Y-m-d');
             $at = substr((string) ($acc->digest_time ?? ''), 0, 5) ?: '08:00';
             $due = fn (int $plus) => ($s = $local->setTime((int) substr($at, 0, 2), (int) substr($at, 3, 2))->modify("+$plus minutes")) <= $local && $local < $s->modify('+' . self::CATCH_UP_H . ' hours');
-            if ($due(0) && ($txt = self::text((int) $u->id, $date)) !== null && AlertRules::send('N13', (int) $u->id, ['body' => $txt, 'date' => date('D d M', strtotime($date))], null, "N13:{$u->id}:$date")) $n++;
+            if ($due(0) && ! self::sent("N13:{$u->id}:$date") && ($txt = self::text((int) $u->id, $date)) !== null && AlertRules::send('N13', (int) $u->id, ['body' => $txt, 'date' => date('D d M', strtotime($date))], null, "N13:{$u->id}:$date")) $n++;
             if (in_array($u->role_code, TaskScore::BOSS, true) && $due($off) && ($tt = self::team((int) $u->id, $date)) !== null && AlertRules::send('N13', (int) $u->id, ['body' => $tt, 'date' => date('D d M', strtotime($date))], null, "N13T:{$u->id}:$date", 'tm_team_digest')) $n++;
             if (self::getsExceptions($u) && $due($off) && ($tx = self::exceptions((int) $u->id, $date)) !== null && AlertRules::send('N16', (int) $u->id, ['body' => $tx, 'date' => date('D d M', strtotime($date))], null, "N16:{$u->id}:$date")) $n++;
         }
