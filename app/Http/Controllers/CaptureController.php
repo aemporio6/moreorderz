@@ -72,6 +72,7 @@ class CaptureController extends Controller
                 if (! $got) { $out[] = Intake::take($ent, $u, $link, 'link ' . date('Y-m-d H.i') . '.txt', $src, $link, $link, 'link'); $err = ['The page of the link could not be read – the link itself is kept.']; }      // a link is never lost
             }
             if (! $out) throw new \InvalidArgumentException($err ? implode(' ', $err) : 'Nothing came in – choose a picture or file, or write something.');
+            if ($d = $r->attributes->get('device')) DB::table('mo_intake')->whereIn('id', array_column($out, 'id'))->update(['device_id' => $d->id]);      // THE BIG PLAN 2.4: from which device
             return ['items' => $out, 'errors' => $err];
         });
     }
@@ -104,6 +105,7 @@ class CaptureController extends Controller
         $this->may($r); $this->own($r, $id);
         return $this->run($r, function () use ($r, $id) {
             $act = (string) $r->input('action', 'attach');
+            if (! in_array($act, ['attach', 'vault', 'keep'], true)) throw new \InvalidArgumentException('A capture only attaches (evidence, document, note) – it never changes a record by itself. Open the tool for anything else.');      // THE BIG PLAN 2.4
             if ($act === 'keep') return ['message' => 'Kept – it waits under "To place" (Import anything) until you put it somewhere.', 'link' => $this->base() . '/#/import', 'kept' => true];
             $res = Intake::decide($this->ent(), $id, ['action' => $act === 'vault' ? 'vault' : 'attach', 'entity' => (string) $r->input('entity'), 'entity_id' => (int) $r->input('entity_id'), 'kind' => $r->input('kind'), 'category' => $r->input('category')], $r->user());
             $entity = (string) $r->input('entity'); $eid = (int) $r->input('entity_id');
@@ -130,6 +132,10 @@ class CaptureController extends Controller
             return $res + ['made' => (int) $s['id'], 'link' => $this->base() . "/#/rec/$form/{$s['id']}", 'where' => RecordService::refText($form, (int) $s['id']), 'message' => 'Made ' . RecordService::refText($form, (int) $s['id']) . ' and put it there.'];
         });
     }
+
+    /** THE BIG PLAN 2.4: the Capture log and the answer on a captured amount. */
+    public function log(Request $r) { return \App\Services\CaptureLog::list($r->user(), $this->ent(), $r->only(['person', 'from', 'day', 'status'])); }
+    public function money(Request $r, int $id) { return $this->run($r, fn () => \App\Services\CaptureLog::money($r->user(), $this->ent(), $id, (string) $r->input('state'))); }
 
     private function own(Request $r, int $id): void
     {

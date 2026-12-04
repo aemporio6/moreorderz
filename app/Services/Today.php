@@ -30,7 +30,8 @@ class Today
         $add('approvals', fn ($u, $ent) => self::approvals($u, $ent));
         $add('decisions', fn ($u, $ent) => self::decisions($u, $ent));
         $add('place', fn ($u, $ent) => self::place($u, $ent));
-        $add('control', fn ($u, $ent) => ControlRoom::todayLines($u, $ent));      // THE BIG PLAN 1.5: red / amber self-checks to the people who fix them
+        $add('control', fn ($u, $ent) => ControlRoom::todayLines($u, $ent));
+        $add('capture', fn ($u, $ent) => CaptureLog::todayLines($u, $ent));      // THE BIG PLAN 2.4: captured money waits for a person to book it      // THE BIG PLAN 1.5: red / amber self-checks to the people who fix them
         foreach (self::$sources as $k => $fn) $add($k, $fn);
         usort($lines, fn ($a, $b) => [$b['weight'], $a['due'] ?? '9999'] <=> [$a['weight'], $b['due'] ?? '9999']);
         $counts = array_fill_keys(array_keys(self::GROUPS), 0); foreach ($lines as $l) $counts[$l['group']] = ($counts[$l['group']] ?? 0) + 1;

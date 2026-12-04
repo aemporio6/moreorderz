@@ -871,6 +871,7 @@
       if (r === '#/undo') return await pageUndo();      // THE BIG PLAN 1.6
       if (r === '#/devices') return await pageDevices();      // THE BIG PLAN 2.0
       if (r === '#/capture' || r.startsWith('#/capture?')) return await pageCapture();      // THE BIG PLAN 2.1
+      if (r === '#/captures' || r.startsWith('#/captures?')) return await pageCaptureLog();      // THE BIG PLAN 2.4
       if (r.startsWith('#/connect-device')) return await pageConnectDevice();
       if ((mt = r.match(/^#\/screen\/([\d.]+)/))) return pageScreen(mt[1]);
       if (r && r !== '#/' && !r.startsWith('#/home')) {      /* R-G_CORE-121: an address the app does not know */
@@ -1566,6 +1567,26 @@
     $('#capIn').hidden = true; $('#capMore').onclick = () => pageCapture(CAP.queue.some(p => !p.sent)); placeBadge();
   }
 
+  /* THE BIG PLAN 2.4: the Capture log – everything brought in: who, when, from which device, what it was, where it went. */
+  const CLOG = { person: '', from: '', day: '' };
+  async function pageCaptureLog() {
+    busy(true); let d; try { d = await api('captures?' + new URLSearchParams(Object.entries(CLOG).filter(([, v]) => v))); } catch (e) { busy(false); return toast(e.message, 'err'); } busy(false);
+    const st = { DONE: ['done', 'Placed'], NEW: ['warn', 'To place'], SKIPPED: ['plain', 'Set aside'] };
+    $('#main').innerHTML = `<div class="page-head"><div><h1>Capture log</h1><div class="sub">${esc(d.rules)}${d.all ? ' You see everybody\'s.' : ' You see your own.'}</div></div><div class="actions"><a class="btn primary" href="#/capture">Capture</a></div></div>
+      <div class="card" style="margin-bottom:10px"><div class="card-b" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        ${d.all ? `<select class="q" id="clP" style="width:auto"><option value="">Everybody</option>${d.people.map(p => `<option value="${p.id}" ${CLOG.person == p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>` : ''}
+        <select class="q" id="clF" style="width:auto"><option value="">From anywhere</option>${d.from.map(f => `<option value="${esc(f.code)}" ${CLOG.from === f.code ? 'selected' : ''}>${esc(f.label)} (${f.n})</option>`).join('')}</select>
+        <input type="date" class="q" id="clD" value="${esc(CLOG.day)}" style="width:auto"> ${CLOG.person || CLOG.from || CLOG.day ? '<a href="#" id="clX">Clear</a>' : ''}</div></div>
+      <div class="card"><div class="card-b">${d.rows.length ? `<div class="tbl-wrap"><table class="t"><thead><tr><th>When</th>${d.all ? '<th>Who</th>' : ''}<th>From</th><th>What</th><th class="num">Amount</th><th>Where it went</th></tr></thead><tbody>${d.rows.map(x => `<tr>
+        <td class="nowrap">${esc(x.at.slice(0, 16))}</td>${d.all ? `<td>${esc(x.person)}</td>` : ''}<td>${esc(x.from)}${x.device ? `<div class="small muted">${esc(x.device)}</div>` : ''}</td>
+        <td><a href="/api/intake/${x.id}/file" target="_blank" rel="noopener">${esc(x.name)}</a>${x.kind ? `<div class="small muted">${esc(x.kind)}</div>` : ''}</td>
+        <td class="num nowrap">${x.amount ? money(x.amount) + ' ' + esc(x.currency) : ''}${x.money ? `<div class="small muted">${x.money === 'booked' ? 'booked' : 'not needed'}</div>` : ''}</td>
+        <td><span class="chip ${(st[x.status] || st.NEW)[0]}">${(st[x.status] || st.NEW)[1]}</span> ${x.link ? `<a href="${esc(x.link)}">${esc(x.where)}</a>` : esc(x.where)}</td></tr>`).join('')}</tbody></table></div>` : `<div class="empty">${ic('import')}<div>Nothing brought in${CLOG.person || CLOG.from || CLOG.day ? ' for this choice' : ' yet'}.</div></div>`}</div></div>`;
+    const set = (k, v) => { CLOG[k] = v; pageCaptureLog(); };
+    if ($('#clP')) $('#clP').onchange = e => set('person', e.target.value); $('#clF').onchange = e => set('from', e.target.value); $('#clD').onchange = e => set('day', e.target.value);
+    if ($('#clX')) $('#clX').onclick = e => { e.preventDefault(); CLOG.person = CLOG.from = CLOG.day = ''; pageCaptureLog(); };
+  }
+
   /* THE BIG PLAN 2.0: one press, once – "Allow this device" (the Chrome extension asked) and My devices. */
   const MO_DEV = { get: () => { try { return localStorage.getItem('mo_device') || ''; } catch (e) { return ''; } }, set: t => { try { t ? localStorage.setItem('mo_device', t) : localStorage.removeItem('mo_device'); } catch (e) {} } };
   MO.device = MO_DEV;
@@ -1637,12 +1658,13 @@
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">${chip('all', 'All', d.total)}${Object.entries(d.groups).filter(([k]) => d.counts[k]).map(([k, l]) => chip(k, l, d.counts[k])).join('')}</div>
       <div id="tdList">${lines.length ? lines.map((l, i) => `<div class="card" style="margin-bottom:8px;border-left:4px solid ${col[l.group] || 'var(--line)'}"><div class="card-b" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
         <div style="flex:1;min-width:220px"><div style="font-weight:600">${esc(l.title)} ${dueTxt(l)}</div>${l.why ? `<div class="small muted" style="margin-top:2px">${esc(l.why)}</div>` : ''}</div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap">${l.approval ? `<button class="btn sm" data-tdok="${l.approval}" title="Approve it now – it is booked at once">Approve</button>` : ''}${l.more ? `<a class="btn sm ghost" href="${esc(l.more)}">Details</a>` : ''}<a class="btn sm primary" href="${esc(l.url)}">${esc(l.button)}</a></div></div></div>`).join('')
+        <div style="display:flex;gap:6px;flex-wrap:wrap">${l.approval ? `<button class="btn sm" data-tdok="${l.approval}" title="Approve it now – it is booked at once">Approve</button>` : ''}${l.capture ? `<button class="btn sm" data-tdcap="${l.capture}" data-st="booked" title="The money of this capture is booked">Booked</button><button class="btn sm ghost" data-tdcap="${l.capture}" data-st="not_needed">Not needed</button>` : ''}${l.more ? `<a class="btn sm ghost" href="${esc(l.more)}">Details</a>` : ''}<a class="btn sm primary" href="${esc(l.url)}">${esc(l.button)}</a></div></div></div>`).join('')
         : `<div class="card"><div class="empty">${ic('check')}<div style="font-size:16px">${TODAY.g === 'all' ? 'Nothing needs you right now.' : 'Nothing here.'}</div><div class="small muted">New work comes here by itself – tasks, approvals, decisions, files to place and checks that turn red.</div></div></div>`}</div>
       ${d.morning ? `<div class="small muted" style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">${ic('clock')} <span>Morning summary of this list: every day at <b>${esc(d.morning.at)}</b> (${esc(d.morning.tz)}) – ${esc(d.morning.ways.join(', '))}${d.morning.not_yet.length ? ` · not yet: ${esc(d.morning.not_yet.join('; '))}` : ''}.</span> <a href="#" id="tdMorn">See it</a>${d.morning.change ? ` · <a href="${esc(d.morning.change)}">Change the time</a>` : ''}</div>` : ''}`;
     $$('#main [data-tg]').forEach(b => b.onclick = () => { TODAY.g = b.dataset.tg; pageToday(); });
     $('#tdRe').onclick = () => pageToday();
     if ($('#tdMorn')) $('#tdMorn').onclick = async e => { e.preventDefault(); try { const x = await api('tasks/digest-preview'); modal('Your morning summary', 'Exactly what you get at ' + d.morning.at + ' – ' + d.morning.ways.join(', ') + '.', `<pre style="white-space:pre-wrap;font:13px/1.5 var(--font,inherit);margin:0">${esc(x.text || '')}${x.team ? '\n\n' + esc(x.team) : ''}${x.exceptions ? '\n\n' + esc(x.exceptions) : ''}</pre>`); } catch (er) { toast(er.message, 'err'); } };      // THE BIG PLAN 1.7
+    $$('#main [data-tdcap]').forEach(b => b.onclick = async () => { b.disabled = true; try { toast((await api(`capture/${b.dataset.tdcap}/money`, { method: 'POST', body: { state: b.dataset.st } })).message); pageToday(); } catch (e) { b.disabled = false; toast(e.message, 'err'); } });      // THE BIG PLAN 2.4
     $$('#main [data-tdok]').forEach(b => b.onclick = async () => { b.disabled = true; try { toast((await api('approvals/' + b.dataset.tdok, { method: 'POST', body: { approve: true } })).message || 'Approved'); pageToday(); } catch (e) { b.disabled = false; toast(e.message, 'err'); } });
   }
 

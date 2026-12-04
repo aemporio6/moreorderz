@@ -275,7 +275,7 @@ class Intake
     private static function docType(int $ent, string $name): int
     {
         $id = DB::table('cat_doc_types')->whereRaw('LOWER(doc_type_name) = ?', [mb_strtolower($name)])->where(fn ($q) => $q->where('fk_id_ent', $ent)->orWhere('fk_id_ent', 0))->value('id');
-        return (int) ($id ?: DB::table('cat_doc_types')->insertGetId(RecordService::fillNotNull('cat_doc_types', ['fk_id_ent' => 0, 'doc_type_name' => mb_substr($name, 0, 60), 'f_active' => 1])));
+        return (int) ($id ?: DB::table('cat_doc_types')->insertGetId(RecordService::fillNotNull('cat_doc_types', ['fk_id_ent' => 0, 'doc_type_name' => mb_substr($name, 0, 60), 'f_active' => 1, 'iso_doc_type' => strtoupper(substr(md5(mb_strtolower($name)), 0, 6))]))      /* 04-12 (THE BIG PLAN 2.4): its own code – with an empty one only ONE new kind could ever be made (unique company + code) */);
     }
 
     /**
