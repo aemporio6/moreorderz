@@ -61,11 +61,11 @@ class DevicesTest extends TestCase
         $this->assertContains($this->get('/api/devices/chrome-extension')->status(), [302, 401], 'only for a signed-in person');
         $res = $this->actingAs($this->owner)->get('/api/devices/chrome-extension')->assertOk();
         $file = $res->baseResponse->getFile()->getPathname(); $z = new \ZipArchive(); $this->assertTrue($z->open($file) === true);
-        $m = json_decode((string) $z->getFromName('moreorderz-capture/manifest.json'), true); $base = rtrim((string) config('app.url'), '/');
+        $m = json_decode((string) $z->getFromName('manifest.json'), true); $base = rtrim((string) config('app.url'), '/');
         $this->assertSame(3, $m['manifest_version']); $this->assertSame([$base . '/*'], $m['host_permissions']); $this->assertSame('panel.html', $m['side_panel']['default_path']);
-        $this->assertSame('self.MO_BASE = ' . json_encode($base, JSON_UNESCAPED_SLASHES) . ";\n", $z->getFromName('moreorderz-capture/config.js'));
-        foreach (['background.js', 'panel.html', 'panel.js', 'editor.js', 'panel.css', 'icons/icon-128.png', 'tess/tesseract.min.js', 'tess/worker.min.js', 'tess/tesseract-core-lstm.wasm.js'] as $f) $this->assertNotFalse($z->locateName('moreorderz-capture/' . $f), $f);
-        $this->assertFalse($z->locateName('moreorderz-capture/manifest.template.json'));
+        $this->assertSame('self.MO_BASE = ' . json_encode($base, JSON_UNESCAPED_SLASHES) . ";\n", $z->getFromName('config.js'));
+        foreach (['background.js', 'panel.html', 'panel.js', 'editor.js', 'panel.css', 'icons/icon-128.png', 'tess/tesseract.min.js', 'tess/worker.min.js', 'tess/tesseract-core-lstm.wasm.js'] as $f) $this->assertNotFalse($z->locateName($f), $f);
+        $this->assertFalse($z->locateName('manifest.template.json'));
         for ($i = 0; $i < $z->numFiles; $i++) $this->assertDoesNotMatchRegularExpression('/mod_[0-9a-f]{64}/', (string) $z->getFromIndex($i), 'no key inside: ' . $z->getNameIndex($i));
         $z->close();
 

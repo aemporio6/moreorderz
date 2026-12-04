@@ -114,3 +114,5 @@ Live = 4b51d00 + this note. Suite 1000 tests OK. Done today: bank codes + merge/
 - 04-12 BIG PLAN 8.1c/d/e ✅ phone (PHONE_FIRST + inventory, product page, sales, customers, forecasts, alarms; same-screen tabs never the main action; .pth-bar fixed at the bottom on a phone (body.has-pthbar); Today #tdMore fold; kpi values wrap; sweep 36 checks → tests/fixtures/phone.json, PhoneFirstTest). 1077 tests. NEXT: look over the whole plan for anything left in Phase 8. Next migration 000254.
 - 04-12 Live = 15b8bd1, 1077 tests. THE BIG PLAN: Phases 1–6 and 8 ✅ (8.1a–f). Only Phase 7 (marketplace / bank APIs) waits for the owner's keys. New items go into Phase 8 with their date.
 - Owner 04-12 14:57: Phase 7 (APIs / keys) is the LAST stage – finish everything else first, then set the keys together with the owner.
+- 04-12 owner 15:41 (extension on the laptop did nothing): Chrome extension 1.0.1 – the zip has no folder inside (Extract All gives the folder Chrome takes), the toolbar icon opens the side panel on every start (setPanelBehavior at start + action.onClicked), clearer steps on My devices. Checked in Chromium from a freshly extracted zip.
+

@@ -56,9 +56,9 @@ class DeviceController extends Controller
         $src = base_path('tools/chrome-extension'); $base = rtrim((string) config('app.url'), '/');
         $tmp = tempnam(sys_get_temp_dir(), 'mox'); $z = new \ZipArchive(); $z->open($tmp, \ZipArchive::OVERWRITE);
         $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($src, \FilesystemIterator::SKIP_DOTS));
-        foreach ($it as $f) { $rel = str_replace('\\', '/', substr($f->getPathname(), strlen($src) + 1)); if ($rel === 'manifest.template.json' || $rel === 'README.md') continue; $z->addFile($f->getPathname(), 'moreorderz-capture/' . $rel); }
-        $z->addFromString('moreorderz-capture/manifest.json', str_replace('__BASE__', $base, (string) file_get_contents("$src/manifest.template.json")));
-        $z->addFromString('moreorderz-capture/config.js', 'self.MO_BASE = ' . json_encode($base, JSON_UNESCAPED_SLASHES) . ";\n");
+        foreach ($it as $f) { $rel = str_replace('\\', '/', substr($f->getPathname(), strlen($src) + 1)); if ($rel === 'manifest.template.json' || $rel === 'README.md') continue; $z->addFile($f->getPathname(), $rel); }      /* owner 04-12 15:41: no folder inside the zip – "Extract All" gives the folder Chrome takes */
+        $z->addFromString('manifest.json', str_replace('__BASE__', $base, (string) file_get_contents("$src/manifest.template.json")));
+        $z->addFromString('config.js', 'self.MO_BASE = ' . json_encode($base, JSON_UNESCAPED_SLASHES) . ";\n");
         $z->close();
         return response()->download($tmp, 'moreorderz-capture.zip', ['Content-Type' => 'application/zip'])->deleteFileAfterSend();
     }

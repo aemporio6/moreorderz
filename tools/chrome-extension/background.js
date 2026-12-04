@@ -9,8 +9,10 @@ const MENU = [
 ];
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.removeAll(() => MENU.forEach(([id, title, contexts]) => chrome.contextMenus.create({ id, title, contexts })));
-  chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
 });
+// the toolbar icon opens the side panel – set on every start (not only on install), and opened by hand if Chrome ignores it (owner 04-12 15:41)
+chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
+chrome.action.onClicked.addListener(tab => { chrome.sidePanel.open({ windowId: tab.windowId }).catch(() => {}); });
 const hand = async item => { await chrome.storage.session.set({ pending: { ...item, at: Date.now() } }); chrome.runtime.sendMessage({ pending: true }).catch(() => {}); };
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   chrome.sidePanel.open({ windowId: tab.windowId }).catch(() => {});      // first, while the click still counts
