@@ -156,6 +156,7 @@ class RecordService
         $row = Vault::maskRow($table, $row);   // secrets are masked for every role; the Owner reveals one with "Reveal" (logged)
         if ($table === 't_product_vendors') $row = ProductFamily::forForm($row);      // R-D-1: the Parent / Alone switch from the stored code
         if ($table === 't_account') $row['account_role[]'] = PersonRoles::current($id);      /* R-C-16 the form shows the person's active roles */
+        if ($table === 't_account') $row = PersonChildren::values($id) + $row;      /* 8.2b: the person's main e-mail, mobile, address, ID, bank, job, companies, shops */
         if ($table === 't_account_addresses') $row['entities[]'] = PersonRules::entities($id);      /* R-C-24 the modules the address is used for */
         return $row;
     }
@@ -240,6 +241,7 @@ class RecordService
             $alike = LookAlikes::guard($alike, $opt['dup_reason'] ?? null);
         }
         $roleSet = $table === 't_account' ? PersonRoles::given($input) : null;      /* R-C-16 roles saved as a difference; at least one role stays */
+        $children = $table === 't_account' ? PersonChildren::given($input) : [];      /* 8.2b: boxes kept in the person's own tables */
         if ($roleSet !== null && ! $errors && ($why = PersonRoles::check($id, $roleSet))) $errors['account_role[]'] = $why;
         PersonRules::$reason = (string) ($opt['reason'] ?? $opt['dup_reason'] ?? '');
         $errors = FormRules::check($formKey, $data, $old, $id, $errors) + $errors;      // a form's own message (old texts) wins over the general one      // typed codes, shares, uniqueness of this form (R-F_SETUP-35)
@@ -265,6 +267,7 @@ class RecordService
             $res = self::write($table, $pk, $id, $data, $old, $formKey, $opt);
             if ($vault['put']) Vault::store($table, (int) $res['id'], $vault['put']);
             if ($roleSet !== null) $res['roles'] = PersonRoles::sync((int) $res['id'], $roleSet);
+            if ($children) $res['children'] = PersonChildren::sync((int) $res['id'], $children);
             if ($table === 't_account_addresses' && (array_key_exists('entities[]', $input) || array_key_exists('f_used_for_all_entities', $data))) PersonRules::syncEntities((int) $res['id'], $input['entities[]'] ?? null);      // R-C-24
             if ($vault['dropped']) $res['note'] = 'Not kept on purpose (CVV / PIN are never stored): ' . implode(', ', $vault['dropped']) . '.';
             if (! empty($bankWarn)) $res['note'] = $bankWarn;

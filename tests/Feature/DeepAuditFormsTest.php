@@ -15,7 +15,7 @@ class DeepAuditFormsTest extends TestCase
         $f = fn (string $form) => collect(Registry::definition($form, 'OWNER')['sections'])->flatMap(fn ($s) => $s['fields'])->keyBy('name');
         $party = $f('party');
         $this->assertFalse($party['roles']['readonly'], 'roles can be chosen'); $this->assertFalse($party['roles']['dead']);
-        $this->assertTrue($party['companies']['dead'], 'a box of another table that nothing fills'); $this->assertTrue($party['first_name']['stored']); $this->assertFalse($party['first_name']['dead']);
+        $this->assertTrue($party['display_name']['readonly'], 'a box that nothing fills is not typed'); $this->assertFalse($party['companies']['readonly'], '8.2b: companies are kept by PersonChildren – typed here'); $this->assertTrue($party['first_name']['stored']); $this->assertFalse($party['first_name']['dead']);
         $this->assertFalse($f('product')['stock']['required'], 'a figure worked out from the ledger is never asked for');
         $this->assertSame([5, 7], PersonRoles::given(['roles' => '5,7']), 'the Roles box of the person form is saved');
         foreach (['t_src_po', 'supplier', 'brand', 'location'] as $form) foreach ($f($form) as $n => $x) if ($x['required']) $this->assertFalse($x['dead'], "$form.$n is required and can be typed");

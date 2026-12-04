@@ -87,7 +87,13 @@
     cl.onclick = done; ask.onclick = async () => { try { const r = await api('permissions/request', { method: 'POST', body: { code: d.perm, note: t.querySelector('input').value } }); done(); toast(r.message || 'Sent to the Owner.'); } catch (e) { done(); toast(e.message, 'err'); } };
     $('#toasts').appendChild(t); setTimeout(done, 30000);
   }
-  const busy = on => { $('#loader').style.display = on ? 'flex' : 'none'; };
+  /* owner 04-12 17:43 (8.2a): typing in a search never dims or stops the screen – while a person types, the search runs quietly (a small
+     spinner in the box), the letters keep going in, the results come under it; the full "Working…" layer only for real work. */
+  let TYPED_AT = 0; document.addEventListener('keydown', e => { const t = e.target; if (t && t.matches && t.matches('input:not([type=checkbox]):not([type=radio]), textarea')) TYPED_AT = Date.now(); }, true);
+  const typingNow = () => { const a = document.activeElement; return !!(a && a.matches && a.matches('input:not([type=checkbox]):not([type=radio]):not([type=file])') && Date.now() - TYPED_AT < 2500); };
+  const busy = on => { const a = document.activeElement;
+    if (on && typingNow()) { a.classList.add('is-searching'); $('#loader').style.display = 'none'; return; }
+    $$('.is-searching').forEach(x => x.classList.remove('is-searching')); $('#loader').style.display = on ? 'flex' : 'none'; };
   /* Owner 26-11: easy everyday words everywhere. ONE list (SimpleWords on the server, sent in boot.words). It changes the words of the screen –
      headings, labels, buttons, menu, column titles, hints, messages – never what a person typed and never the data inside table cells. */
   const easyWords = () => {
@@ -1962,6 +1968,7 @@
     if (st.where) qs.set('where', JSON.stringify(st.where));
     let d; try { d = await api(`list/${key}?` + qs); } finally { busy(false); }
     if (lseq !== LSEQ) return;
+    const liveQ = st._fq && $('#lQ') ? $('#lQ').value : null;      // 8.2a: letters typed while the answer came are kept
     { const u = new URLSearchParams(); Object.entries(st.filter || {}).forEach(([k, v]) => { if (v !== '' && v != null) u.append(`f[${k}]`, v); }); if (st.q) u.set('q', st.q); if (st.page > 1) u.set('page', st.page); if (st.sort) { u.set('sort', st.sort); u.set('dir', st.dir || 'desc'); } if (st.where) u.set('where', JSON.stringify(st.where));
       const step = (S.route.match(/[?&]step=(\w+)/) || [])[1]; if (step) u.set('step', step);
       const h = '#/list/' + key + (u.toString() ? '?' + u.toString().replace(/%5B/g, '[').replace(/%5D/g, ']') : '');
@@ -2017,7 +2024,8 @@
     $('#lNew').onclick = () => openForm(key, null, { onSaved: () => again({}), ...((st.filter || {}).fk_id_cycle ? { preset: { fk_id_cycle: +st.filter.fk_id_cycle } } : {}) });      // R-B_SOURCING-22 a step list of a cycle: the new record carries the cycle
     $('#lQ').onkeydown = e => { if (e.key === 'Enter') { clearTimeout(pageList.t); const one = $$('#lTbl tbody tr[data-id]'); if (one.length === 1 && e.target.value === (st.q || '')) return one[0].click(); again({ q: e.target.value, page: 1, _fq: 1 }); } };      // Enter on a single result opens it
     $('#lQ').oninput = e => { clearTimeout(pageList.t); const v = e.target.value; pageList.t = setTimeout(() => { if ($('#lQ') && $('#lQ').value === v && v !== (st.q || '')) again({ q: v, page: 1, _fq: 1 }); }, 320); };      // owner 03-12 23:55: the list answers while you type
-    if (st._fq) { st._fq = 0; const q = $('#lQ'); try { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } catch (e) {} }
+    if (st._fq) { st._fq = 0; const q = $('#lQ'); try { if (liveQ !== null) q.value = liveQ; q.focus(); q.setSelectionRange(q.value.length, q.value.length); } catch (e) {}
+      if (liveQ !== null && liveQ !== (st.q || '')) { clearTimeout(pageList.t); pageList.t = setTimeout(() => { if ($('#lQ') && $('#lQ').value === liveQ) again({ q: liveQ, page: 1, _fq: 1 }); }, 320); } }
     $('#pPrev').onclick = () => again({ page: d.page - 1 }); $('#pNext').onclick = () => again({ page: d.page + 1 });
     $('#lPer').onchange = e => { savePrefs({ per: +e.target.value }); again({ per: +e.target.value, page: 1 }); };
     $('#lDen').onclick = () => { DENSITY = DENSITY === 'compact' ? 'comfortable' : 'compact'; api('prefs/*', { method: 'POST', body: { density: DENSITY } }).catch(() => {}); again({}); };
@@ -8035,7 +8043,7 @@
       const box = `<input id="${idn}" data-f="${f.name}" type="${f.secret ? 'password' : t}" value="${esc(v)}" ${t === 'number' ? `step="${f.type === 'money' ? '0.01' : 'any'}" ${f.min !== null && f.min !== '' ? `min="${esc(f.min)}"` : ''} ${f.max !== null && f.max !== '' ? `max="${esc(f.max)}"` : ''}` : ''} ${ro} autocomplete="off" style="flex:1;min-width:0">`;
       if (t === 'number' && !f.readonly) return `<div style="display:flex;gap:4px"><button type="button" class="btn sm" data-step="${f.name}" data-by="-${step}" title="Less by ${step}" tabindex="-1">−</button>${box}<button type="button" class="btn sm" data-step="${f.name}" data-by="${step}" title="More by ${step}" tabindex="-1">+</button></div>`;
       return box; };
-    const under = f => `${fixes[f.name] ? `<div class="small" style="color:var(--accent)">Corrected: “${esc(fixes[f.name])}” → “${esc(val[f.name])}” · <a href="#" data-unfix="${f.name}">Undo</a></div>` : ''}${(alike[f.name] || []).length ? `<div class="small" style="color:#b45309">${alike[f.name][0].exact ? 'Already exists' : 'Looks like an existing record'}: ${alike[f.name].map(m => `<a href="${esc(m.url)}" target="_blank" rel="noopener">${esc(m.value)}</a>`).join(', ')} – use it instead of a duplicate?</div>` : ''}`;
+    const under = f => `${fixes[f.name] ? `<div class="small" style="color:var(--accent)">Corrected: “${esc(fixes[f.name])}” → “${esc(val[f.name])}” · <a href="#" data-unfix="${f.name}">Undo</a></div>` : ''}${(alike[f.name] || []).length ? `<div class="small" style="color:#b45309">${alike[f.name][0].exact ? 'Already exists' : 'Looks like an existing record'}: ${alike[f.name].map((m, i) => `<a href="${esc(m.url)}" target="_blank" rel="noopener">${esc(m.value)}</a>${!id && opt.onSaved ? ` <button type="button" class="btn sm primary" data-aluse="${esc(f.name)}|${i}">Use this one</button>` : ''}`).join(', ')} – use it instead of a duplicate?</div>` : ''}`;
     function draw(errors = {}) {
       const secs = def.sections.map(s => ({ s, fs: s.fields.filter(shown) })).filter(x => x.fs.length);
       $('#fBody', ov).innerHTML = secs.map(({ s, fs }, i) => `<div class="fsec" data-sec="${i}"><div class="fsec-h"><b>${esc(s.title)}</b><span class="small muted">${fs.length} field${fs.length === 1 ? '' : 's'} · ${fs.filter(f => f.required).length} required${mode === 'quick' && s.fields.length > fs.length ? ` · <a href="#" data-more>Show all ${s.fields.length - fs.length} more</a>` : ''}</span></div><div class="form">${fs.map(f => `<div class="fld ${f.required ? 'is-req' : ''} ${errors[f.name] ? 'has-err' : ''}" data-w="${f.name}">
@@ -8122,6 +8130,9 @@
     // auto-correct while typing ends (with Undo) and look-alike warning before a duplicate is saved
     const fixOf = (f, v) => { let x = String(v).replace(/\s+/g, ' ').trim(); if (f.auto_correct === 'upper') x = x.toUpperCase(); else if (f.auto_correct === 'lower' || f.type === 'email') x = x.toLowerCase(); else if (f.auto_correct === 'nospace') x = x.replace(/\s+/g, ''); else if (f.auto_correct === 'upper_nospace') x = x.replace(/\s+/g, '').toUpperCase(); return x; };      /* R-C-15 IBAN / SWIFT / account no: spaces removed (shown as Auto-corrected · Undo) */
     const drawUnder = f => { const u = $(`[data-under="${f.name}"]`, ov); if (u) u.innerHTML = under(f); };
+    // owner 04-12 17:55 (8.2h): "Already exists – use it instead" takes the existing one: this form closes and the box it was opened from gets it
+    ov.addEventListener('click', e => { const b = e.target.closest('[data-aluse]'); if (!b) return; e.preventDefault(); const [n, i] = b.dataset.aluse.split('|'), m = (alike[n] || [])[+i]; if (!m) return;
+      close(); toast(m.value + ' – the one already there is used.'); opt.onSaved({ id: m.id, label: m.value, used_existing: true }); });
     // typed code checks (R-F_SETUP-35); SKU: block / look-alike / available with a link, 500 ms after the last key (R-D-2)
     const liveCheck = async (el, name, typing) => { const w = el.closest('.fld') || $(`[data-w="${name}"]`, ov); if (w) { w.classList.remove('has-err'); $$('.live', w).forEach(m => m.remove()); }
       if (!el.value.trim() || /^•/.test(el.value)) return;

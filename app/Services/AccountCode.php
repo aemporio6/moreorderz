@@ -24,7 +24,7 @@ class AccountCode
     {
         $n = (int) DB::table('t_account')->where('fk_id_ent', $ent)->whereNotNull('account_code')->where('account_code', '<>', '')->max(DB::raw('CAST(account_code AS UNSIGNED)')) + 1;
         $suffix = $external ? '-' . strtoupper((string) (Settings::get('ACCOUNT_CODE_EXTERNAL_SUFFIX', $ent) ?: 'EX')) : '';
-        for ($i = 0; $i < 500; $i++, $n++) { $c = substr($n . $suffix, 0, 10); if (! self::used($ent, $c)) return $c; }
+        for ($i = 0; $i < 500; $i++, $n++) { $c = substr(sprintf('%03d', $n) . $suffix, 0, 10); if (! self::used($ent, $c)) return $c; }      // owner 04-12 17:55: 001, 002, 003 …
         return '';
     }
 
@@ -46,7 +46,8 @@ class AccountCode
         $ent = (int) ($data['fk_id_ent'] ?? $old['fk_id_ent'] ?? Context::ent());
         $external = in_array($formKey, self::EXTERNAL_FORMS, true);
         $code = strtoupper(trim((string) ($data['account_code'] ?? '')));
-        if ($code === '') { if (! $external && ! $id) return ['account_code' => 'Account Code is required.']; $data['account_code'] = self::suggest($ent, $external); return []; }
+        $box = collect(Registry::fields($formKey))->contains(fn ($f) => $f['column_name'] === 'account_code');      // 8.2b: a form without the code box (Person or company) gets the next code by itself
+        if ($code === '') { if (! $external && ! $id && $box) return ['account_code' => 'Account Code is required.']; if ($id) return []; $data['account_code'] = self::suggest($ent, $external); return []; }
         $data['account_code'] = $code;
         if (! preg_match(self::RE, $code)) return ['account_code' => 'Account Code: up to 10 letters, numbers or "-" (for example 214-EX).'];
         if (self::used($ent, $code, $id)) return ['account_code' => "Account Code $code is already used. Suggested: " . self::suggest($ent, $external)];

@@ -84,7 +84,12 @@ class Registry
     {
         $cols = self::columns($table);
         foreach (self::LABEL_COLS as $c) if (in_array($c, $cols, true)) return $c;
+        if (str_starts_with($table, 'cat_')) foreach ($cols as $c) if (str_ends_with($c, '_name')) return $c;      // owner 04-12 17:43: a central list by its name before its code – the country list showed "44" (its dialling code) as the nationality; records keep their number / code
         foreach ($cols as $c) if (str_ends_with($c, '_name') || str_ends_with($c, '_code') || str_ends_with($c, '_no')) return $c;
+        if (str_starts_with($table, 'cat_')) {      // 8.2b: a central list is never known by a bare company number
+            foreach (['_short', '_descr', '_value', '_ref', 'descr'] as $end) foreach ($cols as $c) if (str_ends_with($c, $end) && ! str_starts_with($c, 'fk_')) return $c;
+            foreach ($cols as $c) if ($c !== 'id' && ! str_starts_with($c, 'fk_') && ! str_starts_with($c, 'f_') && ! str_starts_with($c, 'd_') && ! in_array($c, ['created_at', 'updated_at', 'created_by', 'updated_by'], true)) return $c;
+        }
         return $cols[1] ?? ($cols[0] ?? null);
     }
 
@@ -99,11 +104,12 @@ class Registry
             if (! self::visible($f, $role)) continue;
             $sections[$f['section_no']] ??= ['no' => $f['section_no'], 'title' => $f['section'] ?: 'Details', 'fields' => []];
             $stored = $f['column_name'] && self::baseTable($f['table_name']) === $table && self::hasColumn($table, $f['column_name']);
-            $engine = $table === 't_account' && in_array($f['field_name'], PersonRoles::KEYS, true);      // deep audit 04-12: kept by its own engine (a person's roles) – typed here though it lives in another table
+            $rolesEngine = $table === 't_account' && in_array($f['field_name'], PersonRoles::KEYS, true);
+            $engine = $rolesEngine || ($table === 't_account' && PersonChildren::handles((string) $f['field_name']));      // 8.2b: e-mail, mobile, address, ID, bank, job, companies, shops… are written to the person's own tables (typed here, never made required by it)      // deep audit 04-12: kept by its own engine (a person's roles) – typed here though it lives in another table
             $dead = ! $stored && ! $engine && ! (bool) $f['readonly'] && ! in_array(explode(':', (string) $f['default_rule'])[0], ['calc', 'linked', 'rule', 'history', 'copy', 'numbering'], true);      // a box of another table that nothing fills: never shown empty on a new record
             $sections[$f['section_no']]['fields'][] = [
                 'name' => $f['field_name'], 'col' => $f['column_name'], 'label' => $f['label'], 'type' => $f['type'], 'source' => $f['source'],
-                'required' => ((bool) $f['required'] || in_array($f['field_name'], $extraReq, true)) && ! str_starts_with((string) $f['default_rule'], 'numbering:') && ($stored || $engine),      /* a box that cannot be typed here is never asked for (deep audit 04-12) */ 'quick' => (bool) $f['in_quick'], 'dead' => $dead, 'readonly' => (bool) $f['readonly'] || (! $stored && ! $engine) || Perm::fieldMode(\Illuminate\Support\Facades\Auth::user(), $formKey, (string) $f['field_name']) === 'READONLY',
+                'required' => ((bool) $f['required'] || in_array($f['field_name'], $extraReq, true)) && ! str_starts_with((string) $f['default_rule'], 'numbering:') && ($stored || $rolesEngine),      /* a box that cannot be typed here is never asked for (deep audit 04-12) */ 'quick' => (bool) $f['in_quick'] || ($stored && $f['column_name'] && $f['column_name'] === self::labelColumn($table)),      /* 8.2b: the name box of a list is always in Quick – "+ Add country" showed only Active */ 'dead' => $dead, 'readonly' => (bool) $f['readonly'] || (! $stored && ! $engine) || Perm::fieldMode(\Illuminate\Support\Facades\Auth::user(), $formKey, (string) $f['field_name']) === 'READONLY',
                 'stored' => $stored, 'help' => $f['help'], 'step' => $f['step'], 'min' => $f['min'], 'max' => $f['max'],
                 'cascades_from' => $f['cascades_from'], 'show_if' => $f['show_if'], 'required_if' => $f['required_if'],
                 'add_form' => ($way = FormAssist::addWay($f))['form'] ?? null, 'add_inline' => ! empty($way['inline']), 'secret' => (bool) $f['secret'], 'auto_correct' => $f['auto_correct'],
@@ -203,6 +209,11 @@ class Registry
         't_product_vendors' => "CONCAT_WS(' · ', NULLIF(t.SKU_VENDOR,''), NULLIF(t.product_name_vendor,''))", 'cat_banks' => "COALESCE(NULLIF(t.bank_name,''), t.bank_short_name)",
         't_src_suppliers' => "CONCAT_WS(' · ', NULLIF(t.supplier_name,''), NULLIF(t.supplier_code,''))",
         't_branches' => "CONCAT_WS(' · ', NULLIF(t.iso_branch,''), NULLIF(t.shop_name,''))",
+        'cat_marketplaces' => "CONCAT_WS(' · ', NULLIF(t.marketplace_short,''), NULLIF(t.iso_code,''))",      // 8.2b: "eBay · UK", not its country code alone
+        'cat_brand_registrations' => "CONCAT_WS(' · ', (SELECT b.brand_name FROM cat_brands b WHERE b.id = t.fk_id_brand), (SELECT m.marketplace_short FROM cat_marketplaces m WHERE m.id = t.fk_id_marketplace), NULLIF(t.reg_ref,''))",
+        'cat_incoterm' => "CONCAT_WS(' · ', NULLIF(t.incoterm_code,''), NULLIF(t.incoterm_name,''))",
+        'cat_currency' => "CONCAT_WS(' · ', NULLIF(t.currency_code,''), NULLIF(t.currency_name,''))",      // 8.2b: "GBP · Pound sterling"
+        'cat_country' => "CONCAT(t.country_name, IF(COALESCE(t.iso_code,'') <> '', CONCAT(' (', t.iso_code, ')'), ''))",      // 8.2b: "United Kingdom (GB)" – found by name or ISO code, never shown as its dialling code
         'cat_references' => "COALESCE(NULLIF(t.reference_heading,''), t.ref_code)",      // a central list is known by its heading (was its description – mostly empty, so lists showed its number)
         't_account' => "TRIM(CONCAT_WS(' ', NULLIF(t.first_name,''), NULLIF(t.sur_name,'')))",      // record titles only – the people dropdown has its own rule above
         'fin_investor_agreements' => "CONCAT_WS(' · ', (SELECT TRIM(CONCAT_WS(' ', NULLIF(a.first_name,''), NULLIF(a.sur_name,''))) FROM t_account a WHERE a.id = t.investor_id), t.scope, CONCAT(TRIM(TRAILING '.' FROM TRIM(TRAILING '0' FROM t.profit_share_pct)), ' %'))"];      // deep audit 04-12: a supplier is chosen by its name – the code alone said nothing
