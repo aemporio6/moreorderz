@@ -31,13 +31,13 @@ public class Shot extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b); Agent.bubbleVisible(false);
         MediaProjectionManager m = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
-        startActivityForResult(m.createScreenCaptureIntent(), 9);
+        Log.e(this, "shot_ask", true, ""); startActivityForResult(m.createScreenCaptureIntent(), 9);
     }
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
-        if (req != 9 || res != RESULT_OK || data == null) { Agent.bubbleVisible(true); finish(); return; }
+        if (req != 9 || res != RESULT_OK || data == null) { Log.e(this, "shot_result", false, "Start now not pressed (result " + res + ")"); Agent.bubbleVisible(true); finish(); return; }
         final MediaProjectionManager m = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
-        mp = m.getMediaProjection(res, data);
+        try { mp = m.getMediaProjection(res, data); } catch (Exception e) { Log.e(this, "shot_result", false, "projection: " + e); finishWith(null); return; }
         final DisplayMetrics dm = new DisplayMetrics(); getWindowManager().getDefaultDisplay().getRealMetrics(dm);
         final int w = dm.widthPixels, hgt = dm.heightPixels;
         h.postDelayed(new Runnable() { public void run() {      // a moment for Android's question to go away – it must not be in the picture
@@ -49,10 +49,11 @@ public class Shot extends Activity {
                     Bitmap bm = Bitmap.createBitmap(w + (rs - ps * w) / ps, hgt, Bitmap.Config.ARGB_8888); bm.copyPixelsFromBuffer(buf);
                     Bitmap crop = Bitmap.createBitmap(bm, 0, 0, w, hgt);
                     File f = new File(getCacheDir(), "screen.jpg"); FileOutputStream o = new FileOutputStream(f); crop.compress(Bitmap.CompressFormat.JPEG, 90, o); o.close();
-                    finishWith(Uri.fromFile(f));
-                } catch (Exception e) { finishWith(null); } finally { if (im != null) im.close(); }
+                    Log.e(Shot.this, "shot_result", true, w + "x" + hgt + " " + f.length() + " bytes"); finishWith(Uri.fromFile(f));
+                } catch (Exception e) { Log.e(Shot.this, "shot_result", false, String.valueOf(e)); finishWith(null); } finally { if (im != null) im.close(); }
             } }, h);
-            vd = mp.createVirtualDisplay("mo-screen", w, hgt, dm.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, ir.getSurface(), null, h);
+            try { vd = mp.createVirtualDisplay("mo-screen", w, hgt, dm.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, ir.getSurface(), null, h); } catch (Exception e) { Log.e(Shot.this, "shot_result", false, "display: " + e); finishWith(null); }
+            h.postDelayed(new Runnable() { public void run() { if (!done) { done = true; Log.e(Shot.this, "shot_result", false, "no picture came in 4 s"); finishWith(null); } } }, 4000);
         } }, 450);
     }
 

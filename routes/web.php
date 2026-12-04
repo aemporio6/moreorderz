@@ -28,6 +28,13 @@ Route::post('/reset/{token}', [AuthController::class, 'reset'])->where('token', 
 // print helper on the packing PC: no sign-in, its own token (connection PRINT_AGENT)
 Route::get('/print-agent/next', [\App\Http\Controllers\PrintController::class, 'agentNext'])->middleware('throttle:240,1');
 // Share to MoreOrderz (owner 27-11): the phone app's service worker takes the shared files; this answers only when it is not installed yet – nothing is kept without sign-in
+Route::post('/agent-log', function (\Illuminate\Http\Request $r) {      // owner 05-12 03:22: the phone agent's own report – steps and errors only
+    $rows = array_slice((array) $r->input('events', []), 0, 60); $n = 0;
+    foreach ($rows as $e) { if (! is_array($e) || empty($e['event'])) continue; $n++;
+        \Illuminate\Support\Facades\DB::table('sys_agent_log')->insert(['install' => mb_substr((string) $r->input('install', '?'), 0, 40), 'ver' => mb_substr((string) $r->input('ver', ''), 0, 12), 'model' => mb_substr((string) $r->input('model', ''), 0, 60), 'android' => mb_substr((string) $r->input('android', ''), 0, 12),
+            'event' => mb_substr((string) $e['event'], 0, 40), 'ok' => ! array_key_exists('ok', $e) || (bool) $e['ok'], 'detail' => mb_substr((string) ($e['detail'] ?? ''), 0, 1000), 'created_at' => now()]); }
+    return ['kept' => $n];
+})->middleware('throttle:120,1,agentlog');
 Route::get('/android-version', fn () => ['code' => preg_match('/android:versionCode="(\d+)"/', (string) @file_get_contents(base_path('tools/android/AndroidManifest.xml')), $m) ? (int) $m[1] : 0, 'name' => \App\Http\Controllers\DeviceController::androidVersion()])->middleware('throttle:60,1');      // owner 04-12 23:48: the phone agent asks if it is up to date (nothing private)
 Route::post('/share-in', fn () => redirect('/#/capture?share=missed'))->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class])->middleware('throttle:30,1');
 Route::post('/print-agent/{id}/done', [\App\Http\Controllers\PrintController::class, 'agentDone'])->whereNumber('id')->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class])->middleware('throttle:240,1');
@@ -75,6 +82,7 @@ Route::middleware(['auth', SetContext::class])->group(function () {
         Route::get('products/{id}/research', [AppController::class, 'webResearch'])->whereNumber('id');      // 8.2e
         Route::post('products/{id}/research/read', [AppController::class, 'webRead'])->whereNumber('id')->middleware('throttle:30,1,webread');
         Route::post('products/{id}/research/take', [AppController::class, 'webTake'])->whereNumber('id');
+        Route::get('devices/agent-log', fn () => (\Illuminate\Support\Facades\Auth::user()->role_code ?? '') === 'OWNER' ? ['rows' => \Illuminate\Support\Facades\DB::table('sys_agent_log')->orderByDesc('id')->limit(60)->get()] : response()->json(['message' => 'Owner only'], 403));      // the phone agent's own report
         Route::get('people-hub', [AppController::class, 'peopleHub']);      // 8.2c
         Route::get('companies/{id}/hub', [AppController::class, 'companyHub'])->whereNumber('id');
         Route::get('people/{id}/security-questions', [AppController::class, 'securityHealth'])->whereNumber('id');

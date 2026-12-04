@@ -36,6 +36,7 @@ public class Go extends Activity {
         @JavascriptInterface public void close() { runOnUiThread(new Runnable() { public void run() { finish(); } }); }
         @JavascriptInterface public void open(final String url) { runOnUiThread(new Runnable() { public void run() {
             try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception e) { } finish(); } }); }
+        @JavascriptInterface public void log(String event, boolean ok, String detail) { Log.e(Go.this, "web_" + event, ok, detail); }      // the page reports its steps too
         @JavascriptInterface public String pendingImage() { String x = image; image = null; return x == null ? "" : x; }      // a screenshot / shared picture, read once
     }
 
@@ -73,17 +74,21 @@ public class Go extends Activity {
         else if (SHOT.equals(act)) pic = in.getData();
         else if (LAST.equals(act)) { pic = latestPicture(); if (pic == null) words = null; }      // 🖼 the newest picture or screenshot on the phone
         else if (BUBBLE.equals(act) || Intent.ACTION_MAIN.equals(act)) waitClip = true;      // the copied words are read once the window has the focus (Android's rule)
-        if (pic != null) { String mt = "file".equals(pic.getScheme()) ? "image/jpeg" : getContentResolver().getType(pic); image = mt != null && mt.startsWith("image/") ? readImage(pic) : readFile(pic, mt); }
+        Log.e(this, "window_open", true, "action=" + act + " words=" + (words != null) + " pic=" + (pic != null));
+        if (pic != null) { String mt = "file".equals(pic.getScheme()) ? "image/jpeg" : getContentResolver().getType(pic); image = mt != null && mt.startsWith("image/") ? readImage(pic) : readFile(pic, mt); Log.e(this, "picture_read", image != null, mt + " " + (image == null ? 0 : image.length()) + " chars"); }
 
         web = new WebView(this);
         WebSettings s = web.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setDatabaseEnabled(true);
         s.setUserAgentString(s.getUserAgentString() + " MoreOrderzMini/3");
         web.setWebViewClient(new WebViewClient() {
+            @Override public void onPageFinished(WebView v, String u) { Log.e(Go.this, "page", true, u.replaceAll("[?&]text=[^&#]*", "&text=…")); }
+            @Override public void onReceivedError(WebView v, int code, String desc, String u) { Log.e(Go.this, "page", false, code + " " + desc); }
             @Override public boolean shouldOverrideUrlLoading(WebView v, String u) {
                 if (u.startsWith(base)) return false;
                 try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(u)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception e) { } return true; }
         });
         web.setWebChromeClient(new WebChromeClient() {      // "Picture / file" inside the window opens the phone's gallery / files
+            @Override public boolean onConsoleMessage(android.webkit.ConsoleMessage m) { if (m.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR) Log.e(Go.this, "js_error", false, m.message() + " @" + m.lineNumber()); return false; }
             @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
                 if (pick != null) pick.onReceiveValue(null); pick = cb;
                 try { startActivityForResult(p.createIntent(), 5); } catch (Exception e) { pick = null; return false; } return true; }
@@ -110,7 +115,7 @@ public class Go extends Activity {
                 ClipData.Item it = cd.getItemAt(0); if (it.getUri() != null && String.valueOf(getContentResolver().getType(it.getUri())).startsWith("image/")) image = readImage(it.getUri()); else w = it.coerceToText(this); } } catch (Exception e) { }
             if ((w == null || w.length() == 0) && getIntent() != null && getIntent().getStringExtra(Intent.EXTRA_TEXT) != null) w = getIntent().getStringExtra(Intent.EXTRA_TEXT);
             if ((w == null || w.length() == 0) && image == null) { Uri last = latestShot(); if (last != null) image = readImage(last); }      // nothing copied → the latest screenshot (last 15 minutes) is offered
-            load(w); }
+            Log.e(this, "clipboard", w != null && w.length() > 0 || image != null, (w != null ? "words " + w.length() : "no words") + (image != null ? " + picture" : "")); load(w); }
     }
 
     private Uri latestPicture() {

@@ -55,6 +55,8 @@ public class Start extends Activity {
         b4 = btn(l, "Samsung: keep it running (Battery → Unrestricted) · App info", new View.OnClickListener() { public void onClick(View v) {
             try { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); } catch (Exception e) { } } });
         btn(l, "Open the small window now", new View.OnClickListener() { public void onClick(View v) { startActivity(new Intent(Start.this, Go.class).setAction(Go.BUBBLE)); } });
+        btn(l, "🧪 Test everything (sends a report to the developer)", new View.OnClickListener() { public void onClick(View v) { selfTest(); } });
+        Log.e(this, "app_open", true, "");
         state = new TextView(this); state.setTextSize(14); state.setPadding(0, dp(14), 0, 0); l.addView(state);
         ScrollView sv = new ScrollView(this); sv.addView(l); setContentView(sv);
     }
@@ -69,6 +71,19 @@ public class Start extends Activity {
         state.setTextColor(Color.parseColor(on && ov ? "#1F7A4D" : "#B7791F"));
         if (on && ov) startAgent(this);
     }
+
+    /** Owner 05-12 03:22: one press checks every part and reports it (✓ / ✗ on the screen, the same to the developer); then the screen test starts. */
+    private void selfTest() {
+        boolean ov = Agent.canOverlay(this), ph = photos(), on = getSharedPreferences("mo", 0).getBoolean("on", false);
+        String acc = Settings.Secure.getString(getContentResolver(), "enabled_accessibility_services"); boolean sel = acc != null && acc.contains(getPackageName());
+        boolean bub = Agent.self != null && Agent.self.hasBubble();
+        String r = (ov ? "✓" : "✗") + " Display over other apps\n" + (ph ? "✓" : "✗") + " Photos\n" + (on ? "✓" : "✗") + " Agent switched on\n" + (bub ? "✓" : "✗") + " MO bubble on the screen\n" + (sel ? "✓" : "✗") + " Accessibility (select words / pictures)\n…now the screen test: press \"Start now\" – the small window must open with this screen in the editor.";
+        state.setText(r); state.setTextColor(Color.parseColor("#1F2933"));
+        Log.e(this, "selftest", ov && ph && on && bub && sel, "overlay=" + ov + " photos=" + ph + " on=" + on + " bubble=" + bub + " access=" + sel + " acc_list=" + (acc == null ? "none" : acc.replaceAll("[^/:A-Za-z0-9._]", "").replaceAll(".{0,0}", "")));
+        Log.flush(this);
+        h.postDelayed(new Runnable() { public void run() { startActivity(new Intent(Start.this, Shot.class)); } }, 2500);
+    }
+    private final android.os.Handler h = new android.os.Handler();
 
     @Override protected void onResume() { super.onResume(); refresh(); }
     @Override public void onRequestPermissionsResult(int c, String[] p, int[] r) { refresh(); }

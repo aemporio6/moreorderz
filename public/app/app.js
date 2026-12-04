@@ -1614,8 +1614,8 @@
     if (mini && !next && !/[?&](text|pic)=/.test(S.route || '')) $('#capIn').insertAdjacentHTML('beforebegin', `<div class="card" style="margin-bottom:8px;border-left:4px solid var(--accent)"><div class="card-b small">Nothing copied and no new screenshot yet. <b>Select words</b>, <b>take a screenshot</b> or save a picture anywhere – the agent asks at once. A PDF or file: <b>Share → MoreOrderz</b>.</div></div>`);      // owner 21:13: never an empty window without saying what to do
     if (mini && !next && window.MoAndroid && window.MoAndroid.pendingImage) { const du = window.MoAndroid.pendingImage();      // owner 04-12 20:39: a screenshot the agent noticed / a shared picture – straight in and read at once
       if (du) { try { const named = /^[^|]+\|data:/.test(du), nm = named ? du.slice(0, du.indexOf('|')) : '', url = named ? du.slice(du.indexOf('|') + 1) : du; const bl = await (await fetch(url)).blob();      // a picture (editor first) or a shared PDF / file (read at once)
-        if (!/^image\//.test(bl.type)) { CAP.file = new File([bl], nm || 'shared file', { type: bl.type }); showFile(); capRead(); return; }
-        await takeFile(new File([bl], nm || ('screenshot ' + new Date().toISOString().slice(0, 16).replace('T', ' ') + '.jpg'), { type: 'image/jpeg' })); capRead(); /* owner 21:18: the editor opens at once – crop, size, mark, arrow, blur, text – Use it → read */ } catch (e) { toast('The picture could not be taken in – choose it with Picture / file', 'warn'); } } }
+        mlog('picture_in', true, bl.type + ' ' + bl.size); if (!/^image\//.test(bl.type)) { CAP.file = new File([bl], nm || 'shared file', { type: bl.type }); showFile(); capRead(); return; }
+        await takeFile(new File([bl], nm || ('screenshot ' + new Date().toISOString().slice(0, 16).replace('T', ' ') + '.jpg'), { type: 'image/jpeg' })); capRead(); /* owner 21:18: the editor opens at once – crop, size, mark, arrow, blur, text – Use it → read */ } catch (e) { mlog('picture_in', false, e.message); toast('The picture could not be taken in – choose it with Picture / file', 'warn'); } } }
     if (CAP.part) { const x = await capLoadPart(CAP.part); if (!x) { CAP.part.sent = true; return pageCapture(true); }
       if (x.file) { $('#capText').value = CAP.part.note || ''; takeFile(x.file); } else { $('#capText').value = x.text; $('#capLink').value = x.link; }
       $('#capLater').onclick = async () => { try { if (x.file) { const fd = new FormData(); fd.append('files[0]', x.file, x.file.name); fd.append('source', 'SHARE'); if (CAP.part.note) { fd.append('texts[0]', CAP.part.note); fd.append('readers[0]', 'typed'); } await api('capture', { method: 'POST', body: fd }); } else await api('capture', { method: 'POST', body: { text: x.text, link: x.link, source: 'SHARE' } });
@@ -1668,7 +1668,7 @@
     const chip = (l, v) => v ? `<span class="chip plain">${esc(l)} <b>${esc(v)}</b></span>` : '';
     const facts = [f.kind && `<span class="chip accent plain">${esc(f.kind)}</span>`, chip('Supplier', f.supplier), chip('PO', f.pos && f.pos.join(', ')), chip('Order', f.orders && f.orders.join(', ')), chip('Amount', f.amount && money(f.amount) + ' ' + (f.currency || '')), chip('Date', f.date), chip('Ref', f.refs && f.refs.slice(0, 3).join(', ')), chip('Products', f.products && f.products.slice(0, 4).join(', ')), f.tracking && `<span class="chip warn plain">${esc(f.tracking)}</span>`].filter(Boolean).join(' ');
     const props = (x.proposals || []).filter(p => ['attach', 'vault'].includes(p.action)).map(p => ({ ...p, pct: Math.max(1, Math.min(99, +p.score || 0)) }));
-    const top = props[0] || null; const kindOf = e => (CAP.kinds.find(k => k.form === e) || {}).label || e;
+    const top = props[0] || null; mlog('where', true, (top ? top.pct + '% ' + top.title : 'no match') + ' · kind ' + (f.kind || '-')); const kindOf = e => (CAP.kinds.find(k => k.form === e) || {}).label || e;
     const W = { kind: top ? top.entity : (CAP.kinds[0] || {}).form || '', q: '', sel: top ? { ...top, title: top.title.replace(/^Put it (on|in) /, '') } : null, found: [], docs: [], label: '', repl: '' };
     const defLabel = () => (f.kind && f.kind !== 'Other' ? f.kind + ': ' : '') + (x.name || 'capture');
     $('#capOut').innerHTML = `<div class="card" style="margin-top:12px"><div class="card-h"><h3>What it is</h3><span class="small muted">${esc(x.name)}</span></div><div class="card-b">
@@ -1703,7 +1703,7 @@
     $('#capKeep').onclick = async () => { try { capDone(await api(`capture/${x.id}/place`, { method: 'POST', body: { action: 'keep' } })); } catch (e) { toast(e.message, 'err'); } };
     $('#capDo').onclick = async () => { const s0 = W.sel; if (!s0) return toast('Choose the record in the list first – or ＋ New', 'warn');
       const body = { action: s0.action || 'attach', entity: s0.entity, entity_id: s0.entity_id, kind: s0.kind, category: s0.category, label: ($('#capLabel') || {}).value || '', replace: ($('#capRepl') || {}).value || '' };
-      try { capDone(await api(`capture/${x.id}/place`, { method: 'POST', body })); } catch (e) { toast(e.message, 'err'); } };
+      try { capDone(await api(`capture/${x.id}/place`, { method: 'POST', body })); mlog('placed', true, body.entity + ' #' + body.entity_id); } catch (e) { mlog('placed', false, e.message); toast(e.message, 'err'); } };
   }
   async function capAdd(k, name) {
     if (!name) { $('#capQ').focus(); return toast('Write its name in the box first', 'warn'); }
@@ -1722,6 +1722,7 @@
       setTimeout(() => { if (isMiniCap() && $('#capMiniClose')) miniClose(); }, 6000);
     }
   }
+  const mlog = (e, ok, d) => { try { if (window.MoAndroid && window.MoAndroid.log) window.MoAndroid.log(e, !!ok, String(d || '').slice(0, 300)); } catch (x) {} };      // owner 05-12 03:22: the phone window reports its steps
   function isMiniCap() { return /[?&]mini=1/.test(S.route || '') || /MoreOrderzMini/.test(navigator.userAgent); }
   function miniClose() { if (window.MoAndroid) return window.MoAndroid.close(); if (history.length > 1) history.back(); else location.hash = '#/today'; }
 
@@ -1984,6 +1985,7 @@
       <ol style="margin:0;padding-left:20px;line-height:1.9"><li>Open this page on the phone and press Download.</li><li>Open the downloaded file → Update / Install (allow installing from Chrome / My Files once; if Play Protect warns, press "Install anyway" – the app is ours, not from the Play Store).</li><li>Open <b>MoreOrderz Capture</b> on the phone and press its three buttons once: <b>1</b> Display over other apps (turn it on for MoreOrderz Capture, come back) · <b>2</b> Photos (Allow) · <b>3</b> Start the agent · <b>4</b> Accessibility → Installed apps → “MoreOrderz agent – see what I select” → On (if it is grey: App info → ⋮ → Allow restricted settings, then again). On Samsung also: Battery → <b>Unrestricted</b>, so it is never put to sleep.</li><li>The first time the small window asks you to sign in once – it stays signed in. The agent comes back by itself after the phone restarts.</li></ol>
       <div class="small muted" style="margin-top:6px">Selected words and screenshots are noticed by themselves. Android lets no app read what you copy on its own – copied words go in with one tap on MO. Only the words you select are looked at; nothing leaves the phone until you press Send.</div>
       <div class="small muted" style="margin-top:6px">On the laptop the same is the Chrome extension above: select or right-click on any page, or cut a part of the screen → its side panel does it, the tool is not opened.</div>
+      <details style="margin-top:8px" id="agLogBox"><summary class="small"><b>The agent's own report</b> – what the phone did, step by step (for the developer)</summary><div id="agLog" class="small muted">…</div></details>
       <div class="small muted" style="margin-top:8px"><b>Screenshots:</b> the agent notices a new screenshot by itself and asks at once over the same screen. (Samsung’s own screenshot bar → Share → MoreOrderz works too.)</div></div></div>`);
     if ($('#dvHere')) $('#dvHere').onclick = async () => { if (await connectHere()) pageDevices(); };
     $$('[data-dvoff]').forEach(b => b.onclick = async () => { try { toast((await api(`devices/${b.dataset.dvoff}/off`, { method: 'POST' })).message); } catch (e) { toast(e.message, 'err'); } pageDevices(); });
@@ -3227,6 +3229,7 @@
     if (tab === 'details' && (S.boot.person_forms || []).includes(key)) { jobsCard(id); securityCard(id); shopsCard(id); accessCard(id); auditCard(id); }
     __recTail2(d, key, id);
   }
+  document.addEventListener('toggle', async e => { if (e.target && e.target.id === 'agLogBox' && e.target.open) { try { const d = await api('devices/agent-log'); $('#agLog').innerHTML = d.rows.length ? `<div class="tbl-wrap"><table class="t small"><tbody>${d.rows.map(r => `<tr><td>${esc(String(r.created_at).slice(5, 16))}</td><td>${r.ok ? '✓' : '<b style="color:var(--err)">✗</b>'} ${esc(r.event)}</td><td>${esc(r.detail || '')}</td><td class="muted">${esc(r.ver || '')}</td></tr>`).join('')}</tbody></table></div>` : 'Nothing reported yet – open the app on the phone and press 🧪 Test everything.'; } catch (x) { $('#agLog').textContent = x.message; } } }, true);
   /* 8.2e web research into a product: one press opens the search on Google / eBay / Amazon; a pasted link is read and each part goes in on a press */
   async function webCard(box, id, vaultAgain) {
     if (!box) return; let d; try { d = await api(`products/${id}/research`); } catch (e) { box.innerHTML = `<div class="card-b">${esc(e.message)}</div>`; return; }

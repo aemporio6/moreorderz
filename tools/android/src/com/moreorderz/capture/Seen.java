@@ -89,12 +89,16 @@ public class Seen extends AccessibilityService {
             String key = "share:" + share.getWindowId(); if (card == null && !key.equals(shownKey)) showItem("Picture / file on the screen – send it to MoreOrderz?", share, true, key); return; }
         if (found == null && share == null && selMode && more != null) {      // WhatsApp: a picture / PDF / document held down – Share sits inside ⋮; the agent opens ⋮ and presses Share for him
             String key = "more:" + more.getWindowId(); if (card == null && !key.equals(shownKey)) showItem("Picture / file on the screen – send it to MoreOrderz?", more, true, key); return; }
-        if (found == null) { copyBtn = null; shownKey = ""; return; }      // the menu went away – next time it asks again
+        if (found == null && selMode && !"nomatch".equals(shownKey)) { shownKey = "nomatch"; Log.e(this, "select_no_match", false, "share=" + (share != null) + " more=" + (more != null) + " copyImg=" + (copyImg != null)); }
+        if (found == null) { copyBtn = null; if (!"nomatch".equals(shownKey)) shownKey = ""; return; }      // the menu went away – next time it asks again
         copyBtn = found; String key = "menu:" + (selected != null ? selected : String.valueOf(found.getWindowId()));
         if (card == null && !key.equals(shownKey)) show(null, selected, found, key);
     }
 
+    @Override protected void onServiceConnected() { super.onServiceConnected(); Log.e(this, "seen_on", true, "accessibility connected"); }
+
     private void show(String title, final String words, final AccessibilityNodeInfo copy, String key) {
+        Log.e(this, "strip", true, key.replaceAll("^(sel|menu):.*", "$1") + " · " + (title != null ? title : "words"));
         shownKey = key; hide(); if (wm == null) wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.HORIZONTAL); box.setGravity(Gravity.CENTER_VERTICAL); box.setPadding(dp(14), dp(8), dp(8), dp(8));
         GradientDrawable g = new GradientDrawable(); g.setCornerRadius(dp(16)); g.setColor(Color.WHITE); g.setStroke(dp(2), Color.parseColor("#0F766E")); box.setBackground(g);

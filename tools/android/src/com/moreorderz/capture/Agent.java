@@ -35,7 +35,8 @@ import android.widget.TextView;
  * Needs once: "Display over other apps" and Photos (to notice a new screenshot). A notification says the agent is on.
  */
 public class Agent extends Service {
-    static Agent self;      // the small window hides the bubble while it is open
+    static Agent self;
+    boolean hasBubble() { return bubble != null; }      // the small window hides the bubble while it is open
     static void bubbleVisible(boolean on) { Agent a = self; if (a != null && a.bubble != null) a.bubble.setVisibility(on ? View.VISIBLE : View.GONE); }
     private WindowManager wm; private View bubble; private View card; private ContentObserver shots; private long lastShot = -1;
     private final Handler h = new Handler(Looper.getMainLooper());
@@ -48,7 +49,7 @@ public class Agent extends Service {
 
     @Override public int onStartCommand(Intent i, int f, int id) {
         if (i != null && "stop".equals(i.getAction())) { stopSelf(); return START_NOT_STICKY; }
-        self = this; foreground();
+        self = this; foreground(); Log.e(this, "agent_start", true, "overlay=" + canOverlay(this));
         if (bubble == null && canOverlay(this)) showBubble();
         if (shots == null) watchScreenshots();
         checkUpdate();
@@ -113,11 +114,12 @@ public class Agent extends Service {
                 return false;
             }
         });
-        bubble = b; try { wm.addView(b, p); } catch (Exception e) { bubble = null; }
+        bubble = b; try { wm.addView(b, p); Log.e(this, "bubble", true, "shown"); } catch (Exception e) { bubble = null; Log.e(this, "bubble", false, String.valueOf(e)); }
     }
 
     /** Owner 05-12 03:18: tap MO → a small menu right there – 📸 This screen · 📋 What I copied · 🖼 Last picture – nothing depends on another app's buttons. */
     private void showMenu() {
+        Log.e(this, "menu_open", true, "");
         if (wm == null) wm = (WindowManager) getSystemService(WINDOW_SERVICE); removeCard();
         LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL); box.setPadding(dp(12), dp(12), dp(12), dp(12));
         GradientDrawable g = new GradientDrawable(); g.setCornerRadius(dp(18)); g.setColor(Color.WHITE); g.setStroke(dp(2), Color.parseColor("#0F766E")); box.setBackground(g);
@@ -125,7 +127,7 @@ public class Agent extends Service {
         String[][] items = { { "📸  This screen", "shot" }, { "📋  What I copied", "clip" }, { "🖼  Last picture / screenshot", "last" }, { "✕  Close", "x" } };
         for (final String[] it : items) { Button bt = new Button(this); bt.setText(it[0]); bt.setAllCaps(false); bt.setTextSize(16); bt.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
             if ("shot".equals(it[1])) { bt.setTextColor(Color.WHITE); bt.setBackgroundColor(Color.parseColor("#0F766E")); }
-            bt.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { removeCard();
+            bt.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { removeCard(); Log.e(Agent.this, "menu_pick", true, it[1]);
                 if ("shot".equals(it[1])) startActivity(new Intent(Agent.this, Shot.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                 else if ("clip".equals(it[1])) openWindow(Go.BUBBLE, null);
                 else if ("last".equals(it[1])) startActivity(new Intent(Agent.this, Go.class).setAction(Go.LAST).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } });
@@ -154,8 +156,8 @@ public class Agent extends Service {
             if (c == null || !c.moveToFirst()) return;
             long id = c.getLong(0); String path = String.valueOf(c.getString(1)) + " " + String.valueOf(c.getString(3)); long added = c.getLong(2);
             if (id == lastShot || System.currentTimeMillis() / 1000 - added > 20) return;      // owner 21:28: every new picture – a screenshot, a photo, one saved from WhatsApp or a page
-            lastShot = id; showShotCard(Uri.withAppendedPath(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, String.valueOf(id)), path.toLowerCase().contains("screenshot") ? "Screenshot" : "New picture");
-        } catch (Exception e) { /* no photo right – nothing to show */ } finally { if (c != null) c.close(); }
+            lastShot = id; Log.e(this, "new_picture", true, path.toLowerCase().contains("screenshot") ? "screenshot" : "picture"); showShotCard(Uri.withAppendedPath(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, String.valueOf(id)), path.toLowerCase().contains("screenshot") ? "Screenshot" : "New picture");
+        } catch (Exception e) { Log.e(this, "new_picture", false, String.valueOf(e)); } finally { if (c != null) c.close(); }
     }
 
     private void showShotCard(final Uri shot, String what) {
