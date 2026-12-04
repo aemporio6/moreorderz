@@ -75,7 +75,9 @@ class TaskDigest
         $u = DB::table('t_users')->where('id', $userId)->first(); if (! $u) return [];
         $heads = ['approval' => 'TO APPROVE', 'decision' => 'DECISIONS', 'control' => 'CHECKS TO LOOK AT', 'task_rule' => 'FOUND BY THE RULES'];
         $skip = ['task', 'task_check', 'task_stuck', 'task_cover', 'place'];
-        try { $lines = Today::for($u, (int) ($u->fk_id_ent ?: Context::ent() ?: 1))['lines']; } catch (\Throwable $e) { report($e); return []; }
+        $ent = (int) ($u->fk_id_ent ?: Context::ent() ?: 1); $was = [Context::ent(), Context::userId()];
+        Context::set($ent, (int) $u->id);      // the night / morning worker has no signed-in person: his company and him, as when he opens Today
+        try { $lines = Today::for($u, $ent)['lines']; } catch (\Throwable $e) { report($e); return []; } finally { Context::set($was[0], $was[1]); }
         $out = [];
         foreach ($lines as $l) { if (in_array($l['kind'], $skip, true)) continue; $out[$heads[$l['kind']] ?? 'ALSO FOR YOU'][] = ['title' => (string) $l['title'], 'why' => (string) ($l['why'] ?? '')]; }
         return $out;
