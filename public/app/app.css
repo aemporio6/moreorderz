@@ -189,3 +189,5 @@ img.lgo.lgo-b{max-width:110px;height:24px;border-radius:0;vertical-align:-6px}
   body.ph-first #main table.t td:not([data-label]),body.ph-first #main table.t td[data-label=""]{display:flex;gap:8px;flex-wrap:wrap}
 }
 @media (max-width:700px){body.ph-first #main table.t td[data-label]>*{justify-self:start}}
+/* 8.1b: room at the bottom so the floating "Guide me" never covers the last button */
+#main::after{content:"";display:block;height:64px}

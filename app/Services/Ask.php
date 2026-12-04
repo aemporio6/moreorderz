@@ -25,11 +25,35 @@ class Ask
         'decide' => ['decision', 'decisions', 'decide', 'suggest', 'advice', 'should i', 'recommend', 'faisla', 'mashwara', 'kya karun'],
         'send' => ['late', 'dispatch', 'send', 'ship', 'pick', 'pack', 'courier', 'bhejna', 'bhejne', 'der', 'orders to send', 'parcels'],
         'alarms' => ['alarm', 'alarms', 'wrong', 'problem', 'duplicate', 'mistake', 'galat', 'ghalat', 'masla', 'gadbad'],
+        'supplier' => ['supplier', 'suppliers', 'vendor', 'factory', 'manufacturer', 'owe', 'owed', 'we owe', 'paid ahead', 'advance', 'sapplier', 'best supplier', 'supplier ka', 'supplier ko'],      // 8.1b
+        'customer' => ['customer', 'customers', 'buyer', 'buyers', 'client', 'grahak', 'kharidar'],
+        'shop' => ['shop health', 'health', 'shop', 'store', 'dukaan', 'dukan', 'account health'],
         'checks' => ['check', 'checks', 'control', 'healthy', 'all right', 'all good', 'sab theek', 'theek hai', 'books balance'],
     ];
 
-    public const EXAMPLES = ['What should I order this week?', 'Why did the profit of Demo Shop fall last month?', 'Sales this month', 'How much cash in the next 8 weeks?',
-        'Stock of DEMO-BOWL', 'What is late to send?', 'What should I do today?', 'Any alarms?', 'Is everything all right?', 'kya mangwana hai?'];
+    /** 8.1b: what each answer is, for teaching */
+    public const LABELS = ['order' => 'What to order', 'profit' => 'Profit (and why it moved)', 'sales' => 'Sales', 'cash' => 'Cash for 13 weeks', 'stock' => 'Stock of a product', 'today' => 'My work today', 'decide' => 'Decisions',
+        'send' => 'Orders to send / late', 'alarms' => 'Alarms', 'checks' => 'The checks (Control room)', 'supplier' => 'A supplier', 'customer' => 'A customer', 'shop' => 'A shop and its health'];
+    private const STOP = ['the', 'and', 'for', 'what', 'which', 'who', 'how', 'why', 'does', 'did', 'are', 'was', 'were', 'is', 'our', 'my', 'me', 'you', 'can', 'should', 'please', 'tell', 'show', 'give', 'with', 'this', 'that', 'there', 'from', 'about', 'hai', 'hain', 'kya', 'kyun', 'mujhe', 'batao', 'mein', 'ka', 'ki', 'ke', 'ko', 'se', 'aur'];
+
+    /** The words that carry a question (for learning): lower case, no stop words, no numbers alone, each once, sorted. */
+    public static function key(string $q): string
+    {
+        $w = array_filter(preg_split('/[^\p{L}\p{N}]+/u', mb_strtolower($q)), fn ($x) => mb_strlen($x) >= 3 && ! in_array($x, self::STOP, true) && ! ctype_digit($x));
+        $w = array_values(array_unique($w)); sort($w); return implode(' ', array_slice($w, 0, 12));
+    }
+
+    /** A phrase the Owner taught: all its words are in the question → its answer. */
+    public static function learned(int $ent, string $q): ?string
+    {
+        $words = array_flip(explode(' ', self::key($q))); $best = null; $len = 0;
+        foreach (DB::table('sys_ask_phrases')->where('fk_id_ent', $ent)->get(['phrase', 'intent']) as $p) { $pw = array_filter(explode(' ', $p->phrase)); if (! $pw) continue;
+            if (count(array_filter($pw, fn ($x) => isset($words[$x]))) === count($pw) && count($pw) > $len) { $best = $p->intent; $len = count($pw); } }
+        return $best;
+    }
+
+    public const EXAMPLES = ['What should I order this week?', 'Why did the profit of Demo Shop fall last month?', 'Sales this month', 'How much cash in the next 13 weeks?',
+        'Stock of DEMO-BOWL', 'What is late to send?', 'What should I do today?', 'Any alarms?', 'Is everything all right?', 'kya mangwana hai?', 'Who is the best supplier for DEMO-BOWL?', 'Health of Demo Shop'];
 
     private static function has(string $q, string $w): bool { return (bool) preg_match('/(^|[^\p{L}\p{N}])' . preg_quote($w, '/') . '($|[^\p{L}\p{N}])/u', $q); }      // whole words ("order" is not "orders")
 
@@ -107,19 +131,20 @@ class Ask
     public static function answer(object $u, int $ent, string $q): array
     {
         $q = trim(mb_substr($q, 0, 300)); if ($q === '') return self::out('help', 'Ask in your own words', [], [], [], null) + ['examples' => self::EXAMPLES];
-        $intent = self::intent($q); $a = null;
+        $intent = self::learned($ent, $q) ?? self::intent($q); $a = null;      // 8.1b: what the Owner taught comes first
+        if (! $intent) $intent = self::supplierNamed($ent, $q) ? 'supplier' : (count(self::shops($q, $ent)) === 1 ? 'shop' : null);      // 8.1b: only a name – a supplier or a shop is enough
         try {
             $a = match ($intent) {
                 'order' => self::order($u, $ent, $q), 'profit' => self::profit($u, $ent, $q), 'sales' => self::sales($u, $ent, $q), 'cash' => self::cash($u, $ent),
                 'stock' => self::stock($u, $ent, $q), 'today' => self::today($u, $ent), 'decide' => self::decide($u, $ent), 'send' => self::send($u, $ent),
-                'alarms' => self::alarms($u, $ent), 'checks' => self::checks($u, $ent), default => null,
+                'alarms' => self::alarms($u, $ent), 'checks' => self::checks($u, $ent), 'supplier' => self::supplier($u, $ent, $q), 'customer' => self::customer($u, $ent, $q), 'shop' => self::shopHealth($u, $ent, $q), default => null,
             };
         } catch (\Throwable $e) { report($e); $a = self::out((string) $intent, 'Could not work this out just now', [['text' => 'Something failed while reading the figures – it is noted for the developer. Try the screen directly.']]); }
         if (! $a) {      // not understood: what the search finds, and how to ask
             $hits = collect(Finder::find($q, $u, 4)['groups'] ?? [])->flatMap(fn ($g) => array_map(fn ($i) => ['text' => $i['title'] ?? '', 'sub' => ($g['name'] ?? '') . (! empty($i['sub']) ? ' · ' . $i['sub'] : ''), 'link' => $i['url'] ?? null], $g['items'] ?? []))->take(8)->values()->all();
-            $a = self::out('search', $hits ? 'Not a question I know yet – this is what the search finds' : 'Not a question I know yet', $hits, [], [], 'I answer questions about ordering, profit, sales, cash, stock, your work today, decisions, orders to send, alarms and the checks.') + ['examples' => self::EXAMPLES];
+            $a = self::out('search', $hits ? 'Not a question I know yet – this is what the search finds' : 'Not a question I know yet', $hits, [], [], 'I answer questions about ordering, profit, sales, cash, stock, suppliers, customers, shops, your work today, decisions, orders to send, alarms and the checks. The Owner can teach me this question on Ask in words.') + ['examples' => self::EXAMPLES];
         }
-        try { DB::table('sys_ask_log')->insert(['user_id' => $u->id, 'fk_id_ent' => $ent, 'question' => $q, 'intent' => $a['intent'], 'answered' => $a['intent'] === 'search' ? 0 : 1, 'created_at' => now()]); } catch (\Throwable $e) { report($e); }
+        try { DB::table('sys_ask_log')->insert(['user_id' => $u->id, 'fk_id_ent' => $ent, 'question' => $q, 'q_key' => self::key($q), 'intent' => $a['intent'], 'answered' => $a['intent'] === 'search' ? 0 : 1, 'created_at' => now()]); } catch (\Throwable $e) { report($e); }
         return $a + ['q' => $q, 'reads_only' => true];
     }
 
@@ -250,10 +275,113 @@ class Ask
             $lines, [['label' => 'Open the Control room', 'url' => '#/control']], [], $c['run_at'] ? 'Last check ' . substr((string) $c['run_at'], 0, 16) . ' – stock, books, bank, payouts, orders, lots, rates.' : null);
     }
 
+    // ---------------- 8.1b: suppliers, customers, shops ----------------
+    private static function supplierNamed(int $ent, string $q): ?object
+    {
+        $ql = mb_strtolower($q);
+        foreach (DB::table('t_src_suppliers')->where('fk_id_ent', $ent)->where('f_active', 1)->get(['id', 'supplier_name', 'supplier_code']) as $s) {
+            $n = mb_strtolower(trim((string) $s->supplier_name)); if ($n !== '' && str_contains($ql, $n)) return $s;
+            if ($s->supplier_code && self::has($ql, mb_strtolower((string) $s->supplier_code))) return $s;
+            foreach (preg_split('/[^\p{L}\p{N}]+/u', $n) as $w) if (mb_strlen($w) >= 5 && ! in_array($w, ['trading', 'limited', 'company', 'industrial', 'technology', 'factory', 'supplier'], true) && self::has($ql, $w)) return $s;
+        }
+        return null;
+    }
+
+    private static function supplier(object $u, int $ent, string $q): array
+    {
+        $m = Mask::money($u); $base = Fx::base($ent); $s = self::supplierNamed($ent, $q);
+        if (! $s) {      // "who is the best supplier for X": who supplied the product, how often, at what price, how late
+            $p = self::product($q, $ent);
+            if (! $p) return self::out('supplier', 'Which supplier, or for which product?', [['text' => 'Write the supplier\'s name or code, or "best supplier for <SKU>".']], [['label' => 'Open the suppliers', 'url' => '#/src-suppliers']]);
+            $rows = DB::table('t_src_po_lines as l')->join('t_src_po as o', 'o.id', '=', 'l.fk_id_po')->join('t_src_suppliers as s', 's.id', '=', 'o.fk_id_supplier')->where('o.fk_id_ent', $ent)->where('l.fk_id_product', $p->id)->where('l.f_active', 1)->where('o.f_active', 1)
+                ->whereRaw("UPPER(COALESCE(o.status,'')) NOT IN ('CANCELLED','DRAFT')")->groupBy('s.id', 's.supplier_name')->selectRaw('s.id, s.supplier_name, COUNT(DISTINCT o.id) pos, SUM(COALESCE(NULLIF(l.qty_confirmed,0), l.qty_ordered)) units, SUM(l.line_total) / NULLIF(SUM(COALESCE(NULLIF(l.qty_confirmed,0), l.qty_ordered)),0) avg_price, MAX(o.po_date) last')
+                ->orderBy('avg_price')->get();
+            $late = fn (int $sid) => (int) DB::table('t_src_shipments')->where('fk_id_ent', $ent)->where('fk_id_supplier', $sid)->whereNotNull('eta')->where(fn ($w) => $w->whereColumn('actual_arrival', '>', 'eta')->orWhere(fn ($x) => $x->whereNull('actual_arrival')->where('eta', '<', date('Y-m-d'))))->count();
+            $usual = DB::table('t_product_vendors')->where('id', $p->id)->value('fk_id_default_supplier');
+            $lines = $rows->map(fn ($r) => ['text' => $r->supplier_name . ($usual && (int) $usual === (int) $r->id ? ' (usual supplier)' : ''), 'sub' => (int) $r->pos . ' PO · ' . (int) $r->units . ' units' . ($m && $r->avg_price !== null ? ' · ' . number_format((float) $r->avg_price, 2) . ' a unit (PO currency)' : '') . ' · last ' . substr((string) $r->last, 0, 10) . (($l = $late((int) $r->id)) ? " · $l shipment(s) late" : ''), 'link' => '#/rec/supplier/' . $r->id])->all();
+            return self::out('supplier', $lines ? 'Suppliers of ' . trim($p->sku . ' · ' . mb_substr((string) $p->name, 0, 40), ' ·') . ' – the cheapest first' : 'No PO of ' . $p->sku . ' yet', $lines,
+                [['label' => 'Open the product', 'url' => '#/inventory/' . $p->id], ['label' => 'Ask suppliers for prices (RFQ)', 'url' => '#/list/src_rfq']], [], 'From every purchase order of the product: how many POs, units, the average price a unit and late shipments. "Best" here is the lowest price – look at the late shipments too.');
+        }
+        $pos = DB::table('t_src_po')->where('fk_id_ent', $ent)->where('fk_id_supplier', $s->id)->where('f_active', 1)->whereRaw("UPPER(COALESCE(status,'')) NOT IN ('RECEIVED','CLOSED','CANCELLED','DRAFT')")->orderByDesc('po_date')->get(['id', 'po_number', 'po_date', 'status', 'po_total']);
+        $due = (float) DB::table('t_src_payment_terms as t')->join('t_src_po as o', 'o.id', '=', 't.fk_id_po')->where('o.fk_id_supplier', $s->id)->where('t.fk_id_ent', $ent)->where('t.f_active', 1)->where('t.remaining_amount', '>', 0)->sum('t.remaining_amount');
+        $paid = (float) DB::table('t_src_payments')->where('fk_id_ent', $ent)->where('fk_id_supplier', $s->id)->where('f_active', 1)->sum('base_amount');
+        $late = DB::table('t_src_shipments')->where('fk_id_ent', $ent)->where('fk_id_supplier', $s->id)->whereNull('actual_arrival')->whereNotNull('eta')->where('eta', '<', date('Y-m-d'))->get(['shipment_code', 'eta']);
+        $lines = $pos->map(fn ($o) => ['text' => ($o->po_number ?: 'PO #' . $o->id) . ' · ' . ($o->status ?: 'open'), 'sub' => 'from ' . substr((string) $o->po_date, 0, 10) . ($m && $o->po_total ? ' · ' . number_format((float) $o->po_total, 2) . ' (PO currency)' : ''), 'link' => '#/rec/t_src_po/' . $o->id])->all();
+        foreach ($late as $l) $lines[] = ['text' => 'Late shipment ' . $l->shipment_code, 'sub' => 'expected ' . $l->eta, 'link' => '#/src-transit'];
+        $figs = [['label' => 'Open POs', 'value' => $pos->count()], ['label' => 'Late shipments', 'value' => $late->count()]];
+        if ($m) { $figs[] = ['label' => 'Still to pay on his terms', 'value' => number_format($due, 2) . ' (PO currency)']; $figs[] = ['label' => 'Paid so far', 'value' => self::money($paid, $base)]; }
+        return self::out('supplier', $s->supplier_name . ': ' . $pos->count() . ' open PO' . ($pos->count() === 1 ? '' : 's') . ($late->count() ? ', ' . $late->count() . ' late shipment(s)' : ''), $lines,
+            [['label' => 'Open the supplier', 'url' => '#/rec/supplier/' . $s->id], ['label' => 'Payment schedule', 'url' => '#/supplier-schedule']], $figs, 'From his purchase orders, payment terms, payments and shipments.');
+    }
+
+    private static function customer(object $u, int $ent, string $q): array
+    {
+        $c = null;
+        foreach (array_filter(preg_split('/[\s,?]+/u', $q), fn ($w) => preg_match('/\d{3,}/', $w)) as $w)      // an order number
+            if ($cid = Perm::mine(DB::table('t_sales'), 'fk_id_branch')->where('fk_id_ent', $ent)->where('order_no', trim($w, '#'))->value('fk_id_customer')) { $c = (int) $cid; break; }
+        if (! $c) { $words = array_filter(preg_split('/[^\p{L}]+/u', mb_strtolower($q)), fn ($w) => mb_strlen($w) >= 3 && ! in_array($w, array_merge(self::STOP, self::INTENTS['customer']), true));
+            if ($words) { $x = DB::table('crm_customers')->where('fk_id_ent', $ent); foreach ($words as $w) $x->where('display_name', 'like', '%' . $w . '%'); $c = ($id = $x->orderByDesc('id')->value('id')) ? (int) $id : null; } }
+        if (! $c) return self::out('customer', 'Which customer?', [['text' => 'Write his name or one of his order numbers.']], [['label' => 'Open the customers', 'url' => '#/customers']]);
+        $d = Customers::page($ent, $c, $u); $st = $d['stats']; $m = Mask::money($u);
+        $lines = array_map(fn ($o) => ['text' => $o['order'] . ' · ' . $o['date'] . ' · ' . ($o['sku'] ?? ''), 'sub' => ($o['shop'] ?? '') . ' · ' . $o['qty'] . ' unit(s)' . ($m ? ' · ' . number_format((float) $o['amount'], 2) : '') . ($o['refunded'] ? ' · refunded ' . $o['refunded'] : ''), 'link' => $o['url']], array_slice($d['orders'], 0, 8));
+        $figs = [['label' => 'Orders', 'value' => $st['orders']], ['label' => 'Refunds', 'value' => $st['refunds'] . ' (' . $st['refund_rate'] . ' %)']];
+        if ($m) $figs[] = ['label' => 'Spent', 'value' => self::money((float) $st['spent'], $d['currency'])];
+        return self::out('customer', $d['customer']['name'] . ': ' . $st['orders'] . ' order' . ($st['orders'] === 1 ? '' : 's') . ($d['customer']['flagged'] ? ' · FLAGGED' : ''), $lines,
+            [['label' => 'Open the customer', 'url' => '#/customer/' . $c]], $figs, trim(($d['warning']['text'] ?? '') . ' From his sale lines, refunds and cases' . ($d['customer']['notes'] ? ' · note: ' . $d['customer']['notes'] : '') . '.'));
+    }
+
+    private static function shopHealth(object $u, int $ent, string $q): array
+    {
+        $shops = self::shops($q, $ent);
+        if (count($shops) !== 1) return self::out('shop', $shops ? 'Which of these shops?' : 'Which shop?', array_map(fn ($id, $n) => ['text' => $n, 'link' => '#/ask?q=' . rawurlencode('health of ' . $n)], array_keys($shops), $shops) ?: [['text' => 'Write the shop\'s name, e.g. "health of Demo Shop".']], [['label' => 'Open shop health', 'url' => '#/shop-health']]);
+        $id = (int) array_key_first($shops); $name = $shops[$id]; $from = date('Y-m-d', strtotime('-30 days')); $m = Mask::money($u);
+        $s = DB::table('t_sales')->where('fk_id_ent', $ent)->where('fk_id_branch', $id)->where('d_order', '>=', $from)->selectRaw('COUNT(DISTINCT order_no) o, COALESCE(SUM(qty),0) u, COALESCE(SUM(total_amount_gbp),0) v, SUM(refunded_at IS NOT NULL) r, SUM(wh_status IN (\'RESERVED\',\'SHORT\',\'PICKING\',\'PICKED\',\'PACKED\') AND dispatch_by < NOW()) late')->first();
+        $ret = (int) DB::table('t_sale_returns as r')->join('t_sales as s', 's.id', '=', 'r.fk_id_sale')->where('s.fk_id_branch', $id)->where('r.created_at', '>=', $from)->count();
+        $cases = (int) DB::table('t_sale_order_reminders as r')->join('t_sales as s', 's.id', '=', 'r.fk_id_t_sale_orders')->where('s.fk_id_branch', $id)->where('r.e_status', 'PENDING')->count();
+        $notLive = (int) DB::table('t_product_listings')->where('fk_id_ent', $ent)->where('fk_id_branch', $id)->where('f_active', 1)->where(fn ($w) => $w->whereNull('status')->orWhere('status', '<>', 'ACTIVE'))->count();
+        $h = DB::table('mo_shop_health')->where('fk_id_branch', $id)->orderByDesc('year')->orderByDesc('month')->first();
+        $lines = [['text' => 'Late to send now: ' . (int) $s->late, 'link' => '#/orders'], ['text' => 'Open customer cases: ' . $cases, 'link' => '#/list/customer_case'], ['text' => 'Returns in 30 days: ' . $ret, 'link' => '#/returns'], ['text' => 'Listings not live: ' . $notLive, 'link' => '#/list/listing']];
+        if ($h) $lines[] = ['text' => 'Health sheet ' . $h->month . '/' . $h->year . ' is filled in', 'sub' => 'the marketplace\'s own scores, typed each month', 'link' => '#/shop-health'];
+        $figs = [['label' => 'Orders, 30 days', 'value' => (int) $s->o], ['label' => 'Units', 'value' => (int) $s->u], ['label' => 'Refunded lines', 'value' => (int) $s->r]]; if ($m) $figs[] = ['label' => 'Sales', 'value' => self::money((float) $s->v, Fx::base($ent))];
+        $bad = (int) $s->late + $cases + $notLive;
+        return self::out('shop', $name . ': ' . ($bad ? "$bad thing" . ($bad === 1 ? '' : 's') . ' to look at' : 'nothing to look at'), $lines, [['label' => 'Open shop health', 'url' => '#/shop-health'], ['label' => 'Profit of this shop', 'url' => '#/profit?by=product&shop=' . $id]], $figs, 'The last 30 days of the shop from its sale lines, returns, cases and listings.');
+    }
+
+    // ---------------- 8.1b: learning ----------------
+    /** The questions not understood yet, grouped by their words (the Owner / Manager see everybody's). */
+    public static function notUnderstood(int $ent): array
+    {
+        $g = [];
+        foreach (DB::table('sys_ask_log')->where('fk_id_ent', $ent)->where('answered', 0)->orderByDesc('id')->limit(1000)->get(['question', 'q_key', 'created_at']) as $r) {
+            $k = $r->q_key ?: self::key($r->question); if ($k === '') continue;
+            $g[$k] ??= ['key' => $k, 'question' => $r->question, 'n' => 0, 'last' => (string) $r->created_at]; $g[$k]['n']++;
+        }
+        usort($g, fn ($a, $b) => $b['n'] <=> $a['n'] ?: strcmp($b['last'], $a['last']));
+        return array_slice($g, 0, 50);
+    }
+
+    /** Teach: these words get that answer from now on (and the questions asked so far count as answered). */
+    public static function teach(object $u, int $ent, string $question, string $intent): array
+    {
+        if (! isset(self::LABELS[$intent])) throw new \InvalidArgumentException('Choose which answer it should give.');
+        $k = self::key($question); if ($k === '') throw new \InvalidArgumentException('The question has no words to learn.');
+        DB::table('sys_ask_phrases')->updateOrInsert(['fk_id_ent' => $ent, 'phrase' => $k], ['intent' => $intent, 'taught_by' => $u->id, 'updated_at' => now(), 'created_at' => now()]);
+        DB::table('sys_ask_log')->where('fk_id_ent', $ent)->where('answered', 0)->where('q_key', $k)->update(['answered' => 1, 'intent' => $intent]);
+        return ['message' => 'Learned: "' . $k . '" → ' . self::LABELS[$intent] . '. Asked again, it gets that answer.'];
+    }
+
+    public static function forget(int $ent, int $id): array
+    {
+        if (! DB::table('sys_ask_phrases')->where('fk_id_ent', $ent)->where('id', $id)->delete()) throw new \InvalidArgumentException('Not found.');
+        return ['message' => 'Forgotten.'];
+    }
+
     /** For the owner: questions asked lately, and which were not understood (to teach it next). */
     public static function recent(object $u, int $ent): array
     {
-        $q = DB::table('sys_ask_log')->where('fk_id_ent', $ent)->when($u->role_code !== 'OWNER', fn ($x) => $x->where('user_id', $u->id))->orderByDesc('id')->limit(20)->get(['question', 'intent', 'answered', 'created_at']);
-        return ['recent' => $q, 'examples' => self::EXAMPLES];
+        $boss = in_array((string) $u->role_code, ['OWNER', 'MANAGER'], true);
+        $q = DB::table('sys_ask_log')->where('fk_id_ent', $ent)->when(! $boss, fn ($x) => $x->where('user_id', $u->id))->orderByDesc('id')->limit(20)->get(['question', 'intent', 'answered', 'created_at']);
+        return ['recent' => $q, 'examples' => self::EXAMPLES] + ($boss ? ['not_understood' => self::notUnderstood($ent), 'labels' => self::LABELS,
+            'learned' => DB::table('sys_ask_phrases')->where('fk_id_ent', $ent)->orderByDesc('id')->limit(100)->get(['id', 'phrase', 'intent', 'created_at'])] : []);
     }
 }

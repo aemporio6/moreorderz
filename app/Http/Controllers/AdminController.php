@@ -39,6 +39,10 @@ class AdminController extends Controller
     /** THE BIG PLAN 5.1: ask in words (reads only). */
     public function ask(Request $r) { $d = $r->validate(['q' => 'nullable|string|max:300']); return \App\Services\Ask::answer($r->user(), (int) Context::ent(), (string) ($d['q'] ?? '')); }
     public function askRecent(Request $r) { return \App\Services\Ask::recent($r->user(), (int) Context::ent()); }
+    /** 8.1b: the Owner / a Manager teaches it a question it did not understand. */
+    public function askTeach(Request $r) { abort_unless(in_array($r->user()->role_code, ['OWNER', 'MANAGER'], true), 403, 'Teaching is for the Owner and managers.'); $d = $r->validate(['question' => 'required|string|max:300', 'intent' => 'required|string|max:20']);
+        try { return \App\Services\Ask::teach($r->user(), (int) Context::ent(), $d['question'], $d['intent']); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); } }
+    public function askForget(Request $r, int $id) { abort_unless(in_array($r->user()->role_code, ['OWNER', 'MANAGER'], true), 403); try { return \App\Services\Ask::forget((int) Context::ent(), $id); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); } }
 
     /** THE BIG PLAN 4.1: the step-by-step path of each job (per person, resumable). */
     public function paths(Request $r) { return ['paths' => \App\Services\Paths::all($r->user(), (int) Context::ent())]; }

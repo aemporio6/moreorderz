@@ -66,4 +66,47 @@ class AskTest extends TestCase
         $o = $this->postJson('/api/ask', ['q' => 'what should I order'])->json();
         $this->assertFalse(collect($o['figures'])->contains('label', 'Cash needed'), 'no money figure without the money right');
     }
+
+    /** 8.1b: what it did not understand is shown to the Owner, taught once, answered from then on; supplier, customer and shop answers. */
+    public function test_it_learns_what_it_did_not_understand(): void
+    {
+        $this->actingAs($this->owner);
+        $this->assertSame('search', $this->postJson('/api/ask', ['q' => 'how is the weather on the moon?'])->json('intent'));
+        $this->postJson('/api/ask', ['q' => 'moon weather how is it']);
+        $nu = $this->getJson('/api/ask')->assertOk()->json('not_understood');
+        $this->assertSame('moon weather', $nu[0]['key']); $this->assertSame(2, $nu[0]['n'], 'the same words grouped');
+        $this->postJson('/api/ask/teach', ['question' => $nu[0]['question'], 'intent' => 'nope'])->assertStatus(422);
+        $this->postJson('/api/ask/teach', ['question' => $nu[0]['question'], 'intent' => 'send'])->assertOk();
+        $this->assertSame([], $this->getJson('/api/ask')->json('not_understood'));
+        $this->assertSame('send', $this->postJson('/api/ask', ['q' => 'Moon weather today?'])->json('intent'), 'taught: the same words get that answer');
+        $l = $this->getJson('/api/ask')->json('learned'); $this->assertSame('moon weather', $l[0]['phrase']);
+        $this->postJson('/api/ask/phrases/' . $l[0]['id'] . '/forget')->assertOk();
+        $this->assertSame('search', $this->postJson('/api/ask', ['q' => 'moon weather'])->json('intent'));
+        $this->actingAs($this->makeUser('WAREHOUSE'));
+        $this->postJson('/api/ask/teach', ['question' => 'x y z', 'intent' => 'send'])->assertForbidden();
+        $this->assertArrayNotHasKey('not_understood', $this->getJson('/api/ask')->json());
+    }
+
+    public function test_supplier_customer_and_shop_answers(): void
+    {
+        $this->actingAs($this->owner);
+        $sup = (int) RecordService::save('t_src_suppliers', ['supplier_name' => 'Ningbo Lampworks'])['id'];
+        $cheap = (int) RecordService::save('t_src_suppliers', ['supplier_name' => 'Yiwu Brightlight'])['id'];
+        $p = $this->f('t_product_vendors', ['fk_id_ent' => 1, 'SKU_VENDOR' => 'ASK-LAMP', 'product_name_vendor' => 'Desk lamp', 'f_active' => 1]);
+        foreach ([[$sup, 3.0, 'PO-ASK-1'], [$cheap, 2.0, 'PO-ASK-2']] as [$s, $price, $no]) { $po = $this->f('t_src_po', ['fk_id_ent' => 1, 'po_number' => $no, 'fk_id_supplier' => $s, 'status' => 'CONFIRMED', 'po_date' => date('Y-m-d'), 'f_active' => 1]);
+            $this->f('t_src_po_lines', ['fk_id_ent' => 1, 'fk_id_po' => $po, 'fk_id_product' => $p, 'qty_ordered' => 100, 'unit_price' => $price, 'line_total' => $price * 100, 'f_active' => 1]); }
+        $a = $this->postJson('/api/ask', ['q' => 'Who is the best supplier for ASK-LAMP?'])->json();
+        $this->assertSame('supplier', $a['intent']); $this->assertStringStartsWith('Yiwu Brightlight', $a['lines'][0]['text'], 'the cheapest first');
+        $this->assertStringContainsString('2.00 a unit', $a['lines'][0]['sub']);
+        $b = $this->postJson('/api/ask', ['q' => 'what about Ningbo Lampworks?'])->json();
+        $this->assertSame('supplier', $b['intent']); $this->assertSame('Ningbo Lampworks: 1 open PO', $b['title']);
+        $shop = $this->f('t_branches', ['fk_id_ent' => 1, 'shop_no' => '72', 'shop_name' => 'Lampshop', 'iso_branch' => 'LS72', 'f_active' => 1, 'fk_id_marketplace' => 1]);
+        $c = $this->postJson('/api/ask', ['q' => 'health of Lampshop'])->json();
+        $this->assertSame('shop', $c['intent']); $this->assertStringStartsWith('Lampshop:', $c['title']);
+        $cu = $this->f('crm_customers', ['fk_id_ent' => 1, 'display_name' => 'Zara Quill']);
+        $this->f('t_sales', ['fk_id_ent' => 1, 'fk_id_branch' => $shop, 'fk_id_marketplace' => 1, 'fk_product_id' => $p, 'order_no' => '778899', 'sku' => 'ASK-LAMP', 'sale_source' => 'active', 'status' => 'Confirmed', 'd_order' => date('Y-m-d'), 'qty' => 1, 'total_amount' => 20, 'total_amount_gbp' => 20, 'fk_id_customer' => $cu]);
+        $d = $this->postJson('/api/ask', ['q' => 'customer of order 778899'])->json();
+        $this->assertSame('customer', $d['intent']); $this->assertSame('Zara Quill: 1 order', $d['title']);
+        $this->assertSame('Zara Quill: 1 order', $this->postJson('/api/ask', ['q' => 'customer Zara Quill'])->json('title'));
+    }
 }
