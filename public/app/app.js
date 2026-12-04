@@ -877,6 +877,7 @@
       if (r === '#/auto-steps') return await pageAutoSteps();      // THE BIG PLAN 3.1
       if (r === '#/alarms' || r.startsWith('#/alarms?')) return await pageAlarms();      // THE BIG PLAN 3.3
       if (r === '#/paths') return await pagePaths();      // THE BIG PLAN 4.1
+      if (r === '#/ask' || r.startsWith('#/ask?')) return await pageAsk(new URLSearchParams(r.split('?')[1] || '').get('q') || '');      // THE BIG PLAN 5.1
       if (r.startsWith('#/path/')) return await pagePath(r.split('/')[2].split('?')[0]);
       if (r.startsWith('#/connect-device')) return await pageConnectDevice();
       if ((mt = r.match(/^#\/screen\/([\d.]+)/))) return pageScreen(mt[1]);
@@ -1577,6 +1578,35 @@
     $('#capIn').hidden = true; $('#capMore').onclick = () => pageCapture(CAP.queue.some(p => !p.sent)); placeBadge();
   }
 
+  /* THE BIG PLAN 5.1: ask in words – the question goes to the server, the answer comes with the tool's own figures and links to act (it only reads). */
+  function askBox(q) { return `<form class="ask-box" id="askF" autocomplete="off"><span class="ask-ic">${ic('help')}</span><input class="q" id="askQ" maxlength="300" placeholder="Ask in your own words – e.g. What should I order this week?  ·  Why did the profit fall last month?" value="${esc(q || '')}"><button class="btn primary" type="submit">Ask</button></form><div id="askOut"></div>`; }
+  function askAnswer(a) {
+    const btn = l => l.link ? `<a class="btn sm ${l.button ? 'primary' : 'ghost'}" href="${esc(l.link)}">${esc(l.button || 'Open')}</a>` : '';
+    return `<div class="card ask-a"><div class="card-b"><div class="small muted" style="margin-bottom:4px">“${esc(a.q || '')}”</div><h3 style="margin:0 0 8px">${esc(a.title)}</h3>
+      ${(a.figures || []).length ? `<div class="ask-figs">${a.figures.map(f => `<div><small>${esc(f.label)}</small><b>${esc(String(f.value))}</b></div>`).join('')}</div>` : ''}
+      ${(a.lines || []).map(l => `<div class="ask-l"><div style="flex:1;min-width:220px"><div>${esc(l.text)}</div>${l.sub ? `<div class="small muted">${esc(l.sub)}</div>` : ''}</div>${btn(l)}</div>`).join('')}
+      ${a.note ? `<div class="small muted" style="margin-top:8px">${esc(a.note)}</div>` : ''}
+      ${(a.actions || []).length ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">${a.actions.map(x => `<a class="btn sm" href="${esc(x.url)}">${esc(x.label)}</a>`).join('')}</div>` : ''}
+      ${(a.examples || []).length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">${a.examples.map(x => `<button type="button" class="chip plain" data-askx="${esc(x)}">${esc(x)}</button>`).join('')}</div>` : ''}
+      <div class="small faint" style="margin-top:8px">Only reads – nothing is changed until you press on the screen it opens.</div></div></div>`;
+  }
+  function askBind(root, onAsk) {
+    const f = $('#askF', root); if (!f) return;
+    const run = async q => { q = (q || '').trim(); if (!q) return $('#askQ', root).focus(); $('#askQ', root).value = q; const out = $('#askOut', root); out.innerHTML = `<div class="small muted" style="margin:8px 0">Looking…</div>`;
+      try { const a = await api('ask', { method: 'POST', body: { q } }); out.innerHTML = askAnswer(a); $$('[data-askx]', out).forEach(b => b.onclick = () => run(b.dataset.askx)); if (onAsk) onAsk(q); } catch (e) { out.innerHTML = ''; toast(e.message, 'err'); } };
+    f.onsubmit = e => { e.preventDefault(); run($('#askQ', root).value); };
+    return run;
+  }
+  async function pageAsk(q) {
+    let d = { recent: [], examples: [] }; try { d = await api('ask'); } catch (e) {}
+    $('#main').innerHTML = `<div class="page-head"><div><h1>Ask in words</h1><div class="sub">Ask the way you would ask a person – in English or Roman Urdu. The answer comes from the tool's own figures, with the button to act. It only reads.</div></div></div>
+      ${askBox(q)}<div style="display:flex;gap:6px;flex-wrap:wrap;margin:10px 0">${d.examples.map(x => `<button type="button" class="chip plain" data-askx="${esc(x)}">${esc(x)}</button>`).join('')}</div>
+      ${d.recent.length ? `<div class="card" style="margin-top:12px"><div class="card-h"><h3>Asked lately</h3></div><div class="card-b">${d.recent.map(r => `<div class="ask-l"><div style="flex:1;min-width:200px"><a href="#" data-askx="${esc(r.question)}">${esc(r.question)}</a><div class="small muted">${esc(String(r.created_at).slice(0, 16))}${r.answered ? '' : ' · <b>not understood yet</b>'}</div></div></div>`).join('')}</div></div>` : ''}`;
+    const run = askBind($('#main'), x => { try { history.replaceState(null, '', '#/ask?q=' + encodeURIComponent(x)); } catch (e) {} });
+    $$('#main [data-askx]').forEach(b => b.onclick = e => { e.preventDefault(); run(b.dataset.askx); });
+    if (q) run(q); else $('#askQ').focus();
+  }
+
   /* THE BIG PLAN 4.1: a step-by-step path for each job. One decision per step; the counts come from the live state (what is done is ticked by
      itself); "Open" goes to the real screen with the path bar above it (Back · Next · Skip with a reason); kept per person – it goes on where it was. */
   const PATH_KEY = 'mo_path';
@@ -1768,6 +1798,7 @@
         : `<div class="card"><div class="empty">${ic('check')}<div style="font-size:16px">${TODAY.g === 'all' ? 'Nothing needs you right now.' : 'Nothing here.'}</div><div class="small muted">New work comes here by itself – tasks, approvals, decisions, files to place and checks that turn red.</div></div></div>`}</div>
       ${d.morning ? `<div class="small muted" style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">${ic('clock')} <span>Morning summary of this list: every day at <b>${esc(d.morning.at)}</b> (${esc(d.morning.tz)}) – ${esc(d.morning.ways.join(', '))}${d.morning.not_yet.length ? ` · not yet: ${esc(d.morning.not_yet.join('; '))}` : ''}.</span> <a href="#" id="tdMorn">See it</a>${d.morning.change ? ` · <a href="${esc(d.morning.change)}">Change the time</a>` : ''}</div>` : ''}`;
     $$('#main [data-tg]').forEach(b => b.onclick = () => { TODAY.g = b.dataset.tg; pageToday(); });
+    try { $('#main .page-head').insertAdjacentHTML('afterend', askBox()); askBind($('#main')); } catch (e) {}      // THE BIG PLAN 5.1
     $('#tdRe').onclick = () => pageToday();
     if ($('#tdMorn')) $('#tdMorn').onclick = async e => { e.preventDefault(); try { const x = await api('tasks/digest-preview'); modal('Your morning summary', 'Exactly what you get at ' + d.morning.at + ' – ' + d.morning.ways.join(', ') + '.', `<pre style="white-space:pre-wrap;font:13px/1.5 var(--font,inherit);margin:0">${esc(x.text || '')}${x.team ? '\n\n' + esc(x.team) : ''}${x.exceptions ? '\n\n' + esc(x.exceptions) : ''}</pre>`); } catch (er) { toast(er.message, 'err'); } };      // THE BIG PLAN 1.7
     $$('#main [data-tdcap]').forEach(b => b.onclick = async () => { b.disabled = true; try { toast((await api(`capture/${b.dataset.tdcap}/money`, { method: 'POST', body: { state: b.dataset.st } })).message); pageToday(); } catch (e) { b.disabled = false; toast(e.message, 'err'); } });      // THE BIG PLAN 2.4

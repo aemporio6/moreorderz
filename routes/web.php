@@ -217,6 +217,7 @@ Route::middleware(['auth', SetContext::class])->group(function () {
         Route::get('four-eyes', fn () => \App\Services\FourEyes::coverage((int) \App\Services\Context::ent()));      // THE BIG PLAN 3.4
         Route::get('alarms', [AdminController::class, 'alarms']); Route::post('alarms/scan', [AdminController::class, 'alarmsScan']); Route::post('alarms/{id}/dismiss', [AdminController::class, 'alarmDismiss'])->whereNumber('id');      // THE BIG PLAN 3.3
         Route::get('auto-steps', [AdminController::class, 'autoSteps']); Route::post('auto-steps/{id}/{what}', [AdminController::class, 'autoStep'])->whereNumber('id')->whereIn('what', ['accept', 'reject']);      // THE BIG PLAN 3.1
+        Route::post('ask', [AdminController::class, 'ask'])->middleware('throttle:60,1,ask'); Route::get('ask', [AdminController::class, 'askRecent']);      // THE BIG PLAN 5.1
         Route::get('paths', [AdminController::class, 'paths']); Route::get('paths/{job}', [AdminController::class, 'path'])->where('job', '[a-z]+');      // THE BIG PLAN 4.1
         Route::post('paths/{job}/{go}', [AdminController::class, 'pathMove'])->where('job', '[a-z]+')->whereIn('go', ['next', 'back', 'skip', 'again']);
         Route::get('undo', [AdminController::class, 'undoList']); Route::post('undo/{id}', [AdminController::class, 'undo'])->whereNumber('id');      // THE BIG PLAN 1.6

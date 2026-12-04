@@ -32,6 +32,10 @@ class AdminController extends Controller
     public function control(Request $r) { if (! in_array($r->user()->role_code, ['OWNER', 'MANAGER', 'FINANCE', 'ACCOUNTANT', 'PARTNER'], true)) abort(403, 'The Control room is for the Owner, managers and finance.'); return \App\Services\ControlRoom::page((int) Context::ent()); }
     public function controlRun(Request $r) { if (! in_array($r->user()->role_code, ['OWNER', 'MANAGER', 'FINANCE', 'ACCOUNTANT', 'PARTNER'], true)) abort(403, 'The Control room is for the Owner, managers and finance.'); return \App\Services\ControlRoom::run((int) Context::ent(), (int) $r->user()->id); }
 
+    /** THE BIG PLAN 5.1: ask in words (reads only). */
+    public function ask(Request $r) { $d = $r->validate(['q' => 'nullable|string|max:300']); return \App\Services\Ask::answer($r->user(), (int) Context::ent(), (string) ($d['q'] ?? '')); }
+    public function askRecent(Request $r) { return \App\Services\Ask::recent($r->user(), (int) Context::ent()); }
+
     /** THE BIG PLAN 4.1: the step-by-step path of each job (per person, resumable). */
     public function paths(Request $r) { return ['paths' => \App\Services\Paths::all($r->user(), (int) Context::ent())]; }
     public function path(Request $r, string $job) { try { return \App\Services\Paths::show($r->user(), (int) Context::ent(), $job); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 404); } }
