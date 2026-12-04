@@ -71,6 +71,9 @@ Route::middleware(['auth', SetContext::class])->group(function () {
         Route::get('form/{key}/live', [AppController::class, 'formLive']);
         Route::post('form/{key}/calc', [AppController::class, 'formCalc']);
         Route::get('people/{id}/jobs', [AppController::class, 'jobs'])->whereNumber('id');
+        Route::get('products/{id}/research', [AppController::class, 'webResearch'])->whereNumber('id');      // 8.2e
+        Route::post('products/{id}/research/read', [AppController::class, 'webRead'])->whereNumber('id')->middleware('throttle:30,1,webread');
+        Route::post('products/{id}/research/take', [AppController::class, 'webTake'])->whereNumber('id');
         Route::get('people-hub', [AppController::class, 'peopleHub']);      // 8.2c
         Route::get('companies/{id}/hub', [AppController::class, 'companyHub'])->whereNumber('id');
         Route::get('people/{id}/security-questions', [AppController::class, 'securityHealth'])->whereNumber('id');

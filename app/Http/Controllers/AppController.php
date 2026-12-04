@@ -240,6 +240,11 @@ class AppController extends Controller
         catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); }
     }
     public function externalProgress(\Illuminate\Http\Request $r) { Rights::check('ADD', 'external_contact'); return \App\Services\ExternalContact::progress($r->all()); }      /* R-C-11 reads only */
+    /** 8.2e web research into a product: search links, read a link (kept, nothing put in), take one part on a press. */
+    private function prodForm(): string { return (string) (RecordService::formOfTable('t_product_vendors') ?: 't_product_vendor'); }
+    public function webResearch(\Illuminate\Http\Request $r, int $id) { Rights::check('VIEW', $this->prodForm()); try { return \App\Services\WebResearch::page((int) \App\Services\Context::ent(), $id); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 404); } }
+    public function webRead(\Illuminate\Http\Request $r, int $id) { Rights::check('VIEW', $this->prodForm()); try { return \App\Services\WebResearch::read((int) \App\Services\Context::ent(), $id, (string) $r->input('url'), $r->user()); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); } }
+    public function webTake(\Illuminate\Http\Request $r, int $id) { Rights::check('EDIT', $this->prodForm()); try { return \App\Services\WebResearch::take((int) \App\Services\Context::ent(), $id, $r->all(), $r->user()); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); } }
     /** 8.2c People & Accounts bar (All · Persons · Companies · Accounts with counts) and a company's own page. Reads only. */
     public function peopleHub(\Illuminate\Http\Request $r) { Rights::check('VIEW', (string) RecordService::formOfTable('t_account')); return \App\Services\PeopleHub::bar(); }
     public function companyHub(\Illuminate\Http\Request $r, int $id) { Rights::check('VIEW', (string) RecordService::formOfTable('cat_company_house')); try { return \App\Services\PeopleHub::company((int) \App\Services\Context::ent(), $id); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 404); } }

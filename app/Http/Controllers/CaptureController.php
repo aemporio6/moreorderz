@@ -107,6 +107,7 @@ class CaptureController extends Controller
             $act = (string) $r->input('action', 'attach');
             if (! in_array($act, ['attach', 'vault', 'keep'], true)) throw new \InvalidArgumentException('A capture only attaches (evidence, document, note) – it never changes a record by itself. Open the tool for anything else.');      // THE BIG PLAN 2.4
             if ($act === 'keep') return ['message' => 'Kept – it waits under "To place" (Import anything) until you put it somewhere.', 'link' => $this->base() . '/#/import', 'kept' => true];
+            if ($act === 'attach' && \App\Services\Registry::table((string) $r->input('entity')) === 't_product_vendors' && preg_match('~^image/~', (string) \Illuminate\Support\Facades\DB::table('mo_intake')->where('id', $id)->value('mime'))) $act = 'vault';      // 8.2e a picture put on a product goes into its vault (Product images) – from the phone, the extension, the Capture screen
             $res = Intake::decide($this->ent(), $id, ['action' => $act === 'vault' ? 'vault' : 'attach', 'entity' => (string) $r->input('entity'), 'entity_id' => (int) $r->input('entity_id'), 'kind' => $r->input('kind'), 'category' => $r->input('category')], $r->user());
             $entity = (string) $r->input('entity'); $eid = (int) $r->input('entity_id');
             return $res + ['link' => $this->base() . "/#/rec/$entity/$eid", 'where' => RecordService::refText($entity, $eid)];
