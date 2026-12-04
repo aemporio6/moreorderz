@@ -49,6 +49,7 @@ public class Agent extends Service {
         foreground();
         if (bubble == null && canOverlay(this)) showBubble();
         if (shots == null) watchScreenshots();
+        checkUpdate();
         return START_STICKY;
     }
 
@@ -67,6 +68,25 @@ public class Agent extends Service {
               .setSmallIcon(R.mipmap.ic_launcher).setOngoing(true).setContentIntent(PendingIntent.getActivity(this, 0, open, 0x04000000 /* IMMUTABLE */));
             startForeground(7, nb.build());
         } catch (Exception e) { /* the bubble still works while the app runs */ }
+    }
+
+    /** Owner 04-12 23:48: no hunting for downloads – the agent itself says when a newer app is on the server (once in 12 hours), one tap updates. */
+    private void checkUpdate() {
+        final android.content.SharedPreferences sp = getSharedPreferences("mo", 0); if (System.currentTimeMillis() - sp.getLong("upd", 0) < 12 * 3600 * 1000L) return;
+        sp.edit().putLong("upd", System.currentTimeMillis()).apply();
+        new Thread(new Runnable() { public void run() {
+            try { final String base = getString(R.string.base_url); java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(base + "/android-version").openConnection(); c.setConnectTimeout(8000); c.setReadTimeout(8000);
+                java.util.Scanner sc = new java.util.Scanner(c.getInputStream()).useDelimiter("\\A"); String body = sc.hasNext() ? sc.next() : ""; sc.close();
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("\"code\"\\s*:\\s*(\\d+).*?\"name\"\\s*:\\s*\"([^\"]*)\"", java.util.regex.Pattern.DOTALL).matcher(body);
+                int mine = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
+                if (m.find() && Integer.parseInt(m.group(1)) > mine) { final String name = m.group(2);
+                    Notification.Builder nb = Build.VERSION.SDK_INT >= 26 ? Notification.Builder.class.getConstructor(Context.class, String.class).newInstance(Agent.this, "mo_agent") : new Notification.Builder(Agent.this);
+                    Intent dl = new Intent(Intent.ACTION_VIEW, Uri.parse(base + "/api/devices/android-app?v=" + name)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    nb.setContentTitle("MoreOrderz agent " + name + " is ready").setContentText("Tap to update – open the file, then Update.").setSmallIcon(R.mipmap.ic_launcher).setAutoCancel(true)
+                      .setContentIntent(PendingIntent.getActivity(Agent.this, 1, dl, 0x04000000));
+                    ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).notify(8, nb.build()); }
+            } catch (Exception e) { }
+        } }).start();
     }
 
     private WindowManager.LayoutParams lp(int w, int hgt) {

@@ -107,6 +107,7 @@ public class Go extends Activity {
         if (has && waitClip) { waitClip = false; CharSequence w = null;
             try { ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE); ClipData cd = cm.getPrimaryClip(); if (cd != null && cd.getItemCount() > 0) {
                 ClipData.Item it = cd.getItemAt(0); if (it.getUri() != null && String.valueOf(getContentResolver().getType(it.getUri())).startsWith("image/")) image = readImage(it.getUri()); else w = it.coerceToText(this); } } catch (Exception e) { }
+            if ((w == null || w.length() == 0) && getIntent() != null && getIntent().getStringExtra(Intent.EXTRA_TEXT) != null) w = getIntent().getStringExtra(Intent.EXTRA_TEXT);
             if ((w == null || w.length() == 0) && image == null) { Uri last = latestShot(); if (last != null) image = readImage(last); }      // nothing copied → the latest screenshot (last 15 minutes) is offered
             load(w); }
     }

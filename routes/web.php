@@ -28,6 +28,7 @@ Route::post('/reset/{token}', [AuthController::class, 'reset'])->where('token', 
 // print helper on the packing PC: no sign-in, its own token (connection PRINT_AGENT)
 Route::get('/print-agent/next', [\App\Http\Controllers\PrintController::class, 'agentNext'])->middleware('throttle:240,1');
 // Share to MoreOrderz (owner 27-11): the phone app's service worker takes the shared files; this answers only when it is not installed yet – nothing is kept without sign-in
+Route::get('/android-version', fn () => ['code' => preg_match('/android:versionCode="(\d+)"/', (string) @file_get_contents(base_path('tools/android/AndroidManifest.xml')), $m) ? (int) $m[1] : 0, 'name' => \App\Http\Controllers\DeviceController::androidVersion()])->middleware('throttle:60,1');      // owner 04-12 23:48: the phone agent asks if it is up to date (nothing private)
 Route::post('/share-in', fn () => redirect('/#/capture?share=missed'))->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class])->middleware('throttle:30,1');
 Route::post('/print-agent/{id}/done', [\App\Http\Controllers\PrintController::class, 'agentDone'])->whereNumber('id')->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class])->middleware('throttle:240,1');
 // WhatsApp webhook: no sign-in, no CSRF; only bodies signed with the app secret of a WhatsApp connection are read

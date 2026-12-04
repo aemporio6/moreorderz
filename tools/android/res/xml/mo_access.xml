@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Owner 04-12 21:13: the agent notices words the person SELECTS anywhere and asks at once – only the selected words, only on a press is anything sent. -->
+<!-- Owner 04-12 21:13 / 23:48: the agent asks the moment words are selected (the Copy menu appears) or copied – in any app. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:accessibilityEventTypes="typeViewTextSelectionChanged"
+    android:accessibilityEventTypes="typeViewTextSelectionChanged|typeWindowStateChanged|typeWindowContentChanged|typeViewClicked|typeViewLongClicked"
     android:accessibilityFeedbackType="feedbackGeneric"
-    android:notificationTimeout="250"
-    android:canRetrieveWindowContent="false"
+    android:accessibilityFlags="flagRetrieveInteractiveWindows|flagIncludeNotImportantViews"
+    android:notificationTimeout="200"
+    android:canRetrieveWindowContent="true"
     android:description="@string/access_desc" />
