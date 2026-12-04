@@ -77,6 +77,19 @@ class DevicesTest extends TestCase
         $this->assertSame('Before', DB::table('t_product_vendors')->where('id', $id)->value('product_name_vendor'));
     }
 
+    /** THE BIG PLAN 2.5: the Android app is downloaded from the tool – signed, the text menu entry inside, no key inside. */
+    public function test_the_android_app_download(): void
+    {
+        $this->assertContains($this->get('/api/devices/android-app')->status(), [302, 401]);
+        $res = $this->actingAs($this->owner)->get('/api/devices/android-app')->assertOk()->assertHeader('Content-Type', 'application/vnd.android.package-archive');
+        $z = new \ZipArchive(); $this->assertTrue($z->open($res->baseResponse->getFile()->getPathname()) === true);
+        foreach (['AndroidManifest.xml', 'classes.dex', 'resources.arsc'] as $f) $this->assertNotFalse($z->locateName($f), $f);
+        $this->assertNotFalse($z->locateName('META-INF/MANIFEST.MF'), 'signed');
+        $dex = (string) $z->getFromName('classes.dex'); $this->assertStringContainsString('android.intent.action.PROCESS_TEXT', $dex); $this->assertStringContainsString('/#/capture', $dex);
+        for ($i = 0; $i < $z->numFiles; $i++) $this->assertDoesNotMatchRegularExpression('/mod_[0-9a-f]{64}/', (string) $z->getFromIndex($i));
+        $z->close();
+    }
+
     public function test_refused_and_old_requests_never_give_a_key(): void
     {
         $s = $this->postJson('/api/device/start', ['kind' => 'CHROME'])->json();

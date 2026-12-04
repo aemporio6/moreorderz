@@ -43,6 +43,13 @@ class DeviceController extends Controller
     }
 
     // ---- the tool side (signed in) ----
+    /** THE BIG PLAN 2.5: the Android app (MoreOrderz in the text menu and in Share) – built by tools/android/build.sh. */
+    public function androidApp(Request $r)
+    {
+        $f = base_path('tools/android/MoreOrderzCapture.apk'); abort_unless(is_file($f), 404, 'The Android app is not built yet.');
+        return response()->download($f, 'MoreOrderzCapture.apk', ['Content-Type' => 'application/vnd.android.package-archive']);
+    }
+
     /** THE BIG PLAN 2.3: the Chrome extension as a zip, made for THIS tool (its address inside; no key – the extension links itself with one press). */
     public function chromeZip(Request $r)
     {

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MoreOrderz Capture</string>
+    <string name="menu_label">MoreOrderz</string>
+    <string name="base_url">__BASE__</string>
+</resources>
