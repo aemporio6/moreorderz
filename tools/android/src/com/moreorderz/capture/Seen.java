@@ -86,9 +86,9 @@ public class Seen extends AccessibilityService {
         if (found == null && copyImg != null) {      // a picture held down (Chrome, Gmail…): "Copy image" → the window takes the picture from the clipboard
             String key = "img:" + copyImg.getWindowId(); if (card == null && !key.equals(shownKey)) showItem("Picture – send it to MoreOrderz?", copyImg, false, key); return; }
         if (found == null && share != null && selMode) {      // something selected that has no Copy – a photo, a PDF, a file, a WhatsApp picture or document: the agent shares it into MoreOrderz itself
-            String key = "share:" + share.getWindowId(); if (card == null && !key.equals(shownKey)) showItem("Send the selected item to MoreOrderz?", share, true, key); return; }
+            String key = "share:" + share.getWindowId(); if (card == null && !key.equals(shownKey)) showItem("Picture / file on the screen – send it to MoreOrderz?", share, true, key); return; }
         if (found == null && share == null && selMode && more != null) {      // WhatsApp: a picture / PDF / document held down – Share sits inside ⋮; the agent opens ⋮ and presses Share for him
-            String key = "more:" + more.getWindowId(); if (card == null && !key.equals(shownKey)) showItem("Send the selected item to MoreOrderz?", more, true, key); return; }
+            String key = "more:" + more.getWindowId(); if (card == null && !key.equals(shownKey)) showItem("Picture / file on the screen – send it to MoreOrderz?", more, true, key); return; }
         if (found == null) { copyBtn = null; shownKey = ""; return; }      // the menu went away – next time it asks again
         copyBtn = found; String key = "menu:" + (selected != null ? selected : String.valueOf(found.getWindowId()));
         if (card == null && !key.equals(shownKey)) show(null, selected, found, key);
@@ -122,6 +122,8 @@ public class Seen extends AccessibilityService {
         show(title, null, null, key);
         if (card == null) return; final View yes = ((LinearLayout) card).getChildAt(((LinearLayout) card).getChildCount() - 1);
         yes.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { hide(); quietUntil = System.currentTimeMillis() + 5000;
+            if (viaShare) {      // owner 05-12 03:18: no more pressing other apps' Share – the picture on the screen is taken as it is, then cropped in the editor
+                startActivity(new Intent(Seen.this, Shot.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return; }
             try { btn.performAction(AccessibilityNodeInfo.ACTION_CLICK); } catch (Exception x) { }
             if (viaShare) { viaMenu = isMore(btn) || said(btn).isEmpty(); autoPickUntil = System.currentTimeMillis() + 7000; h.postDelayed(new Runnable() { public void run() { if (autoPickUntil > 0 && pickMoreOrderz()) autoPickUntil = 0; } }, 900); }
             else h.postDelayed(new Runnable() { public void run() { open(new Intent(Seen.this, Go.class).setAction(Go.BUBBLE)); } }, 400); } });

@@ -29,7 +29,7 @@ import java.io.InputStream;
  * the person is back where he was. The first time he signs in once inside it; it stays.
  */
 public class Go extends Activity {
-    static final String BUBBLE = "com.moreorderz.capture.BUBBLE", SHOT = "com.moreorderz.capture.SHOT";
+    static final String BUBBLE = "com.moreorderz.capture.BUBBLE", SHOT = "com.moreorderz.capture.SHOT", LAST = "com.moreorderz.capture.LAST";
     private WebView web; private String image; private boolean waitClip; private String base; private ValueCallback<Uri[]> pick;
 
     public class Bridge {
@@ -71,8 +71,9 @@ public class Go extends Activity {
         else if (Intent.ACTION_SEND.equals(act) && in.getParcelableExtra(Intent.EXTRA_STREAM) != null) pic = (Uri) in.getParcelableExtra(Intent.EXTRA_STREAM);      // a picture, a PDF, any file shared
         else if (Intent.ACTION_SEND.equals(act)) words = in.getCharSequenceExtra(Intent.EXTRA_TEXT);
         else if (SHOT.equals(act)) pic = in.getData();
+        else if (LAST.equals(act)) { pic = latestPicture(); if (pic == null) words = null; }      // 🖼 the newest picture or screenshot on the phone
         else if (BUBBLE.equals(act) || Intent.ACTION_MAIN.equals(act)) waitClip = true;      // the copied words are read once the window has the focus (Android's rule)
-        if (pic != null) { String mt = getContentResolver().getType(pic); image = mt != null && mt.startsWith("image/") ? readImage(pic) : readFile(pic, mt); }
+        if (pic != null) { String mt = "file".equals(pic.getScheme()) ? "image/jpeg" : getContentResolver().getType(pic); image = mt != null && mt.startsWith("image/") ? readImage(pic) : readFile(pic, mt); }
 
         web = new WebView(this);
         WebSettings s = web.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setDatabaseEnabled(true);
@@ -110,6 +111,14 @@ public class Go extends Activity {
             if ((w == null || w.length() == 0) && getIntent() != null && getIntent().getStringExtra(Intent.EXTRA_TEXT) != null) w = getIntent().getStringExtra(Intent.EXTRA_TEXT);
             if ((w == null || w.length() == 0) && image == null) { Uri last = latestShot(); if (last != null) image = readImage(last); }      // nothing copied → the latest screenshot (last 15 minutes) is offered
             load(w); }
+    }
+
+    private Uri latestPicture() {
+        android.database.Cursor c = null;
+        try { c = getContentResolver().query(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, new String[] { "_id" }, null, null, "date_added DESC");
+            if (c != null && c.moveToFirst()) return Uri.withAppendedPath(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, String.valueOf(c.getLong(0)));
+        } catch (Exception e) { } finally { if (c != null) c.close(); }
+        return null;
     }
 
     private Uri latestShot() {

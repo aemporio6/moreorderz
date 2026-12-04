@@ -108,12 +108,31 @@ public class Agent extends Service {
                     case MotionEvent.ACTION_DOWN: sx = p.x; sy = p.y; tx = e.getRawX(); ty = e.getRawY(); moved = false; return true;
                     case MotionEvent.ACTION_MOVE: int dx = (int) (e.getRawX() - tx), dy = (int) (e.getRawY() - ty); if (Math.abs(dx) > dp(6) || Math.abs(dy) > dp(6)) moved = true;
                         if (moved) { p.x = sx + dx; p.y = sy + dy; try { wm.updateViewLayout(bubble, p); } catch (Exception x) { } } return true;
-                    case MotionEvent.ACTION_UP: if (!moved) openWindow(Go.BUBBLE, null); else getSharedPreferences("mo", 0).edit().putInt("bx", p.x).putInt("by", p.y).apply(); return true;
+                    case MotionEvent.ACTION_UP: if (!moved) showMenu(); else getSharedPreferences("mo", 0).edit().putInt("bx", p.x).putInt("by", p.y).apply(); return true;
                 }
                 return false;
             }
         });
         bubble = b; try { wm.addView(b, p); } catch (Exception e) { bubble = null; }
+    }
+
+    /** Owner 05-12 03:18: tap MO → a small menu right there – 📸 This screen · 📋 What I copied · 🖼 Last picture – nothing depends on another app's buttons. */
+    private void showMenu() {
+        if (wm == null) wm = (WindowManager) getSystemService(WINDOW_SERVICE); removeCard();
+        LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL); box.setPadding(dp(12), dp(12), dp(12), dp(12));
+        GradientDrawable g = new GradientDrawable(); g.setCornerRadius(dp(18)); g.setColor(Color.WHITE); g.setStroke(dp(2), Color.parseColor("#0F766E")); box.setBackground(g);
+        TextView t = new TextView(this); t.setText("MoreOrderz – send to the tool"); t.setTextColor(Color.parseColor("#0F766E")); t.setTextSize(15); t.getPaint().setFakeBoldText(true); t.setPadding(dp(4), 0, 0, dp(6)); box.addView(t);
+        String[][] items = { { "📸  This screen", "shot" }, { "📋  What I copied", "clip" }, { "🖼  Last picture / screenshot", "last" }, { "✕  Close", "x" } };
+        for (final String[] it : items) { Button bt = new Button(this); bt.setText(it[0]); bt.setAllCaps(false); bt.setTextSize(16); bt.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            if ("shot".equals(it[1])) { bt.setTextColor(Color.WHITE); bt.setBackgroundColor(Color.parseColor("#0F766E")); }
+            bt.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { removeCard();
+                if ("shot".equals(it[1])) startActivity(new Intent(Agent.this, Shot.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                else if ("clip".equals(it[1])) openWindow(Go.BUBBLE, null);
+                else if ("last".equals(it[1])) startActivity(new Intent(Agent.this, Go.class).setAction(Go.LAST).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } });
+            LinearLayout.LayoutParams lpb = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)); lpb.topMargin = dp(6); box.addView(bt, lpb); }
+        WindowManager.LayoutParams p = lp(Math.min(getResources().getDisplayMetrics().widthPixels - dp(40), dp(330)), WindowManager.LayoutParams.WRAP_CONTENT);
+        p.gravity = Gravity.CENTER; card = box; try { wm.addView(box, p); } catch (Exception e) { card = null; }
+        h.postDelayed(new Runnable() { public void run() { removeCard(); } }, 15000);
     }
 
     private void openWindow(String action, Uri data) {
