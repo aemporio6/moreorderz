@@ -240,6 +240,9 @@ class AppController extends Controller
         catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); }
     }
     public function externalProgress(\Illuminate\Http\Request $r) { Rights::check('ADD', 'external_contact'); return \App\Services\ExternalContact::progress($r->all()); }      /* R-C-11 reads only */
+    /** 8.2c People & Accounts bar (All · Persons · Companies · Accounts with counts) and a company's own page. Reads only. */
+    public function peopleHub(\Illuminate\Http\Request $r) { Rights::check('VIEW', (string) RecordService::formOfTable('t_account')); return \App\Services\PeopleHub::bar(); }
+    public function companyHub(\Illuminate\Http\Request $r, int $id) { Rights::check('VIEW', (string) RecordService::formOfTable('cat_company_house')); try { return \App\Services\PeopleHub::company((int) \App\Services\Context::ent(), $id); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 404); } }
     public function personHeader(\Illuminate\Http\Request $r, int $id) { $f = (string) RecordService::formOfTable('t_account'); Rights::check('VIEW', $f); RecordService::get($f, $id);
         $h = \App\Services\PersonHeader::for($id); $hideForms = array_filter(array_map(fn ($t) => RecordService::formOfTable($t), \App\Services\PersonKind::hiddenTables(\App\Services\PersonKind::of($id))));
         $h['chips'] = array_values(array_filter($h['chips'], fn ($c) => ! $c['url'] || ! in_array(explode('?', substr($c['url'], 7))[0], $hideForms, true)));      /* R-C-2 only the tabs of the person's kind */

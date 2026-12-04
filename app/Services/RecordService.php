@@ -144,7 +144,7 @@ class RecordService
             if (is_array($val)) $q->whereIn($col, $val);
             elseif ($val === '(empty)') $q->where(fn ($w) => in_array($type, ['number', 'money', 'date'], true) ? $w->whereNull($col) : $w->whereNull($col)->orWhere($col, ''));
             elseif (in_array($type, ListFilter::TEXT, true)) str_starts_with((string) $val, '^') ? $q->where($col, 'like', substr($val, 1) . '%') : (str_starts_with((string) $val, '=') ? $q->where($col, substr($val, 1)) : $q->where($col, 'like', "%$val%"));
-            else $q->where($col, $val);
+            else $q->where($col, str_starts_with((string) $val, '=') ? substr((string) $val, 1) : $val);      // 8.2c "=P" means exactly P for any kind of box
         }
         // date range kept in the address: <field>_start / <field>_end
         foreach ($fields as $f) if ($f['type'] === 'date') {

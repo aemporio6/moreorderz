@@ -71,6 +71,8 @@ Route::middleware(['auth', SetContext::class])->group(function () {
         Route::get('form/{key}/live', [AppController::class, 'formLive']);
         Route::post('form/{key}/calc', [AppController::class, 'formCalc']);
         Route::get('people/{id}/jobs', [AppController::class, 'jobs'])->whereNumber('id');
+        Route::get('people-hub', [AppController::class, 'peopleHub']);      // 8.2c
+        Route::get('companies/{id}/hub', [AppController::class, 'companyHub'])->whereNumber('id');
         Route::get('people/{id}/security-questions', [AppController::class, 'securityHealth'])->whereNumber('id');
         Route::match(['get', 'post'], 'people/{id}/access', [AdminController::class, 'personAccess'])->whereNumber('id');      // R-C-44
         Route::get('parties', [AppController::class, 'parties']);      // R-C-1
