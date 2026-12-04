@@ -25,7 +25,7 @@ class Today
     public static function for(object $u, int $ent): array
     {
         $lines = []; $skipped = [];
-        $add = function (string $key, callable $fn) use (&$lines, &$skipped, $u, $ent) { try { foreach ($fn($u, $ent) as $l) $lines[] = $l; } catch (\Throwable $e) { $skipped[] = $key; } };
+        $add = function (string $key, callable $fn) use (&$lines, &$skipped, $u, $ent) { try { foreach ($fn($u, $ent) as $l) $lines[] = $l; } catch (\Throwable $e) { $skipped[] = $key; report($e); } };
         $add('tasks', fn ($u, $ent) => self::tasks($u));
         $add('approvals', fn ($u, $ent) => self::approvals($u, $ent));
         $add('decisions', fn ($u, $ent) => self::decisions($u, $ent));
@@ -41,9 +41,11 @@ class Today
     /** His tasks: late, due today, then the coming week; tasks waiting for his check, people stuck on him, tasks he covers. */
     private static function tasks(object $u): array
     {
-        $m = TaskLists::mine($u); $today = TaskHealth::today(); $week = date('Y-m-d', strtotime($today . ' +7 days')); $out = [];
+        $m = TaskLists::mine($u); $today = TaskHealth::today(); $week = date('Y-m-d', strtotime($today . ' +7 days'));
         $pri = ['URGENT' => 8, 'HIGH' => 4, 'NORMAL' => 0, 'LOW' => -2];
+        $out = self::ruleGroups($u, $today, $week);      // tasks made by rules: one line per kind ("3,309 listings suppressed") – never a wall of single lines
         foreach ($m['tasks'] as $t) {
+            if (($t['source'] ?? '') === 'RULE') continue;
             $due = $t['due_at'] ? substr((string) $t['due_at'], 0, 10) : null;
             $group = $due && $due < $today ? 'late' : ($due === $today ? 'today' : 'next');
             if ($group === 'next' && $due && $due > $week && ($t['priority'] ?? '') !== 'URGENT') continue;      // only the coming week – the rest is on My tasks
@@ -54,6 +56,26 @@ class Today
         foreach ($m['waiting']['stuck_on_me'] as $t) $out[] = self::line('task_stuck', 'approve', 'Waiting for you: ' . $t['title'], (self::userName((int) $t['owner_user_id']) ?: 'Someone') . ' is stuck and needs your answer', '#/task/' . $t['id'], 'Answer', null, 88);
         foreach ($m['waiting']['covering'] as $t) { $due = $t['due_at'] ? substr((string) $t['due_at'], 0, 10) : null;
             $out[] = self::line('task_cover', $due && $due <= $today ? 'today' : 'next', 'Covering: ' . $t['title'], (self::userName((int) $t['owner_user_id']) ?: 'A colleague') . ' is away – you cover', '#/task/' . $t['id'], 'Open', $due, 60); }
+        return $out;
+    }
+
+    /** His open rule tasks, one line per rule: how many, how late, the rule's own words, a button to that kind on All tasks (where they are done in bulk). A rule with one or two tasks shows them one by one. */
+    private static function ruleGroups(object $u, string $today, string $week): array
+    {
+        $rows = DB::table('tasks as t')->leftJoin('sys_rules as r', fn ($j) => $j->on(DB::raw('r.rule_code COLLATE utf8mb4_unicode_ci'), '=', DB::raw('t.rule_code COLLATE utf8mb4_unicode_ci')))->where('t.owner_user_id', $u->id)->where('t.source', 'RULE')->whereIn('t.status', TaskLists::OPEN)
+            ->where(fn ($w) => $w->whereIn('t.fk_id_ent', Context::ents() ?: [0])->orWhere('t.fk_id_ent', 0)->orWhereNull('t.fk_id_ent'))
+            ->groupBy('t.rule_code', 'r.name', 'r.priority', 'r.fix_link')->selectRaw("t.rule_code code, r.name, r.priority, r.fix_link, COUNT(*) n, MIN(t.due_at) first_due, SUM(t.due_at IS NOT NULL AND DATE(t.due_at) < ?) late, SUM(t.priority = 'URGENT') urgent, MIN(t.id) one, MIN(t.title) title", [$today])->get();
+        $pri = ['URGENT' => 8, 'HIGH' => 4, 'NORMAL' => 0, 'LOW' => -6]; $out = [];
+        foreach ($rows as $g) {
+            $n = (int) $g->n; $first = $g->first_due ? substr((string) $g->first_due, 0, 10) : null; $late = (int) $g->late;
+            $group = $late ? 'late' : ($first === $today ? 'today' : 'next'); if ($group === 'next' && $first && $first > $week && ! (int) $g->urgent) continue;
+            $w = ($group === 'late' ? 75 : ($group === 'today' ? 62 : 25)) + ($pri[(string) $g->priority] ?? 0) + ((int) $g->urgent ? 8 : 0) + min(6, (int) floor(log10(max(1, $n))));
+            $name = trim((string) ($g->name ?: ucfirst(strtolower(str_replace('_', ' ', (string) $g->code)))));
+            if ($n === 1) { $out[] = self::line('task', $group, (string) $g->title, $name . ' · made by the system', '#/task/' . $g->one, 'Open', $first, $w); continue; }
+            $fix = str_starts_with((string) $g->fix_link, '#/') ? (string) $g->fix_link : null;
+            $out[] = self::line('task_rule', $group, number_format($n) . ' × ' . $name, ($late ? number_format($late) . ' late' . ($late < $n ? ', ' . number_format($n - $late) . ' coming' : '') : 'due from ' . $first) . ' · made by the system – open them together, fix the cause once and they close by themselves',
+                '#/tasks?scope=all&chip=open&source=RULE&rule=' . rawurlencode((string) $g->code), 'Open all ' . number_format($n), $first, $w, ['n' => $n, 'more' => $fix]);
+        }
         return $out;
     }
 

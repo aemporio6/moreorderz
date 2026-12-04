@@ -105,7 +105,7 @@ class WorkController extends Controller
     public function tasks(Request $r)
     {
         $u = $r->user(); $scope = $r->query('scope', 'mine'); $L = \App\Services\TaskLists::class;
-        $f = $r->only(['person', 'category', 'status', 'source', 'marketplace', 'product', 'shop', 'q']);
+        $f = $r->only(['person', 'category', 'status', 'source', 'marketplace', 'product', 'shop', 'q', 'rule']);
         if ($scope === 'mine') $d = $L::mine($u);
         elseif ($scope === 'all') $d = $L::all($u, (string) $r->query('chip', 'open'), $f, $r->integer('page') ?: 1);
         else {

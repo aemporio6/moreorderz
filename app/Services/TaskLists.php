@@ -104,6 +104,7 @@ class TaskLists
         if (! empty($f['category'])) $q->where('t.category_id', (int) $f['category']);
         if (! empty($f['status'])) $q->where('t.status', strtoupper((string) $f['status']));
         if (! empty($f['source'])) $q->where('t.source', strtoupper((string) $f['source']));
+        if (! empty($f['rule'])) $q->where('t.rule_code', strtoupper((string) $f['rule']));      // THE BIG PLAN 1.1: Today opens one kind of rule task
         if (! empty($f['marketplace'])) $q->where('t.marketplace', (string) $f['marketplace']);
         if (! empty($f['product'])) $q->where('t.product_id', (int) $f['product']);
         if (! empty($f['shop'])) $q->whereIn('t.linked_module', ['t_branches', 'SHOP'])->where('t.linked_record_id', (int) $f['shop']);

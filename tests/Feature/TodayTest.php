@@ -35,4 +35,16 @@ class TodayTest extends TestCase
         $this->assertSame('#/today', $this->getJson('/api/boot')->json('landing'), 'everybody starts on Today');
         $vm = collect($this->actingAs($va)->getJson('/api/boot')->json('menu')); $this->assertContains('#/today', $vm->flatMap(fn ($s) => array_column($s['items'], 'route'))->all(), 'Today is in every menu: ' . json_encode($vm->map(fn ($s) => $s['name'] . ':' . count($s['items']))));
     }
+
+    public function test_rule_tasks_come_as_one_line_per_kind_and_open_together(): void
+    {
+        $va = $this->makeUser('VA');
+        DB::table('sys_rules')->updateOrInsert(['rule_code' => 'AUD_RULE_X'], RecordService::fillNotNull('sys_rules', ['rule_code' => 'AUD_RULE_X', 'name' => 'Listing suppressed (audit)', 'priority' => 'NORMAL', 'f_active' => 1]));
+        foreach (range(1, 5) as $i) DB::table('tasks')->insert(RecordService::fillNotNull('tasks', ['fk_id_ent' => 1, 'category_id' => 1, 'priority' => 'NORMAL', 'status' => 'TODO', 'created_at' => now(), 'source' => 'RULE', 'rule_code' => 'AUD_RULE_X', 'title' => "Suppressed $i", 'owner_user_id' => $va->id, 'due_at' => date('Y-m-d', strtotime('-2 days'))]));
+        $d = $this->actingAs($va)->getJson('/api/today')->assertOk()->json();
+        $g = collect($d['lines'])->firstWhere('kind', 'task_rule'); $this->assertNotNull($g);
+        $this->assertSame('5 × Listing suppressed (audit)', $g['title']); $this->assertSame(5, $g['n']); $this->assertSame('late', $g['group']);
+        $this->assertCount(0, array_filter($d['lines'], fn ($l) => str_starts_with($l['title'], 'Suppressed')), 'no wall of single lines');
+        $this->assertSame(5, $this->getJson('/api/tasks?scope=all&chip=open&source=RULE&rule=AUD_RULE_X')->assertOk()->json('total'), 'the button opens exactly that kind');
+    }
 }
