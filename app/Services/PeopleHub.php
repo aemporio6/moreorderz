@@ -21,7 +21,7 @@ class PeopleHub
     ];
 
     /** The list form of a table: the menu's own (parties / company / t_account_bank), never the person form that also writes there. */
-    public const PREFER = ['t_account' => ['parties', 'party', 't_account'], 'cat_company_house' => ['company', 'cat_company_house']];
+    public const PREFER = ['t_account' => ['party', 't_account'], 'cat_company_house' => ['company', 'cat_company_house']];
     private static function form(string $table): ?string
     {
         $keys = DB::table('sys_registry')->where('table_name', $table)->distinct()->pluck('form_key')->map(fn ($x) => (string) $x)->filter(fn ($k) => Registry::table($k) === $table)->values()->all();

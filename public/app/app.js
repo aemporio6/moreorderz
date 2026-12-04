@@ -664,6 +664,7 @@
       catch (e) { toast(e.message.replace('nothing was saved', 'the page was not opened'), 'warn'); location.hash = '#/home'; return; }
     }
     try {
+      if (r.startsWith('#/list/parties')) { location.hash = r.replace('#/list/parties', '#/list/party'); return; }      // 8.2c an old link to the person list
       if ((mt = r.match(/^#\/list\/([\w-]+)(?:\?(.*))?/))) { const f = {}, u = {}; new URLSearchParams(mt[2] || '').forEach((v, k) => { const m2 = k.match(/^f\[(\w+)\]$/); if (m2) f[m2[1]] = v; else if (['q', 'page', 'sort', 'dir'].includes(k)) u[k] = k === 'page' ? +v : v; else if (k === 'where') { try { u.where = JSON.parse(v); } catch (e) {} } });
         return await pageList(mt[1], Object.keys(f).length ? { ...u, filter: f, _url: 1 } : { ...u, ...(Object.keys(u).length ? { _url: 1 } : {}) }); }      // R-G_CORE-101: the list state lives in the address, so Back returns with its filters
       if ((mt = r.match(/^#\/rec\/([\w-]+)\/(\d+)/))) return await pageRecord(mt[1], +mt[2]);
