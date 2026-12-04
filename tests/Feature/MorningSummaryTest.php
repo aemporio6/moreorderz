@@ -21,6 +21,10 @@ class MorningSummaryTest extends TestCase
         $v = (string) TaskDigest::text($va->id, date('Y-m-d'), true);
         $this->assertStringNotContainsString('TO APPROVE', $v, 'a VA never gets money approvals'); $this->assertStringNotContainsString('CHECKS TO LOOK AT', $v, 'nor the books');
 
+        DB::table('tasks')->insert(\App\Services\RecordService::fillNotNull('tasks', ['fk_id_ent' => 1, 'category_id' => 1, 'priority' => 'NORMAL', 'status' => 'TODO', 'created_at' => now(), 'source' => 'RULE', 'rule_code' => 'AUDIT_RULE', 'title' => 'Rule found this', 'owner_user_id' => $va->id, 'due_at' => date('Y-m-d', strtotime('-2 days'))]));
+        $v = (string) TaskDigest::text($va->id, date('Y-m-d'), true);
+        $this->assertStringNotContainsString("LATE (1)\n- T-", $v, 'tasks made by rules are not listed one by one: ' . $v);
+        $this->assertStringContainsString('FOUND BY THE RULES (1)', $v);
         $m = $this->actingAs($va)->getJson('/api/today')->assertOk()->json('morning');
         $this->assertSame('08:00', $m['at']); $this->assertContains('in the app (bell)', $m['ways']);
         $this->assertStringContainsString('Good morning', $this->getJson('/api/tasks/digest-preview')->assertOk()->json('text'));

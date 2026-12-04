@@ -24,7 +24,8 @@ class TaskDigest
     /** section => rows of the person on his local date. */
     public static function sections(int $userId, string $date): array
     {
-        $own = fn () => DB::table('tasks')->where('owner_user_id', $userId)->whereIn('status', self::OPEN)->whereNotNull('due_at')->orderBy('due_at')->orderBy('id');
+        $own = fn () => DB::table('tasks')->where('owner_user_id', $userId)->whereIn('status', self::OPEN)->whereNotNull('due_at')->where(fn ($w) => $w->whereNull('source')->orWhere('source', '<>', 'RULE'))      /* THE BIG PLAN 1.7: tasks made by rules come grouped (FOUND BY THE RULES), as on Today */
+            ->orderBy('due_at')->orderBy('id');
         $soon = date('Y-m-d', strtotime("$date +3 days"));
         $u = DB::table('t_users')->where('id', $userId)->first();
         $approve = $u ? DB::table('tasks')->where('status', 'DONE')->where('source', '<>', 'RULE')->orderBy('due_at')->get()->filter(fn ($t) => (int) $t->owner_user_id !== $userId && TaskScore::refusal($t, $u) === null)->values() : collect();

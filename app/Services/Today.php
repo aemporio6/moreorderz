@@ -78,7 +78,7 @@ class Today
             $group = $late ? 'late' : ($first === $today ? 'today' : 'next'); if ($group === 'next' && $first && $first > $week && ! (int) $g->urgent) continue;
             $w = ($group === 'late' ? 75 : ($group === 'today' ? 62 : 25)) + ($pri[(string) $g->priority] ?? 0) + ((int) $g->urgent ? 8 : 0) + min(6, (int) floor(log10(max(1, $n))));
             $name = trim((string) ($g->name ?: ucfirst(strtolower(str_replace('_', ' ', (string) $g->code)))));
-            if ($n === 1) { $out[] = self::line('task', $group, (string) $g->title, $name . ' · made by the system', '#/task/' . $g->one, 'Open', $first, $w); continue; }
+            if ($n === 1) { $out[] = self::line('task_rule', $group, (string) $g->title, $name . ' · made by the system', '#/task/' . $g->one, 'Open', $first, $w); continue; }
             $fix = str_starts_with((string) $g->fix_link, '#/') ? (string) $g->fix_link : null;
             $out[] = self::line('task_rule', $group, number_format($n) . ' × ' . $name, ($late ? number_format($late) . ' late' . ($late < $n ? ', ' . number_format($n - $late) . ' coming' : '') : 'due from ' . $first) . ' · made by the system – open them together, fix the cause once and they close by themselves',
                 '#/tasks?scope=all&chip=open&source=RULE&rule=' . rawurlencode((string) $g->code), 'Open all ' . number_format($n), $first, $w, ['n' => $n, 'more' => $fix]);
