@@ -12,6 +12,9 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // Laravel 13: the CSRF check is PreventRequestForgery – a route's withoutMiddleware(ValidateCsrfToken) does not switch it off. The doors that other
+        // programs post to (they carry their own key, never the session cookie) are listed here (found 04-12 while building the device link, THE BIG PLAN 2.0).
+        $middleware->preventRequestForgery(except: ['api/device/*', 'device/session', 'api/mytool/*', 'print-agent/*', 'share-in', 'wa/inbound']);
         $middleware->append(\App\Http\Middleware\CompressJson::class);
         $middleware->append(\App\Http\Middleware\SlowLog::class);      // owner 26-11 'slow': find the slow screens from real use      // owner 26-11 'slow'
     })

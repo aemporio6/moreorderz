@@ -646,6 +646,7 @@
   async function render() { await renderPage(); afterRender(S.route); try { figureHelp(); if (S.tourAfter) { S.tourAfter = 0; setTimeout(screenTour, 900); } } catch (e) {} try { logoDecorate($('#main')); } catch (e) {} try { linkDecorate($('#main')); } catch (e) {} try { trackDecorate($('#main')); if (!trkObs.on && $('#main')) { trkObs.observe($('#main'), { childList: true, subtree: true }); trkObs.on = 1; } } catch (e) {} try { layApply(S.route); } catch (e) {} try { recordMessages(S.route); } catch (e) {} try { brandRec(S.route); } catch (e) {} }
   async function renderPage() {
     if (S.boot && S.boot.partner_only && !/^#\/(my-account|my-invoices|my-portal|my-sales|me)\b/.test(S.route || '')) { setTimeout(() => go('#/my-account', false), 0); return; }      // R-FIN-2 a partner account sees only its own pages
+    if (!S.landed) { let want = null; try { want = sessionStorage.getItem('mo_after_login'); sessionStorage.removeItem('mo_after_login'); } catch (e) {} if (want && /^#\/[\w-]/.test(want) && want !== S.route) { S.landed = true; setTimeout(() => go(want, false), 0); return; } }      // THE BIG PLAN 2.0: the page asked for before signing in
     if (S.boot && S.boot.landing && !S.landed && (!S.route || S.route === '#/home' || S.route === '#/')) { S.landed = true; setTimeout(() => go(S.boot.landing, false), 0); return; }      /* the first page after sign-in: opened directly (a hash change before the app listens for it was lost – the screen stayed empty) */      // each finance role lands on its own page
     const m = $('#main'), r = S.route; let mt;
     drawSide();
@@ -868,6 +869,8 @@
       if (r === '#/today' || r.startsWith('#/today?')) return await pageToday();      // THE BIG PLAN 1.1
       if (r === '#/control') return await pageControl();      // THE BIG PLAN 1.5
       if (r === '#/undo') return await pageUndo();      // THE BIG PLAN 1.6
+      if (r === '#/devices') return await pageDevices();      // THE BIG PLAN 2.0
+      if (r.startsWith('#/connect-device')) return await pageConnectDevice();
       if ((mt = r.match(/^#\/screen\/([\d.]+)/))) return pageScreen(mt[1]);
       if (r && r !== '#/' && !r.startsWith('#/home')) {      /* R-G_CORE-121: an address the app does not know */
         m.innerHTML = `<div class="card"><div class="empty">${ic('alert')}<div style="font-size:16px">Page not found – search or go Home.</div><div style="display:flex;gap:8px;justify-content:center;margin-top:12px;flex-wrap:wrap"><input class="q" id="nfQ" placeholder="Search" style="max-width:260px"><button class="btn" id="nfGo">Search</button><a class="btn primary" href="#/home">Home</a></div></div></div>`;
@@ -1384,6 +1387,37 @@
 
   /* THE BIG PLAN 1.1 (owner 04-12-2026): Today – one door. Everything that needs this person, most important first, one button each. */
   const TODAY = { g: 'all' };
+  /* THE BIG PLAN 2.0: one press, once – "Allow this device" (the Chrome extension asked) and My devices. */
+  const MO_DEV = { get: () => { try { return localStorage.getItem('mo_device') || ''; } catch (e) { return ''; } }, set: t => { try { t ? localStorage.setItem('mo_device', t) : localStorage.removeItem('mo_device'); } catch (e) {} } };
+  MO.device = MO_DEV;
+  const isPhone = () => /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+  async function connectHere() {      // the phone (or this browser) keeps itself connected – the key goes straight into this device, nothing is typed
+    try { const r = await api('devices/here', { method: 'POST', body: { kind: 'PHONE' } }); MO_DEV.set(r.token); toast(r.message); return true; } catch (e) { toast(e.message, 'err'); return false; }
+  }
+  MO.connectHere = connectHere;
+  async function pageConnectDevice() {
+    const code = new URLSearchParams((S.route.split('?')[1] || '')).get('pair') || '';
+    let d; try { d = await api('devices/pending/' + encodeURIComponent(code)); } catch (e) { $('#main').innerHTML = `<div class="card" style="max-width:560px;margin:40px auto"><div class="empty">${ic('alert')}<div style="font-size:16px">${esc(e.message)}</div></div></div>`; return; }
+    $('#main').innerHTML = `<div class="card" style="max-width:560px;margin:40px auto"><div class="card-b" style="text-align:center;padding:28px">
+      <div style="font-size:40px;margin-bottom:6px">${d.kind === 'PHONE' || d.kind === 'APP' ? '📱' : '🧩'}</div><h1 style="margin:0 0 6px">Allow this device?</h1>
+      <div class="muted" style="margin-bottom:16px"><b>${esc(d.name)}</b> (${esc(d.kind_name)}) asked at ${esc(d.asked_at.slice(11, 16))} to send things into MoreOrderz as <b>${esc(S.boot.user.name)}</b> – ${esc((S.boot.companies.find(c => c.id == S.boot.ent) || {}).name || '')}.</div>
+      <div class="small muted" style="margin-bottom:18px">One press, once: it stays connected (it renews itself) until you switch it off in Setup › My devices. It can only bring things in – it never changes a record by itself. If you did not press Connect just now, press Refuse.</div>
+      <div style="display:flex;gap:10px;justify-content:center"><button class="btn primary" id="cdYes" style="min-width:180px">${ic('check')} Allow this device</button><button class="btn" id="cdNo">Refuse</button></div></div></div>`;
+    const send = async yes => { try { const r = await api('devices/allow', { method: 'POST', body: { pair: code, yes } }); $('#main').innerHTML = `<div class="card" style="max-width:560px;margin:40px auto"><div class="empty">${ic(yes ? 'check' : 'alert')}<div style="font-size:16px">${esc(r.message)}</div><div class="small muted">${yes ? 'You can close this tab – the device carries on by itself.' : ''}</div><a class="btn" href="#/devices">My devices</a></div></div>`; } catch (e) { toast(e.message, 'err'); } };
+    $('#cdYes').onclick = () => send(true); $('#cdNo').onclick = () => send(false);
+  }
+  async function pageDevices() {
+    busy(true); let d; try { d = await api('devices'); } catch (e) { busy(false); return toast(e.message, 'err'); } busy(false);
+    const here = MO_DEV.get();
+    $('#main').innerHTML = `<div class="page-head"><div><h1>My devices</h1><div class="sub">Phones and the Chrome extension linked with one press. Each stays connected by itself (every use renews it for ${d.life_days} days) – Switch off ends it at once. No key is ever shown, typed or pasted.${d.all ? ' As the Owner you see everybody\'s devices.' : ''}</div></div>
+      <div class="actions">${here ? `<span class="chip done">This device is connected</span>` : `<button class="btn primary" id="dvHere">${ic('phone')} Keep this ${isPhone() ? 'phone' : 'browser'} connected</button>`}</div></div>
+      <div class="card"><div class="card-b">${d.rows.length ? `<div class="tbl-wrap"><table class="t"><thead><tr><th>Device</th>${d.all ? '<th>Person</th>' : ''}<th>Linked</th><th>Last used</th><th>State</th><th></th></tr></thead><tbody>${d.rows.map(x => `<tr><td><b>${esc(x.name)}</b><div class="small muted">${esc(x.kind_name)}</div></td>${d.all ? `<td>${esc(x.person || '')}</td>` : ''}<td class="nowrap">${esc((x.approved_at || '').slice(0, 16))}</td><td class="nowrap">${x.last_used_at ? esc(x.last_used_at.slice(0, 16)) + ` <span class="small muted">· ${x.uses} time${x.uses == 1 ? '' : 's'}</span>` : '<span class="muted">not yet</span>'}</td><td>${x.status === 'ACTIVE' ? `<span class="chip done">On</span><div class="small muted">until ${esc(x.expires_at.slice(0, 10))} if not used</div>` : `<span class="chip plain">Off</span>`}</td><td class="nowrap">${x.status === 'ACTIVE' ? `${x.mine ? `<button class="btn sm ghost" data-dvren="${x.id}">Rename</button> ` : ''}<button class="btn sm" data-dvoff="${x.id}">Switch off</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`
+      : `<div class="empty">${ic('phone')}<div>No device linked yet.</div><div class="small muted">Phone: share anything to MoreOrderz once and press "Keep this phone connected" (or press the button above on the phone). Chrome: the MoreOrderz extension's Connect opens this tool – one press "Allow this device".</div></div>`}</div></div>`;
+    if ($('#dvHere')) $('#dvHere').onclick = async () => { if (await connectHere()) pageDevices(); };
+    $$('[data-dvoff]').forEach(b => b.onclick = async () => { try { toast((await api(`devices/${b.dataset.dvoff}/off`, { method: 'POST' })).message); } catch (e) { toast(e.message, 'err'); } pageDevices(); });
+    $$('[data-dvren]').forEach(b => b.onclick = () => miniForm('Rename the device', 'A name you know it by (e.g. "My Samsung").', [{ name: 'name', label: 'Name', required: true }], async v => { const r = await api(`devices/${b.dataset.dvren}/rename`, { method: 'POST', body: v }); pageDevices(); return r; }, 'Save'));
+  }
+
   /* THE BIG PLAN 1.6: My last actions – what I did lately; Undo while it can still be taken back. */
   async function pageUndo() {
     busy(true); let d; try { d = await api('undo'); } catch (e) { busy(false); return toast(e.message, 'err'); } busy(false);
@@ -5410,7 +5444,7 @@
       <div class="card" style="margin-bottom:12px"><div class="card-h"><h3>My name</h3></div><div class="card-b"><p class="muted" style="margin-top:0">The name shown at the top of every screen, on tasks and in the history (instead of the e-mail).</p><div style="display:flex;gap:8px;flex-wrap:wrap"><input class="input" id="mName" maxlength="120" style="max-width:320px" value="${esc(S.boot.user.name)}"><button class="btn primary" id="mNameS">Save name</button></div></div></div>
       <div class="card"><div class="card-h"><h3>Password</h3></div><div class="card-b"><button class="btn" id="mPw">Change password</button></div></div>
       <div class="card" style="margin-top:12px"><div class="card-h"><h3>2-step sign-in</h3></div><div class="card-b"><p class="muted" style="margin-top:0">After the password, the tool asks for a 6-digit code from an authenticator app on your phone. A stolen password alone is then not enough.</p><div id="m2"></div></div></div>`;
-    $('#mOut').onclick = () => $('#logoutForm').submit();
+    $('#mOut').onclick = () => { try { sessionStorage.setItem('mo_signed_out', '1'); } catch (e) {} $('#logoutForm').submit(); };      // THE BIG PLAN 2.0: signing out here is not undone by the linked phone in this tab
     $('#mNameS').onclick = async () => { try { await api('me/name', { method: 'POST', body: { name: $('#mName').value } }); S.boot = await api('boot'); drawTop(); toast('Name saved'); pageMe(); } catch (e) { toast(e.message, 'err'); } };      // owner 26-11: the name at the top is chosen, not the e-mail
     $('#mPw').onclick = () => miniForm('Change password', '', [{ name: 'current', label: 'Current password', type: 'password', required: true }, { name: 'new', label: 'New password', type: 'password', required: true, help: 'At least 10 characters.' }], v => api('me/password', { method: 'POST', body: v }));
     const s = await api('me/two-step');
@@ -6190,6 +6224,12 @@
       if (text) await ixSendText({ text: 'Shared ' + new Date().toLocaleString('en-GB') + ':\n' + text, source: 'SHARE' });
       else if (link) await ixSendText({ link });
       toast(`${files.length + (text || link ? 1 : 0)} shared item(s) came in – choose where each one goes.`); }
+    if (!MO_DEV.get()) {      // THE BIG PLAN 2.0: on the first Share – one press and this phone never asks for the sign-in again
+      const t = document.createElement('div'); t.className = 'toast'; t.innerHTML = `<span>Keep this ${isPhone() ? 'phone' : 'browser'} connected? Then sharing always works, without signing in again.</span> <button class="btn sm primary" type="button">Keep it connected</button> <a class="tl" href="#">Not now</a>`;
+      $('#toasts').appendChild(t); const tm = setTimeout(() => t.remove(), 30000);
+      t.querySelector('button').onclick = async () => { clearTimeout(tm); t.remove(); await connectHere(); };
+      t.querySelector('a').onclick = e => { e.preventDefault(); clearTimeout(tm); t.remove(); };
+    }
   }
   function pageImportHub() {
     const tiles = [['#/orders', 'Orders', 'eBay orders report, Temu order list, any order table – Orders › Load order file.'], ['#/settlements', 'Marketplace money files', 'TikTok workbook, Amazon settlement (date range and flat file V2), eBay transaction report, OnBuy / Temu tables.'],

@@ -74,5 +74,12 @@ body{display:grid;place-items:center;min-height:100vh;padding:20px}
 </form>
 @endif
 <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});</script>
+<script>/* THE BIG PLAN 2.0: the page asked for keeps waiting through the sign-in; a phone linked once (My devices) opens without the password */
+(function () { try { if (location.hash && location.hash.length > 2) sessionStorage.setItem('mo_after_login', location.hash); } catch (e) {}
+  var t = ''; try { t = localStorage.getItem('mo_device') || ''; if (sessionStorage.getItem('mo_signed_out')) t = ''; } catch (e) {}
+  if (!t || document.querySelector('.errbox')) return;
+  fetch('/device/session', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }, body: JSON.stringify({ token: t }) })
+    .then(function (r) { if (r.ok) location.replace('/'); else if (r.status === 401) { try { localStorage.removeItem('mo_device'); } catch (e) {} } }).catch(function () {});
+})();</script>
 </body>
 </html>
