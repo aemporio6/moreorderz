@@ -257,7 +257,8 @@ class RecordService
         try { $data = Fx::fillRow($table, $data, $old, (int) Context::ent()); } catch (\RuntimeException $e) { throw ValidationException::withMessages(['exchange_rate' => $e->getMessage()]); }      /* R-B_SOURCING-32 */
         if ($table === 't_account_banks') $data = array_merge($data, SupplierBanks::beforeSave($data, $old, $id));      /* SUP_BANK: a new or changed supplier / forwarder bank waits for the phone check and the Owner */
         if ($table === 'drp_items') foreach (['ship_address', 'ship_phone'] as $mc) if (isset($data[$mc]) && Vault::isMasked($data[$mc])) unset($data[$mc]);      // a masked value shown to the person is never saved back over the real one
-        $held = MasterChanges::hold($table, $formKey, $id, $data, $old);      /* D11 maker-checker: risky master values wait for the Owner */
+        $held = MasterChanges::hold($table, $formKey, $id, $data, $old);
+        if (! $held) $held = FourEyes::hold($table, $formKey, $id, $data, $old, $opt);      // THE BIG PLAN 3.4: money typed on its form above the limit waits for a second person      /* D11 maker-checker: risky master values wait for the Owner */
         if ($held && ($held['all'] || ! $data)) return ['id' => (int) ($id ?? 0), 'created' => false, 'pending' => true, 'approval' => $held['approval'], 'note' => $held['note']];
         $vault = Vault::prepare($table, $data, $id);   // secrets go to the vault, card numbers keep 4 digits, CVV / PIN are dropped
         try {

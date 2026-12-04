@@ -17,6 +17,7 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         // Stock arrived (GRN posted, opening stock) → orders that were short get their units, oldest dispatch date first.
+        \App\Services\FourEyes::register();      // THE BIG PLAN 3.4
         \App\Services\Approvals::handler('WITHDRAWAL', function (object $a, bool $ok) {
             if ($ok) { $w = \Illuminate\Support\Facades\DB::table('fin_withdrawals')->where('id', $a->entity_id)->first(['investor_id', 'company_id', 'amount']);
                 if ($w) \App\Services\FinanceArea::partnerMessage((int) $w->company_id, (int) $w->investor_id, 'WITHDRAWAL_APPROVED', 'Your withdrawal of ' . number_format((float) $w->amount, 2) . ' was approved.', 'wd-ok:' . $a->entity_id);      // R-FIN-10

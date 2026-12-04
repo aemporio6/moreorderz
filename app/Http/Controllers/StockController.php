@@ -321,11 +321,23 @@ class StockController extends Controller
     }
 
     /** R-D-43 void a purchase (an unconsumed opening / manual lot). */
-    public function lotVoid(Request $r, int $id) { $this->can($r, 'stock.lotCost'); $d = $r->validate(['reason' => 'required|string|max:255']); return $this->run(fn () => StockService::voidLot((int) Context::ent(), $id, $d['reason'])); }
+    public function lotVoid(Request $r, int $id) { $this->can($r, 'stock.lotCost'); $d = $r->validate(['reason' => 'required|string|max:255']);
+        if ($w = $this->lotHold((int) $id, null, $d['reason'])) return $w;      // THE BIG PLAN 3.4
+        return $this->run(fn () => StockService::voidLot((int) Context::ent(), $id, $d['reason'])); }
+    /** THE BIG PLAN 3.4: a lot cost change / void that moves the stock value by more than the limit waits for a second person. */
+    private function lotHold(int $id, ?float $cost, string $reason)
+    {
+        $ent = (int) Context::ent(); $lot = \Illuminate\Support\Facades\DB::table('fin_lots')->where('id', $id)->where('company_id', $ent)->first(); if (! $lot) return null;
+        $value = round(abs($cost === null ? (float) $lot->qty_left * (float) $lot->unit_cost_gbp : (float) $lot->qty_left * ($cost - (float) $lot->unit_cost_gbp)), 2);
+        if (! \App\Services\FourEyes::needed($ent, 'LOT_COST', $value, 500)) return null;
+        \App\Services\Approvals::request($ent, 'LOT_COST', 'fin_lots', $id, $value, ['cost' => $cost, 'void' => $cost === null, 'reason' => $reason, 'category' => ($cost === null ? 'Void lot ' : 'Lot cost ') . ($lot->lot_code ?? '#' . $id) . ' – stock value ' . number_format($value, 2)]);
+        return response()->json(['message' => 'The stock value changes by ' . number_format($value, 2) . ' – above the limit, it waits for a second person (Approvals).', 'status' => 'WAITING']);
+    }
     public function lotCost(Request $r, int $id)
     {
         $this->can($r, 'stock.lotCost');
         $d = $r->validate(['cost' => 'required|numeric|min:0', 'reason' => 'required|string|min:3|max:200']);
+        if ($w = $this->lotHold((int) $id, (float) $d['cost'], $d['reason'])) return $w;      // THE BIG PLAN 3.4
         return $this->run(function () use ($id, $d) { $x = StockService::setLotCost((int) Context::ent(), $id, (float) $d['cost'], $d['reason']); return $x + ['message' => 'Cost saved' . ($x['stock_value_change'] ? ' – stock value changed by ' . number_format($x['stock_value_change'], 2) : '')]; });
     }
 
@@ -362,7 +374,8 @@ class StockController extends Controller
         $d = $r->validate(['product' => 'required|integer', 'location' => 'required|integer', 'qty' => 'required|integer|not_in:0', 'reason' => 'required|string|min:3|max:255', 'unit_cost' => 'nullable|numeric|min:0'], ['qty.not_in' => 'The change cannot be zero.', 'reason.required' => 'Give the reason for the adjustment.']);
         return $this->run(function () use ($d, $r) {
             $ent = (int) Context::ent(); $limit = (int) \App\Services\Settings::get('ADJUST_APPROVAL_QTY', $ent, 50);
-            if (! \App\Services\Perm::has($r->user(), 'stock.adjust_owner') && abs((int) $d['qty']) > $limit) {   // a large change waits for a second person; stock does not move until then
+            $uc = (float) ($d['unit_cost'] ?? \Illuminate\Support\Facades\DB::table('fin_lots')->where('fk_id_product', $d['product'])->where('qty_left', '>', 0)->avg('unit_cost_gbp') ?? 0);      // THE BIG PLAN 3.4: also by value
+            if (! \App\Services\Perm::has($r->user(), 'stock.adjust_owner') && (abs((int) $d['qty']) > $limit || \App\Services\FourEyes::needed($ent, 'STOCK_VALUE', abs((int) $d['qty']) * $uc, 500))) {   // a large change waits for a second person; stock does not move until then
                 $p = \Illuminate\Support\Facades\DB::table('t_product_vendors')->where('id', $d['product'])->where('fk_id_ent', $ent)->first() ?? abort(404);
                 \App\Services\Approvals::request($ent, 'STOCK_ADJUST', 't_product_vendors', (int) $p->id, 0, ['category' => "Stock adjustment {$p->SKU_VENDOR}: " . ((int) $d['qty'] > 0 ? '+' : '') . (int) $d['qty'] . ' units', 'note' => $d['reason'], 'adjust' => $d], "Approve stock adjustment {$p->SKU_VENDOR}: " . (int) $d['qty'] . ' units');
                 return ['message' => "More than $limit units – the adjustment waits for approval and stock has not changed yet", 'status' => 'WAITING'];

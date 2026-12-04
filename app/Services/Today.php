@@ -18,7 +18,7 @@ class Today
     public static function source(string $key, callable $fn): void { self::$sources[$key] = $fn; }
 
     /** Which group a line belongs to, in the order the screen shows the chips. */
-    public const WHAT = ['EXPENSE' => 'Expense', 'PAYMENT' => 'Supplier payment', 'STOCK_ADJUST' => 'Stock adjustment', 'WITHDRAWAL' => 'Partner withdrawal', 'SUP_BANK' => 'Supplier bank details', 'SRC_HISTORICAL' => 'Old purchase entry'];
+    public const WHAT = ['FORM_PAYMENT' => 'Supplier payment (typed)', 'FORM_EXPENSE' => 'Expense (typed)', 'FORM_WITHDRAWAL' => 'Partner withdrawal (typed)', 'FORM_FREIGHT' => 'Freight cost', 'FORM_DUTY' => 'Customs duty', 'FORM_INVOICE_PAYMENT' => 'Invoice payment', 'FORM_CREDIT_NOTE' => 'Credit note', 'FORM_REFUND' => 'Refund', 'BANK_CATEGORY' => 'Bank line said by hand', 'LOT_COST' => 'Lot cost / void', 'EXPENSE' => 'Expense', 'PAYMENT' => 'Supplier payment', 'STOCK_ADJUST' => 'Stock adjustment', 'WITHDRAWAL' => 'Partner withdrawal', 'SUP_BANK' => 'Supplier bank details', 'SRC_HISTORICAL' => 'Old purchase entry'];
 
     public const GROUPS = ['late' => 'Late', 'approve' => 'To approve', 'check' => 'Checks', 'decide' => 'Decisions', 'today' => 'Due today', 'place' => 'To put in place', 'next' => 'Coming up'];
 

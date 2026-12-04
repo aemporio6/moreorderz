@@ -23,7 +23,7 @@ class Approvals
     /** Does this amount need a second person? */
     public static function needed(int $ent, string $action, float $amountBase, float $defaultLimit): bool
     {
-        return Context::role() !== 'OWNER' && $amountBase > self::limit($ent, $action, $defaultLimit) + 0.0001;
+        return FourEyes::needed($ent, $action, $amountBase, $defaultLimit);      // THE BIG PLAN 3.4: one rule for every money action (the Owner's own as Settings › Choices FOUR_EYES_OWNER)
     }
 
     public static function request(int $ent, string $action, string $table, int $id, float $amountBase, array $change = [], string $title = ''): int

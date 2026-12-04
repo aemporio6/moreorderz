@@ -279,7 +279,11 @@ class MoneyController extends Controller
         $this->can($r, 'money.EDIT');
         $ent = (int) Context::ent();
         return $this->run(function () use ($r, $id, $what, $ent) {
-            if ($what === 'categorise') { $d = $r->validate(['category' => 'required|string|max:40', 'branch' => 'nullable|integer', 'note' => 'nullable|string|max:200', 'vat_amount' => 'nullable|numeric|min:0', 'cycle' => 'nullable|integer', 'shipment' => 'nullable|integer']); Money::categorise($ent, $id, array_filter($d, fn ($v) => $v !== null)); return ['message' => 'Booked']; }
+            if ($what === 'categorise') { $d = $r->validate(['category' => 'required|string|max:40', 'branch' => 'nullable|integer', 'note' => 'nullable|string|max:200', 'vat_amount' => 'nullable|numeric|min:0', 'cycle' => 'nullable|integer', 'shipment' => 'nullable|integer']); $d = array_filter($d, fn ($v) => $v !== null); $l = \Illuminate\Support\Facades\DB::table('fin_bank_transactions')->where('id', $id)->where('company_id', $ent)->first();
+                if ($l && (float) $l->amount < 0 && \App\Services\FourEyes::needed($ent, 'BANK_CATEGORY', abs((float) $l->amount_gbp ?: (float) $l->amount), 1000)) {      // THE BIG PLAN 3.4
+                    \App\Services\Approvals::request($ent, 'BANK_CATEGORY', 'fin_bank_transactions', $id, round(abs((float) $l->amount_gbp ?: (float) $l->amount), 2), ['d' => $d, 'category' => 'Bank line ' . $l->txn_date . ' ' . number_format((float) $l->amount, 2) . ' as ' . $d['category']]);
+                    return ['message' => 'Above the limit – it waits for a second person (Approvals); the line stays open until then.', 'status' => 'WAITING']; }
+                Money::categorise($ent, $id, $d); return ['message' => 'Booked']; }
             if ($what === 'transfer') { $d = $r->validate(['other' => 'required|integer']); $x = Money::transfer($ent, $id, (int) $d['other']); return ['message' => 'Transfer booked' . ($x['mirror'] ? ' – the line in the other account is linked too' : '')]; }
             if ($what === 'payout') { $d = $r->validate(['branch' => 'required|integer', 'pay_key' => 'required|string|max:40']); Money::matchPayout($ent, $id, (int) $d['branch'], $d['pay_key']); return ['message' => 'Payout matched']; }
             if ($what === 'ignore') { $d = $r->validate(['reason' => 'required|string|max:200']); Money::ignore($ent, $id, $d['reason']); return ['message' => 'Line set aside']; }
