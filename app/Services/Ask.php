@@ -94,7 +94,7 @@ class Ask
     /** Shops the question names (by shop name or marketplace), within the person's own shops. */
     public static function shops(string $q, int $ent): array
     {
-        $q = mb_strtolower($q); $out = [];
+        $q = mb_strtolower($q); $out = []; $full = [];
         $rows = Perm::mine(DB::table('t_branches as b'), 'b.id')->leftJoin('cat_marketplaces as m', 'm.id', '=', 'b.fk_id_marketplace')->where('b.fk_id_ent', $ent)->get(['b.id', 'b.shop_name', 'm.marketplace_short as mp']);
         foreach ($rows as $r) {
             $n = mb_strtolower(trim((string) $r->shop_name)); $mp = mb_strtolower(trim((string) $r->mp));
@@ -102,8 +102,9 @@ class Ask
             if (! $hit) foreach (preg_split('/[^\p{L}\p{N}]+/u', $n) as $w) if (mb_strlen($w) >= 4 && ! in_array($w, ['shop', 'store', 'limited', 'ltd'], true) && self::has($q, $w)) { $hit = true; break; }
             if (! $hit && $mp !== '' && mb_strlen($mp) >= 3 && self::has($q, $mp)) $hit = true;
             if ($hit) $out[(int) $r->id] = (string) $r->shop_name;
+            $n2 = preg_replace('/[^\p{L}\p{N}]/u', '', $n); if ($n2 !== '' && str_contains(preg_replace('/[^\p{L}\p{N}]/u', '', $q), $n2)) $full[(int) $r->id] = (string) $r->shop_name;
         }
-        return $out;
+        return ! empty($full) ? $full : $out;      // 8.1b: a shop named in full wins over shops that only share a word
     }
 
     /** A product the question names (SKU, ASIN, or its name). */

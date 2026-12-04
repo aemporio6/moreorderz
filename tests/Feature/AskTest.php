@@ -101,6 +101,7 @@ class AskTest extends TestCase
         $b = $this->postJson('/api/ask', ['q' => 'what about Ningbo Lampworks?'])->json();
         $this->assertSame('supplier', $b['intent']); $this->assertSame('Ningbo Lampworks: 1 open PO', $b['title']);
         $shop = $this->f('t_branches', ['fk_id_ent' => 1, 'shop_no' => '72', 'shop_name' => 'Lampshop', 'iso_branch' => 'LS72', 'f_active' => 1, 'fk_id_marketplace' => 1]);
+        $this->f('t_branches', ['fk_id_ent' => 1, 'shop_no' => '73', 'shop_name' => 'Lampshop Outlet', 'iso_branch' => 'LS73', 'f_active' => 1, 'fk_id_marketplace' => 1]);      // shares a word – the shop named in full wins
         $c = $this->postJson('/api/ask', ['q' => 'health of Lampshop'])->json();
         $this->assertSame('shop', $c['intent']); $this->assertStringStartsWith('Lampshop:', $c['title']);
         $cu = $this->f('crm_customers', ['fk_id_ent' => 1, 'display_name' => 'Zara Quill']);
