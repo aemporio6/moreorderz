@@ -81,3 +81,5 @@ Live = 4b51d00 + this note. Suite 1000 tests OK. Done today: bank codes + merge/
 - 04-12 DEEP AUDIT CLOSED: 51 found / 51 fixed, 1026 tests, closing list at the end of docs/DEEP_AUDIT.md. Audit tools (tools/dev/audit-*.cjs) never press Save. Next work: the 'Noted for later' lines of DEEP_AUDIT.md, then whatever the owner asks.
 
 - 04-12 after the audit: the six noted lines done (FormRules::STEP_PARENT, CycleAlerts::repair, menu de-dup + portal lines, HELD_KIND). 1028 tests. Nothing open that needs no owner – next: whatever the owner asks; reminders in ROADMAP 'Waiting for the owner'.
+
+- 04-12 BIG PLAN 1.1 Today ✅ (Today service, #/today, landing, rule tasks grouped). 1030 tests. NEXT: 1.2 role scoping everywhere (test per role on every list, search, tile, record, export, dropdown).
