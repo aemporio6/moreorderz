@@ -22,13 +22,26 @@ class Mask
     }
 
     /** R-FIN-11 the money keys removed (not blanked) from every answer and export for a person without the money right. */
-    public const MONEY_KEYS = ['amount', 'amount_gbp', 'balance', 'free_cash', 'bank_balance', 'committed', 'unit_cost_gbp', 'cogs', 'cogs_fifo', 'landed_cost_per_unit'];
+    public const MONEY_KEYS = ['amount', 'amount_gbp', 'balance', 'free_cash', 'bank_balance', 'committed', 'unit_cost_gbp', 'cogs', 'cogs_fifo', 'landed_cost_per_unit',
+];
+
+    /** THE BIG PLAN 1.2: what a thing COST and what it EARNED never reaches a person without the money right (VA, team lead, warehouse) on any screen; selling prices stay – they are their work.
+     *  Removed only where they hold a figure (a key of the same name holding a yes/no right stays). */
+    public const COST_KEYS = ['cost', 'cost_gbp', 'unit_cost', 'landing_price', 'landed_cost', 'landed_unit_cost', 'raw_price', 'buy_rate', 'buy_amount', 'profit', 'our_profit', 'margin', 'margin_pct', 'lost_profit',
+        'value_cost', 'value_raw', 'stock_value', 'stock_cost', 'aged_value', 'cost_price', 'purchase_cost', 'expected_unit_cost', 'po_total', 'capital', 'share_amount', 'spent'];
+
+    /** Columns / fields that hold a cost or a profit (never a selling price). */
+    public const COST_RX = '/(raw_price|landing|landed|cost|buy_rate|buy_amount|purchase_price|profit|margin|cogs|unit_price|po_total|deposit|balance_amount|capital|invest|share_amount|freight|duty|customs_value)/i';
+
+    /** True while a screen is read (GET); an action's own answer (e.g. "confirmed, cost 12") is not touched. */
+    public static bool $screens = false;
 
     public static function stripMoney($d)
     {
         if (! is_array($d)) return $d;
         foreach ($d as $k => $v) {
             if (is_string($k) && in_array($k, self::MONEY_KEYS, true)) { unset($d[$k]); continue; }
+            if (self::$screens && is_string($k) && in_array($k, self::COST_KEYS, true) && (is_numeric($v) || $v === null)) { unset($d[$k]); continue; }
             if ($k === 'changes' && is_array($v)) { foreach ($v as $ck => $cv) if (in_array($ck, self::MONEY_KEYS, true)) $v[$ck] = [null, '(hidden)']; $d[$k] = $v; continue; }      // history keeps the line, the values read "(hidden)"
             if (is_array($v)) $d[$k] = self::stripMoney($v);
         }
@@ -39,7 +52,8 @@ class Mask
     public static function hidden(string $formKey, ?object $u): array
     {
         $role = $u->role_code ?? Context::role(); $out = [];
-        foreach (Registry::fields($formKey) as $f) if ($f['column_name'] && empty($f['secret']) && ! Registry::visible($f, $role)) $out[] = $f['column_name'];      // secrets: the Vault shows "••••" + Reveal
+        foreach (Registry::fields($formKey) as $f) if ($f['column_name'] && empty($f['secret']) && ! Registry::visible($f, $role)) $out[] = $f['column_name'];
+        if ($u && ! self::money($u)) foreach (Registry::fields($formKey) as $f) if ($f['column_name'] && in_array($f['type'], ['money', 'number', 'decimal', 'percent'], true) && preg_match(self::COST_RX, $f['column_name'] . ' ' . $f['field_name'])) $out[] = $f['column_name'];      // THE BIG PLAN 1.2: no cost or profit box for a person without the money right      // secrets: the Vault shows "••••" + Reveal
         return array_values(array_unique($out));
     }
 

@@ -44,7 +44,7 @@ class SetContext
             }
         }
         $res = $next($request);
-        if (($u = Auth::user()) && $request->is('api/*') && $res instanceof \Illuminate\Http\JsonResponse && ! \App\Services\Mask::money($u)) $res->setData(\App\Services\Mask::stripMoney($res->getData(true)));      // R-FIN-11
+        if (($u = Auth::user()) && $request->is('api/*') && $res instanceof \Illuminate\Http\JsonResponse && ! \App\Services\Mask::money($u)) { \App\Services\Mask::$screens = $request->isMethod('GET'); $res->setData(\App\Services\Mask::stripMoney($res->getData(true))); \App\Services\Mask::$screens = false; }      // R-FIN-11
         return $res;
     }
 }

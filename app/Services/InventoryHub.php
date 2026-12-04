@@ -48,7 +48,13 @@ class InventoryHub
         $total = (clone $q)->count();
         $sort = ['stock' => 'p.stock DESC', 'sku' => 'p.SKU_VENDOR', 'name' => 'p.product_name_vendor', 'order' => "FIELD(p.icc_status,'RED','YELLOW') DESC, p.stock DESC"][$f['sort'] ?? 'stock'] ?? 'p.stock DESC';
         $rows = $q->orderByRaw($sort)->orderBy('p.id')->forPage($pg, $per)->get(['p.id', 'p.SKU_VENDOR as sku', 'p.product_name_vendor as name', 'p.product_img', 'p.f_parent', 'p.f_id_parent', 'p.e_product_type as mode', 'p.stock', 'p.min_level', 'p.sale_price', 'p.landing_price', 'p.raw_price', 'p.icc_status', 'p.icc_stock_out']);
-        return ['rows' => self::fill($rows->all(), $ent, $scope !== null ? (Perm::shops($u) ?: [0]) : null), 'total' => $total, 'page' => $pg, 'per' => $per, 'summary' => $pg === 1 ? self::summary($ent, $scope) : null, 'filters' => self::filters($ent, $u)];
+        $out = ['rows' => self::fill($rows->all(), $ent, $scope !== null ? (Perm::shops($u) ?: [0]) : null), 'total' => $total, 'page' => $pg, 'per' => $per, 'summary' => $pg === 1 ? self::summary($ent, $scope) : null, 'filters' => self::filters($ent, $u)];
+        if (! Mask::money($u)) {      // THE BIG PLAN 1.2: units, places and owners – never the value of the stock – for a person without the money right
+            foreach ($out['rows'] as &$x) { unset($x['value'], $x['cost'], $x['cost_from']); foreach ($x['owners'] ?? [] as $i => $o) unset($x['owners'][$i]['value']); } unset($x);
+            if ($out['summary']) unset($out['summary']['value'], $out['summary']['aged_value']);
+            $out['no_money'] = true;
+        }
+        return $out;
     }
 
     /** The figures of each product line, in a few grouped queries for the whole page. */

@@ -351,9 +351,10 @@ class RecordService
         $table = Registry::table($formKey) ?? abort(404);
         $row = self::get($formKey, $id);
         $sections = []; $parents = [];
+        $masked = array_flip(Mask::hidden($formKey, \Illuminate\Support\Facades\Auth::user()));      // THE BIG PLAN 1.2: a record page shows what the list shows – no cost / profit for a person without the money right
         foreach (Registry::fields($formKey) as $f) {
             $c = $f['column_name'];
-            if (! $c || ! array_key_exists($c, $row) || ! Registry::visible($f, Context::role())) continue;
+            if (! $c || ! array_key_exists($c, $row) || ! Registry::visible($f, Context::role()) || (isset($masked[$c]) && empty($f['secret']))) continue;
             $v = $row[$c]; $label = null; $gone = false;
             if ($table === 't_account' && $c === 'whatsapp_number' && $v && (int) (\Illuminate\Support\Facades\Auth::user()->fk_id_account ?? 0) !== (int) $id) { $sections[$f['section'] ?: 'Details'][] = ['label' => $f['label'], 'type' => 'text', 'value' => PersonChannels::mask((string) $v), 'shown' => PersonChannels::mask((string) $v)]; continue; }      // R-G_CORE-48 masked to others
             if ($v !== null && $v !== '' && in_array($f['type'], ['select', 'multiselect'], true) && $f['source']) {

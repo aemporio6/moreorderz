@@ -83,3 +83,5 @@ Live = 4b51d00 + this note. Suite 1000 tests OK. Done today: bank codes + merge/
 - 04-12 after the audit: the six noted lines done (FormRules::STEP_PARENT, CycleAlerts::repair, menu de-dup + portal lines, HELD_KIND). 1028 tests. Nothing open that needs no owner – next: whatever the owner asks; reminders in ROADMAP 'Waiting for the owner'.
 
 - 04-12 BIG PLAN 1.1 Today ✅ (Today service, #/today, landing, rule tasks grouped). 1030 tests. NEXT: 1.2 role scoping everywhere (test per role on every list, search, tile, record, export, dropdown).
+
+- 04-12 BIG PLAN 1.2 ✅ role scoping (Mask::COST_KEYS / COST_RX, page sections masked, InventoryHub no_money, task shop filter). 1031 tests. NEXT: 1.3 simple 7-job menu.

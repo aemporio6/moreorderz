@@ -125,7 +125,7 @@ class WorkController extends Controller
         return $d + ['scope' => $scope, 'to_approve' => $toApprove, 'my_score' => \App\Services\TaskScore::person((int) $u->id), 'qualities' => array_keys(\App\Services\TaskScore::QUALITY), 'stuck_on_me' => DB::table('tasks')->where('status', 'STUCK')->where('stuck_on_type', 'USER')->where('stuck_on_id', $u->id)->count(),
             'stuck_on' => \App\Services\Guide::STUCK_ON, 'people' => DB::table('t_users')->where('f_active', 1)->where('id', '<>', $u->id)->orderBy('display_name')->get(['id', DB::raw('COALESCE(display_name, login_id) as name')]),
             'snoozes' => in_array($u->role_code, ['OWNER', 'PARTNER', 'MANAGER'], true) ? \App\Services\TaskActions::snoozes((int) Context::ent()) : [], 'bulk' => in_array($u->role_code, \App\Services\TaskScore::BOSS, true) ? \App\Services\TaskBulk::ACTIONS : null, 'can_end_snooze' => in_array($u->role_code, ['OWNER', 'PARTNER'], true),
-            'shops' => DB::table('t_branches')->where('fk_id_ent', Context::ent())->where('f_active', 1)->orderBy('shop_name')->get(['id', DB::raw("TRIM(CONCAT_WS(' ', shop_no, shop_name)) as name")]),
+            'shops' => \App\Services\Perm::mine(DB::table('t_branches'), 'id')->where('fk_id_ent', Context::ent())->where('f_active', 1)->orderBy('shop_name')->get(['id', DB::raw("TRIM(CONCAT_WS(' ', shop_no, shop_name)) as name")]),
             'boss' => $L::boss($u), 'import_tell' => \App\Services\Choices::get('TASK_IMPORT_TELL', (int) Context::ent()) === '1', 'all_people' => DB::table('t_users')->where('f_active', 1)->orderBy('display_name')->get(['id', DB::raw('COALESCE(display_name, login_id) as name')])];
     }
 
