@@ -193,6 +193,7 @@ class Ask
 
     private static function sales(object $u, int $ent, string $q): array
     {
+        if (Hide::has($u, 'sales')) return self::out('sales', 'Sales figures are not shown to you', [['text' => 'The Owner has switched sales figures off on your access card. Ask the Owner if you need them.']], []);      // Phase 9.1
         $p = self::period($q); $shops = self::shops($q, $ent); $m = Mask::money($u); $base = Fx::base($ent);
         $one = fn ($from, $to) => Perm::mine(DB::table('t_sales'), 'fk_id_branch')->where('fk_id_ent', $ent)->where('sale_source', '<>', 'unmatched')->whereBetween('d_order', [$from, $to . ' 23:59:59'])->when($shops, fn ($x) => $x->whereIn('fk_id_branch', array_keys($shops)))
             ->selectRaw('COUNT(DISTINCT order_no) o, COALESCE(SUM(qty),0) u, COALESCE(SUM(total_amount_gbp),0) s')->first();

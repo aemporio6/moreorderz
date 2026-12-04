@@ -13,6 +13,7 @@ class Mask
     public static function money(?object $u): bool
     {
         if (! $u) return true;      // a job without a person
+        if (Hide::has($u, 'cost')) return false;      // Phase 9.1: Cost / profit switched off on the access card
         return in_array($u->role_code ?? '', ['OWNER', 'PARTNER'], true) || Perm::has($u, 'see_money');
     }
 
@@ -54,6 +55,7 @@ class Mask
         $role = $u->role_code ?? Context::role(); $out = [];
         foreach (Registry::fields($formKey) as $f) if ($f['column_name'] && empty($f['secret']) && ! Registry::visible($f, $role)) $out[] = $f['column_name'];
         if ($u && ! self::money($u)) foreach (Registry::fields($formKey) as $f) if ($f['column_name'] && in_array($f['type'], ['money', 'number', 'decimal', 'percent'], true) && preg_match(self::COST_RX, $f['column_name'] . ' ' . $f['field_name'])) $out[] = $f['column_name'];      // THE BIG PLAN 1.2: no cost or profit box for a person without the money right      // secrets: the Vault shows "••••" + Reveal
+        if ($u && Hide::of($u)) $out = array_merge($out, Hide::columns($u, (string) Registry::table($formKey), array_column(Registry::fields($formKey), 'column_name')));      // Phase 9.1
         return array_values(array_unique($out));
     }
 
@@ -61,6 +63,7 @@ class Mask
     public static function row(string $formKey, array $row, ?object $u): array
     {
         $row = array_diff_key($row, array_flip(self::hidden($formKey, $u)));
+        if ($u && Hide::of($u)) $row = array_diff_key($row, array_flip(Hide::columns($u, (string) Registry::table($formKey), array_map('strval', array_keys($row)))));      // Phase 9.1: every column of the row, not only the form's fields
         if (Registry::table($formKey) === 't_account_banks' && isset($row['fk_id_account']) && ! PersonRules::mayPersonal($u) && PersonRules::isStaff((int) $row['fk_id_account']))
             $row = array_diff_key($row, array_flip(PersonRules::STAFF_BANK));      // D7: a staff member's bank numbers are personal data (HR right)
         return $row;

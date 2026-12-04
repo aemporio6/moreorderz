@@ -301,7 +301,13 @@ class AppController extends Controller
         $def = Registry::definition($key, Context::role()); $blank = RecordService::blank($key);
         if ($why = \App\Services\Learn::formDefaults($key, $blank)) foreach ($def['sections'] as &$sec) foreach ($sec['fields'] as &$fl) if (isset($why[$fl['name']])) $fl['default_why'] = $why[$fl['name']];      // owner 03-12 19:23: learned defaults
         if (($tb = Registry::table($key))) $def['undo_note'] = ['new' => \App\Services\Undo::never($tb, true), 'edit' => \App\Services\Undo::never($tb, false)];      // THE BIG PLAN 1.6: what cannot be undone says so before
-        unset($sec, $fl); return $def + ['blank' => $blank];
+        unset($sec, $fl);
+        if (($u = \Illuminate\Support\Facades\Auth::user()) && \App\Services\Hide::of($u)) {      // Phase 9.1: a box switched off is not on his form at all
+            $off = array_flip(\App\Services\Mask::hidden($key, $u));
+            foreach ($def['sections'] as $i => $sec) $def['sections'][$i]['fields'] = array_values(array_filter($sec['fields'], fn ($fl) => ! isset($off[$fl['col'] ?? $fl['name']])));
+            $blank = array_diff_key($blank, $off);
+        }
+        return $def + ['blank' => $blank];
     }
 
     /** Options of a dropdown: narrowed by what is typed (q) and by the fields it follows (parent[field]=value); with the person's last used values. */

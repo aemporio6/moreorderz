@@ -42,7 +42,8 @@ class PersonChildren
     public static function values(int $person): array
     {
         $out = [];
-        foreach (self::ONE as $t => $map) { if (! DB::getSchemaBuilder()->hasTable($t)) continue; $r = self::mainRow($t, $person); if (! $r) continue;
+        $me = \Illuminate\Support\Facades\Auth::user();
+        foreach (self::ONE as $t => $map) { if (! DB::getSchemaBuilder()->hasTable($t) || Hide::blocksTable($me, $t)) continue; $r = self::mainRow($t, $person); if (! $r) continue;      // Phase 9.1: a closed table gives nothing to the person form
             $r = Vault::maskRow($t, (array) $r); foreach ($map as $f => $c) if (array_key_exists($c, $r)) $out[$f] = $r[$c]; }
         foreach (self::MANY as $f => [$t, $c]) { if (! DB::getSchemaBuilder()->hasTable($t)) continue;
             $q = DB::table($t)->where('fk_id_account', $person); if (Registry::hasColumn($t, 'f_active')) $q->where('f_active', 1); if ($t === 't_account_branches') $q->where(fn ($w) => $w->whereNull('d_to')->orWhere('d_to', '>=', date('Y-m-d')));
@@ -62,7 +63,7 @@ class PersonChildren
     {
         $done = [];
         foreach (self::ONE as $t => $map) {
-            $vals = array_intersect_key($given, $map); if (! $vals || ! DB::getSchemaBuilder()->hasTable($t)) continue;
+            $vals = array_intersect_key($given, $map); if (! $vals || ! DB::getSchemaBuilder()->hasTable($t) || Hide::blocksTable(\Illuminate\Support\Facades\Auth::user(), $t)) continue;
             $form = RecordService::formOfTable($t); $row = self::mainRow($t, $person); $old = $row ? Vault::maskRow($t, (array) $row) : [];
             $byCol = []; foreach ($vals as $f => $v) { $v = is_array($v) ? implode(',', $v) : $v; $c = $map[$f];
                 if ($v === null || $v === '' || Vault::isMasked((string) $v)) continue;      // an empty or masked box changes nothing

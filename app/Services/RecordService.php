@@ -514,7 +514,8 @@ class RecordService
 
     private static function storedFields(string $formKey, string $table, bool $forWrite = false): array
     {
-        return array_values(array_filter(Registry::fields($formKey), fn ($f) => $f['column_name'] && Registry::baseTable($f['table_name']) === $table
+        $u = \Illuminate\Support\Facades\Auth::user(); $off = $u ? array_flip(Hide::columns($u, $table, array_column(Registry::fields($formKey), 'column_name'))) : [];      // Phase 9.1: a box switched off is not a column of his lists and is never written by him (an empty box can not wipe the real value)
+        return array_values(array_filter(Registry::fields($formKey), fn ($f) => $f['column_name'] && ! isset($off[$f['column_name']]) && Registry::baseTable($f['table_name']) === $table
             && Registry::hasColumn($table, $f['column_name']) && ! in_array($f['column_name'], self::BLOCKED, true) && Registry::visible($f, Context::role())
             && (! $forWrite || Perm::fieldMode(\Illuminate\Support\Facades\Auth::user(), $formKey, (string) $f['field_name']) !== 'READONLY')));
     }

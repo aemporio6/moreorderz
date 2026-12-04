@@ -45,6 +45,7 @@ class SetContext
         }
         $res = $next($request);
         if (($u = Auth::user()) && $request->is('api/*') && $res instanceof \Illuminate\Http\JsonResponse && ! \App\Services\Mask::money($u)) { \App\Services\Mask::$screens = $request->isMethod('GET'); $res->setData(\App\Services\Mask::stripMoney($res->getData(true))); \App\Services\Mask::$screens = false; }      // R-FIN-11
+        if (($u = Auth::user()) && $request->isMethod('GET') && $request->is('api/*') && ! $request->is('api/boot') && $res instanceof \Illuminate\Http\JsonResponse && \App\Services\Hide::of($u)) $res->setData(\App\Services\Hide::strip($res->getData(true), $u, $request->path()));      // Phase 9.1
         return $res;
     }
 }

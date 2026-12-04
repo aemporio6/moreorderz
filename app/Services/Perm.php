@@ -293,6 +293,7 @@ class Perm
         [$base, $key] = self::rolesOf($u);
         if (! $base) return false;
         if ($key === 'OWNER') return true;
+        if ((! self::$viewAs || $u->role_code !== 'OWNER') && Hide::denies($u, $code)) return false;      // Phase 9.1: a switched-off thing is refused before the role is looked at
         if (! empty($u->access_until) && $u->access_until < date('Y-m-d') && ! preg_match('/(\.SEE$|^report:|^menu:|:VIEW$|^work\.TASK)/', $code)) return false;      // access card: after "access until" the person can only look
         if (! self::$viewAs || $u->role_code !== 'OWNER') {
             $mine = self::userRows((int) $u->id);
@@ -412,6 +413,14 @@ class Perm
     public static function shops(?object $u): ?array
     {
         if (! $u || ($u->role_code === 'OWNER' && ! self::$viewAs)) return null;
+        $scope = self::shopsOfScope($u); $off = self::$viewAs ? [] : Hide::hiddenMarketplaces($u);
+        if (! $off) return $scope;      // Phase 9.1: a marketplace switched off for this person takes its shops out of his scope – every screen follows the scope
+        $q = DB::table('t_branches')->whereNotIn('fk_id_marketplace', $off); if ($scope !== null) $q->whereIn('id', $scope ?: [0]); elseif (! empty($u->fk_id_ent)) $q->where('fk_id_ent', $u->fk_id_ent);
+        return $q->pluck('id')->map(fn ($x) => (int) $x)->all() ?: [0];
+    }
+
+    private static function shopsOfScope(object $u): ?array
+    {
         $ids = DB::table('mo_user_scopes')->where('user_id', $u->id)->where('kind', 'SHOP')->pluck('ref_id')->map(fn ($x) => (int) $x)->all();
         $ids = array_values(array_unique(array_merge($ids, ShopAssignments::shopsOfUser($u))));      // + shop assignments valid today + own / seller shops (R-C-41)
         $own = Choices::has('OWN_SHOP_ROLES', (int) ($u->fk_id_ent ?? 0) ?: null, self::$viewAs[0] ?? $u->role_code);      // R-G_CORE-63: an own-shops role with no shop sees no shop rows
