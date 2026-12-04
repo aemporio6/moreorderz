@@ -54,6 +54,8 @@
 
 ## Phase 7 – Data comes by itself (waits for the owner's keys)
 
+**Owner 04-12 14:57:** the APIs / keys are the LAST stage – everything else is completed first; then the keys are set in together with the owner.
+
 - [ ] **7.1** Marketplace APIs (eBay, Amazon SP-API, TikTok, OnBuy, Temu – adapters written), bank / Wise / WorldFirst / PayPal connections – joined the day the owner adds the keys / signs in. Until then one drop box (Import anything).
 
 ## Phase 8 – Improvements found on the way
