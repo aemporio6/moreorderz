@@ -1,6 +1,6 @@
-# MoreOrderz Capture for Android (THE BIG PLAN 2.5)
+# MoreOrderz Capture for Android (THE BIG PLAN 2.5, 8.2d, owner 04-12 20:39) – version 3
 
-"MoreOrderz" in the phone's text-selection menu (PROCESS_TEXT) and in Share (text): it opens `<tool>/#/capture?text=…` in the phone app / browser, where the person is already connected (2.0). No permission.
+The MoreOrderz agent stays on the screen: a small MO bubble over every app (Agent – a foreground service; "Display over other apps"), a new screenshot is noticed (Photos right) and a card asks "send it to MoreOrderz?"; copied words go in with a tap on MO (Android lets no app read the clipboard in the background); "MoreOrderz" in the text-selection menu and in Share (words and pictures). All open Go – a small window over the same screen with `<tool>/#/capture?mini=1` (bridge MoAndroid: close / open / pendingImage). Start = the setup screen (3 presses once); Boot brings the agent back after a restart. Target SDK 28 (built against platform 23 – newer calls by reflection).
 
 Build (no Gradle; Ubuntu packages `android-sdk-platform-23 aapt dalvik-exchange zipalign apksigner` + a JDK):
 

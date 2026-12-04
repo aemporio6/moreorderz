@@ -1,64 +1,108 @@
 package com.moreorderz.capture;
 
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.util.Base64;
 import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.Window;
 import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 
 /**
- * THE BIG PLAN 2.5 + owner 04-12 17:43 (8.2d): words chosen anywhere on the phone → "MoreOrderz" (or Share → MoreOrderz) →
- * a SMALL MoreOrderz window opens OVER the same screen (not the tool): what it is, where it goes, Do it / Keep it – then it closes
- * and the person is back where he was. The first time he signs in once inside the window (or connects the phone); it stays.
- * Only the INTERNET right (given at install, no question). A floating bubble on every screen would need "Display over other apps" – not used.
+ * The small MoreOrderz window OVER the same screen (8.2d, owner 04-12 20:39): words chosen (selection menu), shared words / a shared picture,
+ * a screenshot the agent noticed (Send), or the copied words when the MO bubble is tapped → what it is, where it goes, Do it / Keep it → closes,
+ * the person is back where he was. The first time he signs in once inside it; it stays.
  */
 public class Go extends Activity {
-    private WebView web;
+    static final String BUBBLE = "com.moreorderz.capture.BUBBLE", SHOT = "com.moreorderz.capture.SHOT";
+    private WebView web; private String image; private boolean waitClip; private String base; private ValueCallback<Uri[]> pick;
 
     public class Bridge {
         @JavascriptInterface public void close() { runOnUiThread(new Runnable() { public void run() { finish(); } }); }
         @JavascriptInterface public void open(final String url) { runOnUiThread(new Runnable() { public void run() {
             try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception e) { } finish(); } }); }
+        @JavascriptInterface public String pendingImage() { String x = image; image = null; return x == null ? "" : x; }      // a screenshot / shared picture, read once
+    }
+
+    /** A picture made small enough (longest side 1800 px, JPEG) to travel into the page. */
+    private String readImage(Uri u) {
+        try {
+            BitmapFactory.Options o = new BitmapFactory.Options(); o.inJustDecodeBounds = true; InputStream in = getContentResolver().openInputStream(u); BitmapFactory.decodeStream(in, null, o); in.close();
+            int s = 1; while (Math.max(o.outWidth, o.outHeight) / s > 1800) s *= 2;
+            BitmapFactory.Options o2 = new BitmapFactory.Options(); o2.inSampleSize = s; in = getContentResolver().openInputStream(u); Bitmap b = BitmapFactory.decodeStream(in, null, o2); in.close();
+            if (b == null) return null; ByteArrayOutputStream out = new ByteArrayOutputStream(); b.compress(Bitmap.CompressFormat.JPEG, 85, out);
+            return "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
+        } catch (Exception e) { return null; }
     }
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
-        Intent in = getIntent(); String act = in == null ? null : in.getAction();
-        CharSequence words = null;
+        base = getString(R.string.base_url);
+        Intent in = getIntent(); String act = in == null ? null : in.getAction(); String type = in == null ? null : in.getType();
+        CharSequence words = null; Uri pic = null;
         if ("android.intent.action.PROCESS_TEXT".equals(act)) words = in.getCharSequenceExtra("android.intent.extra.PROCESS_TEXT");
+        else if (Intent.ACTION_SEND.equals(act) && type != null && type.startsWith("image/")) pic = (Uri) in.getParcelableExtra(Intent.EXTRA_STREAM);
         else if (Intent.ACTION_SEND.equals(act)) words = in.getCharSequenceExtra(Intent.EXTRA_TEXT);
-        String url = getString(R.string.base_url) + "/#/capture?mini=1";
-        if (words != null && words.length() > 0) { String w = words.toString(); if (w.length() > 3000) w = w.substring(0, 3000); url += "&text=" + Uri.encode(w); }
+        else if (SHOT.equals(act)) pic = in.getData();
+        else if (BUBBLE.equals(act) || Intent.ACTION_MAIN.equals(act)) waitClip = true;      // the copied words are read once the window has the focus (Android's rule)
+        if (pic != null) image = readImage(pic);
 
         web = new WebView(this);
         WebSettings s = web.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setDatabaseEnabled(true);
-        s.setUserAgentString(s.getUserAgentString() + " MoreOrderzMini/2");
+        s.setUserAgentString(s.getUserAgentString() + " MoreOrderzMini/3");
         web.setWebViewClient(new WebViewClient() {
-            @Override public boolean shouldOverrideUrlLoading(WebView v, String u) {      // our own pages stay in the window; anything else opens outside
-                if (u.startsWith(getString(R.string.base_url))) return false;
+            @Override public boolean shouldOverrideUrlLoading(WebView v, String u) {
+                if (u.startsWith(base)) return false;
                 try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(u)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception e) { } return true; }
         });
-        web.setWebChromeClient(new WebChromeClient());
+        web.setWebChromeClient(new WebChromeClient() {      // "Picture / file" inside the window opens the phone's gallery / files
+            @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
+                if (pick != null) pick.onReceiveValue(null); pick = cb;
+                try { startActivityForResult(p.createIntent(), 5); } catch (Exception e) { pick = null; return false; } return true; }
+        });
         web.addJavascriptInterface(new Bridge(), "MoAndroid");
         setContentView(web);
         Window win = getWindow(); win.setBackgroundDrawable(new ColorDrawable(Color.WHITE));
         DisplayMetrics m = getResources().getDisplayMetrics();
-        win.setLayout((int) (m.widthPixels * 0.94), (int) (m.heightPixels * 0.72)); win.setGravity(Gravity.BOTTOM); win.setDimAmount(0.45f);
+        win.setLayout((int) (m.widthPixels * 0.94), (int) (m.heightPixels * 0.74)); win.setGravity(Gravity.BOTTOM); win.setDimAmount(0.45f);
         setFinishOnTouchOutside(true);
+        if (!waitClip) load(words);
+    }
+
+    private void load(CharSequence words) {
+        String url = base + "/#/capture?mini=1" + (image != null ? "&pic=1" : "");
+        if (words != null && words.length() > 0) { String w = words.toString(); if (w.length() > 3000) w = w.substring(0, 3000); url += "&text=" + Uri.encode(w); }
         web.loadUrl(url);
     }
 
+    @Override public void onWindowFocusChanged(boolean has) {
+        super.onWindowFocusChanged(has);
+        if (has && waitClip) { waitClip = false; CharSequence w = null;
+            try { ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE); ClipData cd = cm.getPrimaryClip(); if (cd != null && cd.getItemCount() > 0) {
+                ClipData.Item it = cd.getItemAt(0); if (it.getUri() != null && String.valueOf(getContentResolver().getType(it.getUri())).startsWith("image/")) image = readImage(it.getUri()); else w = it.coerceToText(this); } } catch (Exception e) { }
+            load(w); }
+    }
+
+    @Override protected void onActivityResult(int req, int res, Intent data) {
+        if (req == 5 && pick != null) { pick.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data)); pick = null; } else super.onActivityResult(req, res, data);
+    }
     @Override public void onBackPressed() { if (web != null && web.canGoBack()) web.goBack(); else finish(); }
     @Override protected void onDestroy() { if (web != null) { web.destroy(); web = null; } super.onDestroy(); }
 }
