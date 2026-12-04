@@ -875,7 +875,7 @@
       if (r === '#/devices') return await pageDevices();      // THE BIG PLAN 2.0
       if (r === '#/capture' || r.startsWith('#/capture?')) return await pageCapture();      // THE BIG PLAN 2.1
       if (r === '#/captures' || r.startsWith('#/captures?')) return await pageCaptureLog();      // THE BIG PLAN 2.4
-      if (r === '#/auto-steps') return await pageAutoSteps();      // THE BIG PLAN 3.1
+      if (r === '#/auto-steps' || r.startsWith('#/auto-steps?')) { const q3 = new URLSearchParams(r.split('?')[1] || ''); if (q3.get('result')) AST.result = q3.get('result'); return await pageAutoSteps(); }      // THE BIG PLAN 3.1 (5.3: ?result= from a tile)
       if (r === '#/alarms' || r.startsWith('#/alarms?')) return await pageAlarms();      // THE BIG PLAN 3.3
       if (r === '#/paths') return await pagePaths();      // THE BIG PLAN 4.1
       if (r === '#/ask' || r.startsWith('#/ask?')) return await pageAsk(new URLSearchParams(r.split('?')[1] || '').get('q') || '');      // THE BIG PLAN 5.1
@@ -1267,13 +1267,30 @@
     obs.observe(ov, { childList: true, subtree: true }); TOUR.cleanup.push(() => obs.disconnect());
   }
   /* "?" on every number tile: how the number is made, where it comes from, how to see what is behind it */
+  /* THE BIG PLAN 5.3: "why" on every number – the rule of each tile (S.boot.why, matched by screen + label) and the records behind it:
+     a tile without its own link opens them; the "?" says how it is worked out and opens them (or points to the list below). */
+  function whyOf(route, label) {
+    const r = '#/' + String(route || '').replace(/^#\/?/, ''), l = String(label || '').trim().toLowerCase();
+    for (const w of (S.boot.why || [])) { if (w.s !== '*' && !(r === w.s || r.startsWith(w.s + '?') || r.startsWith(w.s + '/'))) continue; try { if (new RegExp(w.re, 'i').test(l)) return w; } catch (e) {} }
+    return null;
+  }
+  let FH_T = 0; const fhObs = new MutationObserver(() => { clearTimeout(FH_T); FH_T = setTimeout(() => { try { figureHelp(); } catch (e) {} }, 250); });
   function figureHelp(root) {
+    if (!fhObs.on && $('#main')) { fhObs.observe($('#main'), { childList: true, subtree: true }); fhObs.on = 1; }
     (root || document).querySelectorAll('#main .kpi').forEach(k => { const l = k.querySelector('.lbl'); if (!l || l.querySelector('.kq')) return;
-      const a = document.createElement('a'); a.href = '#'; a.className = 'kq'; a.textContent = '?'; a.title = 'What this number is'; a.style.cssText = 'margin-left:6px;text-decoration:none;font-weight:700;border:1px solid var(--line);border-radius:50%;padding:0 5px;font-size:10px';
-      a.onclick = e => { e.preventDefault(); e.stopPropagation(); const name = l.childNodes[0] ? l.textContent.replace('?', '').trim() : 'This number', val = (k.querySelector('.val') || {}).textContent || '', foot = (k.querySelector('.foot') || {}).textContent || '';
-        const m2 = modal(name, '', `<p style="font-size:20px;margin:0 0 6px"><b>${esc(val)}</b></p>${foot ? `<p>${esc(foot)}</p>` : ''}<ul class="small" style="padding-left:18px"><li>It is worked out live from the records of this company – nothing is typed in by hand.</li>
-          <li>${k.dataset.go || k.closest('a') ? 'Press the tile to open the records behind it.' : 'Open the screen of these records from the menu to see each one.'}</li><li>In <a href="#/profit">Profit views</a> every number opens the sale lines, money-file lines and expenses behind it, with the file and row.</li></ul>`,
-          `<a class="btn" href="#/guide?s=${encodeURIComponent(S.route)}">📖 Guide of this screen</a><button class="btn primary" id="kqX">OK</button>`); $('#kqX', m2.ov).onclick = m2.close; };
+      const name = [...l.childNodes].map(n => n.textContent).join('').trim(), w = whyOf(S.route, name) || {}, own = !!(k.dataset.go || k.closest('a') || k.dataset.tile || k.style.cursor === 'pointer' || k.onclick);
+      if (w.rule) k.dataset.why = w.rule;
+      if (!own && w.url && w.url !== 'below') { k.dataset.go = w.url; k.style.cursor = 'pointer'; k.title = 'Open the records behind this number'; k.onclick = e => { if (e.target.closest('.kq')) return; go(w.url); }; }
+      else if (!own && w.url === 'below') { k.dataset.below = '1'; k.style.cursor = 'pointer'; k.title = 'The records behind this number are in the list below'; k.onclick = e => { if (e.target.closest('.kq')) return;      // the list right below
+        const box = k.closest('.kpis') || k.parentElement; let n = box; while (n && n.nextElementSibling === null && n.parentElement && n.parentElement.id !== 'main') n = n.parentElement; n = n && n.nextElementSibling; if (n) n.scrollIntoView({ behavior: 'smooth', block: 'start' }); }; }
+      const a = document.createElement('a'); a.href = '#'; a.className = 'kq'; a.textContent = '?'; a.title = 'Why this number – how it is worked out'; a.style.cssText = 'margin-left:6px;text-decoration:none;font-weight:700;border:1px solid var(--line);border-radius:50%;padding:0 5px;font-size:11px;color:var(--muted)';
+      a.onclick = e => { e.preventDefault(); e.stopPropagation(); const val = (k.querySelector('.val') || {}).textContent || '', foot = (k.querySelector('.foot') || {}).textContent || '';
+        const link = k.dataset.go || (k.closest('a') ? k.closest('a').getAttribute('href') : '') || (w.url && w.url !== 'below' ? w.url : '');
+        const m2 = modal(name || 'This number', '', `<p style="font-size:20px;margin:0 0 6px"><b>${esc(val)}</b></p>${foot ? `<p class="small muted">${esc(foot)}</p>` : ''}
+          <p><b>How it is worked out:</b> ${esc(w.rule || 'Worked out live from the records of this company – nothing is typed by hand.')}</p>
+          <p class="small">${link ? 'The records behind it open with the button below.' : (w.url === 'below' || k.dataset.tile ? 'The records behind it are in the list right below on this screen' + (k.dataset.tile ? ' – press the tile to show only them.' : '.') : 'Open the screen of these records from the menu to see each one.')} In <a href="#/profit">Profit views</a> every money figure opens its sale lines, money-file lines and expenses, with the file and row.</p>`,
+          `<a class="btn" href="#/guide?s=${encodeURIComponent(S.route)}">📖 Guide of this screen</a>${link ? `<a class="btn primary" href="${esc(link)}" id="kqGo">Open the records</a>` : ''}<button class="btn ${link ? '' : 'primary'}" id="kqX">OK</button>`);
+        $('#kqX', m2.ov).onclick = m2.close; if ($('#kqGo', m2.ov)) $('#kqGo', m2.ov).onclick = () => m2.close(); };
       l.appendChild(a); });
   }
 

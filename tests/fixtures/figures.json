@@ -1,0 +1,1208 @@
+[
+{
+"route": "#/home",
+"label": "Done by itself today",
+"own": true,
+"opens": true
+},
+{
+"route": "#/home",
+"label": "Sales this month",
+"own": true,
+"opens": true
+},
+{
+"route": "#/home",
+"label": "My tasks",
+"own": true,
+"opens": true
+},
+{
+"route": "#/home",
+"label": "Who is away today",
+"own": true,
+"opens": true
+},
+{
+"route": "#/home",
+"label": "Needs action (everyone)",
+"own": true,
+"opens": true
+},
+{
+"route": "#/home",
+"label": "Waiting for approval",
+"own": true,
+"opens": true
+},
+{
+"route": "#/home",
+"label": "What to do next",
+"own": true,
+"opens": true
+},
+{
+"route": "#/home",
+"label": "System health",
+"own": true,
+"opens": true
+},
+{
+"route": "#/home",
+"label": "Supplier payments due",
+"own": true,
+"opens": true
+},
+{
+"route": "#/home",
+"label": "Shipments on the way",
+"own": true,
+"opens": true
+},
+{
+"route": "#/home",
+"label": "Stock value (at cost)",
+"own": true,
+"opens": true
+},
+{
+"route": "#/home",
+"label": "Low stock",
+"own": true,
+"opens": true
+},
+{
+"route": "#/home",
+"label": "Stock cover (ICC)",
+"own": true,
+"opens": true
+},
+{
+"route": "#/home",
+"label": "Data health",
+"own": true,
+"opens": true
+},
+{
+"route": "#/home",
+"label": "Ledger",
+"own": true,
+"opens": true
+},
+{
+"route": "#/home",
+"label": "Research",
+"own": true,
+"opens": true
+},
+{
+"route": "#/home",
+"label": "Buying",
+"own": true,
+"opens": true
+},
+{
+"route": "#/home",
+"label": "Inventory",
+"own": true,
+"opens": true
+},
+{
+"route": "#/home",
+"label": "Receiving & Warehouse",
+"own": true,
+"opens": true
+},
+{
+"route": "#/home",
+"label": "Products & Listings",
+"own": true,
+"opens": true
+},
+{
+"route": "#/home",
+"label": "Selling",
+"own": true,
+"opens": true
+},
+{
+"route": "#/home",
+"label": "Dispatch",
+"own": true,
+"opens": true
+},
+{
+"route": "#/home",
+"label": "Returns & Customers",
+"own": true,
+"opens": true
+},
+{
+"route": "#/home",
+"label": "Money",
+"own": true,
+"opens": true
+},
+{
+"route": "#/home",
+"label": "Month Close & Audit",
+"own": true,
+"opens": true
+},
+{
+"route": "#/home",
+"label": "Invoicing",
+"own": true,
+"opens": true
+},
+{
+"route": "#/home",
+"label": "Partners & Investors",
+"own": true,
+"opens": true
+},
+{
+"route": "#/home",
+"label": "People & Accounts",
+"own": true,
+"opens": true
+},
+{
+"route": "#/home",
+"label": "Tasks",
+"own": true,
+"opens": true
+},
+{
+"route": "#/home",
+"label": "Documents",
+"own": true,
+"opens": true
+},
+{
+"route": "#/home",
+"label": "Import Center",
+"own": true,
+"opens": true
+},
+{
+"route": "#/home",
+"label": "Reports",
+"own": true,
+"opens": true
+},
+{
+"route": "#/home",
+"label": "Setup",
+"own": true,
+"opens": true
+},
+{
+"route": "#/forecasts",
+"label": "In the banks now",
+"own": false,
+"opens": true
+},
+{
+"route": "#/forecasts",
+"label": "Lowest in 13 weeks",
+"own": false,
+"opens": true
+},
+{
+"route": "#/forecasts",
+"label": "With the planned orders",
+"own": false,
+"opens": true
+},
+{
+"route": "#/forecasts",
+"label": "Money runs out",
+"own": false,
+"opens": true
+},
+{
+"route": "#/forecasts?tab=demand",
+"label": "Order now",
+"own": false,
+"opens": true
+},
+{
+"route": "#/forecasts?tab=demand",
+"label": "Order this week",
+"own": false,
+"opens": true
+},
+{
+"route": "#/forecasts?tab=demand",
+"label": "To order in 13 weeks",
+"own": false,
+"opens": true
+},
+{
+"route": "#/forecasts?tab=demand",
+"label": "Products forecast",
+"own": false,
+"opens": true
+},
+{
+"route": "#/control",
+"label": "Failed",
+"own": false,
+"opens": true
+},
+{
+"route": "#/control",
+"label": "To look at",
+"own": false,
+"opens": true
+},
+{
+"route": "#/control",
+"label": "Green",
+"own": false,
+"opens": true
+},
+{
+"route": "#/control",
+"label": "Last 3 checks",
+"own": false,
+"opens": true
+},
+{
+"route": "#/auto-steps",
+"label": "Done by itself today",
+"own": false,
+"opens": true
+},
+{
+"route": "#/auto-steps",
+"label": "Suggested \u2013 one press",
+"own": false,
+"opens": true
+},
+{
+"route": "#/auto-steps",
+"label": "Asked",
+"own": false,
+"opens": true
+},
+{
+"route": "#/auto-steps",
+"label": "Answered today",
+"own": false,
+"opens": true
+},
+{
+"route": "#/forecast",
+"label": "In the banks now",
+"own": false,
+"opens": true
+},
+{
+"route": "#/forecast",
+"label": "At the end",
+"own": false,
+"opens": true
+},
+{
+"route": "#/forecast",
+"label": "Sales not settled yet",
+"own": false,
+"opens": true
+},
+{
+"route": "#/forecast",
+"label": "Held back by marketplaces",
+"own": false,
+"opens": true
+},
+{
+"route": "#/inventory",
+"label": "Units in stock",
+"own": false,
+"opens": true
+},
+{
+"route": "#/inventory",
+"label": "Value at cost",
+"own": false,
+"opens": true
+},
+{
+"route": "#/inventory",
+"label": "Amazon FBA",
+"own": false,
+"opens": true
+},
+{
+"route": "#/inventory",
+"label": "On the way",
+"own": false,
+"opens": true
+},
+{
+"route": "#/inventory",
+"label": "Out of stock",
+"own": false,
+"opens": true
+},
+{
+"route": "#/inventory",
+"label": "To order (ICC)",
+"own": false,
+"opens": true
+},
+{
+"route": "#/inventory",
+"label": "Aged > 180 days",
+"own": false,
+"opens": true
+},
+{
+"route": "#/inventory",
+"label": "Listings",
+"own": false,
+"opens": true
+},
+{
+"route": "#/bank",
+"label": "Main GBP \u00b7 GBP",
+"own": false,
+"opens": true
+},
+{
+"route": "#/settlements",
+"label": "Loaded, not booked",
+"own": false,
+"opens": true
+},
+{
+"route": "#/settlements",
+"label": "Booked, payout not on bank yet",
+"own": false,
+"opens": true
+},
+{
+"route": "#/settlements",
+"label": "Paid to bank",
+"own": false,
+"opens": true
+},
+{
+"route": "#/settlements",
+"label": "Refund proposals",
+"own": false,
+"opens": true
+},
+{
+"route": "#/home",
+"label": "Purchase orders open",
+"own": true,
+"opens": true
+},
+{
+"route": "#/home",
+"label": "Orders of my shops to send",
+"own": true,
+"opens": true
+},
+{
+"route": "#/home",
+"label": "Open customer cases",
+"own": true,
+"opens": true
+},
+{
+"route": "#/home",
+"label": "Listings not live",
+"own": true,
+"opens": true
+},
+{
+"route": "#/home",
+"label": "Returns, last 30 days",
+"own": true,
+"opens": true
+},
+{
+"route": "#/home",
+"label": "Orders to send",
+"own": true,
+"opens": true
+},
+{
+"route": "#/home",
+"label": "Units to put away",
+"own": true,
+"opens": true
+},
+{
+"route": "#/home",
+"label": "Stock counts open",
+"own": true,
+"opens": true
+},
+{
+"route": "#/home",
+"label": "Held units",
+"own": true,
+"opens": true
+},
+{
+"route": "#/home",
+"label": "Statements to book",
+"own": true,
+"opens": true
+},
+{
+"route": "#/home",
+"label": "Payouts not on the bank yet",
+"own": true,
+"opens": true
+},
+{
+"route": "#/home",
+"label": "Months to lock",
+"own": true,
+"opens": true
+},
+{
+"route": "#/old-tool-check",
+"label": "Old screens checked",
+"own": false,
+"opens": true
+},
+{
+"route": "#/old-tool-check",
+"label": "Screen lines still open",
+"own": false,
+"opens": true
+},
+{
+"route": "#/old-tool-check",
+"label": "Old tables still to bring",
+"own": false,
+"opens": true
+},
+{
+"route": "#/buying",
+"label": "Research open",
+"own": true,
+"opens": true
+},
+{
+"route": "#/buying",
+"label": "Cycles open",
+"own": true,
+"opens": true
+},
+{
+"route": "#/buying",
+"label": "POs to confirm",
+"own": true,
+"opens": true
+},
+{
+"route": "#/buying",
+"label": "Payments due",
+"own": false,
+"opens": true
+},
+{
+"route": "#/buying",
+"label": "On the way",
+"own": false,
+"opens": true
+},
+{
+"route": "#/buying",
+"label": "GRN to post",
+"own": false,
+"opens": true
+},
+{
+"route": "#/buying",
+"label": "Lots with provisional cost",
+"own": false,
+"opens": true
+},
+{
+"route": "#/buying",
+"label": "Paid ahead to suppliers",
+"own": false,
+"opens": true
+},
+{
+"route": "#/buying",
+"label": "Owed to suppliers",
+"own": false,
+"opens": true
+},
+{
+"route": "#/buying",
+"label": "RFQ / Quotations",
+"own": true,
+"opens": true
+},
+{
+"route": "#/buying",
+"label": "Samples / Approval",
+"own": true,
+"opens": true
+},
+{
+"route": "#/buying",
+"label": "Purchase Orders \u00b7 PO Lines \u00b7 Cartons",
+"own": true,
+"opens": true
+},
+{
+"route": "#/buying",
+"label": "Payment Schedule \u00b7 Payments",
+"own": true,
+"opens": true
+},
+{
+"route": "#/buying",
+"label": "Production",
+"own": true,
+"opens": true
+},
+{
+"route": "#/buying",
+"label": "QC / Inspection",
+"own": true,
+"opens": true
+},
+{
+"route": "#/buying",
+"label": "Destination Allocation",
+"own": true,
+"opens": true
+},
+{
+"route": "#/buying",
+"label": "Shipments",
+"own": true,
+"opens": true
+},
+{
+"route": "#/buying",
+"label": "Freight Costs",
+"own": true,
+"opens": true
+},
+{
+"route": "#/buying",
+"label": "Customs / Import",
+"own": true,
+"opens": true
+},
+{
+"route": "#/buying",
+"label": "Landing / GRN",
+"own": true,
+"opens": true
+},
+{
+"route": "#/buying",
+"label": "Inventory Receiving \u00b7 Landed Cost",
+"own": true,
+"opens": true
+},
+{
+"route": "#/buying",
+"label": "Open PO value",
+"own": true,
+"opens": true
+},
+{
+"route": "#/buying",
+"label": "Paid so far",
+"own": true,
+"opens": true
+},
+{
+"route": "#/buying",
+"label": "Scheduled terms still due",
+"own": true,
+"opens": true
+},
+{
+"route": "#/buying",
+"label": "Due in 7 days",
+"own": true,
+"opens": true
+},
+{
+"route": "#/fba-check",
+"label": "Amazon says",
+"own": false,
+"opens": true
+},
+{
+"route": "#/fba-check",
+"label": "Ledger has",
+"own": false,
+"opens": true
+},
+{
+"route": "#/fba-check",
+"label": "Lines to check",
+"own": false,
+"opens": true
+},
+{
+"route": "#/fba-check",
+"label": "SKUs not known",
+"own": false,
+"opens": true
+},
+{
+"route": "#/fba-check",
+"label": "Matching",
+"own": false,
+"opens": true
+},
+{
+"route": "#/shop-stock-check",
+"label": "Shows more than we have",
+"own": true,
+"opens": true
+},
+{
+"route": "#/shop-stock-check",
+"label": "Shows less than we have",
+"own": true,
+"opens": true
+},
+{
+"route": "#/shop-stock-check",
+"label": "Not reported yet",
+"own": true,
+"opens": true
+},
+{
+"route": "#/shop-stock-check",
+"label": "Matches",
+"own": true,
+"opens": true
+},
+{
+"route": "#/amazon-reports",
+"label": "All Listings Report",
+"own": false,
+"opens": true
+},
+{
+"route": "#/amazon-reports",
+"label": "Category Listings Report",
+"own": false,
+"opens": true
+},
+{
+"route": "#/amazon-reports",
+"label": "Manage FBA Inventory",
+"own": false,
+"opens": true
+},
+{
+"route": "#/stock",
+"label": "Units in stock",
+"own": false,
+"opens": true
+},
+{
+"route": "#/stock",
+"label": "Value at cost",
+"own": false,
+"opens": true
+},
+{
+"route": "#/stock",
+"label": "Low stock",
+"own": true,
+"opens": true
+},
+{
+"route": "#/listing-ready",
+"label": "Ready to list",
+"own": true,
+"opens": true
+},
+{
+"route": "#/listing-ready",
+"label": "No picture",
+"own": true,
+"opens": true
+},
+{
+"route": "#/listing-ready",
+"label": "No ean",
+"own": true,
+"opens": true
+},
+{
+"route": "#/listing-ready",
+"label": "No price",
+"own": true,
+"opens": true
+},
+{
+"route": "#/listing-ready",
+"label": "No parcel weight",
+"own": true,
+"opens": true
+},
+{
+"route": "#/listing-ready",
+"label": "No parcel size",
+"own": true,
+"opens": true
+},
+{
+"route": "#/listing-ready",
+"label": "No description / bullets",
+"own": true,
+"opens": true
+},
+{
+"route": "#/orders",
+"label": "To pick",
+"own": false,
+"opens": true
+},
+{
+"route": "#/orders",
+"label": "Short",
+"own": false,
+"opens": true
+},
+{
+"route": "#/orders",
+"label": "On pick lists",
+"own": false,
+"opens": true
+},
+{
+"route": "#/orders",
+"label": "Picked, to pack",
+"own": false,
+"opens": true
+},
+{
+"route": "#/orders",
+"label": "Ready for courier",
+"own": false,
+"opens": true
+},
+{
+"route": "#/sales",
+"label": "Records",
+"own": true,
+"opens": true
+},
+{
+"route": "#/sales",
+"label": "Total sale",
+"own": true,
+"opens": true
+},
+{
+"route": "#/sales",
+"label": "Total buy",
+"own": true,
+"opens": true
+},
+{
+"route": "#/sales",
+"label": "Profit before fee",
+"own": true,
+"opens": true
+},
+{
+"route": "#/sales",
+"label": "Marketplace fee",
+"own": true,
+"opens": true
+},
+{
+"route": "#/sales",
+"label": "VA share (0%)",
+"own": true,
+"opens": true
+},
+{
+"route": "#/sales",
+"label": "Net profit",
+"own": true,
+"opens": true
+},
+{
+"route": "#/sales",
+"label": "Total loss",
+"own": true,
+"opens": true
+},
+{
+"route": "#/customers",
+"label": "Customers",
+"own": true,
+"opens": true
+},
+{
+"route": "#/customers",
+"label": "Bought more than once",
+"own": true,
+"opens": true
+},
+{
+"route": "#/customers",
+"label": "Flagged",
+"own": true,
+"opens": true
+},
+{
+"route": "#/customers",
+"label": "With a refund",
+"own": true,
+"opens": true
+},
+{
+"route": "#/money",
+"label": "Cash in bank accounts",
+"own": true,
+"opens": true
+},
+{
+"route": "#/money",
+"label": "Sales not settled yet",
+"own": true,
+"opens": true
+},
+{
+"route": "#/money",
+"label": "Payouts on the way",
+"own": true,
+"opens": true
+},
+{
+"route": "#/money",
+"label": "Stock at cost",
+"own": true,
+"opens": true
+},
+{
+"route": "#/money",
+"label": "Paid to suppliers in advance",
+"own": true,
+"opens": true
+},
+{
+"route": "#/money",
+"label": "Expenses this month",
+"own": true,
+"opens": true
+},
+{
+"route": "#/expenses",
+"label": "Booked in 2026-12",
+"own": false,
+"opens": true
+},
+{
+"route": "#/expenses",
+"label": "Waiting for approval",
+"own": false,
+"opens": true
+},
+{
+"route": "#/loans",
+"label": "Borrowed \u2013 still owed",
+"own": false,
+"opens": true
+},
+{
+"route": "#/loans",
+"label": "Lent \u2013 still to come back",
+"own": false,
+"opens": true
+},
+{
+"route": "#/ledger",
+"label": "Trial balance",
+"own": false,
+"opens": true
+},
+{
+"route": "#/ledger",
+"label": "Income \u00b7 2026-12-01 to 2026-12-04",
+"own": false,
+"opens": true
+},
+{
+"route": "#/ledger",
+"label": "Costs",
+"own": false,
+"opens": true
+},
+{
+"route": "#/ledger",
+"label": "Profit",
+"own": false,
+"opens": true
+},
+{
+"route": "#/profit",
+"label": "Sales",
+"own": false,
+"opens": true
+},
+{
+"route": "#/profit",
+"label": "After cost of goods",
+"own": false,
+"opens": true
+},
+{
+"route": "#/profit",
+"label": "Profit",
+"own": false,
+"opens": true
+},
+{
+"route": "#/profit",
+"label": "Profit by the books, same dates",
+"own": false,
+"opens": true
+},
+{
+"route": "#/accounts",
+"label": "People",
+"own": true,
+"opens": true
+},
+{
+"route": "#/accounts",
+"label": "Staff in work",
+"own": true,
+"opens": true
+},
+{
+"route": "#/accounts",
+"label": "Companies",
+"own": true,
+"opens": true
+},
+{
+"route": "#/accounts",
+"label": "Shops",
+"own": true,
+"opens": true
+},
+{
+"route": "#/accounts",
+"label": "Bank accounts",
+"own": true,
+"opens": true
+},
+{
+"route": "#/accounts",
+"label": "Credit cards",
+"own": true,
+"opens": true
+},
+{
+"route": "#/accounts",
+"label": "Subscriptions",
+"own": true,
+"opens": true
+},
+{
+"route": "#/accounts",
+"label": "Secrets in the vault",
+"own": false,
+"opens": true
+},
+{
+"route": "#/subscriptions",
+"label": "Active",
+"own": false,
+"opens": true
+},
+{
+"route": "#/subscriptions",
+"label": "Cost per month",
+"own": false,
+"opens": true
+},
+{
+"route": "#/subscriptions",
+"label": "Overdue",
+"own": false,
+"opens": true
+},
+{
+"route": "#/subscriptions",
+"label": "Due in 7 days",
+"own": false,
+"opens": true
+},
+{
+"route": "#/tasks",
+"label": "Open",
+"own": true,
+"opens": true
+},
+{
+"route": "#/tasks",
+"label": "Late",
+"own": true,
+"opens": true
+},
+{
+"route": "#/tasks",
+"label": "Stuck",
+"own": true,
+"opens": true
+},
+{
+"route": "#/tasks",
+"label": "Due today",
+"own": true,
+"opens": true
+},
+{
+"route": "#/tasks",
+"label": "Waiting approval",
+"own": true,
+"opens": true
+},
+{
+"route": "#/tasks",
+"label": "No due date",
+"own": true,
+"opens": true
+},
+{
+"route": "#/tasks",
+"label": "Closed this week",
+"own": true,
+"opens": true
+},
+{
+"route": "#/tasks",
+"label": "Avg score 30 days",
+"own": true,
+"opens": true
+},
+{
+"route": "#/tasks",
+"label": "Waiting on me",
+"own": true,
+"opens": true
+},
+{
+"route": "#/tasks",
+"label": "My score \u00b7 30 days",
+"own": true,
+"opens": true
+},
+{
+"route": "#/messages",
+"label": "WhatsApp",
+"own": true,
+"opens": true
+},
+{
+"route": "#/messages",
+"label": "E-mail",
+"own": false,
+"opens": true
+},
+{
+"route": "#/messages",
+"label": "Waiting",
+"own": false,
+"opens": true
+},
+{
+"route": "#/mytool-link",
+"label": "Link",
+"own": false,
+"opens": true
+},
+{
+"route": "#/mytool-link",
+"label": "Link key",
+"own": false,
+"opens": true
+},
+{
+"route": "#/mytool-link",
+"label": "Waiting for your yes",
+"own": false,
+"opens": true
+},
+{
+"route": "#/learned",
+"label": "Things learned",
+"own": false,
+"opens": true
+},
+{
+"route": "#/learned",
+"label": "Does by itself",
+"own": false,
+"opens": true
+},
+{
+"route": "#/learned",
+"label": "Suggests",
+"own": false,
+"opens": true
+},
+{
+"route": "#/learned",
+"label": "Times used",
+"own": false,
+"opens": true
+},
+{
+"route": "#/learned",
+"label": "Switched off",
+"own": false,
+"opens": true
+},
+{
+"route": "#/health",
+"label": "Failed events",
+"own": false,
+"opens": true
+},
+{
+"route": "#/health",
+"label": "Events done",
+"own": false,
+"opens": true
+},
+{
+"route": "#/health",
+"label": "Open tasks",
+"own": false,
+"opens": true
+},
+{
+"route": "#/health",
+"label": "Records in search",
+"own": false,
+"opens": true
+},
+{
+"route": "#/health",
+"label": "Active users",
+"own": false,
+"opens": true
+}
+]
