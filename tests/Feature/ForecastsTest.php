@@ -21,6 +21,7 @@ class ForecastsTest extends TestCase
         $p = $this->f('t_product_vendors', ['fk_id_ent' => 1, 'SKU_VENDOR' => 'FC-1', 'product_name_vendor' => 'Forecast lamp', 'f_active' => 1, 'raw_price' => 4, 'landing_price' => 5]);
         for ($i = 1; $i <= 30; $i++) $this->f('t_sales', ['fk_id_ent' => 1, 'fk_id_branch' => $shop, 'fk_id_marketplace' => 1, 'fk_product_id' => $p, 'order_no' => 'FC-O' . $i, 'sku' => 'FC-1', 'sale_source' => 'active', 'status' => 'Confirmed',
             'd_order' => date('Y-m-d', strtotime('-' . ($i * 3) . ' days')), 'qty' => 3, 'total_amount' => 30, 'total_amount_gbp' => 30]);
+        DB::table('fin_bank_accounts')->insert(RecordService::fillNotNull('fin_bank_accounts', ['company_id' => 1, 'bank_name' => 'Test bank', 'account_label' => 'Main', 'currency' => 'GBP', 'opening_balance' => 0, 'is_active' => 1, 'account_kind' => 'BANK']));
         $icc = DB::table('icc_results')->count();
 
         $d = $this->getJson('/api/forecasts?fresh=1')->assertOk()->json();
@@ -47,6 +48,22 @@ class ForecastsTest extends TestCase
         $this->assertTrue(collect($a['figures'])->contains('label', 'With the planned orders'));
         $o = $this->postJson('/api/ask', ['q' => 'what should I order?'])->json();
         $this->assertStringContainsString('FC-1', collect($o['lines'])->pluck('text')->implode(' '));
+    }
+
+    public function test_without_a_company_bank_account_there_is_no_false_alarm(): void      // 8.1a
+    {
+        $this->actingAs($this->owner);
+        DB::table('fin_bank_accounts')->where('company_id', 1)->delete();
+        $s = $this->f('t_src_suppliers', ['fk_id_ent' => 1, 'supplier_name' => 'Due supplier']);
+        $po = $this->f('t_src_po', ['fk_id_ent' => 1, 'po_number' => 'PO-NB-1', 'status' => 'CONFIRMED', 'fk_id_supplier' => $s, 'f_active' => 1]);
+        $this->f('t_src_payment_terms', ['fk_id_ent' => 1, 'fk_id_po' => $po, 'milestone' => 'Balance', 'remaining_amount' => 5000, 'due_date' => date('Y-m-d', strtotime('+10 days')), 'status' => 'DUE', 'f_active' => 1]);
+        $c = Forecasts::cash(1, ['rows' => []]);
+        $this->assertTrue($c['no_bank']); $this->assertLessThan(0, $c['lowest']['balance'], 'the weeks still show the money going out');
+        $this->assertFalse(collect(Today::for($this->owner, 1)['lines'])->contains(fn ($l) => str_starts_with($l['title'], 'Cash runs out') || str_starts_with($l['title'], 'Cash goes below')), 'no "cash runs out" alarm from an unknown bank');
+        $this->assertSame([], Decisions::all(1, 'CAPITAL_CALL')['items'], 'no capital call on a made-up shortfall');
+        $a = $this->postJson('/api/ask', ['q' => 'how much cash?'])->json();
+        $this->assertStringStartsWith('No company bank account in the tool yet', $a['title']); $this->assertSame('#/bank', $a['actions'][0]['url']);
+        $this->assertTrue($this->getJson('/api/forecasts')->json('cash.no_bank'));
     }
 
     public function test_who_may_see_it(): void

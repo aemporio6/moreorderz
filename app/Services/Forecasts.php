@@ -82,7 +82,8 @@ class Forecasts
         $under = fn (string $col, float $lvl) => $in13->first(fn ($r) => $r[$col] < $lvl);
         $a = $low('balance'); $b = $low('with_orders');
         $pick = fn ($r, string $col) => $r ? ['label' => $r['label'], 'balance' => $r[$col]] : null;
-        return $f + ['weeks' => self::WEEKS, 'planned' => $planned, 'planned_total' => round(array_sum(array_column($planned, 'amount')), 2), 'limit' => $limit,
+        $noBank = ! DB::table('fin_bank_accounts')->where('company_id', $ent)->exists();      // 8.1a: the starting cash is unknown – the weeks show only what moves, never an alarm
+        return $f + ['no_bank' => $noBank, 'weeks' => self::WEEKS, 'planned' => $planned, 'planned_total' => round(array_sum(array_column($planned, 'amount')), 2), 'limit' => $limit,
             'lowest' => ['balance' => $a['balance'] ?? (float) $f['bank_now'], 'label' => $a['label'] ?? null], 'lowest_with_orders' => ['balance' => $b['with_orders'] ?? (float) $f['bank_now'], 'label' => $b['label'] ?? null],
             'short' => $pick($under('balance', 0.0), 'balance'), 'short_with_orders' => $pick($under('with_orders', 0.0), 'with_orders'),      // money runs out (below 0)
             'below_limit' => $limit > 0 ? $pick($under('with_orders', $limit), 'with_orders') : null];      // below the level the company keeps (Finance settings)
@@ -107,7 +108,7 @@ class Forecasts
                 '#/forecasts?tab=demand', 'See the demand', $soon[0]['order_by'], 58, ['n' => count($soon)]);
         }
         if (in_array($role, self::MONEY_ROLES, true) && (Mask::money($u) || Perm::has($u, 'money.forecast'))) {
-            $c = self::cash($ent, $d); $s = $c['short'] ?? $c['short_with_orders']; $lim = $c['below_limit'];
+            $c = self::cash($ent, $d); $s = $c['no_bank'] ? null : ($c['short'] ?? $c['short_with_orders']); $lim = $c['no_bank'] ? null : $c['below_limit'];      // 8.1a: no company bank account → no "runs out" alarm
             if ($s) $out[] = Today::line('forecast', 'check', 'Cash runs out – ' . (string) $s['label'] . ': ' . number_format((float) $s['balance'], 2) . ' ' . $c['base'],
                 ($c['short'] ? 'With the money already due.' : 'Only with the orders the demand says to place (' . number_format((float) $c['planned_total'], 2) . ').') . ' Lowest in 13 weeks ' . number_format((float) $c['lowest_with_orders']['balance'], 2) . ' (' . (string) $c['lowest_with_orders']['label'] . ').',
                 '#/forecasts', 'See the 13 weeks', null, 72);

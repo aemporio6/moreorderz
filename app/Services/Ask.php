@@ -185,7 +185,10 @@ class Ask
         if (! Perm::has($u, 'money.SEE') && ! Mask::money($u)) return self::noMoney('cash');
         $f = Forecasts::cash($ent); $b = $f['base']; $low = $f['lowest']; $lw = $f['lowest_with_orders'];      // THE BIG PLAN 5.2: 13 weeks, as due and with the planned orders
         $lines = collect($f['rows'])->map(fn ($r) => ['text' => $r['label'] . ': ' . self::money((float) $r['balance'], $b) . ($r['planned'] ? ' · with the planned orders ' . self::money((float) $r['with_orders'], $b) : ''), 'sub' => 'in ' . self::money((float) $r['in'], $b) . ' · out ' . self::money((float) $r['out'], $b)])->all();
-        $short = $f['short'] ?? $f['short_with_orders'];
+        $short = $f['no_bank'] ? null : ($f['short'] ?? $f['short_with_orders']);
+        if ($f['no_bank']) return self::out('cash', 'No company bank account in the tool yet – the weeks show only the money that moves', $lines, [['label' => 'Add the company bank account', 'url' => '#/bank'], ['label' => 'Open the forecasts', 'url' => '#/forecasts']],
+            [['label' => 'Money in, 13 weeks', 'value' => self::money(array_sum(array_column($f['rows'], 'in')), $b)], ['label' => 'Money out, 13 weeks', 'value' => self::money(array_sum(array_column($f['rows'], 'out')), $b)], ['label' => 'Planned orders', 'value' => self::money((float) $f['planned_total'], $b)]],
+            'The balance starts from 0 because the tool does not know what is in the bank – once the company bank account (and its statement) is in, the lowest point and the week money runs out are shown.');      // 8.1a
         return self::out('cash', 'Bank now ' . self::money((float) $f['bank_now'], $b) . ' – lowest in 13 weeks ' . self::money((float) $low['balance'], $b) . ' (' . $low['label'] . ')', $lines,
             [['label' => 'Open the forecasts', 'url' => '#/forecasts'], ['label' => 'Cash forecast in detail', 'url' => '#/forecast']],
             [['label' => 'Bank now', 'value' => self::money((float) $f['bank_now'], $b)], ['label' => 'Lowest point', 'value' => self::money((float) $low['balance'], $b)], ['label' => 'With the planned orders', 'value' => self::money((float) $lw['balance'], $b)], ['label' => 'Planned orders', 'value' => self::money((float) $f['planned_total'], $b)]],

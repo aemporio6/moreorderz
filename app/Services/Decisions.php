@@ -162,7 +162,8 @@ class Decisions
     {
         // two ways, the larger one counts: (a) keep-at-least + the order board's orders due in 90 days − the lowest cash as due;
         // (b) THE BIG PLAN 5.2: keep-at-least − the lowest cash of the 13 weeks with the orders the demand forecast says to place
-        $c = Forecasts::cash($ent); $low = (float) $c['lowest']['balance']; $lowW = (float) $c['lowest_with_orders']['balance']; $limit = (float) ($c['limit'] ?? 0);
+        $c = Forecasts::cash($ent); if ($c['no_bank']) return [];      // 8.1a: without a company bank account the starting cash is unknown – no capital call on a made-up shortfall
+        $low = (float) $c['lowest']['balance']; $lowW = (float) $c['lowest_with_orders']['balance']; $limit = (float) ($c['limit'] ?? 0);
         $icc = 0.0; $soon = date('Y-m-d', strtotime("$today +90 days"));
         foreach (self::latestIcc($ent) as $r) if (in_array($r->status, ['RED', 'YELLOW', 'GREEN'], true) && $r->order_by && $r->order_by <= $soon) $icc += (float) $r->goods;
         $short = round(max($limit + $icc - $low, $limit - $lowW), 2); if ($short <= 0) return [];

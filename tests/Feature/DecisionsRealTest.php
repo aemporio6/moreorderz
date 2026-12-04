@@ -34,6 +34,7 @@ class DecisionsRealTest extends TestCase
 
     public function test_capital_call_when_orders_due_exceed_the_cash_low_point(): void
     {
+        DB::table('fin_bank_accounts')->insert(RecordService::fillNotNull('fin_bank_accounts', ['company_id' => 1, 'bank_name' => 'Test bank', 'account_label' => 'Main', 'currency' => 'GBP', 'opening_balance' => 0, 'is_active' => 1, 'account_kind' => 'BANK']));      // 8.1a: a capital call needs a known bank
         $p = $this->f('t_product_vendors', ['fk_id_ent' => 1, 'SKU_VENDOR' => 'CC-' . uniqid(), 'product_name_vendor' => 'Big order', 'f_active' => 1]);
         $r = ['fk_id_product' => $p, 'run_at' => now(), 'status' => 'RED', 'order_by' => date('Y-m-d', strtotime('+10 days')), 'goods' => 900000];
         DB::table('icc_results')->insert(RecordService::fillNotNull('icc_results', $r));
