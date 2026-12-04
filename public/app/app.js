@@ -1553,7 +1553,8 @@
     const share = /[?&]share=/.test(S.route || '');
     if (share && !next) { CAP.queue = await capQueue(); CAP.total = CAP.queue.length; if (/share=missed/.test(S.route) && !CAP.total) toast('Sharing works once MoreOrderz is opened on this device – open it once, then share again.', 'warn'); if (CAP.total) offerConnect(); }
     CAP.part = CAP.queue.find(p => !p.sent) || null;
-    $('#main').innerHTML = `<div class="page-head"><div><h1>Capture</h1><div class="sub">Bring in anything – a picture, a screenshot, a file, words from a chat, a number, a link. Mark or blur it, correct what was read, and put it where it belongs with one press. Nothing is changed by itself – it is attached as evidence.</div></div>
+    const mini = isMiniCap(); document.body.classList.toggle('mini-cap', mini);      // 8.2d the small window over another app – one card, no menu
+    $('#main').innerHTML = (mini ? `<div class="mini-head"><b>MoreOrderz</b><span class="small muted">Capture – what it is and where it goes</span><button class="btn sm ghost" id="capClose" type="button" aria-label="Close">✕</button></div>` : '') + `<div class="page-head"><div><h1>Capture</h1><div class="sub">Bring in anything – a picture, a screenshot, a file, words from a chat, a number, a link. Mark or blur it, correct what was read, and put it where it belongs with one press. Nothing is changed by itself – it is attached as evidence.</div></div>
       <div class="actions"><a class="btn" href="#/import">To place</a></div></div>
       <style>@media (max-width:760px){#capIn .btn,#capOut .btn{min-height:46px;font-size:15px;padding:10px 16px}#capOut .ix-act .btn,#capGo{flex:1 1 100%}#capOut .ix-prop{padding:12px}#capIn textarea,#capIn input,#capOut input,#capOut textarea{font-size:16px}.page-head .sub{display:none}}</style>
       ${CAP.part ? `<div class="card" style="margin-bottom:10px;border-left:4px solid var(--accent)"><div class="card-b" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b>Shared item ${CAP.queue.filter(p => p.sent).length + 1} of ${CAP.total}</b><span class="small muted" style="flex:1 1 220px">${CAP.part.file ? 'a picture / file' : CAP.part.link && !CAP.part.text ? 'a link' : 'words'} from the share – mark it if needed, then Read it</span><button class="btn sm ghost" id="capLater" type="button">Later (To place)</button></div></div>` : ''}
@@ -1574,7 +1575,8 @@
     if (S.capHandoff) { const f = S.capHandoff; S.capHandoff = null; takeFile(f); }
     $('#capGo').onclick = () => capRead();
     if (!CAP.part && !next) { const w = (new URLSearchParams((S.route || '').split('?')[1] || '').get('text') || '').trim();      // THE BIG PLAN 2.5: words chosen on the phone → "MoreOrderz"
-      if (w) { if (/^https?:\/\/\S+$/.test(w)) $('#capLink').value = w; else $('#capText').value = w; offerConnect(); } }
+      if (w) { if (/^https?:\/\/\S+$/.test(w)) $('#capLink').value = w; else $('#capText').value = w; if (mini) setTimeout(() => capRead(), 50); else offerConnect(); } }      // 8.2d in the small window the words are read at once
+    if ($('#capClose')) $('#capClose').onclick = miniClose;
     if (CAP.part) { const x = await capLoadPart(CAP.part); if (!x) { CAP.part.sent = true; return pageCapture(true); }
       if (x.file) { $('#capText').value = CAP.part.note || ''; takeFile(x.file); } else { $('#capText').value = x.text; $('#capLink').value = x.link; }
       $('#capLater').onclick = async () => { try { if (x.file) { const fd = new FormData(); fd.append('files[0]', x.file, x.file.name); fd.append('source', 'SHARE'); if (CAP.part.note) { fd.append('texts[0]', CAP.part.note); fd.append('readers[0]', 'typed'); } await api('capture', { method: 'POST', body: fd }); } else await api('capture', { method: 'POST', body: { text: x.text, link: x.link, source: 'SHARE' } });
@@ -1632,7 +1634,14 @@
     $('#capOut').innerHTML = `<div class="card" style="margin-top:12px;border-left:4px solid var(--done,#1f7a4d)"><div class="card-b" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:220px"><b>${esc(r.message)}</b>${r.where ? `<div class="small muted">${esc(r.where)}</div>` : ''}</div>
       ${rel ? `<a class="btn" href="${esc(rel)}">Open</a>` : ''}<button class="btn primary" id="capMore" type="button">${CAP.queue.some(p => !p.sent) ? `Next shared item (${CAP.queue.filter(p => p.sent).length + 1} of ${CAP.total})` : 'Capture another'}</button></div></div>`;
     $('#capIn').hidden = true; $('#capMore').onclick = () => pageCapture(CAP.queue.some(p => !p.sent)); placeBadge();
+    if (isMiniCap()) {      // 8.2d: done in the small window – back to where he was (Open goes to the full tool outside the window)
+      $('#capMore').outerHTML = `<button class="btn primary" id="capMiniClose" type="button">Done – close</button>`; $('#capMiniClose').onclick = miniClose;
+      const op = $('#capOut a.btn'); if (op && window.MoAndroid) op.onclick = e => { e.preventDefault(); window.MoAndroid.open(location.origin + '/' + op.getAttribute('href')); };
+      setTimeout(() => { if (isMiniCap() && $('#capMiniClose')) miniClose(); }, 6000);
+    }
   }
+  function isMiniCap() { return /[?&]mini=1/.test(S.route || '') || /MoreOrderzMini/.test(navigator.userAgent); }
+  function miniClose() { if (window.MoAndroid) return window.MoAndroid.close(); if (history.length > 1) history.back(); else location.hash = '#/today'; }
 
   /* Owner 04-12 17:55 (8.2f): person codes 001, 002 … – old → new for everybody (each line can be changed), clashes in red, one press with the company and bank codes made from them, Undo. */
   async function pagePersonCodes() {
@@ -1889,8 +1898,9 @@
       <ol style="margin:0;padding-left:20px;line-height:1.9"><li>Download it, then in Downloads right-click the zip → <b>Extract All…</b> → Extract (a folder <b>moreorderz-capture</b> with <b>manifest.json</b> inside – keep this folder, Chrome runs the extension from it). An older copy? Remove it first on chrome://extensions.</li><li>In Chrome open <b>chrome://extensions</b> and switch on <b>Developer mode</b> (top right).</li><li>Press <b>Load unpacked</b> and choose the folder <b>moreorderz-capture</b>. Pin the MoreOrderz icon.</li>
         <li>Press the icon → <b>Connect</b> → in the tab that opens press <b>Allow this device</b>. Done – once, never again.</li></ol></div></div>`);
     $('#main').insertAdjacentHTML('beforeend', `<div class="card" style="margin-top:12px"><div class="card-h"><h3>Android phone – “MoreOrderz” in the text menu</h3><a class="btn primary" href="/api/devices/android-app" download>Download the app (.apk)</a></div><div class="card-b">
-      <div class="small muted" style="margin-bottom:8px">Select words anywhere on the phone (WhatsApp, e-mail, a page) → in the small menu press <b>MoreOrderz</b> (on Samsung: ⋮ → MoreOrderz) → the Capture screen opens with the words in it. A tiny app (13 KB) with no permission at all.</div>
-      <ol style="margin:0;padding-left:20px;line-height:1.9"><li>Open this page on the phone and press Download.</li><li>Open the downloaded file; Android asks to allow installing from Chrome / My Files – allow it once, then Install.</li><li>On the phone open MoreOrderz once and press <b>Keep this phone connected</b> (My devices) – then nothing asks for a sign-in again.</li></ol>
+      <div class="small muted" style="margin-bottom:8px">Select words anywhere on the phone (WhatsApp, e-mail, a page) → in the small menu press <b>MoreOrderz</b> (on Samsung: ⋮ → MoreOrderz), or Share → MoreOrderz → <b>a small MoreOrderz window opens over the same screen</b>: it reads the words, says what it is and where it goes – <b>Do it</b> or <b>Keep it</b> – and closes; you are back where you were, the tool is never opened. Version 2 (17 KB), asks for nothing (only the internet). A bubble floating over every app would need Android's "Display over other apps" – not used.</div>
+      <ol style="margin:0;padding-left:20px;line-height:1.9"><li>Open this page on the phone and press Download.</li><li>Open the downloaded file; Android asks to allow installing from Chrome / My Files – allow it once, then Install (version 1 already there: it updates over it).</li><li>The first time the small window asks you to sign in once – it stays signed in (or press <b>Keep this phone connected</b> in it).</li></ol>
+      <div class="small muted" style="margin-top:6px">On the laptop the same is the Chrome extension above: select or right-click on any page, or cut a part of the screen → its side panel does it, the tool is not opened.</div>
       <div class="small muted" style="margin-top:8px"><b>Screenshots:</b> right after a screenshot Samsung shows its small bar – press <b>Share → MoreOrderz</b> and the Capture screen opens with it (2 presses). The app does not add its own pop-up: that would need a service watching your photos all the time and the right to show notifications, and Samsung stops such services – the screenshot bar does the same job safely.</div></div></div>`);
     if ($('#dvHere')) $('#dvHere').onclick = async () => { if (await connectHere()) pageDevices(); };
     $$('[data-dvoff]').forEach(b => b.onclick = async () => { try { toast((await api(`devices/${b.dataset.dvoff}/off`, { method: 'POST' })).message); } catch (e) { toast(e.message, 'err'); } pageDevices(); });

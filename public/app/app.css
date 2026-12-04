@@ -210,3 +210,8 @@ img.lgo.lgo-b{max-width:110px;height:24px;border-radius:0;vertical-align:-6px}
 @media (max-width:700px){#main .kpi .val{white-space:normal!important;font-size:clamp(16px,5.2vw,24px)!important;overflow:visible!important;text-overflow:clip!important}}
 /* 8.2a: a search that runs while typing shows a small spinner in its own box – the screen is never dimmed */
 input.is-searching{background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='none' stroke='%230f766e' stroke-width='2' stroke-dasharray='20 18'><animateTransform attributeName='transform' type='rotate' from='0 8 8' to='360 8 8' dur='0.8s' repeatCount='indefinite'/></circle></svg>");background-repeat:no-repeat;background-size:16px 16px;background-position:right 10px center}
+
+/* 8.2d the small capture window over another app (Android "MoreOrderz" in the text menu / Share, or #/capture?mini=1): one card, no menu, no top bar */
+body.mini-cap #top,body.mini-cap #side,body.mini-cap .ph-bar,body.mini-cap .pth-bar,body.mini-cap #gnBtn,body.mini-cap .gn-btn,body.mini-cap #toTop,body.mini-cap .page-head{display:none!important}
+body.mini-cap #main{margin:0!important;padding:10px 12px 16px!important;max-width:none!important}
+body.mini-cap .mini-head{display:flex;align-items:center;gap:8px;margin:0 0 8px}body.mini-cap .mini-head .small{flex:1}body.mini-cap .mini-head .btn{min-height:40px;min-width:40px}

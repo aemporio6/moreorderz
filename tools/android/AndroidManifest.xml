@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- MoreOrderz Capture for Android (THE BIG PLAN 2.5): "MoreOrderz" in the text-selection menu and in Share – it opens the Capture screen with the words.
-     No permission at all: the phone app / browser where the person is already connected (2.0) does the rest. -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.moreorderz.capture" android:versionCode="1" android:versionName="1.0">
+<!-- MoreOrderz Capture for Android (THE BIG PLAN 2.5, 8.2d): "MoreOrderz" in the text-selection menu and in Share – a small MoreOrderz window over the same screen
+     (what it is, where it goes, Do it / Keep it), closed back to where the person was. Only INTERNET (no question asked). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.moreorderz.capture" android:versionCode="2" android:versionName="2.0">
     <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="34" />
+    <!-- 8.2d: the small window talks to the tool itself – INTERNET is given at install, nothing is asked -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <application android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:allowBackup="false">
-        <activity android:name=".Go" android:exported="true" android:label="@string/app_name" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true" android:noHistory="true">
+        <activity android:name=".Go" android:exported="true" android:label="@string/app_name" android:theme="@android:style/Theme.DeviceDefault.Light.Dialog.NoActionBar" android:excludeFromRecents="true" android:noHistory="true" android:taskAffinity="" android:launchMode="singleInstance" android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

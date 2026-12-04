@@ -86,6 +86,11 @@ class DevicesTest extends TestCase
         foreach (['AndroidManifest.xml', 'classes.dex', 'resources.arsc'] as $f) $this->assertNotFalse($z->locateName($f), $f);
         $this->assertNotFalse($z->locateName('META-INF/MANIFEST.MF'), 'signed');
         $dex = (string) $z->getFromName('classes.dex'); $this->assertStringContainsString('android.intent.action.PROCESS_TEXT', $dex); $this->assertStringContainsString('/#/capture', $dex);
+        $this->assertStringContainsString('/#/capture?mini=1', $dex, '8.2d: the small window over the same screen, not the tool'); $this->assertStringContainsString('MoAndroid', $dex);
+        $this->assertStringContainsString('android:versionCode="2"', (string) file_get_contents(base_path('tools/android/AndroidManifest.xml')));
+        $this->assertStringNotContainsString('SYSTEM_ALERT_WINDOW', (string) file_get_contents(base_path('tools/android/AndroidManifest.xml')), 'no "display over other apps"');
+        $js = (string) file_get_contents(public_path('app/app.js')); $css = (string) file_get_contents(public_path('app/app.css'));
+        $this->assertStringContainsString("function isMiniCap()", $js); $this->assertStringContainsString('window.MoAndroid.close()', $js); $this->assertStringContainsString('body.mini-cap #top,body.mini-cap #side', $css);
         for ($i = 0; $i < $z->numFiles; $i++) $this->assertDoesNotMatchRegularExpression('/mod_[0-9a-f]{64}/', (string) $z->getFromIndex($i));
         $z->close();
     }
