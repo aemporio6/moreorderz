@@ -436,7 +436,7 @@ class OrdersController extends Controller
     public function customer(Request $r, int $id) { $this->can($r, 'orders.SEE'); try { return \App\Services\Customers::page((int) Context::ent(), $id, $r->user()); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 404); } }
     public function customerFlag(Request $r, int $id) { $this->can($r, 'orders.ENTER'); $d = $r->validate(['on' => 'required|boolean', 'notes' => 'nullable|string|max:2000']);
         try { return ['message' => \App\Services\Customers::flag((int) Context::ent(), $id, (bool) $d['on'], $d['notes'] ?? null)]; } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 404); } }
-    public function customers(Request $r) { $this->can($r, 'orders.SEE'); return \App\Services\Customers::list((int) Context::ent(), $r->user(), $r->only(['q', 'only', 'page'])); }
+    public function customers(Request $r) { $this->can($r, 'orders.SEE'); return \App\Services\Customers::list((int) Context::ent(), $r->user(), $r->only(['q', 'only', 'page', 'sort'])); }
     public function customersSync(Request $r) { $this->can($r, 'orders.SEE'); return \App\Services\Customers::sync((int) Context::ent(), 3000); }
     public function saleImportSku(Request $r) { $this->can($r, 'orders.saleImport'); return $r->query('q') !== null ? ['rows' => \App\Services\SalesImport::skuSearch((string) $r->query('q'))] : \App\Services\SalesImport::skuCheck((string) $r->query('sku')); }
     public function saleImportLink(Request $r, int $id) { return $this->run(fn () => \App\Services\SalesImport::link($id, (string) $r->input('sku'), $r->user())); }

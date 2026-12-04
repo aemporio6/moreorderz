@@ -43,13 +43,14 @@ class RecordService
         $sumCols = array_values(array_filter($cols, fn ($c) => in_array(self::fieldByCol($fields, $c)['type'], ['number', 'money'], true) && ! str_starts_with($c, 'fk_') && ! str_ends_with($c, '_id')));
         $totals = [];
         if ($sumCols && $total && empty($p['no_totals'])) { $t = (array) (clone $q)->selectRaw(implode(', ', array_map(fn ($c) => "SUM(`$c`) as `$c`", $sumCols)))->first(); foreach ($sumCols as $c) $totals[$c] = round((float) ($t[$c] ?? 0), 2); }
-        $sort = Registry::hasColumn($table, (string) ($p['sort'] ?? '')) ? $p['sort'] : $pk;
+        $askedSort = (string) ($p['sort'] ?? ''); $def = self::defaultSort($table, $fields);
+        $sort = Registry::hasColumn($table, $askedSort) ? $askedSort : ($askedSort === 'dq_score' && $dq ? 'dq_score' : $def[0]);
         $per = max(1, min(250, (int) ($p['per_page'] ?? 100)));
         $page = max(1, (int) ($p['page'] ?? 1));
         /* R-G_CORE-108: a master form's list has the column "Complete %" (data-quality score of the record); it sorts like any column */
-        $dir = ($p['dir'] ?? 'desc') === 'asc' ? 'asc' : 'desc';
-        if ($dq && ($p['sort'] ?? '') === 'dq_score') $q->orderByRaw("(SELECT d.score_pct FROM sys_dq_scores d WHERE d.form_key = ? AND d.record_id = `$table`.`$pk` LIMIT 1) $dir", [$formKey])->orderBy($pk);
-        else $q->orderBy($sort, $dir);
+        $dir = $sort === $def[0] && $askedSort === '' ? $def[1] : (($p['dir'] ?? 'desc') === 'asc' ? 'asc' : 'desc');
+        if ($sort === 'dq_score') $q->orderByRaw("(SELECT d.score_pct FROM sys_dq_scores d WHERE d.form_key = ? AND d.record_id = `$table`.`$pk` LIMIT 1) $dir", [$formKey])->orderBy($pk);
+        else self::orderNatural($q, $table, $sort, $dir, self::fieldByCol($fields, $sort)['type'] ?? '', $pk);
         $coCol = Context::all() ? (Registry::hasColumn($table, 'fk_id_ent') ? 'fk_id_ent' : (Registry::hasColumn($table, 'company_id') ? 'company_id' : null)) : null;
         $byCo = [];      // R-G_CORE-102 a total per company + the grand total (the totals row)
         if ($coCol && $total) {
@@ -75,6 +76,7 @@ class RecordService
         $out = [
             'form_key' => $formKey, 'title' => Registry::fields($formKey)[0]['form_title'], 'table' => $table, 'total' => $total, 'page' => $page, 'per_page' => $per, 'all_columns' => array_merge(array_map($col, $allCols), $dq ? [$dqCol] : []),
             'columns' => array_merge($coCol ? [['name' => 'company', 'label' => 'Company', 'type' => 'text', 'group' => 'text', 'computed' => true]] : [], array_map(fn ($c) => $c === 'dq_score' ? $dqCol : $col($c), $want && $dqShow ? array_values(array_filter($asked, fn ($c) => $c === 'dq_score' || in_array($c, $cols, true))) : array_merge($cols, $dqShow ? ['dq_score'] : []))) /* the person's own order */, 'totals' => $totals, 'where' => $where, 'where_text' => ListFilter::words($where, self::byCol($fields)),
+            'sort' => $sort, 'dir' => $dir, 'sort_default' => $def, 'sort_label' => $sort === $pk ? 'newest first' : (collect($fields)->firstWhere('column_name', $sort)['label'] ?? ucfirst(str_replace(['account_', '_'], ['', ' '], strtolower($sort)))),      // 8.2g: what the list is ordered by (the "Sort by" box shows it)
             'locked' => SystemRows::locked($table, $rows->pluck('id')->all()),      /* R-F_SETUP-42 the lock in the list */
             'all_companies' => $coCol ? ['companies' => $byCo, 'base' => Fx::base((int) Context::ent()), 'rate_missing' => [], 'note' => $coNote] : null,
             'rows' => $rows->map(function ($r) use ($labels, $table, $dqShow, $scores) {
@@ -87,6 +89,28 @@ class RecordService
         ];
         if ($extra) { array_splice($out['columns'], min(2, count($out['columns'])), 0, $extra['columns']); foreach ($out['rows'] as &$row) $row += $extra['rows'][$row['id']] ?? []; unset($row); }
         return $out;
+    }
+
+    /** 8.2g (owner 04-12 17:55 "order everywhere"): people, companies, shops, banks, suppliers, customers, products and every central list open A→Z / 0→9 by their code
+     *  (else their name); what happens over time (orders, sales, payments, tasks) opens newest first. Either can be changed from the column heads or "Sort by". */
+    public const CODE_COLS = ['account_code', 'company_code', 'supplier_code', 'customer_code', 'bank_code', 'shop_no', 'SKU_VENDOR', 'iso_code', 'code'];
+    public static function defaultSort(string $table, array $fields): array
+    {
+        $pk = Registry::pk($table);
+        $az = str_starts_with($table, 'cat_') || str_starts_with($table, 't_account') || in_array($table, ['t_branches', 't_src_suppliers', 'crm_customers', 't_product_vendors', 't_carrier_services', 'reference_items', 't_mobile_devices'], true);
+        if (! $az) return [$pk, 'desc'];
+        foreach (self::CODE_COLS as $c) if (Registry::hasColumn($table, $c)) return [$c, 'asc'];
+        foreach (['first_name', 'display_name', 'company_name', 'shop_name', 'supplier_name', 'bank_name', 'country_name', 'brand_name'] as $c) if (Registry::hasColumn($table, $c)) return [$c, 'asc'];
+        $lc = Registry::labelColumn($table); return $lc && Registry::hasColumn($table, $lc) ? [$lc, 'asc'] : [$pk, 'desc'];
+    }
+
+    /** A text column in natural order: empty last, then the letters before the number A→Z, the number as a number (001, 2, 010), then the whole text; the id keeps ties steady. */
+    public static function orderNatural($q, string $table, string $col, string $dir, string $type, string $pk): void
+    {
+        $text = in_array($type, ['text', 'textarea', 'email', 'phone', 'link', ''], true) || in_array($col, self::CODE_COLS, true);
+        if (! $text || $col === $pk) { $q->orderBy($col, $dir)->when($col !== $pk, fn ($x) => $x->orderBy($pk, $dir)); return; }
+        $c = "`$table`.`$col`";
+        $q->orderByRaw("($c IS NULL OR TRIM($c) = '')")->orderByRaw("LOWER(REGEXP_SUBSTR($c, '^[^0-9]*')) $dir")->orderByRaw("CAST(NULLIF(REGEXP_SUBSTR($c, '[0-9]+'), '') AS UNSIGNED) $dir")->orderByRaw("$c $dir")->orderBy($pk, $dir);
     }
 
     /** Columns worked out for a list (not stored): [columns, rows by id]. */

@@ -43,6 +43,7 @@ class Customers
     }
 
     /** The customers list: who buys again first. $f: q (name), only (repeat | flagged | refunds), page. */
+    public const SORTS = ['az' => 'Name A→Z', 'za' => 'Name Z→A', 'best' => 'Best buyers first', 'spent' => 'Most spent', 'recent' => 'Last order first'];
     public static function list(int $ent, ?object $u, array $f = []): array
     {
         $per = 50; $pg = max(1, (int) ($f['page'] ?? 1));
@@ -52,12 +53,15 @@ class Customers
         if (($s = trim((string) ($f['q'] ?? ''))) !== '') $q->where(fn ($w) => $w->where('c.display_name', 'like', '%' . addcslashes($s, '%_\\') . '%')->orWhere('c.buyer_ref', 'like', '%' . addcslashes(mb_strtolower($s), '%_\\') . '%'));
         $only = (string) ($f['only'] ?? ''); if ($only === 'repeat') $q->where('a.orders', '>', 1); elseif ($only === 'flagged') $q->where('c.f_flagged', 1); elseif ($only === 'refunds') $q->where('a.refunds', '>', 0);
         $count = (clone $q)->count();
-        $rows = $q->orderByDesc('c.f_flagged')->orderByDesc('a.orders')->orderByDesc('a.spent')->offset(($pg - 1) * $per)->limit($per)->get(['c.id', 'c.display_name', 'c.f_flagged', 'm.name as marketplace', 'a.orders', 'a.units', 'a.spent', 'a.profit', 'a.refunds', 'a.line_n', 'a.last_order'])
+        $sort = (string) ($f['sort'] ?? 'az'); if (! isset(self::SORTS[$sort])) $sort = 'az';      // 8.2g: A→Z first; best buyers, most spent, last order, Z→A by choice
+        match ($sort) { 'az' => $q->orderByRaw("c.display_name IS NULL OR c.display_name = ''")->orderBy('c.display_name'), 'za' => $q->orderByDesc('c.display_name'), 'best' => $q->orderByDesc('c.f_flagged')->orderByDesc('a.orders')->orderByDesc('a.spent'),
+            'spent' => $q->orderByDesc('a.spent'), 'recent' => $q->orderByDesc('a.last_order') }; $q->orderBy('c.id');
+        $rows = $q->offset(($pg - 1) * $per)->limit($per)->get(['c.id', 'c.display_name', 'c.f_flagged', 'm.name as marketplace', 'a.orders', 'a.units', 'a.spent', 'a.profit', 'a.refunds', 'a.line_n', 'a.last_order'])
             ->map(fn ($r) => ['id' => (int) $r->id, 'name' => $r->display_name ?: 'Customer ' . $r->id, 'flagged' => (bool) $r->f_flagged, 'marketplace' => $r->marketplace, 'orders' => (int) $r->orders, 'units' => (int) $r->units, 'spent' => round((float) $r->spent, 2), 'profit' => round((float) $r->profit, 2),
                 'refunds' => (int) $r->refunds, 'refund_rate' => $r->line_n ? (int) round(100 * $r->refunds / $r->line_n) : 0, 'last' => substr((string) $r->last_order, 0, 10)])->all();
         $tot = ReadCache::remember('cust:tot2:' . $ent . ':' . ($u->id ?? 0), 600, fn () => ['customers' => (int) DB::table('crm_customers')->where('fk_id_ent', $ent)->count(), 'repeat' => (int) DB::query()->fromSub((clone $agg), 'a')->where('a.orders', '>', 1)->count(), 'refunds' => (int) DB::query()->fromSub((clone $agg), 'a')->where('a.refunds', '>', 0)->count(),
             'flagged' => (int) DB::table('crm_customers')->where('fk_id_ent', $ent)->where('f_flagged', 1)->count(), 'unlinked' => (int) DB::table('t_sales')->where('fk_id_ent', $ent)->whereNull('fk_id_customer')->count()]);
-        return ['rows' => $rows, 'count' => $count, 'page' => $pg, 'pages' => (int) ceil($count / $per), 'totals' => $tot, 'currency' => Fx::base($ent)];
+        return ['sort' => $sort, 'sorts' => self::SORTS, 'rows' => $rows, 'count' => $count, 'page' => $pg, 'pages' => (int) ceil($count / $per), 'totals' => $tot, 'currency' => Fx::base($ent)];
     }
 
     /** Everything of one buyer. */

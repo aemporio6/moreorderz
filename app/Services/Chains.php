@@ -23,6 +23,8 @@ class Chains
         't_account_paypal' => ['PAYPAL', 'fk_bank_id'],
     ];
     /** form.field (own:t_account_banks) => the field holding the bank (cat_banks id) */
+    /** 8.2g: forms without a fk_id_account box – the field whose person the "own" lists follow (forms on t_account itself: the record) */
+    public const WHOSE = ['fin_withdrawal' => 'investor_id', 'cat_company_house' => 'fk_director_1'];
     public const BANK_OF = ['t_account_marketplace.fk_id_bank_account' => 'fk_id_bank', 't_account_marketplace.fk_id_bank_payment_account' => 'fk_id_bank_payment', 't_account_subscription.fk_id_bank_account' => 'fk_id_bank'];
 
     /** The parents each chain field follows – written into cascades_from so a changed parent clears its children. */
@@ -105,7 +107,14 @@ class Chains
         if ($kind !== 'own' || ! str_starts_with($arg, 't_account_')) return null;
         $shopOwner = in_array($formKey, ['shop', 't_branch'], true) && in_array($arg, ['t_account_addresses', 't_account_mobiles'], true);      // R-G_CORE-76: the shop owner's own addresses / mobiles
         if ($shopOwner) { $person = self::pv($parents, $fields, 'fk_id_owner'); if ($person === null) return ['options' => [], 'narrowed_by' => ['fk_id_owner'], 'hint' => 'Choose the owner first.']; }
-        elseif (! collect($fields)->contains(fn ($x) => $x['column_name'] === 'fk_id_account')) return null;      // a form without a person field keeps the general list
+        elseif (! collect($fields)->contains(fn ($x) => $x['column_name'] === 'fk_id_account')) {
+            /* owner 04-12 17:55 (8.2g): a person's page showed EVERYBODY's mobiles / banks – a form without a person box (the person form itself, his alerts,
+               a withdrawal, a company's photo ID) fell back to the whole table. Now its person is the record itself, the investor, or Director 1. */
+            $who = self::WHOSE[$formKey] ?? (Registry::table($formKey) === 't_account' ? '__record' : null);
+            if ($who === null) return null;
+            $person = $who === '__record' ? (isset($parents['__record']) && (int) $parents['__record'] ? (string) (int) $parents['__record'] : null) : self::pv($parents, $fields, $who);
+            if ($person === null) return ['options' => [], 'narrowed_by' => $who === '__record' ? [] : [$who], 'hint' => $who === '__record' ? 'Save first – then his own ' . str_replace(['t_account_', '_'], ['', ' '], $arg) . ' can be chosen here.' : 'Choose the ' . str_replace(['fk_', '_id', '_'], ['', '', ' '], $who) . ' first.'];
+        }
 
         // every "own" list: this person's rows only
         if ($person === null) return ['options' => [], 'narrowed_by' => ['fk_id_account'], 'hint' => 'Choose the person first.'];
@@ -126,9 +135,9 @@ class Chains
         }
         if ($t === 't_account_banks') {      // a bank account shows its bank and the last 4 digits only
             $bn = Registry::hasColumn('cat_banks', 'bank_name') ? 'bank_name' : (Registry::labelColumn('cat_banks') ?: 'id');
-            return ['options' => $x->leftJoin('cat_banks as cb', 'cb.id', '=', 't_account_banks.fk_bank_id')->orderBy('t_account_banks.id')->get(['t_account_banks.id', 'cb.' . $bn . ' as bank', 't_account_banks.account_no', 't_account_banks.sort_branch_code'])
+            return ['options' => self::az($x->leftJoin('cat_banks as cb', 'cb.id', '=', 't_account_banks.fk_bank_id')->orderBy('t_account_banks.id')->get(['t_account_banks.id', 'cb.' . $bn . ' as bank', 't_account_banks.account_no', 't_account_banks.sort_branch_code'])
                 ->map(fn ($r) => [(string) $r->id, trim(($r->bank ?: 'Bank') . ' ••' . substr(preg_replace('/\D/', '', (string) $r->account_no), -4) . ($r->sort_branch_code ? ' · sort code ' . $r->sort_branch_code : ''))])
-                ->filter(fn ($o) => $q === null || $q === '' || mb_stripos($o[1], $q) !== false)->values()->all(), 'narrowed_by' => $narrow];
+                ->filter(fn ($o) => $q === null || $q === '' || mb_stripos($o[1], $q) !== false)->values()->all()), 'narrowed_by' => $narrow];
         }
         if ($t === 't_account_addresses' && $formKey === 't_account_credit_card' && in_array($col, ['linked_personal_address', 'linked_business_address'], true)) {      // R-C-24 / R-C-29 Personal = Home, Business = Office
             $type = $col === 'linked_personal_address' ? 'H' : 'O'; $x->where($t . '.l_address_type', $type);
@@ -140,10 +149,13 @@ class Chains
                 ->get(['t_account_company_houses.id', 'cc.company_name'])->map(fn ($r) => [(string) $r->id, (string) $r->company_name])->filter(fn ($o) => $q === null || $q === '' || mb_stripos($o[1], $q) !== false)->values()->all(), 'narrowed_by' => $narrow];
         }
         if (in_array($t, ['t_account_addresses', 't_account_mobiles', 't_account_credit_cards'], true)) {      // the rule's labels (R-C-20)
-            return ['options' => $x->orderBy($t . '.id')->get([$t . '.*'])->map(fn ($r) => [(string) $r->id, OwnItems::label($t, $r) ?: '#' . $r->id])->filter(fn ($o) => $q === null || $q === '' || mb_stripos($o[1], $q) !== false)->values()->all(), 'narrowed_by' => $narrow];
+            return ['options' => self::az($x->orderBy($t . '.id')->get([$t . '.*'])->map(fn ($r) => [(string) $r->id, OwnItems::label($t, $r) ?: '#' . $r->id])->filter(fn ($o) => $q === null || $q === '' || mb_stripos($o[1], $q) !== false)->values()->all()), 'narrowed_by' => $narrow];
         }
         $rows = $x->orderBy('id')->get(['id', $lc . ' as lbl'] + (Registry::hasColumn($t, 'sort_branch_code') ? [2 => 'sort_branch_code'] : []));
         $opts = $rows->map(fn ($r) => [(string) $r->id, (string) ($r->lbl ?? $r->id) . (! empty($r->sort_branch_code) ? ' · ' . $r->sort_branch_code : '')])->filter(fn ($o) => $q === null || $q === '' || mb_stripos($o[1], $q) !== false)->values()->all();
-        return ['options' => $opts, 'narrowed_by' => $narrow];
+        return ['options' => self::az($opts), 'narrowed_by' => $narrow];
     }
+
+    /** 8.2g: a person's own list A→Z, numbers as numbers (Bank 2 before Bank 10). */
+    public static function az(array $opts): array { usort($opts, fn ($a, $b) => strnatcasecmp((string) $a[1], (string) $b[1])); return $opts; }
 }
