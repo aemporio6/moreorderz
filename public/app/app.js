@@ -870,6 +870,7 @@
       if (r === '#/control') return await pageControl();      // THE BIG PLAN 1.5
       if (r === '#/undo') return await pageUndo();      // THE BIG PLAN 1.6
       if (r === '#/devices') return await pageDevices();      // THE BIG PLAN 2.0
+      if (r === '#/capture' || r.startsWith('#/capture?')) return await pageCapture();      // THE BIG PLAN 2.1
       if (r.startsWith('#/connect-device')) return await pageConnectDevice();
       if ((mt = r.match(/^#\/screen\/([\d.]+)/))) return pageScreen(mt[1]);
       if (r && r !== '#/' && !r.startsWith('#/home')) {      /* R-G_CORE-121: an address the app does not know */
@@ -1387,6 +1388,144 @@
 
   /* THE BIG PLAN 1.1 (owner 04-12-2026): Today – one door. Everything that needs this person, most important first, one button each. */
   const TODAY = { g: 'all' };
+  /* THE BIG PLAN 2.1: the picture editor of the capture screen – crop, mark, arrow, circle, blur, size, turn; Undo; the result is a new picture (the original is not kept). */
+  function editImage(file) {
+    return new Promise(resolve => {
+      const img = new Image(); const url = URL.createObjectURL(file);
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        let cv = document.createElement('canvas'); cv.width = img.naturalWidth; cv.height = img.naturalHeight; cv.getContext('2d').drawImage(img, 0, 0);
+        const hist = []; let tool = 'pen', color = '#e0242b';
+        const ov = document.createElement('div'); ov.className = 'modal-ov'; ov.style.cssText = 'position:fixed;inset:0;z-index:200;background:rgba(10,16,20,.92);display:flex;flex-direction:column';
+        const T = [['crop', '✂ Crop'], ['pen', '✎ Mark'], ['arrow', '➜ Arrow'], ['circle', '◯ Circle'], ['box', '▭ Box'], ['blur', '▦ Blur'], ['text', 'T Text']];
+        ov.innerHTML = `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:10px max(12px,env(safe-area-inset-left));background:#17232b">${T.map(([k, l]) => `<button class="btn sm" data-t="${k}" type="button">${l}</button>`).join('')}
+          <input type="color" value="${color}" id="ieCol" title="Colour" style="width:34px;height:30px;border:0;background:none">
+          <select id="ieSize" class="q" style="width:auto" title="Size of the picture"><option value="1">Full size</option><option value=".75">75 %</option><option value=".5">50 %</option><option value=".35">35 %</option></select>
+          <button class="btn sm" id="ieRot" type="button" title="Turn">⟳</button><button class="btn sm" id="ieUndo" type="button">↶ Undo</button>
+          <span style="flex:1"></span><button class="btn sm" id="ieNo" type="button">Cancel</button><button class="btn sm primary" id="ieOk" type="button">${ic('check')} Use it</button></div>
+          <div id="ieWrap" style="flex:1;display:flex;align-items:center;justify-content:center;overflow:hidden;position:relative;touch-action:none"><canvas id="ieView" style="max-width:96%;max-height:96%;background:#fff;box-shadow:0 4px 30px rgba(0,0,0,.5)"></canvas></div>
+          <div class="small" style="color:#c9d6dc;padding:6px 14px 10px">Drag on the picture: Crop keeps the part you draw · Mark draws freely · Arrow, Circle, Box point at a figure · Blur hides a name, number or face · Text writes a note.</div>`;
+        document.body.appendChild(ov);
+        const view = $('#ieView', ov), vx = view.getContext('2d');
+        const draw = () => { view.width = cv.width; view.height = cv.height; vx.drawImage(cv, 0, 0); };
+        const push = () => { hist.push(cv); if (hist.length > 25) hist.shift(); const c2 = document.createElement('canvas'); c2.width = cv.width; c2.height = cv.height; c2.getContext('2d').drawImage(cv, 0, 0); cv = c2; };
+        const pick = k => { tool = k; $$('[data-t]', ov).forEach(b => b.classList.toggle('primary', b.dataset.t === k)); };
+        $$('[data-t]', ov).forEach(b => b.onclick = () => pick(b.dataset.t)); pick('pen');
+        $('#ieCol', ov).oninput = e => { color = e.target.value; };
+        const pt = e => { const r = view.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
+        const lw = () => Math.max(3, Math.round(Math.max(cv.width, cv.height) / 250));
+        const shape = (x, a, b, final) => { x.save(); x.strokeStyle = color; x.fillStyle = color; x.lineWidth = lw(); x.lineCap = 'round'; x.lineJoin = 'round';
+          const [x0, y0] = a, [x1, y1] = b, w = x1 - x0, h = y1 - y0;
+          if (tool === 'arrow') { x.beginPath(); x.moveTo(x0, y0); x.lineTo(x1, y1); x.stroke(); const an = Math.atan2(h, w), L = lw() * 5; x.beginPath(); x.moveTo(x1, y1); x.lineTo(x1 - L * Math.cos(an - .45), y1 - L * Math.sin(an - .45)); x.lineTo(x1 - L * Math.cos(an + .45), y1 - L * Math.sin(an + .45)); x.closePath(); x.fill(); }
+          else if (tool === 'circle') { x.beginPath(); x.ellipse(x0 + w / 2, y0 + h / 2, Math.abs(w / 2), Math.abs(h / 2), 0, 0, Math.PI * 2); x.stroke(); }
+          else if (tool === 'box') x.strokeRect(x0, y0, w, h);
+          else if ((tool === 'crop' || tool === 'blur') && !final) { x.setLineDash([lw() * 2, lw() * 2]); x.strokeStyle = tool === 'crop' ? '#1f9d6a' : '#555'; x.strokeRect(x0, y0, w, h); }
+          x.restore(); };
+        let a = null, last = null;
+        view.addEventListener('pointerdown', e => { e.preventDefault(); view.setPointerCapture(e.pointerId); a = pt(e); last = a;
+          if (tool === 'text') { a = null; const p = pt(e); let fdone = 0; const box = document.createElement('input'); box.className = 'q'; box.placeholder = 'Write, then Enter'; box.style.cssText = `position:fixed;left:${e.clientX}px;top:${e.clientY}px;z-index:210;width:220px`; ov.appendChild(box); box.focus();
+            const fin = () => { if (fdone++) return; const v = box.value.trim(); box.remove(); if (!v) return; push(); const x = cv.getContext('2d'); x.fillStyle = color; x.font = `bold ${lw() * 6}px sans-serif`; x.fillText(v, p[0], p[1]); draw(); };
+            box.onkeydown = k => { if (k.key === 'Enter') fin(); if (k.key === 'Escape') box.remove(); }; box.onblur = fin; return; }
+          if (tool === 'pen') push(); });
+        view.addEventListener('pointermove', e => { if (!a) return; const b = pt(e);
+          if (tool === 'pen') { const x = cv.getContext('2d'); x.strokeStyle = color; x.lineWidth = lw(); x.lineCap = 'round'; x.beginPath(); x.moveTo(last[0], last[1]); x.lineTo(b[0], b[1]); x.stroke(); last = b; draw(); return; }
+          draw(); shape(vx, a, b, false); });
+        view.addEventListener('pointerup', e => { if (!a) return; const b = pt(e), s0 = a; a = null; if (tool === 'pen') return;
+          const x0 = Math.max(0, Math.min(s0[0], b[0])), y0 = Math.max(0, Math.min(s0[1], b[1])), w = Math.min(cv.width, Math.max(s0[0], b[0])) - x0, h = Math.min(cv.height, Math.max(s0[1], b[1])) - y0;
+          if (w < 6 || h < 6) { draw(); return; }
+          if (tool === 'crop') { hist.push(cv); const c2 = document.createElement('canvas'); c2.width = Math.round(w); c2.height = Math.round(h); c2.getContext('2d').drawImage(cv, x0, y0, w, h, 0, 0, w, h); cv = c2; }
+          else if (tool === 'blur') { push(); const x = cv.getContext('2d'), k = Math.max(6, Math.round(Math.min(w, h) / 6)); const sm = document.createElement('canvas'); sm.width = Math.max(1, Math.round(w / k)); sm.height = Math.max(1, Math.round(h / k)); const sx = sm.getContext('2d'); sx.drawImage(cv, x0, y0, w, h, 0, 0, sm.width, sm.height); x.imageSmoothingEnabled = false; x.drawImage(sm, 0, 0, sm.width, sm.height, x0, y0, w, h); }
+          else { push(); shape(cv.getContext('2d'), s0, b, true); }
+          draw(); });
+        $('#ieUndo', ov).onclick = () => { if (hist.length) { cv = hist.pop(); draw(); } };
+        $('#ieRot', ov).onclick = () => { hist.push(cv); const c2 = document.createElement('canvas'); c2.width = cv.height; c2.height = cv.width; const x = c2.getContext('2d'); x.translate(c2.width, 0); x.rotate(Math.PI / 2); x.drawImage(cv, 0, 0); cv = c2; draw(); };
+        const end = f => { ov.remove(); resolve(f); };
+        $('#ieNo', ov).onclick = () => end(null);
+        $('#ieOk', ov).onclick = () => { const k = +$('#ieSize', ov).value || 1; let out = cv; if (k < 1) { out = document.createElement('canvas'); out.width = Math.round(cv.width * k); out.height = Math.round(cv.height * k); out.getContext('2d').drawImage(cv, 0, 0, out.width, out.height); }
+          out.toBlob(b => end(new File([b], (file.name || 'picture').replace(/\.[a-z0-9]+$/i, '') + (hist.length || k < 1 ? ' (edited)' : '') + '.jpg', { type: 'image/jpeg' })), 'image/jpeg', .9); };
+        draw();
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); resolve(file); };
+      img.src = url;
+    });
+  }
+  MO.editImage = editImage;
+
+  /* THE BIG PLAN 2.1: the capture screen – one thing in, edited, read, understood and placed, without going anywhere else. */
+  const CAP = { item: null, file: null, text: '', kinds: null };
+  async function pageCapture() {
+    CAP.item = null; CAP.file = null; CAP.text = '';
+    $('#main').innerHTML = `<div class="page-head"><div><h1>Capture</h1><div class="sub">Bring in anything – a picture, a screenshot, a file, words from a chat, a number, a link. Mark or blur it, correct what was read, and put it where it belongs with one press. Nothing is changed by itself – it is attached as evidence.</div></div>
+      <div class="actions"><a class="btn" href="#/import">To place</a></div></div>
+      <div class="card" id="capIn"><div class="card-b">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><label class="btn primary">${ic('import')} Picture / file<input type="file" id="capFile" hidden accept="image/*,application/pdf,.doc,.docx,.xls,.xlsx,.csv,.txt"></label><span class="small muted" style="align-self:center">or paste a screenshot here (Ctrl + V)</span></div>
+        <textarea class="q" id="capText" rows="4" style="width:100%" placeholder="…or write / paste words, a chat, an amount, a tracking number"></textarea>
+        <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><input class="q" id="capLink" style="flex:1;min-width:220px" placeholder="…or paste a link (Drive, a page)"><button class="btn primary" id="capGo" type="button">Read it</button></div>
+        <div id="capFileBox" style="margin-top:10px"></div></div></div>
+      <div id="capOut"></div>`;
+    const showFile = () => { const b = $('#capFileBox'); if (!CAP.file) { b.innerHTML = ''; return; } const isImg = /^image\//.test(CAP.file.type);
+      b.innerHTML = `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${isImg ? `<img src="${URL.createObjectURL(CAP.file)}" style="max-height:140px;max-width:220px;border:1px solid var(--line);border-radius:6px">` : `<span class="chip plain">${esc(CAP.file.name)}</span>`}
+        ${isImg ? `<button class="btn sm" id="capEdit" type="button">✎ Crop, mark, blur…</button>` : ''}<button class="btn sm ghost" id="capDrop" type="button">Remove</button></div>`;
+      if ($('#capEdit')) $('#capEdit').onclick = async () => { const f = await editImage(CAP.file); if (f) { CAP.file = f; showFile(); } };
+      $('#capDrop').onclick = () => { CAP.file = null; showFile(); }; };
+    const takeFile = async f => { CAP.file = f; showFile(); if (/^image\//.test(f.type)) { const e = await editImage(f); if (e) { CAP.file = e; showFile(); } } };
+    $('#capFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) takeFile(f); };
+    $('#main').addEventListener('paste', e => { const fs = [...(e.clipboardData.files || [])]; if (fs.length) { e.preventDefault(); const f = fs[0]; takeFile(f.name && f.name !== 'image.png' ? f : new File([f], 'screenshot ' + new Date().toISOString().slice(0, 16).replace('T', ' ') + '.png', { type: f.type })); } });
+    if (S.capHandoff) { const f = S.capHandoff; S.capHandoff = null; takeFile(f); }
+    $('#capGo').onclick = () => capRead();
+  }
+  async function capRead() {
+    const text = $('#capText').value.trim(), link = $('#capLink').value.trim(); if (!CAP.file && !text && !link) return toast('Choose a picture or file, or write something first', 'warn');
+    const out = $('#capOut'); out.innerHTML = `<div class="card"><div class="card-b"><span id="capNote">reading…</span></div></div>`; const note = m => { const n = $('#capNote'); if (n) n.textContent = m; };
+    try {
+      let r;
+      if (CAP.file) { const [tx, by] = await ixRead(CAP.file, note); note('understanding…'); const fd = new FormData(); fd.append('files[0]', CAP.file, CAP.file.name || 'capture.jpg'); const all = [text, tx].filter(Boolean).join('\n\n'); if (all) { fd.append('texts[0]', all); fd.append('readers[0]', tx ? by + (text ? ' + typed' : '') : 'typed'); } /* words written beside the picture travel with it (never a second item) */ r = await api('capture', { method: 'POST', body: fd }); }
+      else r = await api('capture', { method: 'POST', body: { text, link } });
+      (r.errors || []).forEach(e => toast(e, 'warn')); CAP.item = r.items[0]; capWhere();
+    } catch (e) { out.innerHTML = ''; toast(e.message, 'err'); }
+  }
+  async function capWhere() {
+    const x = CAP.item, f = x.facts || {}; if (!CAP.kinds) { try { CAP.kinds = (await api('capture/kinds')).kinds; } catch (e) { CAP.kinds = []; } }
+    const facts = [f.kind && `<span class="chip accent plain">${esc(f.kind)}</span>`, f.supplier && `Supplier <b>${esc(f.supplier)}</b>`, f.pos && `PO <b>${esc(f.pos.join(', '))}</b>`, f.amount && `Amount <b>${money(f.amount)} ${esc(f.currency || '')}</b>`, f.date && `Date <b>${esc(f.date)}</b>`, f.refs && `Ref <b>${esc(f.refs.slice(0, 3).join(', '))}</b>`, f.products && `Products <b>${esc(f.products.slice(0, 4).join(', '))}</b>`].filter(Boolean).join(' · ');
+    const props = (x.proposals || []).filter(p => ['attach', 'vault'].includes(p.action));
+    $('#capOut').innerHTML = `<div class="card" style="margin-top:12px"><div class="card-h"><h3>What it is</h3><span class="small muted">${esc(x.name)}${x.again ? ' · ' + esc(x.again) : ''}</span></div><div class="card-b">
+        <div class="ix-facts" style="margin-bottom:8px">${facts || '<span class="muted">Not sure yet – choose the place below.</span>'}</div>
+        <details${x.preview ? '' : ' open'}><summary class="small">What it says – correct a word or a figure, then Read again</summary><textarea class="q" id="capSays" rows="5" style="width:100%;margin-top:6px">${esc(x.preview || '')}</textarea><button class="btn sm" id="capAgain" type="button" style="margin-top:6px">Read again</button></details></div></div>
+      <div class="card" style="margin-top:12px"><div class="card-h"><h3>Where it goes</h3></div><div class="card-b"><div class="ix-props">
+        ${props.map((p, i) => `<label class="ix-prop ${i === 0 ? 'on' : ''}"><input type="radio" name="capP" value="${i}" ${i === 0 ? 'checked' : ''}><span><b>${esc(p.title)}</b><small>${esc(p.why || '')}</small></span></label>`).join('')}
+        <label class="ix-prop ${props.length ? '' : 'on'}"><input type="radio" name="capP" value="other" ${props.length ? '' : 'checked'}><span><b>Another place…</b><small>choose the kind, find it – or add a new one</small></span></label></div>
+        <div id="capOther" ${props.length ? 'hidden' : ''} style="margin-top:8px"><div style="display:flex;gap:8px;flex-wrap:wrap"><select class="q" id="capKind" style="width:auto"><option value="">Any kind</option>${CAP.kinds.map(k => `<option value="${esc(k.form)}">${esc(k.label)}</option>`).join('')}</select>
+          <input class="q" id="capQ" style="flex:1;min-width:200px" placeholder="Find: PO number, supplier, SKU, order, name…" autocomplete="off"></div><div class="ix-found" id="capFound"></div><div id="capAdd" style="margin-top:6px"></div></div>
+        <div class="ix-act" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" id="capDo" type="button">${ic('check')} Do it</button><button class="btn" id="capKeep" type="button" title="It waits under To place – put it somewhere later">Keep it</button></div></div></div>`;
+    let other = null;
+    $$('[name=capP]').forEach(r => r.onchange = () => { $$('.ix-prop').forEach(l => l.classList.toggle('on', l.contains(r) && r.checked)); $('#capOther').hidden = r.value !== 'other'; if (r.value === 'other') $('#capQ').focus(); });
+    const addBox = () => { const k = CAP.kinds.find(z => z.form === $('#capKind').value); const q = $('#capQ').value.trim();
+      $('#capAdd').innerHTML = k && k.add ? `<button class="btn sm" id="capNew" type="button">＋ New ${esc(k.label.toLowerCase())}${q ? ': ' + esc(q) : ''}</button>` : ''; if ($('#capNew')) $('#capNew').onclick = () => capAdd(k, q); };
+    let tm; const search = () => { clearTimeout(tm); addBox(); tm = setTimeout(async () => { const q = $('#capQ').value.trim(); if (q.length < 2) { $('#capFound').innerHTML = ''; return; }
+      try { const d = await api(`capture/find?q=${encodeURIComponent(q)}&kind=${encodeURIComponent($('#capKind').value)}`);
+        $('#capFound').innerHTML = d.items.length ? d.items.map((i, k) => `<a href="#" data-k="${k}" class="ix-rec">${esc(i.title)} <span class="muted small">${esc(i.kind)}${i.sub && i.sub !== i.kind ? ' · ' + esc(i.sub) : ''}</span></a>`).join('') : '<span class="muted small">Nothing found – add it as new</span>';
+        $$('#capFound .ix-rec').forEach(a => a.onclick = ev => { ev.preventDefault(); other = d.items[+a.dataset.k]; $$('#capFound .ix-rec').forEach(z => z.classList.remove('on')); a.classList.add('on'); }); } catch (e) {} }, 250); };
+    $('#capQ').oninput = search; $('#capKind').onchange = search;
+    $('#capAgain').onclick = async () => { try { busy(true); CAP.item = await api(`capture/${x.id}/text`, { method: 'POST', body: { text: $('#capSays').value } }); busy(false); capWhere(); } catch (e) { busy(false); toast(e.message, 'err'); } };
+    $('#capKeep').onclick = async () => { try { capDone(await api(`capture/${x.id}/place`, { method: 'POST', body: { action: 'keep' } })); } catch (e) { toast(e.message, 'err'); } };
+    $('#capDo').onclick = async () => { const v = ($('[name=capP]:checked') || {}).value; let body;
+      if (v === 'other') { if (!other) return toast('Find and click the place first – or add a new one', 'warn'); body = { action: 'attach', entity: other.entity, entity_id: other.entity_id }; }
+      else { const p = props[+v]; body = { action: p.action, entity: p.entity, entity_id: p.entity_id, kind: p.kind, category: p.category }; }
+      try { capDone(await api(`capture/${x.id}/place`, { method: 'POST', body })); } catch (e) { toast(e.message, 'err'); } };
+  }
+  async function capAdd(k, name) {
+    if (!name) { $('#capQ').focus(); return toast('Write its name in the box first', 'warn'); }
+    try { const r = await api(`capture/${CAP.item.id}/add`, { method: 'POST', body: { kind: k.form, name } });
+      if (r.needs_form) { toast(r.message, 'warn'); return openForm(k.form, null, { preset: { __label: name }, onSaved: async s => { try { capDone(await api(`capture/${CAP.item.id}/place`, { method: 'POST', body: { action: 'attach', entity: k.form, entity_id: s.id } })); } catch (e) { toast(e.message, 'err'); } } }); }
+      capDone(r); } catch (e) { toast(e.message, 'err'); }
+  }
+  function capDone(r) {
+    const rel = r.link ? r.link.replace(/^https?:\/\/[^/]+\/?/, '').replace(/^(?!#)/, '') : '';
+    $('#capOut').innerHTML = `<div class="card" style="margin-top:12px;border-left:4px solid var(--done,#1f7a4d)"><div class="card-b" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:220px"><b>${esc(r.message)}</b>${r.where ? `<div class="small muted">${esc(r.where)}</div>` : ''}</div>
+      ${rel ? `<a class="btn" href="${esc(rel)}">Open</a>` : ''}<button class="btn primary" id="capMore" type="button">Capture another</button></div></div>`;
+    $('#capIn').hidden = true; $('#capMore').onclick = () => pageCapture(); placeBadge();
+  }
+
   /* THE BIG PLAN 2.0: one press, once – "Allow this device" (the Chrome extension asked) and My devices. */
   const MO_DEV = { get: () => { try { return localStorage.getItem('mo_device') || ''; } catch (e) { return ''; } }, set: t => { try { t ? localStorage.setItem('mo_device', t) : localStorage.removeItem('mo_device'); } catch (e) {} } };
   MO.device = MO_DEV;
@@ -1410,9 +1549,9 @@
     busy(true); let d; try { d = await api('devices'); } catch (e) { busy(false); return toast(e.message, 'err'); } busy(false);
     const here = MO_DEV.get();
     $('#main').innerHTML = `<div class="page-head"><div><h1>My devices</h1><div class="sub">Phones and the Chrome extension linked with one press. Each stays connected by itself (every use renews it for ${d.life_days} days) – Switch off ends it at once. No key is ever shown, typed or pasted.${d.all ? ' As the Owner you see everybody\'s devices.' : ''}</div></div>
-      <div class="actions">${here ? `<span class="chip done">This device is connected</span>` : `<button class="btn primary" id="dvHere">${ic('phone')} Keep this ${isPhone() ? 'phone' : 'browser'} connected</button>`}</div></div>
+      <div class="actions">${here ? `<span class="chip done">This device is connected</span>` : `<button class="btn primary" id="dvHere">${ic('link')} Keep this ${isPhone() ? 'phone' : 'browser'} connected</button>`}</div></div>
       <div class="card"><div class="card-b">${d.rows.length ? `<div class="tbl-wrap"><table class="t"><thead><tr><th>Device</th>${d.all ? '<th>Person</th>' : ''}<th>Linked</th><th>Last used</th><th>State</th><th></th></tr></thead><tbody>${d.rows.map(x => `<tr><td><b>${esc(x.name)}</b><div class="small muted">${esc(x.kind_name)}</div></td>${d.all ? `<td>${esc(x.person || '')}</td>` : ''}<td class="nowrap">${esc((x.approved_at || '').slice(0, 16))}</td><td class="nowrap">${x.last_used_at ? esc(x.last_used_at.slice(0, 16)) + ` <span class="small muted">· ${x.uses} time${x.uses == 1 ? '' : 's'}</span>` : '<span class="muted">not yet</span>'}</td><td>${x.status === 'ACTIVE' ? `<span class="chip done">On</span><div class="small muted">until ${esc(x.expires_at.slice(0, 10))} if not used</div>` : `<span class="chip plain">Off</span>`}</td><td class="nowrap">${x.status === 'ACTIVE' ? `${x.mine ? `<button class="btn sm ghost" data-dvren="${x.id}">Rename</button> ` : ''}<button class="btn sm" data-dvoff="${x.id}">Switch off</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`
-      : `<div class="empty">${ic('phone')}<div>No device linked yet.</div><div class="small muted">Phone: share anything to MoreOrderz once and press "Keep this phone connected" (or press the button above on the phone). Chrome: the MoreOrderz extension's Connect opens this tool – one press "Allow this device".</div></div>`}</div></div>`;
+      : `<div class="empty">${ic('link')}<div>No device linked yet.</div><div class="small muted">Phone: share anything to MoreOrderz once and press "Keep this phone connected" (or press the button above on the phone). Chrome: the MoreOrderz extension's Connect opens this tool – one press "Allow this device".</div></div>`}</div></div>`;
     if ($('#dvHere')) $('#dvHere').onclick = async () => { if (await connectHere()) pageDevices(); };
     $$('[data-dvoff]').forEach(b => b.onclick = async () => { try { toast((await api(`devices/${b.dataset.dvoff}/off`, { method: 'POST' })).message); } catch (e) { toast(e.message, 'err'); } pageDevices(); });
     $$('[data-dvren]').forEach(b => b.onclick = () => miniForm('Rename the device', 'A name you know it by (e.g. "My Samsung").', [{ name: 'name', label: 'Name', required: true }], async v => { const r = await api(`devices/${b.dataset.dvren}/rename`, { method: 'POST', body: v }); pageDevices(); return r; }, 'Save'));

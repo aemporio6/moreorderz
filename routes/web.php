@@ -43,13 +43,17 @@ Route::get('/api/mytool/hello', [\App\Http\Controllers\MyToolLinkController::cla
 Route::post('/api/mytool/receive', [\App\Http\Controllers\MyToolLinkController::class, 'receive'])->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class])->middleware('throttle:30,1');
 Route::get('/api/mytool/send', [\App\Http\Controllers\MyToolLinkController::class, 'send'])->middleware('throttle:30,1');
 // THE BIG PLAN 2.0: one press, once – a phone / the Chrome extension links itself (start → the person presses Allow in the tool → claim); then the device door with its own key
-Route::options('/api/device/{any}', [\App\Http\Controllers\DeviceController::class, 'preflight'])->where('any', 'start|claim|me|rotate');      // CSRF: the outside doors are listed in bootstrap/app.php
+Route::options('/api/device/{any}', [\App\Http\Controllers\DeviceController::class, 'preflight'])->where('any', 'start|claim|me|rotate|capture.*');      // CSRF: the outside doors are listed in bootstrap/app.php
 Route::post('/api/device/start', [\App\Http\Controllers\DeviceController::class, 'start'])->middleware('throttle:10,1,dv-start');
 Route::post('/api/device/claim', [\App\Http\Controllers\DeviceController::class, 'claim'])->middleware('throttle:90,1,dv-claim');
 Route::post('/device/session', [\App\Http\Controllers\DeviceController::class, 'session'])->middleware('throttle:20,1,dv-session');
 Route::middleware([\App\Http\Middleware\DeviceAuth::class, 'throttle:240,1,dv-door'])->group(function () {
     Route::get('/api/device/me', [\App\Http\Controllers\DeviceController::class, 'me']);
     Route::post('/api/device/rotate', [\App\Http\Controllers\DeviceController::class, 'rotate']);
+    // THE BIG PLAN 2.1: the capture screen through the device door (phone, Chrome extension)
+    Route::get('/api/device/capture/kinds', [\App\Http\Controllers\CaptureController::class, 'kinds']); Route::get('/api/device/capture/find', [\App\Http\Controllers\CaptureController::class, 'find']);
+    Route::post('/api/device/capture', [\App\Http\Controllers\CaptureController::class, 'take']); Route::post('/api/device/capture/{id}/text', [\App\Http\Controllers\CaptureController::class, 'text'])->whereNumber('id');
+    Route::post('/api/device/capture/{id}/place', [\App\Http\Controllers\CaptureController::class, 'place'])->whereNumber('id'); Route::post('/api/device/capture/{id}/add', [\App\Http\Controllers\CaptureController::class, 'add'])->whereNumber('id');
 });
 Route::post('/wa/inbound', [ConnectController::class, 'waInbound'])->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class])->middleware('throttle:120,1');
 
@@ -204,6 +208,8 @@ Route::middleware(['auth', SetContext::class])->group(function () {
         Route::get('devices', [\App\Http\Controllers\DeviceController::class, 'list']); Route::get('devices/pending/{code}', [\App\Http\Controllers\DeviceController::class, 'pending'])->where('code', '[A-Za-z0-9]+');      // THE BIG PLAN 2.0 My devices
         Route::post('devices/allow', [\App\Http\Controllers\DeviceController::class, 'allow']); Route::post('devices/here', [\App\Http\Controllers\DeviceController::class, 'here']);
         Route::post('devices/{id}/off', [\App\Http\Controllers\DeviceController::class, 'off'])->whereNumber('id'); Route::post('devices/{id}/rename', [\App\Http\Controllers\DeviceController::class, 'rename'])->whereNumber('id');
+        Route::get('capture/kinds', [\App\Http\Controllers\CaptureController::class, 'kinds']); Route::get('capture/find', [\App\Http\Controllers\CaptureController::class, 'find']); Route::post('capture', [\App\Http\Controllers\CaptureController::class, 'take'])->middleware('throttle:60,1,capture');      // THE BIG PLAN 2.1
+        Route::post('capture/{id}/text', [\App\Http\Controllers\CaptureController::class, 'text'])->whereNumber('id'); Route::post('capture/{id}/place', [\App\Http\Controllers\CaptureController::class, 'place'])->whereNumber('id'); Route::post('capture/{id}/add', [\App\Http\Controllers\CaptureController::class, 'add'])->whereNumber('id');
         Route::get('undo', [AdminController::class, 'undoList']); Route::post('undo/{id}', [AdminController::class, 'undo'])->whereNumber('id');      // THE BIG PLAN 1.6
         Route::get('users', [AdminController::class, 'users']);
         Route::get('permissions', [AdminController::class, 'permissions']);
