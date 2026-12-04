@@ -18,6 +18,7 @@ class IntakeTest extends TestCase
     public function test_one_importer_reads_understands_and_places(): void
     {
         Storage::fake('local'); $this->actingAs($this->owner); Context::set(1, $this->owner->id);
+        \App\Services\Choices::set('CONF_SURE', '101', 1);      // THE BIG PLAN 3.1: here every step is pressed (placing by itself is tested in ConfidenceTest)
         $sup = $this->f('t_src_suppliers', ['fk_id_ent' => 1, 'supplier_code' => 'S-IX', 'supplier_name' => 'Ningbo Bright Housewares', 'f_active' => 1]);
         $cy = $this->f('t_src_cycles', ['fk_id_ent' => 1, 'cycle_code' => 'CYC-IX', 'product_name' => 'Kettle', 'status' => 'OPEN', 'f_active' => 1]);
         $po = $this->f('t_src_po', ['fk_id_ent' => 1, 'po_code' => 'PO-IX-4410', 'po_number' => 'PO-IX-4410', 'po_date' => '2026-11-01', 'fk_id_cycle' => $cy, 'fk_id_supplier' => $sup, 'po_total' => 5230.4, 'status' => 'CONFIRMED', 'f_active' => 1]);
@@ -62,6 +63,7 @@ class IntakeTest extends TestCase
     public function test_file_a_document_from_a_record(): void
     {
         Storage::fake('local'); $this->actingAs($this->owner); Context::set(1, $this->owner->id);
+        \App\Services\Choices::set('CONF_SURE', '101', 1);      // THE BIG PLAN 3.1: here every step is pressed (placing by itself is tested in ConfidenceTest)
         $cy = $this->f('t_src_cycles', ['fk_id_ent' => 1, 'cycle_code' => 'CYC-FD', 'product_name' => 'Lamp', 'status' => 'OPEN', 'f_active' => 1]);
         $po = $this->f('t_src_po', ['fk_id_ent' => 1, 'po_code' => 'PO-FD-1', 'po_number' => 'PO-FD-1', 'po_date' => '2026-11-01', 'fk_id_cycle' => $cy, 'po_total' => 10, 'status' => 'CONFIRMED', 'f_active' => 1]);
         $other = $this->post('/api/intake', ['files' => [UploadedFile::fake()->createWithContent('other.txt', 'hello')]])->assertOk()->json('items.0');

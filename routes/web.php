@@ -214,6 +214,7 @@ Route::middleware(['auth', SetContext::class])->group(function () {
         Route::get('capture/kinds', [\App\Http\Controllers\CaptureController::class, 'kinds']); Route::get('capture/find', [\App\Http\Controllers\CaptureController::class, 'find']); Route::post('capture', [\App\Http\Controllers\CaptureController::class, 'take'])->middleware('throttle:60,1,capture');      // THE BIG PLAN 2.1
         Route::post('capture/{id}/text', [\App\Http\Controllers\CaptureController::class, 'text'])->whereNumber('id'); Route::post('capture/{id}/place', [\App\Http\Controllers\CaptureController::class, 'place'])->whereNumber('id'); Route::post('capture/{id}/add', [\App\Http\Controllers\CaptureController::class, 'add'])->whereNumber('id');
         Route::get('captures', [\App\Http\Controllers\CaptureController::class, 'log']); Route::post('capture/{id}/money', [\App\Http\Controllers\CaptureController::class, 'money'])->whereNumber('id');      // THE BIG PLAN 2.4
+        Route::get('auto-steps', [AdminController::class, 'autoSteps']); Route::post('auto-steps/{id}/{what}', [AdminController::class, 'autoStep'])->whereNumber('id')->whereIn('what', ['accept', 'reject']);      // THE BIG PLAN 3.1
         Route::get('undo', [AdminController::class, 'undoList']); Route::post('undo/{id}', [AdminController::class, 'undo'])->whereNumber('id');      // THE BIG PLAN 1.6
         Route::get('users', [AdminController::class, 'users']);
         Route::get('permissions', [AdminController::class, 'permissions']);

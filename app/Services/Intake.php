@@ -24,6 +24,24 @@ class Intake
     public const PICTURE = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'heic'];
 
     /** The real kind of a file from its first bytes, then its name (MY TOOL filetype: names without an ending are common). */
+    /**
+     * THE BIG PLAN 3.1: the best place of a file / capture on the confidence scale. SURE (an attach / vault, e.g. the PO number written in it, or a place
+     * taught LEARN_AUTO_AFTER times) → done by itself, with Undo, noted on Automatic steps; LIKELY → noted as a suggestion (one press there or on the
+     * capture screen); a file that came before is never placed by itself again.
+     */
+    private static function autoPlace(int $ent, object $u, int $id, array $a, bool $again): array
+    {
+        $top = ($a['proposals'] ?? [])[0] ?? null; if (! $top || ! in_array($top['action'] ?? '', ['attach', 'vault'], true)) return $a;      // only when the BEST place is to attach (never over "load it" / "put the cartons in")
+        $sc = (int) ($top['score'] ?? 0); $title = 'File ' . mb_substr((string) $a['name'], 0, 60) . ' → ' . mb_substr((string) $top['title'], 0, 120);
+        $sug = ['action' => $top['action'], 'entity' => $top['entity'] ?? '', 'entity_id' => (int) ($top['entity_id'] ?? 0), 'category' => $top['category'] ?? null, 'kind' => $top['kind'] ?? null];
+        $lv = Confidence::level($sc, $ent);
+        if ($lv !== 'SURE' || $again) { Confidence::note($ent, 'file', 'intake:' . $id, $again && $lv === 'SURE' ? Confidence::likely($ent) : $sc, $title, (string) ($top['why'] ?? '') . ($again ? ' · the same file came before – not placed by itself' : ''), 'mo_intake', $id, $sug); return $a; }
+        try { $res = self::decide($ent, $id, $sug, $u, true); }
+        catch (\Throwable $e) { Confidence::note($ent, 'file', 'intake:' . $id, Confidence::likely($ent), $title, (string) ($top['why'] ?? '') . ' · could not be done by itself: ' . mb_substr($e->getMessage(), 0, 80), 'mo_intake', $id, $sug); return $a; }
+        Confidence::note($ent, 'file', 'intake:' . $id, $sc, $title, (string) ($top['why'] ?? ''), 'mo_intake', $id, $sug);
+        return self::row(DB::table('mo_intake')->where('id', $id)->first()) + ['auto' => ['message' => 'Put by itself: ' . $top['title'] . ' (sure – ' . ($top['why'] ?? '') . ')', 'undo' => $res['undo'] ?? null, 'link' => '#/rec/' . $sug['entity'] . '/' . $sug['entity_id']]];
+    }
+
     public static function sniff(string $head, string $name): string
     {
         $e = strtolower(pathinfo($name, PATHINFO_EXTENSION));
@@ -54,6 +72,7 @@ class Intake
         $t = $text !== null && trim($text) !== '' ? $text : self::read(Storage::disk('local')->path($path), $ext);
         DB::table('mo_intake')->where('id', $id)->update(['text' => mb_substr((string) $t, 0, 200000), 'read_by' => $text !== null && trim($text) !== '' ? ($readBy ?: 'browser') : ($t !== '' ? 'server' : null)]);
         $a = self::analyse($id);
+        $a = self::autoPlace($ent, $u, $id, $a, (bool) $before);      // THE BIG PLAN 3.1: sure → put in place by itself (with Undo); fairly sure → suggested
         if ($before) $a['again'] = 'The same file came in before (' . substr((string) $before->created_at, 0, 16) . ', ' . strtolower($before->status) . ').';
         return $a;
     }
@@ -167,8 +186,9 @@ class Intake
         $props[] = ['action' => 'keep', 'title' => 'Keep it in Documents', 'why' => 'kept with the company, found by search', 'score' => 30];
         $props[] = ['action' => 'skip', 'title' => 'Set aside', 'why' => 'nothing is done; it stays listed under Set aside', 'score' => 1];
         if ($kind) foreach (Learn::suggest($ent, 'intake', (string) $kind, 1) as $l) foreach ($props as &$pp) {      // owner 03-12: what was done with this kind of file before comes first
-            if (self::sig($pp) === $l['value']) { $pp['score'] = max((int) $pp['score'], 90) + min(9, $l['times']); $pp['why'] = trim(($pp['why'] ?? '') . ' · ' . $l['why'], ' ·'); $pp['learned'] = true; } } unset($pp);
+            if (self::sig($pp) === $l['value']) { $pp['score'] = $l['times'] >= Learn::autoAfter($ent) ? max((int) $pp['score'], 90) + min(9, $l['times']) : max((int) $pp['score'], 70) + min(9, $l['times']);      /* THE BIG PLAN 3.1: sure only after LEARN_AUTO_AFTER times */ $pp['why'] = trim(($pp['why'] ?? '') . ' · ' . $l['why'], ' ·'); $pp['learned'] = true; } } unset($pp);
         usort($props, fn ($a, $b) => $b['score'] <=> $a['score']);
+        foreach ($props as &$pp) $pp['level'] = Confidence::level((int) $pp['score'], $ent); unset($pp);      // THE BIG PLAN 3.1: the same scale everywhere
         DB::table('mo_intake')->where('id', $id)->update(['kind' => mb_substr((string) $kind, 0, 60) ?: null, 'facts_json' => json_encode($facts, JSON_UNESCAPED_UNICODE), 'proposals_json' => json_encode($props, JSON_UNESCAPED_UNICODE), 'updated_at' => now()]);
         return self::row(DB::table('mo_intake')->where('id', $id)->first());
     }
@@ -224,10 +244,11 @@ class Intake
         $a = (string) ($p['action'] ?? ''); return $a === 'open' ? 'open:' . ($p['screen'] ?? '') : ($a === 'attach' ? 'attach:' . ($p['entity'] ?? '') : $a);
     }
 
-    public static function decide(int $ent, int $id, array $in, object $u): array
+    public static function decide(int $ent, int $id, array $in, object $u, bool $auto = false): array
     {
+        if (! $auto) Confidence::byHand($ent, 'file', 'intake:' . $id, (int) $u->id);      // THE BIG PLAN 3.1: a person placed it
         $r = DB::table('mo_intake')->where('id', $id)->where('fk_id_ent', $ent)->first() ?? throw new \InvalidArgumentException('Not found.');
-        $act = (string) ($in['action'] ?? ''); if ($r->kind && in_array($act, ['open', 'attach', 'vault', 'keep'], true)) Learn::note($ent, 'intake', (string) $r->kind, self::sig($in));
+        $act = (string) ($in['action'] ?? ''); if (! $auto && $r->kind && in_array($act, ['open', 'attach', 'vault', 'keep'], true)) Learn::note($ent, 'intake', (string) $r->kind, self::sig($in));
         if ($act === 'skip') { DB::table('mo_intake')->where('id', $id)->update(['status' => 'SKIPPED', 'done_json' => json_encode(['action' => 'skip', 'by' => $u->id, 'at' => now()->toDateTimeString()]), 'updated_at' => now()]); return ['message' => 'Set aside.']; }
         if ($act === 'open') { DB::table('mo_intake')->where('id', $id)->update(['status' => 'DONE', 'done_json' => json_encode(['action' => 'open', 'screen' => (string) ($in['screen'] ?? ''), 'by' => $u->id, 'at' => now()->toDateTimeString()]), 'updated_at' => now()]); return ['message' => 'Handed to the screen.']; }
         $packed = null; if ($act === 'packaging') {      // the packing list's carton figures into the products, then the file is kept

@@ -116,7 +116,9 @@ async function read() {
       if (p.type === 'link' || (p.type === 'image' && !S.blob)) body.link = link; else if (link && !body.text.includes(link)) body.text = (body.text ? body.text + '\n' : '') + link;
       r = await api('capture', { method: 'POST', body });
     }
-    (r.errors || []).forEach(e => toast(e)); S.item = r.items[0]; where();
+    (r.errors || []).forEach(e => toast(e)); S.item = r.items[0];
+    if (S.item.auto) return done({ message: S.item.auto.message, link: B + '/' + S.item.auto.link, undo: S.item.auto.undo });      // sure → put in place by itself (with Undo)
+    where();
   } catch (e) { toast(e.message, true); $('#read').disabled = false; note(''); }
 }
 
@@ -128,7 +130,7 @@ async function where() {
   main().innerHTML = `<div class="card"><h2>What it is</h2><div>${facts || '<span class="mute">Not sure yet – choose the place below.</span>'}</div>
       <details style="margin-top:6px"><summary class="mute">What it says – correct it, then Read again</summary><textarea id="says">${esc(x.preview || '')}</textarea><button class="btn" id="again" style="margin-top:6px">Read again</button></details></div>
     <div class="card"><h2>Where it goes</h2>
-      ${props.map((q, i) => `<label class="prop ${i ? '' : 'on'}"><input type="radio" name="p" value="${i}" ${i ? '' : 'checked'}><span><b>${esc(q.title)}</b><small>${esc(q.why || '')}</small></span></label>`).join('')}
+      ${props.map((q, i) => `<label class="prop ${i ? '' : 'on'}"><input type="radio" name="p" value="${i}" ${i ? '' : 'checked'}><span><b>${esc(q.title)}</b>${q.level ? ` <span class="chip">${{ SURE: 'Sure', LIKELY: 'Fairly sure', ASK: 'Not sure' }[q.level]} ${Math.min(100, +q.score || 0)} %</span>` : ''}<small>${esc(q.why || '')}</small></span></label>`).join('')}
       <label class="prop ${props.length ? '' : 'on'}"><input type="radio" name="p" value="other" ${props.length ? '' : 'checked'}><span><b>Another place…</b><small>choose the kind, find it – or add a new one</small></span></label>
       <div id="other" ${props.length ? 'hidden' : ''} style="margin-top:8px"><select id="kind"><option value="">Any kind</option>${S.kinds.map(k => `<option value="${esc(k.form)}">${esc(k.label)}</option>`).join('')}</select>
         <input id="q" placeholder="Find: PO, supplier, SKU, order, name…" style="margin-top:6px" autocomplete="off"><div class="found" id="found"></div><div id="add"></div></div>

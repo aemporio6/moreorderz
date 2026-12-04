@@ -290,7 +290,13 @@ class SalesImport
             ->orWhere(fn ($x) => $x->where('kind', 'TITLE')->where('alias_key', mb_substr(mb_strtolower(trim($info)), 0, 190))))->orderByDesc('fk_id_marketplace')->first();
         if ($a) return DB::table('t_product_vendors')->where('id', $a->fk_id_product)->where('fk_id_ent', $ent)->first();
         $r = $nosku ? null : SkuResolver::find($ent, $marketplaceId, $sku);      // marketplace SKUs with a shop prefix, an ASIN or an item id inside
-        return $r ? DB::table('t_product_vendors')->where('id', $r[0])->first() : null;
+        if (! $r) return null;
+        $p = DB::table('t_product_vendors')->where('id', $r[0])->first(); if (! $p) return null;
+        // THE BIG PLAN 3.1: how sure is this guess? sure → linked by itself (noted); fairly sure → suggested, the line waits for one press (Automatic steps)
+        $score = Confidence::skuScore((string) $r[1]); $key = 'sku:' . $marketplaceId . ':' . mb_strtolower(trim($sku));
+        $lv = Confidence::note($ent, 'sku', $key, $score, "Sale SKU {$sku} → {$p->SKU_VENDOR}", 'found by ' . $r[1], 't_product_vendors', (int) $p->id,
+            ['sale_sku' => $sku, 'marketplace' => $marketplaceId, 'product' => (int) $p->id, 'product_sku' => (string) $p->SKU_VENDOR]);
+        return $lv === 'SURE' ? $p : null;
     }
 
     // ---------- the import: check (nothing is kept) or apply ----------

@@ -32,6 +32,16 @@ class AdminController extends Controller
     public function control(Request $r) { if (! in_array($r->user()->role_code, ['OWNER', 'MANAGER', 'FINANCE', 'ACCOUNTANT', 'PARTNER'], true)) abort(403, 'The Control room is for the Owner, managers and finance.'); return \App\Services\ControlRoom::page((int) Context::ent()); }
     public function controlRun(Request $r) { if (! in_array($r->user()->role_code, ['OWNER', 'MANAGER', 'FINANCE', 'ACCOUNTANT', 'PARTNER'], true)) abort(403, 'The Control room is for the Owner, managers and finance.'); return \App\Services\ControlRoom::run((int) Context::ent(), (int) $r->user()->id); }
 
+    /** THE BIG PLAN 3.1: automatic steps – what was done by itself, suggested, asked; accept / not this. */
+    private function steps(Request $r): void { abort_unless(in_array($r->user()->role_code, ['OWNER', 'MANAGER', 'FINANCE', 'ACCOUNTANT'], true), 403, 'Automatic steps are for the Owner, managers and finance.'); }
+    public function autoSteps(Request $r) { $this->steps($r); return \App\Services\Confidence::page((int) Context::ent(), $r->only(['area', 'result'])); }
+    public function autoStep(Request $r, int $id, string $what)
+    {
+        $this->steps($r);
+        try { return $what === 'accept' ? \App\Services\Confidence::accept($r->user(), (int) Context::ent(), $id) : \App\Services\Confidence::reject($r->user(), (int) Context::ent(), $id); }
+        catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); }
+    }
+
     /** THE BIG PLAN 1.6: my last actions and the Undo press (only the person who did it, within Undo::MINUTES). */
     public function undoList(Request $r) { return \App\Services\Undo::mine($r->user()); }
     public function undo(Request $r, int $id) { try { return \App\Services\Undo::run($r->user(), $id); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); } }

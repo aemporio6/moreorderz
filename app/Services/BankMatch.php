@@ -20,6 +20,7 @@ class BankMatch
         DB::table('fin_bank_transactions')->where('id', $l->id)->update(['matched_to_type' => $type, 'matched_to_id' => $ids, 'match_status' => $status, 'match_rule' => $rule, 'category_code' => $cat ?? $l->category_code, 'matched_by' => Context::userId(), 'matched_at' => now()]);
         TaskEngine::close('FIN_BANK_UNMATCHED', [$l->id], 'Line matched');
         EventBus::fire('BANK_LINE_MATCHED', 'fin_bank_transactions', $l->id, ['to' => $type, 'id' => $ids, 'rule' => $rule], (int) $l->company_id);
+        if ($status !== 'AUTO') foreach (['bank', 'payout'] as $ar) Confidence::byHand((int) $l->company_id, $ar, 'line:' . $l->id, Context::userId());      // THE BIG PLAN 3.1: a person matched it
     }
 
     private static function bal(object $i): float

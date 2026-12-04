@@ -872,6 +872,7 @@
       if (r === '#/devices') return await pageDevices();      // THE BIG PLAN 2.0
       if (r === '#/capture' || r.startsWith('#/capture?')) return await pageCapture();      // THE BIG PLAN 2.1
       if (r === '#/captures' || r.startsWith('#/captures?')) return await pageCaptureLog();      // THE BIG PLAN 2.4
+      if (r === '#/auto-steps') return await pageAutoSteps();      // THE BIG PLAN 3.1
       if (r.startsWith('#/connect-device')) return await pageConnectDevice();
       if ((mt = r.match(/^#\/screen\/([\d.]+)/))) return pageScreen(mt[1]);
       if (r && r !== '#/' && !r.startsWith('#/home')) {      /* R-G_CORE-121: an address the app does not know */
@@ -1524,7 +1525,9 @@
       let r;
       if (CAP.file) { const [tx, by] = await ixRead(CAP.file, note); note('understanding…'); const fd = new FormData(); fd.append('files[0]', CAP.file, CAP.file.name || 'capture.jpg'); if (CAP.part) fd.append('source', 'SHARE'); const all = [text, tx].filter(Boolean).join('\n\n'); if (all) { fd.append('texts[0]', all); fd.append('readers[0]', tx ? by + (text ? ' + typed' : '') : 'typed'); } /* words written beside the picture travel with it (never a second item) */ r = await api('capture', { method: 'POST', body: fd }); }
       else r = await api('capture', { method: 'POST', body: { text, link, ...(CAP.part ? { source: 'SHARE' } : {}) } });
-      (r.errors || []).forEach(e => toast(e, 'warn')); CAP.item = r.items[0]; await capPartDone(CAP.part); capWhere();
+      (r.errors || []).forEach(e => toast(e, 'warn')); CAP.item = r.items[0]; await capPartDone(CAP.part);
+      if (CAP.item.auto) { if (CAP.item.auto.undo) undoOffer({ id: CAP.item.auto.undo.id, label: 'Undo: put by itself', minutes: CAP.item.auto.undo.minutes }); return capDone({ message: CAP.item.auto.message, link: CAP.item.auto.link }); }      // THE BIG PLAN 3.1: sure → done by itself
+      capWhere();
     } catch (e) { out.innerHTML = ''; toast(e.message, 'err'); }
   }
   async function capWhere() {
@@ -1535,7 +1538,7 @@
         <div class="ix-facts" style="margin-bottom:8px">${facts || '<span class="muted">Not sure yet – choose the place below.</span>'}</div>
         <details${x.preview ? '' : ' open'}><summary class="small">What it says – correct a word or a figure, then Read again</summary><textarea class="q" id="capSays" rows="5" style="width:100%;margin-top:6px">${esc(x.preview || '')}</textarea><button class="btn sm" id="capAgain" type="button" style="margin-top:6px">Read again</button></details></div></div>
       <div class="card" style="margin-top:12px"><div class="card-h"><h3>Where it goes</h3></div><div class="card-b"><div class="ix-props">
-        ${props.map((p, i) => `<label class="ix-prop ${i === 0 ? 'on' : ''}"><input type="radio" name="capP" value="${i}" ${i === 0 ? 'checked' : ''}><span><b>${esc(p.title)}</b><small>${esc(p.why || '')}</small></span></label>`).join('')}
+        ${props.map((p, i) => `<label class="ix-prop ${i === 0 ? 'on' : ''}"><input type="radio" name="capP" value="${i}" ${i === 0 ? 'checked' : ''}><span><b>${esc(p.title)}</b> ${confChip(p)}<small>${esc(p.why || '')}</small></span></label>`).join('')}
         <label class="ix-prop ${props.length ? '' : 'on'}"><input type="radio" name="capP" value="other" ${props.length ? '' : 'checked'}><span><b>Another place…</b><small>choose the kind, find it – or add a new one</small></span></label></div>
         <div id="capOther" ${props.length ? 'hidden' : ''} style="margin-top:8px"><div style="display:flex;gap:8px;flex-wrap:wrap"><select class="q" id="capKind" style="width:auto"><option value="">Any kind</option>${CAP.kinds.map(k => `<option value="${esc(k.form)}">${esc(k.label)}</option>`).join('')}</select>
           <input class="q" id="capQ" style="flex:1;min-width:200px" placeholder="Find: PO number, supplier, SKU, order, name…" autocomplete="off"></div><div class="ix-found" id="capFound"></div><div id="capAdd" style="margin-top:6px"></div></div>
@@ -1567,6 +1570,29 @@
     $('#capOut').innerHTML = `<div class="card" style="margin-top:12px;border-left:4px solid var(--done,#1f7a4d)"><div class="card-b" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:220px"><b>${esc(r.message)}</b>${r.where ? `<div class="small muted">${esc(r.where)}</div>` : ''}</div>
       ${rel ? `<a class="btn" href="${esc(rel)}">Open</a>` : ''}<button class="btn primary" id="capMore" type="button">${CAP.queue.some(p => !p.sent) ? `Next shared item (${CAP.queue.filter(p => p.sent).length + 1} of ${CAP.total})` : 'Capture another'}</button></div></div>`;
     $('#capIn').hidden = true; $('#capMore').onclick = () => pageCapture(CAP.queue.some(p => !p.sent)); placeBadge();
+  }
+
+  /* THE BIG PLAN 3.1: one confidence scale – a small chip beside every automatic proposal, and the Automatic steps page. */
+  const CONF = { SURE: ['done', 'Sure'], LIKELY: ['prog', 'Fairly sure'], ASK: ['plain', 'Not sure'] };
+  const confChip = p => p && p.level ? `<span class="chip ${CONF[p.level][0]}" title="How sure the tool is – sure: done by itself · fairly sure: suggested · not sure: asked (Settings › Choices)">${CONF[p.level][1]} ${Math.min(100, +p.score || 0)} %</span>` : '';
+  function autoNotice(items) { (items || []).forEach(x => { if (x && x.auto) { if (x.auto.undo) undoOffer({ id: x.auto.undo.id, label: x.auto.message, minutes: x.auto.undo.minutes }); else toast(x.auto.message, 'ok', x.auto.link); } }); }
+  const AST = { area: '', result: '' };
+  async function pageAutoSteps() {
+    busy(true); let d; try { d = await api('auto-steps?' + new URLSearchParams(Object.entries(AST).filter(([, v]) => v))); } catch (e) { busy(false); return toast(e.message, 'err'); } busy(false);
+    const res = { AUTO: ['done', 'Done by itself'], SUGGESTED: ['prog', 'Suggested'], ASKED: ['warn', 'Asked'], ACCEPTED: ['done', 'Accepted'], REJECTED: ['plain', 'Not this'], BY_HAND: ['plain', 'Done by hand'] };
+    const t = d.today || {};
+    $('#main').innerHTML = `<div class="page-head"><div><h1>Automatic steps</h1><div class="sub">Every step the tool takes by itself has a confidence: from <b>${d.sure} %</b> it is done by itself, from <b>${d.likely} %</b> it is suggested (one press), below it asks. Each answer teaches it. Money is never moved past the approvals – a suggestion only links what is already booked. <a href="#/settings">Change the levels</a></div></div></div>
+      <div class="kpis"><div class="card kpi"><div class="bar"></div><div class="lbl">Done by itself today</div><div class="val">${t.AUTO || 0}</div></div><div class="card kpi ${t.SUGGESTED ? 'warn' : ''}"><div class="bar"></div><div class="lbl">Suggested – one press</div><div class="val">${t.SUGGESTED || 0}</div></div><div class="card kpi"><div class="bar"></div><div class="lbl">Asked</div><div class="val">${t.ASKED || 0}</div></div><div class="card kpi"><div class="bar"></div><div class="lbl">Answered today</div><div class="val">${(t.ACCEPTED || 0) + (t.REJECTED || 0) + (t.BY_HAND || 0)}</div></div></div>
+      <div class="card" style="margin:10px 0"><div class="card-b" style="display:flex;gap:8px;flex-wrap:wrap"><select class="q" id="asA" style="width:auto"><option value="">Every kind</option>${Object.entries(d.areas).map(([k, l]) => `<option value="${k}" ${AST.area === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+        <select class="q" id="asR" style="width:auto"><option value="">Every state</option>${Object.entries(res).map(([k, [, l]]) => `<option value="${k}" ${AST.result === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div></div>
+      <div class="card"><div class="card-b">${d.rows.length ? `<div class="tbl-wrap"><table class="t"><thead><tr><th>What</th><th>How sure</th><th>Why</th><th>State</th><th></th></tr></thead><tbody>${d.rows.map(x => `<tr>
+        <td><div style="font-weight:600">${esc(x.title)}</div><div class="small muted">${esc(x.area_name)} · ${esc(x.at.slice(0, 16))}</div></td><td>${confChip(x)}</td><td class="small">${esc(x.reason || '')}</td>
+        <td><span class="chip ${(res[x.result] || res.ASKED)[0]}">${(res[x.result] || res.ASKED)[1]}</span></td>
+        <td class="nowrap">${x.can_accept ? `<button class="btn sm primary" data-asok="${x.id}">Accept</button> <button class="btn sm ghost" data-asno="${x.id}">Not this</button>` : ''}${x.link ? ` <a class="btn sm ghost" href="${esc(x.link)}">Open</a>` : ''}</td></tr>`).join('')}</tbody></table></div>`
+        : `<div class="empty">${ic('bolt')}<div>Nothing yet – bank lines, sale files and captures show here with how sure the tool was.</div></div>`}</div></div>`;
+    const set = (k, v) => { AST[k] = v; pageAutoSteps(); }; $('#asA').onchange = e => set('area', e.target.value); $('#asR').onchange = e => set('result', e.target.value);
+    const act = (id, w, b) => async () => { b.disabled = true; try { toast((await api(`auto-steps/${id}/${w}`, { method: 'POST' })).message); } catch (e) { toast(e.message, 'err'); } pageAutoSteps(); };
+    $$('[data-asok]').forEach(b => b.onclick = act(b.dataset.asok, 'accept', b)); $$('[data-asno]').forEach(b => b.onclick = act(b.dataset.asno, 'reject', b));
   }
 
   /* THE BIG PLAN 2.4: the Capture log – everything brought in: who, when, from which device, what it was, where it went. */
@@ -6360,10 +6386,10 @@
     const texts = [], readers = [];
     for (let i = 0; i < files.length; i++) { const note = m => { const x = $('[data-n]', rows[i]); if (x) x.textContent = m; }; note('reading…'); const [tx, by] = await ixRead(files[i], note); texts[i] = tx; readers[i] = by; note(tx ? `read: ${tx.replace(/\s+/g, ' ').trim().length} characters (${by})` : 'sending…'); }
     for (let k = 0; k < files.length; k += 5) { const fd = new FormData(); files.slice(k, k + 5).forEach((f, j) => { fd.append(`files[${j}]`, f, f.name || 'pasted.png'); if (texts[k + j]) fd.append(`texts[${j}]`, texts[k + j]); if (readers[k + j]) fd.append(`readers[${j}]`, readers[k + j]); if (extra.source) fd.append(`sources[${j}]`, extra.source); }); if (IX.ctx) { fd.append('ctx_entity', IX.ctx.entity); fd.append('ctx_id', IX.ctx.id); }
-      try { const r = await api('intake', { method: 'POST', body: fd }); (r.errors || []).forEach(e => toast(e, 'warn')); } catch (e) { toast(e.message, 'err'); } }
+      try { const r = await api('intake', { method: 'POST', body: fd }); (r.errors || []).forEach(e => toast(e, 'warn')); autoNotice(r.items); } catch (e) { toast(e.message, 'err'); } }
     rows.forEach(r => r.remove()); IX.busy--; IX.status = 'NEW'; ixDraw();
   }
-  async function ixSendText(body) { try { busy(true); if (IX.ctx) body = { ...body, ctx_entity: IX.ctx.entity, ctx_id: IX.ctx.id }; const r = await api('intake', { method: 'POST', body }); (r.errors || []).forEach(e => toast(e, 'warn')); IX.status = 'NEW'; ixDraw(); } catch (e) { toast(e.message, 'err'); } finally { busy(false); } }
+  async function ixSendText(body) { try { busy(true); if (IX.ctx) body = { ...body, ctx_entity: IX.ctx.entity, ctx_id: IX.ctx.id }; const r = await api('intake', { method: 'POST', body }); (r.errors || []).forEach(e => toast(e, 'warn')); autoNotice(r.items); IX.status = 'NEW'; ixDraw(); } catch (e) { toast(e.message, 'err'); } finally { busy(false); } }
   async function placeBadge() { try { const d = await api('intake?status=NEW'); const n = (d.counts && d.counts.NEW) ?? (d.rows || d.items || []).length; S.boot.to_place = n; const b = $('#btnPlace'); if (b) { b.style.display = n ? 'inline-flex' : 'none'; $('#placeN').textContent = n; } } catch (e) { } }
   async function ixDraw() {
     placeBadge();
@@ -6375,7 +6401,7 @@
     host.innerHTML = d.items.length ? d.items.map(x => `<div class="card ix-item" data-ix="${x.id}"><div class="card-b">
       <div class="ix-top"><a href="/api/intake/${x.id}/file" target="_blank" rel="noopener" class="ix-name">${esc(x.name)}</a><span class="small muted">${esc(x.source.toLowerCase())} · ${(x.size / 1024).toFixed(0)} KB · ${esc(String(x.at || '').slice(0, 16))}</span>${x.status !== 'NEW' ? `<span class="chip ${x.status === 'DONE' ? 'ok' : ''} plain">${x.status === 'DONE' ? 'placed' : 'set aside'}</span>` : ''}</div>
       <div class="ix-facts">${fact(x.facts)}</div><div class="small muted">${esc(x.facts.read || '')}${x.facts.po_guess ? ' · ' + esc(x.facts.po_guess) : ''}${x.again ? ' · ' + esc(x.again) : ''}</div>
-      ${x.status === 'NEW' ? `<div class="ix-props">${x.proposals.map((p, i) => `<label class="ix-prop ${i === 0 ? 'on' : ''}"><input type="radio" name="ixp${x.id}" value="${i}" ${i === 0 ? 'checked' : ''}><span><b>${esc(p.title)}</b><small>${esc(p.why || '')}</small></span></label>`).join('')}
+      ${x.status === 'NEW' ? `<div class="ix-props">${x.proposals.map((p, i) => `<label class="ix-prop ${i === 0 ? 'on' : ''}"><input type="radio" name="ixp${x.id}" value="${i}" ${i === 0 ? 'checked' : ''}><span><b>${esc(p.title)}</b> ${confChip(p)}<small>${esc(p.why || '')}</small></span></label>`).join('')}
         <label class="ix-prop"><input type="radio" name="ixp${x.id}" value="other"><span><b>Another record…</b><small>search any PO, supplier, product, payment, shop…</small></span></label></div>
         <div class="ix-other" hidden><input class="q" placeholder="Type a PO number, supplier, SKU…" autocomplete="off"><div class="ix-found"></div></div>
         <div class="ix-act"><button class="btn primary" data-ixgo type="button">Do it</button>${x.preview ? '<a href="#" class="small" data-ixpv>What it says</a>' : ''}</div><pre class="ix-pv small" hidden>${esc(x.preview)}</pre>`

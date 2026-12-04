@@ -111,6 +111,7 @@ class MoneyService
         DB::table('fin_bank_transactions')->where('id', $l->id)->update(['matched_to_type' => $type, 'matched_to_id' => $id, 'match_status' => $status, 'match_rule' => $rule, 'matched_by' => Context::userId(), 'matched_at' => now()]);
         TaskEngine::close('FIN_BANK_UNMATCHED', [$l->id], 'Line matched');
         EventBus::fire('BANK_LINE_MATCHED', 'fin_bank_transactions', $l->id, ['to' => $type, 'id' => $id, 'rule' => $rule], (int) $l->company_id);
+        if ($status !== 'AUTO') foreach (['bank', 'payout'] as $ar) Confidence::byHand((int) $l->company_id, $ar, 'line:' . $l->id, Context::userId());      // THE BIG PLAN 3.1: a person matched it
     }
 
     /** Match what can only mean one thing: same amount, close date, same account, exactly one candidate. Two candidates → left for a person. */
@@ -148,7 +149,51 @@ class MoneyService
             if (BankMatch::providerFee($ent, $l)) { $n++; continue; }      // R-FIN-70 payment-provider profile: fee lines
             if (BankMatch::intercompany($ent, $l)) { $n++; continue; }      // R-FIN-27 M4 inter-company, last
         }
+        self::noteConfidence($ent, $bankId, $dSup, $dPay);      // THE BIG PLAN 3.1
         return $n;
+    }
+
+    /** The rule of each automatic bank match → its confidence (one candidate only = sure; the rules with a tolerance a little less). */
+    public const MATCH_SCORE = ['M1' => 95, 'M2' => 95, 'M3' => 95, 'M2%' => 90, 'M3W' => 92, 'MC' => 92, 'M6' => 92, 'SUM' => 90, 'M3S' => 90, 'M4' => 92, 'MPB' => 92, 'MPF' => 92];
+
+    /**
+     * THE BIG PLAN 3.1: every line of this bank account after the matching – matched by itself (sure, with its rule), or left:
+     * several booked payments / payouts of the same amount → the closest by date is SUGGESTED (one press); nothing of this amount → ASKED.
+     */
+    public static function noteConfidence(int $ent, int $bankId, int $dSup, int $dPay): void
+    {
+        try {
+            foreach (DB::table('fin_bank_transactions')->where('bank_account_id', $bankId)->where('company_id', $ent)->where('match_status', 'AUTO')->where('matched_at', '>=', now()->subMinutes(10))->get() as $l)
+                Confidence::note($ent, (float) $l->amount > 0 ? 'payout' : 'bank', 'line:' . $l->id, self::MATCH_SCORE[$l->match_rule] ?? 90, 'Bank ' . $l->txn_date . ' ' . number_format((float) $l->amount, 2) . ' ' . $l->currency . ' – ' . mb_substr((string) $l->description, 0, 60),
+                    'matched by itself (rule ' . $l->match_rule . ': one booked record of this amount and date)', 'fin_bank_transactions', (int) $l->id);
+            foreach (DB::table('fin_bank_transactions')->where('bank_account_id', $bankId)->where('company_id', $ent)->where('match_status', 'UNMATCHED')->orderByDesc('txn_date')->limit(300)->get() as $l) {
+                $amt = round((float) $l->amount, 2); $title = 'Bank ' . $l->txn_date . ' ' . number_format($amt, 2) . ' ' . $l->currency . ' – ' . mb_substr((string) $l->description, 0, 60);
+                $from = fn (int $d) => date('Y-m-d', strtotime($l->txn_date . " -$d day")); $to = fn (int $d) => date('Y-m-d', strtotime($l->txn_date . " +$d day"));
+                if ($amt < 0) {
+                    $pays = DB::table('t_src_payments')->where('fk_id_ent', $ent)->where('f_active', 1)->whereNull('fk_id_bank_line')->where('paid_via', 'BANK')->whereBetween('payment_date', [$from($dSup), $to($dSup)])
+                        ->where(fn ($w) => $w->where('base_amount', abs((float) $l->amount_gbp))->orWhere('payment_amount', abs($amt)))->orderByRaw('ABS(DATEDIFF(payment_date, ?))', [$l->txn_date])->get(['id', 'payment_code', 'payment_date']);
+                    if ($pays->count() > 1) { Confidence::note($ent, 'bank', 'line:' . $l->id, 70, $title, $pays->count() . ' booked supplier payments of this amount – the closest by date is ' . ($pays[0]->payment_code ?: '#' . $pays[0]->id) . ' (' . $pays[0]->payment_date . ')', 'fin_bank_transactions', (int) $l->id, ['type' => 'PAYMENT', 'id' => (int) $pays[0]->id]); continue; }
+                } else {
+                    $c = SettlementService::payoutCandidates($ent, $amt, (string) $l->currency, $l->txn_date, $dPay);
+                    if (count($c) > 1) { usort($c, fn ($a, $b) => abs(strtotime($a->pay_date) - strtotime($l->txn_date)) <=> abs(strtotime($b->pay_date) - strtotime($l->txn_date)));
+                        Confidence::note($ent, 'payout', 'line:' . $l->id, 70, $title, count($c) . ' marketplace payouts of this amount – the closest by date is ' . $c[0]->pay_key . ' (' . $c[0]->pay_date . ')', 'fin_bank_transactions', (int) $l->id, ['type' => 'PAYOUT', 'branch' => (int) $c[0]->fk_id_branch, 'pay_key' => (string) $c[0]->pay_key]); continue; }
+                }
+                Confidence::note($ent, $amt > 0 ? 'payout' : 'bank', 'line:' . $l->id, 0, $title, 'no booked record of this amount near this date – say what it is on Bank', 'fin_bank_transactions', (int) $l->id);
+            }
+        } catch (\Throwable $e) { report($e); }
+    }
+
+    /** THE BIG PLAN 3.1: a suggested match accepted – the bank line is linked to the payment / expense already booked (nothing new is booked). */
+    public static function linkExisting(int $ent, int $lineId, string $type, int $id): void
+    {
+        DB::transaction(function () use ($ent, $lineId, $type, $id) {
+            $l = DB::table('fin_bank_transactions')->where('id', $lineId)->where('company_id', $ent)->lockForUpdate()->first() ?? throw new \InvalidArgumentException('Bank line not found.');
+            if ($l->match_status !== 'UNMATCHED') throw new \InvalidArgumentException('This line is already matched.');
+            $t = $type === 'PAYMENT' ? 't_src_payments' : 'fin_expenses';
+            $n = DB::table($t)->where('id', $id)->where('fk_id_ent', $ent)->whereNull('fk_id_bank_line')->update(['fk_id_bank_line' => $l->id]);
+            if (! $n) throw new \InvalidArgumentException('That ' . strtolower($type) . ' is already on another bank line.');
+            self::link($l, $type, $id, 'SUGGESTED', 'MANUAL');
+        });
     }
 
     /**
