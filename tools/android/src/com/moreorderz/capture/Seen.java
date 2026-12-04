@@ -37,13 +37,15 @@ public class Seen extends AccessibilityService {
     }
     private static boolean isCopyImage(AccessibilityNodeInfo n) { String s = said(n); return s.equals("copy image") || s.equals("copy photo") || s.equals("copy picture"); }
     private static boolean isShare(AccessibilityNodeInfo n) { String s = said(n); return s.equals("share") || s.equals("share image") || s.equals("share photo") || s.equals("share file"); }
+    private static boolean isMore(AccessibilityNodeInfo n) { String s = said(n); return s.equals("more options") || s.equals("more") || s.equals("menu"); }
     private static boolean isSelectMode(AccessibilityNodeInfo n) { String s = said(n); return s.equals("delete") || s.equals("forward") || s.equals("move to trash") || s.equals("select all") || s.matches("\\d+ selected") || s.equals("reply"); }
     private static AccessibilityNodeInfo clickable(AccessibilityNodeInfo n) { for (int i = 0; n != null && i < 3; i++) { if (n.isClickable()) return n; n = n.getParent(); } return null; }
-    private long autoPickUntil;      // after pressing Share for him: MoreOrderz is chosen in the share list by itself
+    private long autoPickUntil; private boolean viaMenu;      // ⋮ was pressed – its Share comes next      // after pressing Share for him: MoreOrderz is chosen in the share list by itself
 
-    /** The share list is open (after our Share press): find "MoreOrderz" and press it. */
+    /** The share list is open (after our Share press): find "MoreOrderz" and press it. A ⋮ menu opened instead: press its Share first. */
     private boolean pickMoreOrderz() {
         try { for (AccessibilityWindowInfo w : getWindows()) { AccessibilityNodeInfo r = w.getRoot(); if (r == null) continue;
+            if (viaMenu) for (AccessibilityNodeInfo n : r.findAccessibilityNodeInfosByText("Share")) if ("share".equals(said(n)) && n.isVisibleToUser()) { AccessibilityNodeInfo c = clickable(n); if (c != null) { viaMenu = false; c.performAction(AccessibilityNodeInfo.ACTION_CLICK); return false; } }
             for (String label : new String[] { "MoreOrderz agent", "MoreOrderz Capture", "MoreOrderz" }) for (AccessibilityNodeInfo n : r.findAccessibilityNodeInfosByText(label)) {
                 AccessibilityNodeInfo c = clickable(n); if (c != null && !getPackageName().equals(String.valueOf(r.getPackageName()))) { c.performAction(AccessibilityNodeInfo.ACTION_CLICK); return true; } } }
         } catch (Exception e) { }
@@ -68,7 +70,7 @@ public class Seen extends AccessibilityService {
     private void later(Runnable r, int ms) { if (scan != null) h.removeCallbacks(scan); scan = r; h.postDelayed(r, ms); }
 
     private void lookForCopyMenu() {
-        AccessibilityNodeInfo found = null, copyImg = null, share = null; boolean selMode = false; String selected = null;
+        AccessibilityNodeInfo found = null, copyImg = null, share = null, more = null; boolean selMode = false; String selected = null;
         try {
             List<AccessibilityWindowInfo> ws = getWindows(); int seen = 0;
             for (int i = 0; ws != null && i < ws.size() && i < 8 && found == null; i++) {
@@ -76,7 +78,7 @@ public class Seen extends AccessibilityService {
                 ArrayDeque<AccessibilityNodeInfo> q = new ArrayDeque<AccessibilityNodeInfo>(); q.add(root);
                 while (!q.isEmpty() && seen < 900) { AccessibilityNodeInfo n = q.poll(); seen++;
                     if (n.isVisibleToUser() && isCopy(n)) { found = n.isClickable() ? n : (n.getParent() != null && n.getParent().isClickable() ? n.getParent() : n); break; }
-                    if (n.isVisibleToUser()) { if (copyImg == null && isCopyImage(n)) copyImg = clickable(n); if (share == null && isShare(n)) share = clickable(n); if (!selMode && isSelectMode(n)) selMode = true; }
+                    if (n.isVisibleToUser()) { if (copyImg == null && isCopyImage(n)) copyImg = clickable(n); if (share == null && isShare(n)) share = clickable(n); if (!selMode && isSelectMode(n)) selMode = true; if (more == null && isMore(n)) more = clickable(n); }
                     if (selected == null && n.getText() != null) { int s = n.getTextSelectionStart(), t = n.getTextSelectionEnd(); if (s >= 0 && t > s && t <= n.getText().length()) selected = n.getText().subSequence(s, t).toString().trim(); }
                     for (int c = 0; c < n.getChildCount(); c++) { AccessibilityNodeInfo k = n.getChild(c); if (k != null) q.add(k); } }
             }
@@ -85,6 +87,8 @@ public class Seen extends AccessibilityService {
             String key = "img:" + copyImg.getWindowId(); if (card == null && !key.equals(shownKey)) showItem("Picture – send it to MoreOrderz?", copyImg, false, key); return; }
         if (found == null && share != null && selMode) {      // something selected that has no Copy – a photo, a PDF, a file, a WhatsApp picture or document: the agent shares it into MoreOrderz itself
             String key = "share:" + share.getWindowId(); if (card == null && !key.equals(shownKey)) showItem("Send the selected item to MoreOrderz?", share, true, key); return; }
+        if (found == null && share == null && selMode && more != null) {      // WhatsApp: a picture / PDF / document held down – Share sits inside ⋮; the agent opens ⋮ and presses Share for him
+            String key = "more:" + more.getWindowId(); if (card == null && !key.equals(shownKey)) showItem("Send the selected item to MoreOrderz?", more, true, key); return; }
         if (found == null) { copyBtn = null; shownKey = ""; return; }      // the menu went away – next time it asks again
         copyBtn = found; String key = "menu:" + (selected != null ? selected : String.valueOf(found.getWindowId()));
         if (card == null && !key.equals(shownKey)) show(null, selected, found, key);
@@ -119,7 +123,7 @@ public class Seen extends AccessibilityService {
         if (card == null) return; final View yes = ((LinearLayout) card).getChildAt(((LinearLayout) card).getChildCount() - 1);
         yes.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { hide(); quietUntil = System.currentTimeMillis() + 5000;
             try { btn.performAction(AccessibilityNodeInfo.ACTION_CLICK); } catch (Exception x) { }
-            if (viaShare) { autoPickUntil = System.currentTimeMillis() + 7000; h.postDelayed(new Runnable() { public void run() { if (autoPickUntil > 0 && pickMoreOrderz()) autoPickUntil = 0; } }, 900); }
+            if (viaShare) { viaMenu = isMore(btn) || said(btn).isEmpty(); autoPickUntil = System.currentTimeMillis() + 7000; h.postDelayed(new Runnable() { public void run() { if (autoPickUntil > 0 && pickMoreOrderz()) autoPickUntil = 0; } }, 900); }
             else h.postDelayed(new Runnable() { public void run() { open(new Intent(Seen.this, Go.class).setAction(Go.BUBBLE)); } }, 400); } });
     }
 

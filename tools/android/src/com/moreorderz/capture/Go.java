@@ -124,6 +124,8 @@ public class Go extends Activity {
     @Override protected void onActivityResult(int req, int res, Intent data) {
         if (req == 5 && pick != null) { pick.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data)); pick = null; } else super.onActivityResult(req, res, data);
     }
+    @Override protected void onResume() { super.onResume(); Agent.bubbleVisible(false); }
+    @Override protected void onPause() { Agent.bubbleVisible(true); super.onPause(); }
     @Override public void onBackPressed() { if (web != null && web.canGoBack()) web.goBack(); else finish(); }
     @Override protected void onDestroy() { if (web != null) { web.destroy(); web = null; } super.onDestroy(); }
 }

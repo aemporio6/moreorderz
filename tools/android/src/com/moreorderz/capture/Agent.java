@@ -35,6 +35,8 @@ import android.widget.TextView;
  * Needs once: "Display over other apps" and Photos (to notice a new screenshot). A notification says the agent is on.
  */
 public class Agent extends Service {
+    static Agent self;      // the small window hides the bubble while it is open
+    static void bubbleVisible(boolean on) { Agent a = self; if (a != null && a.bubble != null) a.bubble.setVisibility(on ? View.VISIBLE : View.GONE); }
     private WindowManager wm; private View bubble; private View card; private ContentObserver shots; private long lastShot = -1;
     private final Handler h = new Handler(Looper.getMainLooper());
 
@@ -46,7 +48,7 @@ public class Agent extends Service {
 
     @Override public int onStartCommand(Intent i, int f, int id) {
         if (i != null && "stop".equals(i.getAction())) { stopSelf(); return START_NOT_STICKY; }
-        foreground();
+        self = this; foreground();
         if (bubble == null && canOverlay(this)) showBubble();
         if (shots == null) watchScreenshots();
         checkUpdate();
@@ -156,7 +158,7 @@ public class Agent extends Service {
     private void removeCard() { if (card != null) { try { wm.removeView(card); } catch (Exception e) { } card = null; } }
 
     @Override public void onDestroy() {
-        removeCard(); if (bubble != null) { try { wm.removeView(bubble); } catch (Exception e) { } bubble = null; }
+        self = null; removeCard(); if (bubble != null) { try { wm.removeView(bubble); } catch (Exception e) { } bubble = null; }
         if (shots != null) { getContentResolver().unregisterContentObserver(shots); shots = null; }
         super.onDestroy();
     }
