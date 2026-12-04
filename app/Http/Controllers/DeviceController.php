@@ -43,6 +43,19 @@ class DeviceController extends Controller
     }
 
     // ---- the tool side (signed in) ----
+    /** THE BIG PLAN 2.3: the Chrome extension as a zip, made for THIS tool (its address inside; no key – the extension links itself with one press). */
+    public function chromeZip(Request $r)
+    {
+        $src = base_path('tools/chrome-extension'); $base = rtrim((string) config('app.url'), '/');
+        $tmp = tempnam(sys_get_temp_dir(), 'mox'); $z = new \ZipArchive(); $z->open($tmp, \ZipArchive::OVERWRITE);
+        $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($src, \FilesystemIterator::SKIP_DOTS));
+        foreach ($it as $f) { $rel = str_replace('\\', '/', substr($f->getPathname(), strlen($src) + 1)); if ($rel === 'manifest.template.json' || $rel === 'README.md') continue; $z->addFile($f->getPathname(), 'moreorderz-capture/' . $rel); }
+        $z->addFromString('moreorderz-capture/manifest.json', str_replace('__BASE__', $base, (string) file_get_contents("$src/manifest.template.json")));
+        $z->addFromString('moreorderz-capture/config.js', 'self.MO_BASE = ' . json_encode($base, JSON_UNESCAPED_SLASHES) . ";\n");
+        $z->close();
+        return response()->download($tmp, 'moreorderz-capture.zip', ['Content-Type' => 'application/zip'])->deleteFileAfterSend();
+    }
+
     public function list(Request $r) { return Devices::list($r->user()); }
     public function pending(Request $r, string $code) { return $this->run(fn () => Devices::pending($code)); }
     public function allow(Request $r) { return $this->run(fn () => Devices::allow($r->user(), (int) Context::ent(), (string) $r->input('pair'), $r->boolean('yes', true))); }

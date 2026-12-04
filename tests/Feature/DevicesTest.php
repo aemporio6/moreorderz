@@ -55,6 +55,28 @@ class DevicesTest extends TestCase
         foreach (['api/devices/allow', 'api/devices/here', 'api/record/t_product_vendor', 'login', 'api/undo/1'] as $u) $this->assertFalse($f->invoke($m, \Illuminate\Http\Request::create('/' . $u, 'POST')), $u);
     }
 
+    /** THE BIG PLAN 2.3: the Chrome extension is downloaded from the tool, made for this tool's address, with no key inside; Undo works through the device door. */
+    public function test_the_chrome_extension_zip_and_undo_through_the_device_door(): void
+    {
+        $this->assertContains($this->get('/api/devices/chrome-extension')->status(), [302, 401], 'only for a signed-in person');
+        $res = $this->actingAs($this->owner)->get('/api/devices/chrome-extension')->assertOk();
+        $file = $res->baseResponse->getFile()->getPathname(); $z = new \ZipArchive(); $this->assertTrue($z->open($file) === true);
+        $m = json_decode((string) $z->getFromName('moreorderz-capture/manifest.json'), true); $base = rtrim((string) config('app.url'), '/');
+        $this->assertSame(3, $m['manifest_version']); $this->assertSame([$base . '/*'], $m['host_permissions']); $this->assertSame('panel.html', $m['side_panel']['default_path']);
+        $this->assertSame('self.MO_BASE = ' . json_encode($base, JSON_UNESCAPED_SLASHES) . ";\n", $z->getFromName('moreorderz-capture/config.js'));
+        foreach (['background.js', 'panel.html', 'panel.js', 'editor.js', 'panel.css', 'icons/icon-128.png', 'tess/tesseract.min.js', 'tess/worker.min.js', 'tess/tesseract-core-lstm.wasm.js'] as $f) $this->assertNotFalse($z->locateName('moreorderz-capture/' . $f), $f);
+        $this->assertFalse($z->locateName('moreorderz-capture/manifest.template.json'));
+        for ($i = 0; $i < $z->numFiles; $i++) $this->assertDoesNotMatchRegularExpression('/mod_[0-9a-f]{64}/', (string) $z->getFromIndex($i), 'no key inside: ' . $z->getNameIndex($i));
+        $z->close();
+
+        $tok = $this->postJson('/api/devices/here', ['kind' => 'CHROME'])->json('token');
+        $id = (int) \App\Services\RecordService::save('t_product_vendor', ['sku_vendor' => 'EXT-UNDO', 'product_name_vendor' => 'Before', 'min_level' => 0])['id'];
+        $u = $this->postJson("/api/record/t_product_vendor/$id", ['values' => ['product_name_vendor' => 'After']])->json('undo');
+        auth()->logout(); $this->app['auth']->forgetGuards();
+        $this->withHeaders(['Authorization' => 'Device ' . $tok])->postJson('/api/device/undo/' . $u['id'])->assertOk()->assertHeader('Access-Control-Allow-Origin', '*');
+        $this->assertSame('Before', DB::table('t_product_vendors')->where('id', $id)->value('product_name_vendor'));
+    }
+
     public function test_refused_and_old_requests_never_give_a_key(): void
     {
         $s = $this->postJson('/api/device/start', ['kind' => 'CHROME'])->json();
