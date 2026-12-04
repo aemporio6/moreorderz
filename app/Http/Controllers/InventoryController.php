@@ -31,7 +31,13 @@ class InventoryController extends Controller
     public function transfer(Request $r, int $id)
     {
         Perm::need($r->user(), 'stock.CHANGE'); $d = $r->validate(['from' => 'required|integer', 'to' => 'required|integer', 'qty' => 'required|integer|min:1', 'reason' => 'nullable|string|max:200']);
-        return $this->run(fn () => ['rows' => \App\Services\StockService::transfer((int) Context::ent(), $id, (int) $d['qty'], (int) $d['from'], (int) $d['to'], $d['reason'] ?? 'Moved from Inventory', ['source_type' => 'INVENTORY']), 'message' => 'Moved – the ledger has both lines.']);
+        return $this->run(function () use ($d, $id, $r) {
+            $ent = (int) Context::ent(); $rows = \App\Services\StockService::transfer($ent, $id, (int) $d['qty'], (int) $d['from'], (int) $d['to'], $d['reason'] ?? 'Moved from Inventory', ['source_type' => 'INVENTORY']);
+            $loc = fn ($l) => (string) (\Illuminate\Support\Facades\DB::table('cat_inventory_locations')->where('id', $l)->value('location_name') ?: '#' . $l);
+            $sku = (string) \Illuminate\Support\Facades\DB::table('t_product_vendors')->where('id', $id)->value('SKU_VENDOR');      // THE BIG PLAN 1.6: a move can be moved back (the same lots)
+            $undo = \App\Services\Undo::offer('stock_move', "Moved {$d['qty']} × $sku from " . $loc((int) $d['from']) . ' to ' . $loc((int) $d['to']), ['ent' => $ent, 'product' => $id, 'from' => (int) $d['from'], 'to' => (int) $d['to'], 'rows' => $rows], $r->user());
+            return ['rows' => $rows, 'message' => 'Moved – the ledger has both lines.', 'undo' => $undo];
+        });
     }
 
     public function owner(Request $r, int $id)

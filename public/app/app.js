@@ -47,6 +47,7 @@
     if (!res.ok) { const e = new Error(data.message || 'Something went wrong. Nothing was saved.'); e.status = res.status; e.errors = data.errors || {}; e.data = data;
       if (res.status === 403 && data.perm && data.can_request) askAccess(data);   // never stuck: one click asks the Owner for this right
       throw e; }
+    if (opt.method === 'POST' && data && data.undo && data.undo.id) setTimeout(() => undoOffer(data.undo), 0);      // THE BIG PLAN 1.6: Undo right after it
     return data;
   }
   MO.api = api;
@@ -104,6 +105,13 @@
   const toast = (msg, kind = 'ok', link) => { const t = document.createElement('div'); t.className = 'toast ' + kind;
     t.innerHTML = `<span>${esc(msg)}</span>${link ? ` <a href="${esc(link)}">Open</a>` : ''}`; $('#toasts').appendChild(t); setTimeout(() => t.remove(), 6000); };
   MO.toast = toast;
+  /* THE BIG PLAN 1.6: "Undo" right after an action – for Undo.minutes, also later on My last actions (#/undo). */
+  function undoOffer(u) {
+    const t = document.createElement('div'); t.className = 'toast'; t.innerHTML = `<span>${esc(u.label)}</span> <button class="btn sm" type="button" style="background:#2b3d47;color:#fff;border-color:#40565f">↶ Undo</button> <a class="tl" href="#/undo" title="Everything you did lately – Undo is there for ${u.minutes || 30} minutes">My last actions</a>`;
+    $('#toasts').appendChild(t); const tm = setTimeout(() => t.remove(), 20000);
+    t.querySelector('button').onclick = async () => { clearTimeout(tm); t.remove(); try { const r = await api('undo/' + u.id, { method: 'POST' }); toast(r.message); if (typeof render === 'function') render(); } catch (e) { toast(e.message, 'err', '#/undo'); } };
+    t.querySelector('a').onclick = () => t.remove();
+  }
 
   // ---------- router: every in-app link goes through here (no dependence on browser hash events) ----------
   function go(h, push = true) { if (push && S.route !== h) { S.hist.push(S.route); S.fwd = []; } S.route = h; try { history.replaceState({ mo: 'top' }, '', h); } catch (e) {}
@@ -859,6 +867,7 @@
       if (r === '#/contacts' || r.startsWith('#/contacts')) { const m9 = r.match(/^#\/contacts\/(\w+)\/(\d+)/), q9 = new URLSearchParams(r.split('?')[1] || ''); return await pageContacts(m9 ? { type: m9[1].toUpperCase(), id: +m9[2] } : null, q9); }
       if (r === '#/today' || r.startsWith('#/today?')) return await pageToday();      // THE BIG PLAN 1.1
       if (r === '#/control') return await pageControl();      // THE BIG PLAN 1.5
+      if (r === '#/undo') return await pageUndo();      // THE BIG PLAN 1.6
       if ((mt = r.match(/^#\/screen\/([\d.]+)/))) return pageScreen(mt[1]);
       if (r && r !== '#/' && !r.startsWith('#/home')) {      /* R-G_CORE-121: an address the app does not know */
         m.innerHTML = `<div class="card"><div class="empty">${ic('alert')}<div style="font-size:16px">Page not found – search or go Home.</div><div style="display:flex;gap:8px;justify-content:center;margin-top:12px;flex-wrap:wrap"><input class="q" id="nfQ" placeholder="Search" style="max-width:260px"><button class="btn" id="nfGo">Search</button><a class="btn primary" href="#/home">Home</a></div></div></div>`;
@@ -1375,6 +1384,15 @@
 
   /* THE BIG PLAN 1.1 (owner 04-12-2026): Today – one door. Everything that needs this person, most important first, one button each. */
   const TODAY = { g: 'all' };
+  /* THE BIG PLAN 1.6: My last actions – what I did lately; Undo while it can still be taken back. */
+  async function pageUndo() {
+    busy(true); let d; try { d = await api('undo'); } catch (e) { busy(false); return toast(e.message, 'err'); } busy(false);
+    const st = { open: ['prog', 'Can be undone'], undone: ['done', 'Undone'], expired: ['plain', 'Too late'] };
+    $('#main').innerHTML = `<div class="page-head"><div><h1>My last actions</h1><div class="sub">What you did in the last two days. A saved form, a file put on a record and units moved can be undone for ${d.minutes} minutes – only by you, and only if nobody changed it since and nothing was booked from it. Bigger jobs (imports, bulk changes, merges) have Undo on their own screens. What cannot be undone says so before you save.</div></div></div>
+      <div class="card"><div class="card-b">${d.rows.length ? `<div class="tbl-wrap"><table class="t"><thead><tr><th>When</th><th>What</th><th>State</th><th></th></tr></thead><tbody>${d.rows.map(x => `<tr><td class="nowrap">${esc(x.at.slice(5, 16))}</td><td>${esc(x.label)}${x.result ? `<div class="small muted">${esc(x.result)}</div>` : ''}</td><td><span class="chip ${st[x.state][0]}">${st[x.state][1]}</span>${x.state === 'open' ? `<div class="small muted">until ${esc(x.until.slice(11, 16))}</div>` : ''}</td><td>${x.state === 'open' ? `<button class="btn sm" data-un="${x.id}">↶ Undo</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : `<div class="empty">${ic('refresh')}<div>Nothing yet – what you save, attach or move shows here.</div></div>`}</div></div>`;
+    $$('[data-un]').forEach(b => b.onclick = async () => { b.disabled = true; try { const r = await api('undo/' + b.dataset.un, { method: 'POST' }); toast(r.message); } catch (e) { toast(e.message, 'err'); } pageUndo(); });
+  }
+
   /* THE BIG PLAN 1.5: the Control room – the machine checks itself every night; green / amber / red, what it means, the Fix button; Check now. */
   async function pageControl(fresh) {
     busy(true); let d; try { d = fresh ? await api('control/run', { method: 'POST' }) : await api('control'); } catch (e) { busy(false); $('#main').innerHTML = `<div class="card"><div class="empty">${ic('alert')}<div>${esc(e.message)}</div></div></div>`; return; } busy(false);
@@ -3124,7 +3142,7 @@
         [{ name: 'from', label: 'From', required: true, options: o.here.map(h => [h.id, `${h.name} (${h.qty})`]) }, { name: 'to', label: 'To', required: true, options: o.all.map(a => [a.id, a.name + (a.kind ? ' · ' + a.kind.toLowerCase() : '')]) }, { name: 'qty', label: 'Units', type: 'number', required: true }, { name: 'reason', label: 'Why (optional)' }],
         async v => { const r = await api(`inventory/${id}/transfer`, { method: 'POST', body: v }); again(); return r; }, 'Move'); };
     $('#ivOwn').onclick = async () => { const o = await opts(); if (!o.can) return toast('Changing the owner needs the right to change stock – ask the Owner', 'err'); if (!o.lots.length) return toast('No lot with units left.', 'warn');
-      miniForm('Change the owner of units', 'The chosen units become the new owner\'s (a new lot with the same cost and date). Shares and profit follow the owner.',
+      miniForm('Change the owner of units', 'The chosen units become the new owner\'s (a new lot with the same cost and date). Shares and profit follow the owner. This cannot be undone with one press – to go back, change the owner again.',
         [{ name: 'lot', label: 'From lot', required: true, options: o.lots.map(l => [l.id, `${l.lot_code || 'lot ' + l.id} · ${l.owner} · ${l.qty_left} left · ${money(l.unit_cost_gbp)}`]) }, { name: 'to', label: 'New owner', required: true, options: [[0, 'Company'], ...o.owners.map(w => [w.id, w.name])] }, { name: 'qty', label: 'Units', type: 'number', required: true }],
         async v => { const r = await api(`inventory/${id}/owner`, { method: 'POST', body: v }); again(); return r; }, 'Change'); };
     $('#ivShop').onclick = () => openForm('listing', null, { preset: { fk_id_product: id, listing_title: x.name || '' }, onSaved: again });
@@ -7492,7 +7510,7 @@
     const { ov, close } = modal((id ? 'Edit · ' : 'New · ') + def.title, id ? 'Changes are kept in the history of this record.' : 'Saved in its own module; the list opens where it went.',
       `<div class="fhost"><div class="fmbar">${hasQuick ? `<div class="seg"><button type="button" data-m="full">Full</button><button type="button" data-m="quick">Quick</button></div>` : ''}<span class="small muted" id="fInfo"></span><span style="flex:1"></span><span id="fNav" style="display:flex;gap:4px;flex-wrap:wrap"></span></div><div id="fWhy"></div><div class="fbody" id="fBody"></div>
        <details class="small muted" style="padding:8px 4px 0"><summary style="cursor:pointer">What happens when I save?</summary><ul style="margin:6px 0 0 18px;padding:0">${(def.after_save || []).map(l => `<li>${esc(l)}</li>`).join('')}</ul></details></div>`,
-      `<span class="left small muted" id="fMsg"></span><button class="btn" id="fmCancel">Cancel</button>${opt.cycleCtx ? `<button class="btn" id="fmNextC">${ic('save')} Save &amp; Next: ${esc(opt.cycleCtx.label || 'next step')}</button>` : ''}${wf && wf.next ? `<button class="btn" id="fmNext" style="display:none" title="Save, then open the next step with this record's PO / shipment / GRN … filled and locked">${ic('save')} Save &amp; Next: <span id="fmNextL">${esc(wf.next)}</span></button>` : ''}<button class="btn primary" id="fmSave" title="Ctrl+S">${ic('save')} Save</button>`);
+      `<span class="left small muted" id="fMsg"></span>${def.undo_note && def.undo_note[id ? 'edit' : 'new'] ? `<span class="small" id="fmNoUndo" title="${esc(def.undo_note[id ? 'edit' : 'new'])}" style="color:var(--warn-ink,#9a5b00);margin-right:8px">${ic('alert')} Cannot be undone</span>` : ''}<button class="btn" id="fmCancel">Cancel</button>${opt.cycleCtx ? `<button class="btn" id="fmNextC">${ic('save')} Save &amp; Next: ${esc(opt.cycleCtx.label || 'next step')}</button>` : ''}${wf && wf.next ? `<button class="btn" id="fmNext" style="display:none" title="Save, then open the next step with this record's PO / shipment / GRN … filled and locked">${ic('save')} Save &amp; Next: <span id="fmNextL">${esc(wf.next)}</span></button>` : ''}<button class="btn primary" id="fmSave" title="Ctrl+S">${ic('save')} Save</button>`);
     if (key === 't_account' && !id) { $('.fhost', ov).insertAdjacentHTML('afterbegin', '<div class="seg" style="margin-bottom:8px"><button type="button" class="on">Managed Account</button><button type="button" id="fToE">External Contact</button></div>');      // R-C-3 swap forms, typed values carried
       $('#fToE', ov).onclick = () => { const c = Object.assign({}, opt.carry || {}, { title: val.title, first_name: val.first_name, middle_name: val.middle_name, sur_name: val.sur_name }); close(); ecNew(opt.onSaved, c); }; }
     const bar = document.createElement('div'); bar.className = 'mo-assist';

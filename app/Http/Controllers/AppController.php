@@ -292,6 +292,7 @@ class AppController extends Controller
         Rights::check('VIEW', $key);
         $def = Registry::definition($key, Context::role()); $blank = RecordService::blank($key);
         if ($why = \App\Services\Learn::formDefaults($key, $blank)) foreach ($def['sections'] as &$sec) foreach ($sec['fields'] as &$fl) if (isset($why[$fl['name']])) $fl['default_why'] = $why[$fl['name']];      // owner 03-12 19:23: learned defaults
+        if (($tb = Registry::table($key))) $def['undo_note'] = ['new' => \App\Services\Undo::never($tb, true), 'edit' => \App\Services\Undo::never($tb, false)];      // THE BIG PLAN 1.6: what cannot be undone says so before
         unset($sec, $fl); return $def + ['blank' => $blank];
     }
 

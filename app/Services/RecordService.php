@@ -268,6 +268,8 @@ class RecordService
             if ($vault['dropped']) $res['note'] = 'Not kept on purpose (CVV / PIN are never stored): ' . implode(', ', $vault['dropped']) . '.';
             if (! empty($bankWarn)) $res['note'] = $bankWarn;
             if ($held) { $res['pending'] = true; $res['approval'] = $held['approval']; $res['note'] = trim(($res['note'] ?? '') . ' ' . $held['note']); }
+            if (! $held && ! $vault['put'] && $roleSet === null && empty($opt['no_undo']) && ($un = Undo::offerRecord($formKey, $table, (int) $res['id'], (int) ($res['audit'] ?? 0), (bool) $res['created']))) $res['undo'] = $un;      // THE BIG PLAN 1.6
+            unset($res['audit']);
             if ($alike) LookAlikes::logged($table === 't_account' ? (int) $res['id'] : (int) ($data['fk_id_account'] ?? 0), $alike, (string) $opt['dup_reason']);
             return $res;
         } catch (\Illuminate\Database\UniqueConstraintViolationException $e) {
@@ -297,7 +299,7 @@ class RecordService
                     if (Registry::hasColumn($table, 'updated_at')) $data['updated_at'] = now();
                     if (Registry::hasColumn($table, 'updated_by')) $data['updated_by'] = Context::userId();
                     DB::table($table)->where($pk, $id)->update($data);
-                    Audit::log($table, $id, 'UPDATE', $changes, $opt['reason'] ?? null, $ent);
+                    $aid = Audit::log($table, $id, 'UPDATE', $changes, $opt['reason'] ?? null, $ent);
                 }
                 $created = false;
             } else {
@@ -311,7 +313,7 @@ class RecordService
                 }
                 $data = self::fillNotNull($table, array_filter($data, fn ($v) => $v !== null));   // an empty field of a new record takes the column's own default
                 $id = (int) DB::table($table)->insertGetId($data, $pk);
-                Audit::log($table, $id, 'INSERT', $data, null, $ent);
+                $aid = Audit::log($table, $id, 'INSERT', $data, null, $ent);
                 $created = true;
             }
             SearchIndex::put($formKey, $table, $id, $ent);
@@ -341,7 +343,7 @@ class RecordService
             if ($table === 't_account_branches') ShopAssignments::saved((int) $id, $created);      // R-C-41: event + VA cache      // FEE / COST freight-cost row, SAMPLE row, PO total (R-B_SOURCING-6)
             if (str_starts_with($table, 't_src_') && ($uid = (int) (\Illuminate\Support\Facades\Auth::id() ?? 0))) WorkflowContext::remember($table, (int) $id, $uid);      // R-B_SOURCING-18: the cycle's carried context
             if (str_starts_with($table, 't_src_') || $table === 'fin_lots') CycleAlerts::touched();      // sourcing alerts run again after the save (R-B_SOURCING-26)
-            return ['id' => $id, 'created' => $created];
+            return ['id' => $id, 'created' => $created, 'audit' => $aid ?? 0];
         });
     }
 

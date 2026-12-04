@@ -254,6 +254,8 @@ class Intake
             DB::table('mo_intake')->where('id', $id)->update(['done_json' => json_encode(['action' => 'vault', 'entity' => $entity, 'entity_id' => $eid, 'kind' => $in['kind'] ?? null, 'by' => $u->id, 'at' => now()->toDateTimeString()])]); }
         if ($entity === 't_src_po' || $entity === RecordService::formOfTable('t_src_po')) EventBus::fire('DOC_ADDED', 't_src_po', $eid, ['via' => 'import anything', 'document' => $doc], $ent);
         if ($packed) return ['message' => $packed['message'] . ' The list is kept in Documents.', 'document' => $doc, 'updated' => $packed['updated']];
+        $undo = ! $vault && ! $packed ? Undo::offer('attach', ($act === 'keep' ? 'Kept in Documents: ' : 'Put on ' . (RecordService::refText($entity, $eid) ?? $entity) . ': ') . $r->name, ['doc' => (int) $doc, 'entity' => $entity, 'entity_id' => $eid, 'intake' => $id], $u) : null;      // THE BIG PLAN 1.6
+        if ($undo) return ['message' => $act === 'keep' ? 'Kept in Documents.' : 'Put on the record – it shows in its Documents.', 'document' => $doc, 'undo' => $undo];
         return ['message' => $vault ? 'Put in the product\'s vault.' : ($act === 'keep' ? 'Kept in Documents.' : 'Put on the record – it shows in its Documents.'), 'document' => $doc];
     }
 

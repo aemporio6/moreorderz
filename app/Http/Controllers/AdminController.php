@@ -32,6 +32,10 @@ class AdminController extends Controller
     public function control(Request $r) { if (! in_array($r->user()->role_code, ['OWNER', 'MANAGER', 'FINANCE', 'ACCOUNTANT', 'PARTNER'], true)) abort(403, 'The Control room is for the Owner, managers and finance.'); return \App\Services\ControlRoom::page((int) Context::ent()); }
     public function controlRun(Request $r) { if (! in_array($r->user()->role_code, ['OWNER', 'MANAGER', 'FINANCE', 'ACCOUNTANT', 'PARTNER'], true)) abort(403, 'The Control room is for the Owner, managers and finance.'); return \App\Services\ControlRoom::run((int) Context::ent(), (int) $r->user()->id); }
 
+    /** THE BIG PLAN 1.6: my last actions and the Undo press (only the person who did it, within Undo::MINUTES). */
+    public function undoList(Request $r) { return \App\Services\Undo::mine($r->user()); }
+    public function undo(Request $r, int $id) { try { return \App\Services\Undo::run($r->user(), $id); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); } }
+
     /** THE BIG PLAN 1.1: Today – one door, the work of this person only. */
     public function today(Request $r) { return \App\Services\Today::for($r->user(), (int) Context::ent()); }
 
