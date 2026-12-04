@@ -50,7 +50,7 @@
 
 ## Phase 6 – Phone first
 
-- [ ] **6.1** Today, capture, pick / pack / receive and approvals made for the phone first (big buttons, one hand).
+- ✅ **6.1** Today, capture, pick / pack / receive and approvals made for the phone first (big buttons, one hand). (04-12: built, live – swept at iPhone 390×844 and Samsung S25 Ultra 412×915 (tools/dev/audit-phone.cjs): Today, Capture, Work (pick / pack / handover), Put away, Inbound (receive), Approvals, Orders, Step by step, the Send path, Ask, Stock counts, Returns. Found: nothing scrolled sideways, but nearly every button was 30–36 px tall (88 of 128 tap targets under 44 px), the Ask and Capture boxes were under 16 px (an iPhone zooms in), the main action sat at the top, tables were wide and scrolled inside; the top bar's search box lay under the green ＋. Now on a phone: every button / chip / tick box ≥ 44 px, every input 16 px, a bar at the bottom in thumb reach with the screen's own main action ("Start handover", "Make a pick list", "New count", "Next" on a path…) and Today / Capture, tables on these screens as cards (each value beside its column name), the path steps one under the other, the search box no longer under ＋. After: 0 of 24 screen × phone checks fail. PhoneFirstTest keeps the sweep and the rules.)
 
 ## Phase 7 – Data comes by itself (waits for the owner's keys)
 

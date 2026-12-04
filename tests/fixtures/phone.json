@@ -1,0 +1,362 @@
+[
+{
+"dev": "iPhone",
+"route": "#/today",
+"sideways": 0,
+"small": 0,
+"taps": 24,
+"tinyIn": 0,
+"inputs": 1,
+"bar": true,
+"barBtns": [
+"Capture",
+"Ask"
+],
+"cards": true
+},
+{
+"dev": "iPhone",
+"route": "#/capture",
+"sideways": 0,
+"small": 0,
+"taps": 6,
+"tinyIn": 0,
+"inputs": 2,
+"bar": true,
+"barBtns": [
+"Today",
+"Picture / file"
+],
+"cards": true
+},
+{
+"dev": "iPhone",
+"route": "#/work",
+"sideways": 0,
+"small": 0,
+"taps": 11,
+"tinyIn": 0,
+"inputs": 0,
+"bar": true,
+"barBtns": [
+"Today",
+"Make a pick list \u00b7 2 order l"
+],
+"cards": true
+},
+{
+"dev": "iPhone",
+"route": "#/putaway",
+"sideways": 0,
+"small": 0,
+"taps": 4,
+"tinyIn": 0,
+"inputs": 0,
+"bar": true,
+"barBtns": [
+"Today",
+"Ask"
+],
+"cards": true
+},
+{
+"dev": "iPhone",
+"route": "#/inbound",
+"sideways": 0,
+"small": 0,
+"taps": 4,
+"tinyIn": 0,
+"inputs": 0,
+"bar": true,
+"barBtns": [
+"Today",
+"Add shipment"
+],
+"cards": true
+},
+{
+"dev": "iPhone",
+"route": "#/approvals",
+"sideways": 0,
+"small": 0,
+"taps": 4,
+"tinyIn": 0,
+"inputs": 0,
+"bar": true,
+"barBtns": [
+"Today",
+"Ask"
+],
+"cards": true
+},
+{
+"dev": "iPhone",
+"route": "#/orders",
+"sideways": 0,
+"small": 0,
+"taps": 10,
+"tinyIn": 0,
+"inputs": 0,
+"bar": true,
+"barBtns": [
+"Today",
+"Start handover"
+],
+"cards": true
+},
+{
+"dev": "iPhone",
+"route": "#/paths",
+"sideways": 0,
+"small": 0,
+"taps": 4,
+"tinyIn": 0,
+"inputs": 0,
+"bar": true,
+"barBtns": [
+"Today",
+"Start"
+],
+"cards": true
+},
+{
+"dev": "iPhone",
+"route": "#/path/send",
+"sideways": 0,
+"small": 0,
+"taps": 14,
+"tinyIn": 0,
+"inputs": 0,
+"bar": true,
+"barBtns": [
+"Today",
+"Next"
+],
+"cards": true
+},
+{
+"dev": "iPhone",
+"route": "#/ask",
+"sideways": 0,
+"small": 0,
+"taps": 18,
+"tinyIn": 0,
+"inputs": 1,
+"bar": true,
+"barBtns": [
+"Today",
+"Ask"
+],
+"cards": true
+},
+{
+"dev": "iPhone",
+"route": "#/stock/counts",
+"sideways": 0,
+"small": 0,
+"taps": 8,
+"tinyIn": 0,
+"inputs": 0,
+"bar": true,
+"barBtns": [
+"Today",
+"New count"
+],
+"cards": true
+},
+{
+"dev": "iPhone",
+"route": "#/returns",
+"sideways": 0,
+"small": 0,
+"taps": 7,
+"tinyIn": 0,
+"inputs": 0,
+"bar": true,
+"barBtns": [
+"Today",
+"New return"
+],
+"cards": true
+},
+{
+"dev": "S25 Ultra",
+"route": "#/today",
+"sideways": 0,
+"small": 0,
+"taps": 24,
+"tinyIn": 0,
+"inputs": 1,
+"bar": true,
+"barBtns": [
+"Capture",
+"Ask"
+],
+"cards": true
+},
+{
+"dev": "S25 Ultra",
+"route": "#/capture",
+"sideways": 0,
+"small": 0,
+"taps": 6,
+"tinyIn": 0,
+"inputs": 2,
+"bar": true,
+"barBtns": [
+"Today",
+"Picture / file"
+],
+"cards": true
+},
+{
+"dev": "S25 Ultra",
+"route": "#/work",
+"sideways": 0,
+"small": 0,
+"taps": 11,
+"tinyIn": 0,
+"inputs": 0,
+"bar": true,
+"barBtns": [
+"Today",
+"Make a pick list \u00b7 2 order l"
+],
+"cards": true
+},
+{
+"dev": "S25 Ultra",
+"route": "#/putaway",
+"sideways": 0,
+"small": 0,
+"taps": 4,
+"tinyIn": 0,
+"inputs": 0,
+"bar": true,
+"barBtns": [
+"Today",
+"Ask"
+],
+"cards": true
+},
+{
+"dev": "S25 Ultra",
+"route": "#/inbound",
+"sideways": 0,
+"small": 0,
+"taps": 4,
+"tinyIn": 0,
+"inputs": 0,
+"bar": true,
+"barBtns": [
+"Today",
+"Add shipment"
+],
+"cards": true
+},
+{
+"dev": "S25 Ultra",
+"route": "#/approvals",
+"sideways": 0,
+"small": 0,
+"taps": 4,
+"tinyIn": 0,
+"inputs": 0,
+"bar": true,
+"barBtns": [
+"Today",
+"Ask"
+],
+"cards": true
+},
+{
+"dev": "S25 Ultra",
+"route": "#/orders",
+"sideways": 0,
+"small": 0,
+"taps": 10,
+"tinyIn": 0,
+"inputs": 0,
+"bar": true,
+"barBtns": [
+"Today",
+"Start handover"
+],
+"cards": true
+},
+{
+"dev": "S25 Ultra",
+"route": "#/paths",
+"sideways": 0,
+"small": 0,
+"taps": 4,
+"tinyIn": 0,
+"inputs": 0,
+"bar": true,
+"barBtns": [
+"Today",
+"Start"
+],
+"cards": true
+},
+{
+"dev": "S25 Ultra",
+"route": "#/path/send",
+"sideways": 0,
+"small": 0,
+"taps": 14,
+"tinyIn": 0,
+"inputs": 0,
+"bar": true,
+"barBtns": [
+"Today",
+"Next"
+],
+"cards": true
+},
+{
+"dev": "S25 Ultra",
+"route": "#/ask",
+"sideways": 0,
+"small": 0,
+"taps": 18,
+"tinyIn": 0,
+"inputs": 1,
+"bar": true,
+"barBtns": [
+"Today",
+"Ask"
+],
+"cards": true
+},
+{
+"dev": "S25 Ultra",
+"route": "#/stock/counts",
+"sideways": 0,
+"small": 0,
+"taps": 8,
+"tinyIn": 0,
+"inputs": 0,
+"bar": true,
+"barBtns": [
+"Today",
+"New count"
+],
+"cards": true
+},
+{
+"dev": "S25 Ultra",
+"route": "#/returns",
+"sideways": 0,
+"small": 0,
+"taps": 7,
+"tinyIn": 0,
+"inputs": 0,
+"bar": true,
+"barBtns": [
+"Today",
+"New return"
+],
+"cards": true
+}
+]

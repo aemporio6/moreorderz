@@ -645,7 +645,7 @@
 
   // ---------- pages ----------
   const ALL_ROUTES = /^(#\/?$|#\/(home|sales(\?|$)|sales-annual|sales-detailed|stock(\?|$)|stock\/lots|stock\/product\/|buying(\?|$|\/overview)|money(\?|$)|profit|reports|tasks(\?|$|\/dashboard|\/board)|list\/|rec\/))/;      // R-G_CORE-102 pages that add up every company
-  async function render() { await renderPage(); afterRender(S.route); try { pathBar(); } catch (e) {} try { figureHelp(); if (S.tourAfter) { S.tourAfter = 0; setTimeout(screenTour, 900); } } catch (e) {} try { logoDecorate($('#main')); } catch (e) {} try { linkDecorate($('#main')); } catch (e) {} try { trackDecorate($('#main')); if (!trkObs.on && $('#main')) { trkObs.observe($('#main'), { childList: true, subtree: true }); trkObs.on = 1; } } catch (e) {} try { layApply(S.route); } catch (e) {} try { recordMessages(S.route); } catch (e) {} try { brandRec(S.route); } catch (e) {} }
+  async function render() { await renderPage(); afterRender(S.route); try { pathBar(); } catch (e) {} try { phoneFirst(); } catch (e) {} try { figureHelp(); if (S.tourAfter) { S.tourAfter = 0; setTimeout(screenTour, 900); } } catch (e) {} try { logoDecorate($('#main')); } catch (e) {} try { linkDecorate($('#main')); } catch (e) {} try { trackDecorate($('#main')); if (!trkObs.on && $('#main')) { trkObs.observe($('#main'), { childList: true, subtree: true }); trkObs.on = 1; } } catch (e) {} try { layApply(S.route); } catch (e) {} try { recordMessages(S.route); } catch (e) {} try { brandRec(S.route); } catch (e) {} }
   async function renderPage() {
     if (S.boot && S.boot.partner_only && !/^#\/(my-account|my-invoices|my-portal|my-sales|me)\b/.test(S.route || '')) { setTimeout(() => go('#/my-account', false), 0); return; }      // R-FIN-2 a partner account sees only its own pages
     if (!S.landed) { let want = null; try { want = sessionStorage.getItem('mo_after_login'); sessionStorage.removeItem('mo_after_login'); } catch (e) {} if (want && /^#\/[\w-]/.test(want) && want !== S.route) { S.landed = true; setTimeout(() => go(want, false), 0); return; } }      // THE BIG PLAN 2.0: the page asked for before signing in
@@ -1595,6 +1595,22 @@
       ${rel ? `<a class="btn" href="${esc(rel)}">Open</a>` : ''}<button class="btn primary" id="capMore" type="button">${CAP.queue.some(p => !p.sent) ? `Next shared item (${CAP.queue.filter(p => p.sent).length + 1} of ${CAP.total})` : 'Capture another'}</button></div></div>`;
     $('#capIn').hidden = true; $('#capMore').onclick = () => pageCapture(CAP.queue.some(p => !p.sent)); placeBadge();
   }
+
+  /* THE BIG PLAN 6.1: phone first. On a phone (≤ 700 px) the work screens show their tables as cards (each value with its column name) and the
+     main action of the screen sits in a bar at the bottom, in thumb reach – the same button, pressed through (nothing new is done here). */
+  const PHONE_FIRST = ['#/today', '#/capture', '#/work', '#/putaway', '#/inbound', '#/approvals', '#/orders', '#/paths', '#/path/', '#/ask', '#/stock/counts', '#/returns', '#/captures', '#/stock/held'];
+  function phoneFirst() {
+    const old = $('#phBar'); if (old) old.remove(); document.body.classList.remove('has-phbar');
+    const on = innerWidth <= 700 && PHONE_FIRST.some(r => S.route === r || S.route.startsWith(r.endsWith('/') ? r : r + '?') || (r.endsWith('/') && S.route.startsWith(r)));
+    document.body.classList.toggle('ph-first', on); if (!on) return;
+    $$('#main table.t').forEach(t => { const heads = [...t.querySelectorAll('thead th')].map(th => th.textContent.trim()); t.querySelectorAll('tbody tr').forEach(tr => [...tr.children].forEach((td, i) => { if (heads[i] && !td.dataset.label) td.dataset.label = heads[i]; })); });
+    const vis = e => e && e.offsetParent !== null; const cand = [...$$('#main .btn.primary')].filter(e => vis(e) && !e.closest('.ph-bar, .modal, .pth-bar, .pf-add, .kpi') && !e.disabled), main = cand.find(e => !e.closest('.page-head')) || cand[0];      // the screen's own main action, not the general "Add"
+    const bar = document.createElement('div'); bar.id = 'phBar'; bar.className = 'ph-bar';
+    bar.innerHTML = `${S.route !== '#/today' ? `<a class="btn" href="#/today">${ic('home')} Today</a>` : `<a class="btn" href="#/capture">${ic('plus')} Capture</a>`}${main ? `<button class="btn primary" type="button" id="phGo">${esc(((main.innerText || main.value || 'Go').trim().split('\n')[0] || 'Go').slice(0, 28))}</button>` : `<a class="btn primary" href="#/ask">Ask</a>`}`;
+    document.body.appendChild(bar); document.body.classList.add('has-phbar');
+    if (main && $('#phGo')) $('#phGo').onclick = () => main.click();
+  }
+  window.addEventListener('resize', () => { clearTimeout(window.__phT); window.__phT = setTimeout(() => { try { phoneFirst(); } catch (e) {} }, 200); });
 
   /* THE BIG PLAN 5.2: forecasts – cash for 13 weeks (as due, and with the orders the demand says to place) and the demand per product. Reads only. */
   async function pageForecasts(tab, fresh) {

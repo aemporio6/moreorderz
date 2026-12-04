@@ -159,3 +159,33 @@ img.lgo.lgo-b{max-width:110px;height:24px;border-radius:0;vertical-align:-6px}
 .fc-bar.neg{background:var(--err,#c0392b)}
 .fc-key{display:inline-block;width:14px;height:6px;border-radius:3px;background:var(--accent,#2f5bea);vertical-align:middle}
 .fc-key.b{background:#e8a33d}
+/* THE BIG PLAN 6.1: phone first – every tap target 44 px, inputs 16 px (no zoom on iPhone), the main action in thumb reach at the bottom */
+@media (max-width:700px){
+  #main .btn,#main a.btn,#main button.chip,#main a.chip,#main .seg button,.modal .btn,.ph-bar .btn,.pth-bar .btn{min-height:44px;min-width:44px;display:inline-flex;align-items:center;justify-content:center}
+  #main .btn.sm{padding:8px 12px}
+  #main input:not([type=checkbox]):not([type=radio]),#main select,#main textarea,.modal input,.modal select,.modal textarea{font-size:16px!important;min-height:44px}
+  #main input[type=checkbox],#main input[type=radio]{width:24px;height:24px}
+  #main .kq{display:inline-flex;min-width:28px;min-height:28px;align-items:center;justify-content:center}
+  #main .page-head .actions{flex-wrap:wrap}
+  /* phone-first screens: tables become cards, one record per card, each value with its column name */
+  body.ph-first #main table.t thead{display:none}
+  body.ph-first #main table.t,body.ph-first #main table.t tbody,body.ph-first #main table.t tr,body.ph-first #main table.t td{display:block;width:100%}
+  body.ph-first #main table.t tr{border:1px solid var(--line);border-radius:12px;padding:8px 12px;margin:0 0 10px;background:var(--card,#fff)}
+  body.ph-first #main table.t td{border:0;padding:4px 0;text-align:left!important}
+  body.ph-first #main table.t td[data-label]::before{content:attr(data-label);display:block;font-size:11px;color:var(--muted,#667);text-transform:uppercase;letter-spacing:.03em}
+  body.ph-first #main .tbl-wrap{overflow:visible}
+  body.has-phbar #main{padding-bottom:96px}
+  body.has-phbar #gnBtn{bottom:84px}
+  .ph-bar{position:fixed;left:0;right:0;bottom:0;z-index:60;display:flex;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom,0px));background:var(--card,#fff);border-top:1px solid var(--line);box-shadow:0 -4px 16px rgba(0,0,0,.08)}
+  .ph-bar .btn{flex:1 1 0;font-size:15px;padding:0 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ph-bar .btn.primary{flex:2 1 0}
+  .pth-bar{top:auto}
+}
+@media (max-width:700px){.pth-s{min-height:44px;max-width:100%}.pth-steps{flex-direction:column}.pth-s .pth-t{white-space:normal}}
+@media (max-width:700px){
+  #sbox{flex:1 1 56px;min-width:56px}#sbox input{width:100%;min-width:0;box-sizing:border-box}
+  body.ph-first #main table.t td[data-label]{display:grid;grid-template-columns:minmax(90px,34%) 1fr;gap:8px;align-items:baseline}
+  body.ph-first #main table.t td[data-label]::before{display:block}
+  body.ph-first #main table.t td:not([data-label]),body.ph-first #main table.t td[data-label=""]{display:flex;gap:8px;flex-wrap:wrap}
+}
+@media (max-width:700px){body.ph-first #main table.t td[data-label]>*{justify-self:start}}
