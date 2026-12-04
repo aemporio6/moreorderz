@@ -1,5 +1,7 @@
 # How to resume MoreOrderz – exactly as it runs now (updated 27-11 09:30)
 
+> **FIRST, ALWAYS (since 04-12-2026 05:46):** the owner approved THE BIG PLAN – docs/PLAN_EASY_SMART.md (project copy claude/PLAN_EASY_SMART.md). Open it, continue at the first line without ✅, finish each line completely (tests, full suite, commit, push, deploy, live check, docs, Roman Urdu report), then send_later 1 minute for the next line. Never leave a line partial. Never stop until all lines are ✅ (only Phase 7 waits for the owner's keys).
+
 Nothing important lives only in the work container. Code, tests, migrations, guide pictures and docs are on GitHub **aemporio6/moreorderz** (main), pushed after every batch. The plan is **claude/ROADMAP.md** (= docs/ROADMAP.md).
 
 ## Where to start next session
