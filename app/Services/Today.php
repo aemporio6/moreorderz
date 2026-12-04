@@ -37,7 +37,14 @@ class Today
         $counts = array_fill_keys(array_keys(self::GROUPS), 0); foreach ($lines as $l) $counts[$l['group']] = ($counts[$l['group']] ?? 0) + 1;
         $doneToday = (int) DB::table('tasks')->where('owner_user_id', $u->id)->whereIn('status', ['DONE', 'APPROVED'])->whereDate('done_at', date('Y-m-d'))->count();
         return ['lines' => array_slice($lines, 0, 300), 'counts' => $counts, 'groups' => self::GROUPS, 'total' => count($lines), 'done_today' => $doneToday,
-            'name' => trim((string) ($u->display_name ?? '')) ?: 'there', 'role' => (string) ($u->role_code ?? ''), 'date' => date('Y-m-d'), 'skipped' => $skipped, 'morning' => self::morning($u)];
+            'name' => trim((string) ($u->display_name ?? '')) ?: 'there', 'role' => (string) ($u->role_code ?? ''), 'date' => date('Y-m-d'), 'skipped' => $skipped, 'morning' => self::morning($u), 'straight' => self::straight($u, $ent)];
+    }
+
+    /** THE BIG PLAN 3.2: how much of today's work went through by itself – for the people who run the company. */
+    private static function straight(object $u, int $ent): ?array
+    {
+        if (! in_array((string) ($u->role_code ?? ''), StraightThrough::ROLES, true)) return null;
+        try { return StraightThrough::summary($ent); } catch (\Throwable $e) { report($e); return null; }
     }
 
     /** THE BIG PLAN 1.7: when and how the morning summary of this Today reaches him. */

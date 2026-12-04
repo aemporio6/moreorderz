@@ -72,6 +72,12 @@ class RoleCards
             $n = $q->count();
             return ['label' => 'Months to lock', 'value' => $n, 'foot' => $n ? 'ended shop months not locked yet' : 'every ended month is locked', 'tone' => $n ? 'warn' : 'done', 'go' => '#/close'];
         });
+        // ---- THE BIG PLAN 3.2: how much went through by itself today
+        HomeCards::register(['OWNER', 'MANAGER', 'FINANCE', 'ACCOUNTANT'], function ($ent) {
+            $s = StraightThrough::summary($ent); $need = $s['needs'][0] ?? null;
+            return ['label' => 'Done by itself today', 'value' => $s['pct'] === null ? '–' : $s['pct'] . ' %', 'foot' => $s['all'] ? "{$s['auto']} of {$s['all']}" . ($need ? ' · hands most: ' . strtolower($need['name']) : '') : 'nothing came in yet today',
+                'tone' => $s['pct'] === null ? '' : ($s['pct'] >= 80 ? 'done' : ($s['pct'] >= 50 ? 'prog' : 'warn')), 'go' => '#/auto-steps'];
+        });
         // ---- sourcing: open purchase orders
         HomeCards::register(['SOURCING', 'MANAGER'], function ($ent) {
             $n = DB::table('t_src_po')->where('fk_id_ent', $ent)->where('f_active', 1)->whereNotIn('status', ['RECEIVED', 'CLOSED', 'CANCELLED'])->count();

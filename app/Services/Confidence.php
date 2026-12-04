@@ -50,7 +50,7 @@ class Confidence
         $rows = $q->limit(300)->get()->map(fn ($r) => ['id' => (int) $r->id, 'area' => $r->area, 'area_name' => self::AREAS[$r->area] ?? $r->area, 'score' => (int) $r->score, 'level' => $r->level, 'result' => $r->result,
             'title' => $r->title, 'reason' => $r->reason, 'at' => (string) $r->updated_at, 'can_accept' => $r->result === 'SUGGESTED' && $r->suggest_json, 'link' => self::link($r)])->all();
         $today = DB::table('sys_auto_steps')->where('fk_id_ent', $ent)->where('updated_at', '>=', today())->groupBy('result')->selectRaw('result, COUNT(*) n')->pluck('n', 'result');
-        return ['rows' => $rows, 'sure' => self::sure($ent), 'likely' => self::likely($ent), 'today' => $today, 'areas' => self::AREAS, 'levels' => self::LEVELS];
+        return ['straight' => StraightThrough::summary($ent), 'rows' => $rows, 'sure' => self::sure($ent), 'likely' => self::likely($ent), 'today' => $today, 'areas' => self::AREAS, 'levels' => self::LEVELS];
     }
 
     private static function link(object $r): ?string

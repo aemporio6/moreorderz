@@ -64,6 +64,8 @@ class TaskDigest
             foreach (array_slice($rows, 0, self::MAX_LINES) as $l) $out[] = '- ' . mb_substr($l['title'], 0, 90) . ($l['why'] !== '' ? ' – ' . mb_substr($l['why'], 0, 80) : '');
             if (count($rows) > self::MAX_LINES) $out[] = '- ... and ' . (count($rows) - self::MAX_LINES) . ' more';
         }
+        $ru = DB::table('t_users')->where('id', $userId)->first(['role_code', 'fk_id_ent']);      // THE BIG PLAN 3.2: yesterday's "done by itself" for the people who run the company
+        if ($ru && in_array($ru->role_code, StraightThrough::ROLES, true)) { try { if ($sl = StraightThrough::digestLine((int) ($ru->fk_id_ent ?: 1))) $out[] = $sl; } catch (\Throwable $e) { report($e); } }
         if (! $n && ! $evenEmpty && ! (int) AlertRules::threshold('digest_send_empty')) return null;
         $base = rtrim((string) config('app.url'), '/');
         return "Good morning $first – your day, " . date('D d M', strtotime($date)) . ":\n" . ($n ? implode("\n", $out) : 'Nothing due. Well done.') . "\nOpen Today: $base/#/today\nOpen My Tasks: " . self::link();
