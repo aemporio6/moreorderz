@@ -74,11 +74,11 @@ class AdminTest extends TestCase
     {
         $va = $this->makeUser('VA');
         $labels = fn ($u) => array_column($this->actingAs($u)->getJson('/api/home')->assertOk()->json('cards'), 'label');
-        $this->assertSame(['My tasks'], $labels($va));
+        $this->assertSame(['Orders of my shops to send', 'Open customer cases', 'Listings not live', 'Returns, last 30 days', 'My tasks'], $labels($va));      // THE BIG PLAN 1.4: a VA's own Home
         $this->assertContains('Ledger', $labels($this->owner));
         $this->assertContains('System health', $labels($this->owner));
         DB::table('tasks')->insert(['fk_id_ent' => 1, 'title' => 'Late one', 'category_id' => 1, 'owner_user_id' => $va->id, 'priority' => 'NORMAL', 'status' => 'TODO', 'created_at' => now(), 'due_at' => '2026-01-01', 'source' => 'MANUAL']);
-        $card = $this->actingAs($va)->getJson('/api/home')->json('cards')[0];
+        $card = collect($this->actingAs($va)->getJson('/api/home')->json('cards'))->firstWhere('label', 'My tasks');
         $this->assertSame(1, $card['value']);
         $this->assertSame('err', $card['tone']);
     }

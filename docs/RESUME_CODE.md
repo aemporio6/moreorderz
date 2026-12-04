@@ -87,3 +87,5 @@ Live = 4b51d00 + this note. Suite 1000 tests OK. Done today: bank codes + merge/
 - 04-12 BIG PLAN 1.2 ✅ role scoping (Mask::COST_KEYS / COST_RX, page sections masked, InventoryHub no_money, task shop filter). 1031 tests. NEXT: 1.3 simple 7-job menu.
 
 - 04-12 BIG PLAN 1.3 ✅ simple menu (config menu_help.jobs, boot menu_jobs / everything, right menu.everything, sign-in landing fix). 1032 tests. NEXT: 1.4 own dashboard per role.
+
+- 04-12 BIG PLAN 1.4 ✅ role dashboards (RoleCards). 1033 tests. NEXT: 1.5 Control room.

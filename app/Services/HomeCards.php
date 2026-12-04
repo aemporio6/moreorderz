@@ -55,6 +55,7 @@ class HomeCards
     {
         if (self::$coreDone) return;
         self::$coreDone = true;
+        RoleCards::register();      // THE BIG PLAN 1.4: each role's own tiles
         $open = fn () => DB::table('tasks')->whereNotIn('status', ['DONE', 'APPROVED', 'CANCELLED']);
         self::register(['OWNER', 'MANAGER', 'FINANCE', 'PARTNER', 'TL'], function ($ent, $u) {      // R-G_CORE-102 sales of the month = the Sales list over every marketplace
             if (! Perm::has($u, 'orders.MONEY')) return null;
@@ -73,8 +74,9 @@ class HomeCards
                 ->where(fn ($w) => $w->whereNull('a.to_date')->orWhere('a.to_date', '>=', $today))->get([DB::raw("TRIM(CONCAT_WS(' ', p.first_name, p.sur_name)) as who"), DB::raw("TRIM(CONCAT_WS(' ', c.first_name, c.sur_name)) as cover")]);
             return ['label' => 'Who is away today', 'value' => $who->count(), 'foot' => $who->count() ? $who->map(fn ($x) => $x->who . ($x->cover ? ' (cover ' . $x->cover . ')' : ''))->implode(', ') : 'everyone is in', 'tone' => $who->count() ? 'warn' : 'done', 'go' => '#/tasks/calendar'];      // the HR calendar (R-G_CORE-16)
         });
-        self::register(['OWNER', 'MANAGER', 'TL'], function ($ent) use ($open) {
-            $q = fn () => $open()->where(fn ($w) => $w->where('fk_id_ent', $ent)->orWhere('fk_id_ent', 0));
+        self::register(['OWNER', 'MANAGER', 'TL'], function ($ent, $u) use ($open) {
+            $q = fn () => in_array($u->role_code, ['OWNER', 'MANAGER'], true) ? $open()->where(fn ($w) => $w->where('fk_id_ent', $ent)->orWhere('fk_id_ent', 0))
+                : TaskLists::visible(DB::table('tasks as t'), $u)->whereNotIn('t.status', ['DONE', 'APPROVED', 'CANCELLED'])->where(fn ($w) => $w->where('t.fk_id_ent', $ent)->orWhere('t.fk_id_ent', 0));      // THE BIG PLAN 1.4: a team lead counts the tasks he may see (his team), not the whole company
             $n = $q()->count(); $urgent = $q()->where('priority', 'URGENT')->count();
             return ['label' => 'Needs action (everyone)', 'value' => $n, 'foot' => $urgent ? "$urgent urgent" : 'no urgent task', 'tone' => $urgent ? 'err' : ($n ? 'warn' : 'done'), 'go' => '#/tasks?scope=all'];
         });
