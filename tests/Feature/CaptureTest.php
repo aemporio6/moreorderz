@@ -40,6 +40,20 @@ class CaptureTest extends TestCase
         $this->postJson('/api/capture', ['text' => ''])->assertStatus(422);
     }
 
+    /** THE BIG PLAN 2.2 (found 04-12): "total 1,250 USD" was read as 125; a shared link that cannot be reached is kept, never lost. */
+    public function test_amounts_are_read_right_and_a_shared_link_is_never_lost(): void
+    {
+        foreach (['Invoice total 1,250 USD' => [1250.0, 'USD'], 'Total: $1,250.50' => [1250.5, 'USD'], 'Amount 12,50 EUR' => [12.5, 'EUR'], 'Grand total ¥ 3.450,00' => [3450.0, 'CNY'],
+            'paid £99.99 thanks' => [99.99, 'GBP'], 'Total amount USD 45,000' => [45000.0, 'USD'], 'price $4.20 each, total $2,100.00' => [2100.0, 'USD']] as $t => [$v, $c]) {
+            $m = \App\Services\Intake::money($t); $this->assertSame([$v, $c], [(float) $m['amount'], $m['cur']], $t);
+        }
+        \Illuminate\Support\Facades\Http::fake(['*' => fn () => throw new \Illuminate\Http\Client\ConnectionException('no network')]);
+        $x = $this->actingAs($this->owner)->postJson('/api/capture', ['link' => 'https://example.com/tracking/1Z999', 'source' => 'SHARE'])->assertOk()->json();
+        $this->assertSame(['SHARE', 'https://example.com/tracking/1Z999'], array_values((array) DB::table('mo_intake')->where('id', $x['items'][0]['id'])->first(['source', 'text'])));
+        $this->assertStringContainsString('the link itself is kept', $x['errors'][0]);
+        $this->post('/share-in', ['text' => 'hello'])->assertRedirect('/#/capture?share=missed');
+    }
+
     public function test_the_phone_and_the_chrome_extension_use_it_through_the_device_door(): void
     {
         $tok = $this->actingAs($this->owner)->postJson('/api/devices/here', ['kind' => 'PHONE'])->json('token');

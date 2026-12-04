@@ -28,7 +28,7 @@ class IntakeController extends Controller
             catch (\InvalidArgumentException $e) { $err[] = $e->getMessage(); }
         }
         if (trim((string) $r->input('text', '')) !== '') { $t = (string) $r->input('text'); try { $out[] = Intake::take($ent, $u, $t, 'pasted ' . date('Y-m-d H.i') . (preg_match('/\t/', $t) ? '.tsv' : '.txt'), $r->input('source') === 'SHARE' ? 'SHARE' : 'PASTE', null, $t, 'pasted', $ctx); } catch (\InvalidArgumentException $e) { $err[] = $e->getMessage(); } }
-        if (trim((string) $r->input('link', '')) !== '') { try { foreach (Intake::fromLink($ent, $u, (string) $r->input('link')) as $x) { if (isset($x['error'])) $err[] = $x['error']; else $out[] = $x; } } catch (\InvalidArgumentException $e) { $err[] = $e->getMessage(); } }
+        if (trim((string) $r->input('link', '')) !== '') { try { foreach (Intake::fromLink($ent, $u, (string) $r->input('link')) as $x) { if (isset($x['error'])) $err[] = $x['error']; else $out[] = $x; } } catch (\InvalidArgumentException $e) { $err[] = $e->getMessage(); } catch (\Illuminate\Http\Client\ConnectionException|\Illuminate\Http\Client\RequestException $e) { $err[] = 'The page of the link could not be reached – check the link, or save the file and drop it here.'; } }
         if (! $out && $err) return response()->json(['message' => implode(' ', $err)], 422);
         return ['items' => $out, 'errors' => $err];
     }

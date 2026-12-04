@@ -107,7 +107,7 @@ class SetupListsTest extends TestCase
         $m = json_decode((string) file_get_contents(public_path('manifest.webmanifest')), true);
         $this->assertSame(['/share-in', 'POST', 'multipart/form-data'], [$m['share_target']['action'], $m['share_target']['method'], $m['share_target']['enctype']]);
         $this->assertStringContainsString("'/share-in'", (string) file_get_contents(public_path('sw.js')));
-        $this->post('/share-in', ['text' => 'hello'])->assertRedirect('/#/import?share=missed');
+        $this->post('/share-in', ['text' => 'hello'])->assertRedirect('/#/capture?share=missed');
         $this->assertSame(0, \Illuminate\Support\Facades\DB::table('mo_intake')->where('source', 'SHARE')->count());
     }
 

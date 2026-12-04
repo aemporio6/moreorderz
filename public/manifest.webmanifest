@@ -36,8 +36,8 @@
       "url": "/#/orders"
     },
     {
-      "name": "Import / share in",
-      "url": "/#/import"
+      "name": "Capture",
+      "url": "/#/capture"
     }
   ],
   "share_target": {

@@ -67,7 +67,10 @@ class CaptureController extends Controller
                 catch (\InvalidArgumentException $e) { $err[] = $e->getMessage(); }
             }
             if (trim((string) $r->input('text', '')) !== '') { $t = (string) $r->input('text'); $out[] = Intake::take($ent, $u, $t, mb_substr(trim((string) $r->input('title', '')) ?: 'captured ' . date('Y-m-d H.i'), 0, 120) . '.txt', $src, $r->input('page') ? (string) $r->input('page') : null, $t, 'typed'); }
-            if (trim((string) $r->input('link', '')) !== '') foreach (Intake::fromLink($ent, $u, (string) $r->input('link')) as $x) { if (isset($x['error'])) $err[] = $x['error']; else $out[] = $x; }
+            if (($link = trim((string) $r->input('link', ''))) !== '') {
+                $got = 0; try { foreach (Intake::fromLink($ent, $u, $link) as $x) { if (isset($x['error'])) $err[] = $x['error']; else { $out[] = $x; $got++; } } } catch (\InvalidArgumentException $e) { $err[] = $e->getMessage(); } catch (\Illuminate\Http\Client\ConnectionException|\Illuminate\Http\Client\RequestException $e) { $err[] = 'The page could not be reached.'; }
+                if (! $got) { $out[] = Intake::take($ent, $u, $link, 'link ' . date('Y-m-d H.i') . '.txt', $src, $link, $link, 'link'); $err = ['The page of the link could not be read – the link itself is kept.']; }      // a link is never lost
+            }
             if (! $out) throw new \InvalidArgumentException($err ? implode(' ', $err) : 'Nothing came in – choose a picture or file, or write something.');
             return ['items' => $out, 'errors' => $err];
         });

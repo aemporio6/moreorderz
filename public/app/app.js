@@ -1452,11 +1452,47 @@
   MO.editImage = editImage;
 
   /* THE BIG PLAN 2.1: the capture screen – one thing in, edited, read, understood and placed, without going anywhere else. */
-  const CAP = { item: null, file: null, text: '', kinds: null };
-  async function pageCapture() {
-    CAP.item = null; CAP.file = null; CAP.text = '';
+  const CAP = { item: null, file: null, text: '', kinds: null, queue: [], part: null, total: 0 };
+  /* THE BIG PLAN 2.2: what was shared on the phone (WhatsApp, gallery, e-mail…) waits on the phone (cache mo-share) and comes here one item after the other.
+     A part leaves the phone only when it was sent in – a reload or a closed app starts again at the first one not sent. */
+  async function capQueue() {
+    if (!('caches' in window)) return []; let c; try { c = await caches.open('mo-share'); } catch (e) { return []; }
+    const out = [];
+    for (const m of (await c.keys()).filter(k => new URL(k.url).pathname.startsWith('/share-meta/')).sort((a, b) => a.url < b.url ? -1 : 1)) {
+      let meta = {}; try { meta = await (await c.match(m)).json(); } catch (e) { continue; }
+      const mk = new URL(m.url).pathname; const parts = [];
+      const text = [meta.title, meta.text].filter(Boolean).join('\n').trim(), link = (meta.url || '').trim();
+      for (const k of meta.files || []) if (await c.match(k)) parts.push({ meta: mk, file: k, note: parts.length ? '' : [text, link && !text.includes(link) ? link : ''].filter(Boolean).join('\n') });      // a picture with its caption = one item
+      if ((text || link) && !parts.length) parts.push({ meta: mk, text: text && text !== link ? text : '', link: text === link || !text ? link : (link && !text.includes(link) ? link : '') });
+      if (!parts.length) { await c.delete(m); continue; }
+      out.push(...parts);
+    }
+    return out;
+  }
+  async function capPartDone(part) {      // sent in: it leaves the phone (and its share, when it was the last part)
+    if (!part) return; try { const c = await caches.open('mo-share'); if (part.file) await c.delete(part.file); part.sent = true;
+      if (!CAP.queue.some(p => p.meta === part.meta && !p.sent)) await c.delete(part.meta); } catch (e) {}
+  }
+  async function capLoadPart(part) {
+    if (part.file) { const c = await caches.open('mo-share'); const r = await c.match(part.file); if (!r) return null; const b = await r.blob(); return { file: new File([b], decodeURIComponent(r.headers.get('x-name') || 'shared'), { type: b.type || r.headers.get('content-type') || '' }) }; }
+    return { text: part.text || '', link: part.link || '' };
+  }
+  function offerConnect() {      // THE BIG PLAN 2.0: on the first Share – one press and this phone never asks for the sign-in again
+    if (MO_DEV.get()) return;
+    const t = document.createElement('div'); t.className = 'toast'; t.innerHTML = `<span>Keep this ${isPhone() ? 'phone' : 'browser'} connected? Then sharing always works, without signing in again.</span> <button class="btn sm primary" type="button">Keep it connected</button> <a class="tl" href="#">Not now</a>`;
+    $('#toasts').appendChild(t); const tm = setTimeout(() => t.remove(), 30000);
+    t.querySelector('button').onclick = async () => { clearTimeout(tm); t.remove(); await connectHere(); };
+    t.querySelector('a').onclick = e => { e.preventDefault(); clearTimeout(tm); t.remove(); };
+  }
+  async function pageCapture(next) {
+    CAP.item = null; CAP.file = null; CAP.text = ''; CAP.part = null;
+    const share = /[?&]share=/.test(S.route || '');
+    if (share && !next) { CAP.queue = await capQueue(); CAP.total = CAP.queue.length; if (/share=missed/.test(S.route) && !CAP.total) toast('Sharing works once MoreOrderz is opened on this device – open it once, then share again.', 'warn'); if (CAP.total) offerConnect(); }
+    CAP.part = CAP.queue.find(p => !p.sent) || null;
     $('#main').innerHTML = `<div class="page-head"><div><h1>Capture</h1><div class="sub">Bring in anything – a picture, a screenshot, a file, words from a chat, a number, a link. Mark or blur it, correct what was read, and put it where it belongs with one press. Nothing is changed by itself – it is attached as evidence.</div></div>
       <div class="actions"><a class="btn" href="#/import">To place</a></div></div>
+      <style>@media (max-width:760px){#capIn .btn,#capOut .btn{min-height:46px;font-size:15px;padding:10px 16px}#capOut .ix-act .btn,#capGo{flex:1 1 100%}#capOut .ix-prop{padding:12px}#capIn textarea,#capIn input,#capOut input,#capOut textarea{font-size:16px}.page-head .sub{display:none}}</style>
+      ${CAP.part ? `<div class="card" style="margin-bottom:10px;border-left:4px solid var(--accent)"><div class="card-b" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b>Shared item ${CAP.queue.filter(p => p.sent).length + 1} of ${CAP.total}</b><span class="small muted" style="flex:1 1 220px">${CAP.part.file ? 'a picture / file' : CAP.part.link && !CAP.part.text ? 'a link' : 'words'} from the share – mark it if needed, then Read it</span><button class="btn sm ghost" id="capLater" type="button">Later (To place)</button></div></div>` : ''}
       <div class="card" id="capIn"><div class="card-b">
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><label class="btn primary">${ic('import')} Picture / file<input type="file" id="capFile" hidden accept="image/*,application/pdf,.doc,.docx,.xls,.xlsx,.csv,.txt"></label><span class="small muted" style="align-self:center">or paste a screenshot here (Ctrl + V)</span></div>
         <textarea class="q" id="capText" rows="4" style="width:100%" placeholder="…or write / paste words, a chat, an amount, a tracking number"></textarea>
@@ -1473,15 +1509,19 @@
     $('#main').addEventListener('paste', e => { const fs = [...(e.clipboardData.files || [])]; if (fs.length) { e.preventDefault(); const f = fs[0]; takeFile(f.name && f.name !== 'image.png' ? f : new File([f], 'screenshot ' + new Date().toISOString().slice(0, 16).replace('T', ' ') + '.png', { type: f.type })); } });
     if (S.capHandoff) { const f = S.capHandoff; S.capHandoff = null; takeFile(f); }
     $('#capGo').onclick = () => capRead();
+    if (CAP.part) { const x = await capLoadPart(CAP.part); if (!x) { CAP.part.sent = true; return pageCapture(true); }
+      if (x.file) { $('#capText').value = CAP.part.note || ''; takeFile(x.file); } else { $('#capText').value = x.text; $('#capLink').value = x.link; }
+      $('#capLater').onclick = async () => { try { if (x.file) { const fd = new FormData(); fd.append('files[0]', x.file, x.file.name); fd.append('source', 'SHARE'); if (CAP.part.note) { fd.append('texts[0]', CAP.part.note); fd.append('readers[0]', 'typed'); } await api('capture', { method: 'POST', body: fd }); } else await api('capture', { method: 'POST', body: { text: x.text, link: x.link, source: 'SHARE' } });
+        await capPartDone(CAP.part); toast('Kept under To place.'); placeBadge(); pageCapture(true); } catch (e) { toast(e.message, 'err'); } }; }
   }
   async function capRead() {
     const text = $('#capText').value.trim(), link = $('#capLink').value.trim(); if (!CAP.file && !text && !link) return toast('Choose a picture or file, or write something first', 'warn');
     const out = $('#capOut'); out.innerHTML = `<div class="card"><div class="card-b"><span id="capNote">reading…</span></div></div>`; const note = m => { const n = $('#capNote'); if (n) n.textContent = m; };
     try {
       let r;
-      if (CAP.file) { const [tx, by] = await ixRead(CAP.file, note); note('understanding…'); const fd = new FormData(); fd.append('files[0]', CAP.file, CAP.file.name || 'capture.jpg'); const all = [text, tx].filter(Boolean).join('\n\n'); if (all) { fd.append('texts[0]', all); fd.append('readers[0]', tx ? by + (text ? ' + typed' : '') : 'typed'); } /* words written beside the picture travel with it (never a second item) */ r = await api('capture', { method: 'POST', body: fd }); }
-      else r = await api('capture', { method: 'POST', body: { text, link } });
-      (r.errors || []).forEach(e => toast(e, 'warn')); CAP.item = r.items[0]; capWhere();
+      if (CAP.file) { const [tx, by] = await ixRead(CAP.file, note); note('understanding…'); const fd = new FormData(); fd.append('files[0]', CAP.file, CAP.file.name || 'capture.jpg'); if (CAP.part) fd.append('source', 'SHARE'); const all = [text, tx].filter(Boolean).join('\n\n'); if (all) { fd.append('texts[0]', all); fd.append('readers[0]', tx ? by + (text ? ' + typed' : '') : 'typed'); } /* words written beside the picture travel with it (never a second item) */ r = await api('capture', { method: 'POST', body: fd }); }
+      else r = await api('capture', { method: 'POST', body: { text, link, ...(CAP.part ? { source: 'SHARE' } : {}) } });
+      (r.errors || []).forEach(e => toast(e, 'warn')); CAP.item = r.items[0]; await capPartDone(CAP.part); capWhere();
     } catch (e) { out.innerHTML = ''; toast(e.message, 'err'); }
   }
   async function capWhere() {
@@ -1522,8 +1562,8 @@
   function capDone(r) {
     const rel = r.link ? r.link.replace(/^https?:\/\/[^/]+\/?/, '').replace(/^(?!#)/, '') : '';
     $('#capOut').innerHTML = `<div class="card" style="margin-top:12px;border-left:4px solid var(--done,#1f7a4d)"><div class="card-b" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:220px"><b>${esc(r.message)}</b>${r.where ? `<div class="small muted">${esc(r.where)}</div>` : ''}</div>
-      ${rel ? `<a class="btn" href="${esc(rel)}">Open</a>` : ''}<button class="btn primary" id="capMore" type="button">Capture another</button></div></div>`;
-    $('#capIn').hidden = true; $('#capMore').onclick = () => pageCapture(); placeBadge();
+      ${rel ? `<a class="btn" href="${esc(rel)}">Open</a>` : ''}<button class="btn primary" id="capMore" type="button">${CAP.queue.some(p => !p.sent) ? `Next shared item (${CAP.queue.filter(p => p.sent).length + 1} of ${CAP.total})` : 'Capture another'}</button></div></div>`;
+    $('#capIn').hidden = true; $('#capMore').onclick = () => pageCapture(CAP.queue.some(p => !p.sent)); placeBadge();
   }
 
   /* THE BIG PLAN 2.0: one press, once – "Allow this device" (the Chrome extension asked) and My devices. */
@@ -6363,12 +6403,7 @@
       if (text) await ixSendText({ text: 'Shared ' + new Date().toLocaleString('en-GB') + ':\n' + text, source: 'SHARE' });
       else if (link) await ixSendText({ link });
       toast(`${files.length + (text || link ? 1 : 0)} shared item(s) came in – choose where each one goes.`); }
-    if (!MO_DEV.get()) {      // THE BIG PLAN 2.0: on the first Share – one press and this phone never asks for the sign-in again
-      const t = document.createElement('div'); t.className = 'toast'; t.innerHTML = `<span>Keep this ${isPhone() ? 'phone' : 'browser'} connected? Then sharing always works, without signing in again.</span> <button class="btn sm primary" type="button">Keep it connected</button> <a class="tl" href="#">Not now</a>`;
-      $('#toasts').appendChild(t); const tm = setTimeout(() => t.remove(), 30000);
-      t.querySelector('button').onclick = async () => { clearTimeout(tm); t.remove(); await connectHere(); };
-      t.querySelector('a').onclick = e => { e.preventDefault(); clearTimeout(tm); t.remove(); };
-    }
+    offerConnect();      // THE BIG PLAN 2.0: on the first Share
   }
   function pageImportHub() {
     const tiles = [['#/orders', 'Orders', 'eBay orders report, Temu order list, any order table – Orders › Load order file.'], ['#/settlements', 'Marketplace money files', 'TikTok workbook, Amazon settlement (date range and flat file V2), eBay transaction report, OnBuy / Temu tables.'],

@@ -179,11 +179,12 @@ class Intake
         $out = ['amount' => null, 'cur' => '', 'date' => '', 'refs' => []]; if (trim($text) === '') return $out;
         $flat = preg_replace('/\s+/u', ' ', $text);
         $curOf = fn (string $s) => preg_match('/¥|￥|RMB|CNY|元|人民币/u', $s) ? 'CNY' : (preg_match('/£|GBP/u', $s) ? 'GBP' : (preg_match('/€|EUR/u', $s) ? 'EUR' : (preg_match('/\$|USD/u', $s) ? 'USD' : '')));
-        $num = function (string $v): float { $v = str_replace(' ', '', $v); if (preg_match('/^\d{1,3}(\.\d{3})+,\d{2}$/', $v)) $v = str_replace(['.', ','], ['', '.'], $v); else $v = str_replace(',', '', $v); return (float) $v; };
+        $num = function (string $v): float { $v = str_replace(' ', '', $v); if (preg_match('/^\d{1,3}(\.\d{3})+,\d{2}$/', $v)) $v = str_replace(['.', ','], ['', '.'], $v); elseif (preg_match('/^\d+,\d{1,2}$/', $v)) $v = str_replace(',', '.', $v); else $v = str_replace(',', '', $v); return (float) $v; };      // 1,250 = 1250 · 1.250,00 = 1250 · 12,50 = 12.5
+        $N = '(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d{1,3}(?:\.\d{3})+,\d{2}|\d+(?:[.,]\d{1,2})?)(?![\d,.]*\d)';      // 04-12: "1,250 USD" was read as 1,25 → 125
         $best = null;
-        if (preg_match_all('/(total|amount|grand total|sum|paid|payment|合计|总计|金额|实付)[^0-9£$€¥￥]{0,25}([£$€¥￥]|RMB|CNY|USD|GBP|EUR)?\s?(\d{1,3}(?:[,.\s]\d{3})*(?:[.,]\d{2})|\d+(?:\.\d{2}))/iu', $flat, $m, PREG_SET_ORDER))
+        if (preg_match_all('/(total|amount|grand total|sum|paid|payment|合计|总计|金额|实付)[^0-9£$€¥￥]{0,25}([£$€¥￥]|RMB|CNY|USD|GBP|EUR)?\s?' . $N . '/iu', $flat, $m, PREG_SET_ORDER))
             foreach ($m as $x) { $v = $num($x[3]); if ($v > 0 && (! $best || preg_match('/total|合计|总计/iu', $x[1]))) { $best = $v; $out['cur'] = $curOf($x[2] . ' ' . $x[0]) ?: $out['cur']; } }
-        if (! $best && preg_match_all('/([£$€¥￥]|RMB|CNY|USD|GBP|EUR)\s?(\d{1,3}(?:,\d{3})*(?:\.\d{2})|\d+\.\d{2})/u', $flat, $m, PREG_SET_ORDER)) { $vals = []; foreach ($m as $x) $vals[] = [$num($x[2]), $curOf($x[1])]; usort($vals, fn ($a, $b) => $b[0] <=> $a[0]); $best = $vals[0][0]; $out['cur'] = $vals[0][1]; }
+        if (! $best && preg_match_all('/([£$€¥￥]|RMB|CNY|USD|GBP|EUR)\s?' . $N . '/u', $flat, $m, PREG_SET_ORDER)) { $vals = []; foreach ($m as $x) $vals[] = [$num($x[2]), $curOf($x[1])]; usort($vals, fn ($a, $b) => $b[0] <=> $a[0]); $best = $vals[0][0]; $out['cur'] = $vals[0][1]; }
         $out['amount'] = $best ? round($best, 2) : null; if (! $out['cur']) $out['cur'] = $curOf($flat);
         if (preg_match('/\b(20\d{2})[-\/.年](\d{1,2})[-\/.月](\d{1,2})/u', $flat, $d)) $out['date'] = sprintf('%04d-%02d-%02d', $d[1], $d[2], $d[3]);
         elseif (preg_match('/\b(\d{1,2})[-\/. ](\d{1,2}|[A-Za-z]{3,9})[-\/. ](20\d{2})\b/', $flat, $d)) { $mo = is_numeric($d[2]) ? (int) $d[2] : (int) date('n', strtotime('1 ' . $d[2] . ' 2000')); if ($mo >= 1 && $mo <= 12 && (int) $d[1] <= 31) $out['date'] = sprintf('%04d-%02d-%02d', $d[3], $mo, $d[1]); }
