@@ -215,3 +215,6 @@ input.is-searching{background-image:url("data:image/svg+xml;utf8,<svg xmlns='htt
 body.mini-cap #top,body.mini-cap #side,body.mini-cap .ph-bar,body.mini-cap .pth-bar,body.mini-cap #gnBtn,body.mini-cap .gn-btn,body.mini-cap #toTop,body.mini-cap .page-head{display:none!important}
 body.mini-cap #main{margin:0!important;padding:10px 12px 16px!important;max-width:none!important}
 body.mini-cap .mini-head{display:flex;align-items:center;gap:8px;margin:0 0 8px}body.mini-cap .mini-head .small{flex:1}body.mini-cap .mini-head .btn{min-height:40px;min-width:40px}
+/* owner 04-12 21:18: the small window shows the thing itself first – the link box and the paste hint stay out of the way */
+body.mini-cap #capLink,body.mini-cap #capIn label.btn,body.mini-cap #capIn label.btn+span.small{display:none!important}      /* owner 21:28: the window is for what is on the screen, not for fetching files */
+body.mini-cap #capIn textarea{min-height:120px}

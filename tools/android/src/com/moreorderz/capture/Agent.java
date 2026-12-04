@@ -112,16 +112,16 @@ public class Agent extends Service {
             c = getContentResolver().query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, new String[] { "_id", "_data", "date_added", "_display_name" }, null, null, "date_added DESC");
             if (c == null || !c.moveToFirst()) return;
             long id = c.getLong(0); String path = String.valueOf(c.getString(1)) + " " + String.valueOf(c.getString(3)); long added = c.getLong(2);
-            if (id == lastShot || System.currentTimeMillis() / 1000 - added > 20 || !path.toLowerCase().contains("screenshot")) return;
-            lastShot = id; showShotCard(Uri.withAppendedPath(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, String.valueOf(id)));
+            if (id == lastShot || System.currentTimeMillis() / 1000 - added > 20) return;      // owner 21:28: every new picture – a screenshot, a photo, one saved from WhatsApp or a page
+            lastShot = id; showShotCard(Uri.withAppendedPath(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, String.valueOf(id)), path.toLowerCase().contains("screenshot") ? "Screenshot" : "New picture");
         } catch (Exception e) { /* no photo right – nothing to show */ } finally { if (c != null) c.close(); }
     }
 
-    private void showShotCard(final Uri shot) {
+    private void showShotCard(final Uri shot, String what) {
         if (!canOverlay(this)) return; if (wm == null) wm = (WindowManager) getSystemService(WINDOW_SERVICE); removeCard();
         LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.HORIZONTAL); box.setGravity(Gravity.CENTER_VERTICAL); box.setPadding(dp(14), dp(10), dp(10), dp(10));
         GradientDrawable g = new GradientDrawable(); g.setCornerRadius(dp(16)); g.setColor(Color.WHITE); g.setStroke(dp(2), Color.parseColor("#0F766E")); box.setBackground(g);
-        TextView t = new TextView(this); t.setText("Screenshot – send it to MoreOrderz?"); t.setTextColor(Color.parseColor("#1F2933")); t.setTextSize(15);
+        TextView t = new TextView(this); t.setText(what + " – send it to MoreOrderz?"); t.setTextColor(Color.parseColor("#1F2933")); t.setTextSize(15);
         box.addView(t, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         Button no = new Button(this); no.setText("No"); no.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { removeCard(); } });
         Button yes = new Button(this); yes.setText("Send"); yes.setTextColor(Color.WHITE); yes.setBackgroundColor(Color.parseColor("#0F766E"));

@@ -3,4 +3,6 @@
     <string name="app_name">MoreOrderz Capture</string>
     <string name="menu_label">MoreOrderz</string>
     <string name="base_url">__BASE__</string>
+    <string name="access_desc">MoreOrderz agent: when you select words in any app, it asks at once \"Send them to MoreOrderz?\". Only the words you select are looked at, and nothing leaves the phone until you press Send.</string>
+    <string name="access_label">MoreOrderz agent – see what I select</string>
 </resources>

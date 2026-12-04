@@ -150,6 +150,17 @@ class Intake
             $money = self::money($text);
             $facts += array_filter(['kind' => $dk, 'supplier' => $sup->supplier_name ?? null, 'pos' => array_values(array_map(fn ($p) => $p->po_number ?: $p->po_code, $pos)) ?: null,
                 'products' => array_values($skus) ?: null, 'amount' => $money['amount'], 'currency' => $money['cur'] ?: null, 'date' => $money['date'] ?: null, 'refs' => $money['refs'] ?: null]);
+            // owner 04-12 21:28: a tracking number or an order number in it (a chat, a screenshot, a label) → that sale order is proposed first
+            $saleProps = [];
+            if ($text !== '') { $toks = array_values(array_unique(array_filter(preg_split('/[\s,;:()\[\]"\']+/u', mb_strtoupper($text . ' ' . $r->name)), fn ($t) => mb_strlen($t) >= 6 && preg_match('/\d/', $t))));
+                if ($toks) { $toks = array_slice($toks, 0, 200); $sf = RecordService::formOfTable('t_sales') ?: 't_sales';
+                    foreach (DB::table('t_sales')->where('fk_id_ent', $ent)->where(fn ($w) => $w->whereIn('order_no', $toks)->orWhereIn('tracking_no', $toks))->orderByDesc('id')->limit(3)->get(['id', 'order_no', 'tracking_no', 'sku', 'd_order']) as $so) {
+                        $byTrack = $so->tracking_no && in_array(mb_strtoupper((string) $so->tracking_no), $toks, true);
+                        $saleProps[] = ['action' => 'attach', 'entity' => $sf, 'entity_id' => (int) $so->id, 'category' => $byTrack ? 'Shipping proof' : 'Order evidence', 'title' => 'Put it on order ' . $so->order_no . ($so->sku ? ' (' . $so->sku . ')' : ''),
+                            'why' => $byTrack ? 'its tracking number ' . $so->tracking_no . ' is in it' : 'the order number is in it', 'score' => $byTrack ? 94 : 91]; }
+                    if ($saleProps) { $facts['orders'] = array_values(array_unique(array_map(fn ($x) => preg_replace('/^Put it on order /', '', $x['title']), $saleProps))); $kind = $kind && $kind !== 'Other' ? $kind : ($saleProps[0]['category']); }
+                    elseif (preg_grep('/^(1Z[0-9A-Z]{16}|[A-Z]{2}\d{9}[A-Z]{2}|\d{12,22})$/', $toks)) $facts['tracking'] = 'a tracking number – no order with it in the tool yet'; } }
+            $props = array_merge($props, $saleProps);
             $poForm = RecordService::formOfTable('t_src_po') ?: 't_src_po'; $supForm = RecordService::formOfTable('t_src_suppliers') ?: 't_src_suppliers';
             foreach (array_slice($pos, 0, 3, true) as $p) $props[] = ['action' => 'attach', 'entity' => $poForm, 'entity_id' => (int) $p->id, 'category' => $dk, 'title' => 'Put it on ' . ($p->po_number ?: $p->po_code) . ' as ' . $dk,
                 'why' => isset($facts['po_guess']) ? $facts['po_guess'] : 'the PO number is written in it', 'score' => isset($facts['po_guess']) ? 80 : 92];

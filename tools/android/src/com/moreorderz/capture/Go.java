@@ -50,6 +50,16 @@ public class Go extends Activity {
         } catch (Exception e) { return null; }
     }
 
+    /** Any other file (a PDF invoice, a document) as it is – up to 15 MB; its name travels with it after a "|". */
+    private String readFile(Uri u, String mime) {
+        try { String name = "shared file"; android.database.Cursor c = getContentResolver().query(u, new String[] { "_display_name" }, null, null, null);
+            if (c != null) { if (c.moveToFirst() && c.getString(0) != null) name = c.getString(0); c.close(); }
+            InputStream in = getContentResolver().openInputStream(u); ByteArrayOutputStream out = new ByteArrayOutputStream(); byte[] buf = new byte[65536]; int n;
+            while ((n = in.read(buf)) > 0) { out.write(buf, 0, n); if (out.size() > 15 * 1024 * 1024) { in.close(); return null; } } in.close();
+            return name.replace("|", " ") + "|data:" + (mime == null ? "application/octet-stream" : mime) + ";base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
+        } catch (Exception e) { return null; }
+    }
+
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -58,11 +68,11 @@ public class Go extends Activity {
         Intent in = getIntent(); String act = in == null ? null : in.getAction(); String type = in == null ? null : in.getType();
         CharSequence words = null; Uri pic = null;
         if ("android.intent.action.PROCESS_TEXT".equals(act)) words = in.getCharSequenceExtra("android.intent.extra.PROCESS_TEXT");
-        else if (Intent.ACTION_SEND.equals(act) && type != null && type.startsWith("image/")) pic = (Uri) in.getParcelableExtra(Intent.EXTRA_STREAM);
+        else if (Intent.ACTION_SEND.equals(act) && in.getParcelableExtra(Intent.EXTRA_STREAM) != null) pic = (Uri) in.getParcelableExtra(Intent.EXTRA_STREAM);      // a picture, a PDF, any file shared
         else if (Intent.ACTION_SEND.equals(act)) words = in.getCharSequenceExtra(Intent.EXTRA_TEXT);
         else if (SHOT.equals(act)) pic = in.getData();
         else if (BUBBLE.equals(act) || Intent.ACTION_MAIN.equals(act)) waitClip = true;      // the copied words are read once the window has the focus (Android's rule)
-        if (pic != null) image = readImage(pic);
+        if (pic != null) { String mt = getContentResolver().getType(pic); image = mt != null && mt.startsWith("image/") ? readImage(pic) : readFile(pic, mt); }
 
         web = new WebView(this);
         WebSettings s = web.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setDatabaseEnabled(true);
@@ -97,7 +107,17 @@ public class Go extends Activity {
         if (has && waitClip) { waitClip = false; CharSequence w = null;
             try { ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE); ClipData cd = cm.getPrimaryClip(); if (cd != null && cd.getItemCount() > 0) {
                 ClipData.Item it = cd.getItemAt(0); if (it.getUri() != null && String.valueOf(getContentResolver().getType(it.getUri())).startsWith("image/")) image = readImage(it.getUri()); else w = it.coerceToText(this); } } catch (Exception e) { }
+            if ((w == null || w.length() == 0) && image == null) { Uri last = latestShot(); if (last != null) image = readImage(last); }      // nothing copied → the latest screenshot (last 15 minutes) is offered
             load(w); }
+    }
+
+    private Uri latestShot() {
+        android.database.Cursor c = null;
+        try { c = getContentResolver().query(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, new String[] { "_id", "_data", "date_added", "_display_name" }, null, null, "date_added DESC");
+            for (int i = 0; c != null && c.moveToNext() && i < 5; i++) { String p = (String.valueOf(c.getString(1)) + " " + String.valueOf(c.getString(3))).toLowerCase();
+                if (System.currentTimeMillis() / 1000 - c.getLong(2) > 900) break; if (p.contains("screenshot")) return Uri.withAppendedPath(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, String.valueOf(c.getLong(0))); }
+        } catch (Exception e) { } finally { if (c != null) c.close(); }
+        return null;
     }
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
