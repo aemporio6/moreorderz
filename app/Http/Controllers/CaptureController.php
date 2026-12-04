@@ -86,10 +86,26 @@ class CaptureController extends Controller
     }
 
     /** Search the records of one kind (or of every kind) – as the person may see them. */
+    /** The documents already on a record (for "replace") – names and dates only. */
+    public function docs(Request $r)
+    {
+        $this->may($r); $e = (string) $r->query('entity', ''); $id = (int) $r->query('entity_id', 0); if ($e === '' || ! $id || ! Registry::exists($e)) return $this->wrap(response()->json(['items' => []]), $r);
+        $rows = DB::table('sys_document_links as l')->join('sys_documents as d', 'd.id', '=', 'l.fk_id_document')->where('l.entity', $e)->where('l.entity_id', $id)->where('d.fk_id_ent', $this->ent())->orderByDesc('d.id')->limit(20)->get(['d.id', 'd.title', 'd.created_at']);
+        return $this->wrap(response()->json(['items' => $rows->map(fn ($d) => ['id' => (int) $d->id, 'title' => (string) $d->title, 'at' => substr((string) $d->created_at, 0, 10)])->all()]), $r);
+    }
+
     public function find(Request $r)
     {
         $this->may($r); $q = trim((string) $r->query('q', '')); $form = (string) $r->query('kind', '');
-        if (mb_strlen($q) < 2) return $this->wrap(response()->json(['items' => []]), $r);
+        if (mb_strlen($q) < 2) {      // owner 05-12 00:03 (better than MY TOOL): with a kind chosen and nothing typed, every record of that kind – newest first – is listed
+            if ($form === '' || ! ($t = Registry::table($form))) return $this->wrap(response()->json(['items' => []]), $r);
+            try { $pk = Registry::pk($t); $x = DB::table($t . ' as t'); if (Registry::hasColumn($t, 'fk_id_ent')) $x->whereIn('t.fk_id_ent', [0, $this->ent()]); if (Registry::hasColumn($t, 'f_active')) $x->where(fn ($w) => $w->whereNull('t.f_active')->orWhere('t.f_active', 1));
+                $lab = isset(Registry::LABELS[$t]) ? Registry::LABELS[$t] : ('t.' . (Registry::labelColumn($t) ?: $pk));
+                $rows = $x->orderByDesc('t.' . $pk)->limit(40)->get(['t.' . $pk . ' as id', DB::raw("$lab as lbl")]);
+                $kind = (string) (Registry::fields($form)[0]['form_title'] ?? $form);
+                return $this->wrap(response()->json(['items' => $rows->map(fn ($w) => ['entity' => $form, 'entity_id' => (int) $w->id, 'title' => (string) ($w->lbl ?: '#' . $w->id), 'sub' => '', 'kind' => $kind])->all(), 'recent' => true]), $r);
+            } catch (\Throwable $e) { return $this->wrap(response()->json(['items' => []]), $r); }
+        }
         $f = Finder::find($q, $r->user(), 40, 'records'); $items = [];
         foreach ($f['groups'] ?? [] as $g) foreach ($g['items'] ?? [] as $i) {
             if (! preg_match('~^#/rec/([\w-]+)/(\d+)~', (string) ($i['url'] ?? ''), $m)) continue;
@@ -110,6 +126,12 @@ class CaptureController extends Controller
             if ($act === 'attach' && \App\Services\Registry::table((string) $r->input('entity')) === 't_product_vendors' && preg_match('~^image/~', (string) \Illuminate\Support\Facades\DB::table('mo_intake')->where('id', $id)->value('mime'))) $act = 'vault';      // 8.2e a picture put on a product goes into its vault (Product images) – from the phone, the extension, the Capture screen
             $res = Intake::decide($this->ent(), $id, ['action' => $act === 'vault' ? 'vault' : 'attach', 'entity' => (string) $r->input('entity'), 'entity_id' => (int) $r->input('entity_id'), 'kind' => $r->input('kind'), 'category' => $r->input('category')], $r->user());
             $entity = (string) $r->input('entity'); $eid = (int) $r->input('entity_id');
+            if (! empty($res['document'])) {      // the name it carries on the record; "replace" takes the place of an older document there (the older one stays in Documents)
+                $label = trim((string) $r->input('label', '')); if ($label !== '') DB::table('sys_documents')->where('id', (int) $res['document'])->update(['title' => mb_substr($label, 0, 200)]);
+                $old = (int) $r->input('replace', 0); if ($old && $old !== (int) $res['document'] && DB::table('sys_document_links')->where(['fk_id_document' => $old, 'entity' => $entity, 'entity_id' => $eid])->exists()) {
+                    DB::table('sys_document_links')->where(['fk_id_document' => $old, 'entity' => $entity, 'entity_id' => $eid])->delete(); DB::table('sys_documents')->where('id', (int) $res['document'])->update(['fk_id_previous' => $old]);
+                    \App\Services\Audit::log('sys_documents', (int) $res['document'], 'UPDATE', ['replaced' => [$old, (int) $res['document']], 'on' => "$entity #$eid"], 'Capture – replaced the older document', $this->ent()); $res['message'] = 'Put on the record in place of the older document (that one stays in Documents).'; }
+            }
             return $res + ['link' => $this->base() . "/#/rec/$entity/$eid", 'where' => RecordService::refText($entity, $eid)];
         });
     }

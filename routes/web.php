@@ -53,7 +53,7 @@ Route::middleware([\App\Http\Middleware\DeviceAuth::class, 'throttle:240,1,dv-do
     Route::post('/api/device/rotate', [\App\Http\Controllers\DeviceController::class, 'rotate']);
     Route::post('/api/device/undo/{id}', [AdminController::class, 'undo'])->whereNumber('id');      // THE BIG PLAN 2.3: Undo right after Do it, in the extension too
     // THE BIG PLAN 2.1: the capture screen through the device door (phone, Chrome extension)
-    Route::get('/api/device/capture/kinds', [\App\Http\Controllers\CaptureController::class, 'kinds']); Route::get('/api/device/capture/find', [\App\Http\Controllers\CaptureController::class, 'find']);
+    Route::get('/api/device/capture/kinds', [\App\Http\Controllers\CaptureController::class, 'kinds']); Route::get('/api/device/capture/find', [\App\Http\Controllers\CaptureController::class, 'find']); Route::get('/api/device/capture/docs', [\App\Http\Controllers\CaptureController::class, 'docs']);
     Route::post('/api/device/capture', [\App\Http\Controllers\CaptureController::class, 'take']); Route::post('/api/device/capture/{id}/text', [\App\Http\Controllers\CaptureController::class, 'text'])->whereNumber('id');
     Route::post('/api/device/capture/{id}/place', [\App\Http\Controllers\CaptureController::class, 'place'])->whereNumber('id'); Route::post('/api/device/capture/{id}/add', [\App\Http\Controllers\CaptureController::class, 'add'])->whereNumber('id');
 });
@@ -217,7 +217,7 @@ Route::middleware(['auth', SetContext::class])->group(function () {
         Route::get('devices/chrome-extension', [\App\Http\Controllers\DeviceController::class, 'chromeZip']);      // THE BIG PLAN 2.3
         Route::get('devices/android-app', [\App\Http\Controllers\DeviceController::class, 'androidApp']);      // THE BIG PLAN 2.5
         Route::post('devices/{id}/off', [\App\Http\Controllers\DeviceController::class, 'off'])->whereNumber('id'); Route::post('devices/{id}/rename', [\App\Http\Controllers\DeviceController::class, 'rename'])->whereNumber('id');
-        Route::get('capture/kinds', [\App\Http\Controllers\CaptureController::class, 'kinds']); Route::get('capture/find', [\App\Http\Controllers\CaptureController::class, 'find']); Route::post('capture', [\App\Http\Controllers\CaptureController::class, 'take'])->middleware('throttle:60,1,capture');      // THE BIG PLAN 2.1
+        Route::get('capture/kinds', [\App\Http\Controllers\CaptureController::class, 'kinds']); Route::get('capture/find', [\App\Http\Controllers\CaptureController::class, 'find']); Route::get('capture/docs', [\App\Http\Controllers\CaptureController::class, 'docs']); Route::post('capture', [\App\Http\Controllers\CaptureController::class, 'take'])->middleware('throttle:60,1,capture');      // THE BIG PLAN 2.1
         Route::post('capture/{id}/text', [\App\Http\Controllers\CaptureController::class, 'text'])->whereNumber('id'); Route::post('capture/{id}/place', [\App\Http\Controllers\CaptureController::class, 'place'])->whereNumber('id'); Route::post('capture/{id}/add', [\App\Http\Controllers\CaptureController::class, 'add'])->whereNumber('id');
         Route::get('captures', [\App\Http\Controllers\CaptureController::class, 'log']); Route::post('capture/{id}/money', [\App\Http\Controllers\CaptureController::class, 'money'])->whereNumber('id');      // THE BIG PLAN 2.4
         Route::get('four-eyes', fn () => \App\Services\FourEyes::coverage((int) \App\Services\Context::ent()));      // THE BIG PLAN 3.4

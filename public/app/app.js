@@ -1626,33 +1626,49 @@
       capWhere();
     } catch (e) { out.innerHTML = ''; toast(e.message, 'err'); }
   }
+  /* owner 05-12 00:03 "look at MY TOOL and do better": one "Where does it go?" – ⭐ the top recommendation with its % and why (Use this), what was read as chips,
+     "already in MoreOrderz" warning, Put it on <kind> + Find + EVERY record of that kind listed best match first, ＋ New, the name it carries on the record,
+     Add or Replace an older document there, and one button "Put it on …"; Keep it = the inbox (To place). Nothing is saved before the press; Undo after. */
   async function capWhere() {
     const x = CAP.item, f = x.facts || {}; if (!CAP.kinds) { try { CAP.kinds = (await api('capture/kinds')).kinds; } catch (e) { CAP.kinds = []; } }
-    const facts = [f.kind && `<span class="chip accent plain">${esc(f.kind)}</span>`, f.supplier && `Supplier <b>${esc(f.supplier)}</b>`, f.pos && `PO <b>${esc(f.pos.join(', '))}</b>`, f.amount && `Amount <b>${money(f.amount)} ${esc(f.currency || '')}</b>`, f.date && `Date <b>${esc(f.date)}</b>`, f.refs && `Ref <b>${esc(f.refs.slice(0, 3).join(', '))}</b>`, f.products && `Products <b>${esc(f.products.slice(0, 4).join(', '))}</b>`].filter(Boolean).join(' · ');
-    const props = (x.proposals || []).filter(p => ['attach', 'vault'].includes(p.action));
-    $('#capOut').innerHTML = `<div class="card" style="margin-top:12px"><div class="card-h"><h3>What it is</h3><span class="small muted">${esc(x.name)}${x.again ? ' · ' + esc(x.again) : ''}</span></div><div class="card-b">
-        <div class="ix-facts" style="margin-bottom:8px">${facts || '<span class="muted">Not sure yet – choose the place below.</span>'}</div>
+    const chip = (l, v) => v ? `<span class="chip plain">${esc(l)} <b>${esc(v)}</b></span>` : '';
+    const facts = [f.kind && `<span class="chip accent plain">${esc(f.kind)}</span>`, chip('Supplier', f.supplier), chip('PO', f.pos && f.pos.join(', ')), chip('Order', f.orders && f.orders.join(', ')), chip('Amount', f.amount && money(f.amount) + ' ' + (f.currency || '')), chip('Date', f.date), chip('Ref', f.refs && f.refs.slice(0, 3).join(', ')), chip('Products', f.products && f.products.slice(0, 4).join(', ')), f.tracking && `<span class="chip warn plain">${esc(f.tracking)}</span>`].filter(Boolean).join(' ');
+    const props = (x.proposals || []).filter(p => ['attach', 'vault'].includes(p.action)).map(p => ({ ...p, pct: Math.max(1, Math.min(99, +p.score || 0)) }));
+    const top = props[0] || null; const kindOf = e => (CAP.kinds.find(k => k.form === e) || {}).label || e;
+    const W = { kind: top ? top.entity : (CAP.kinds[0] || {}).form || '', q: '', sel: top ? { ...top, title: top.title.replace(/^Put it (on|in) /, '') } : null, found: [], docs: [], label: '', repl: '' };
+    const defLabel = () => (f.kind && f.kind !== 'Other' ? f.kind + ': ' : '') + (x.name || 'capture');
+    $('#capOut').innerHTML = `<div class="card" style="margin-top:12px"><div class="card-h"><h3>What it is</h3><span class="small muted">${esc(x.name)}</span></div><div class="card-b">
+        <div class="ix-facts" style="margin-bottom:8px;display:flex;gap:6px;flex-wrap:wrap">${facts || '<span class="muted">Nothing could be read for sure – choose the place below.</span>'}</div>
+        ${x.again ? `<div class="card" style="margin:8px 0;padding:8px 10px;border-left:4px solid var(--warn,#b7791f)"><b>⚠ Already in MoreOrderz</b><div class="small">${esc(x.again)} – leave it (Keep it / ✕), or put it on one more record below if it really belongs there too.</div></div>` : ''}
         <details${x.preview ? '' : ' open'}><summary class="small">What it says – correct a word or a figure, then Read again</summary><textarea class="q" id="capSays" rows="5" style="width:100%;margin-top:6px">${esc(x.preview || '')}</textarea><button class="btn sm" id="capAgain" type="button" style="margin-top:6px">Read again</button></details></div></div>
-      <div class="card" style="margin-top:12px"><div class="card-h"><h3>Where it goes</h3></div><div class="card-b"><div class="ix-props">
-        ${props.map((p, i) => `<label class="ix-prop ${i === 0 ? 'on' : ''}"><input type="radio" name="capP" value="${i}" ${i === 0 ? 'checked' : ''}><span><b>${esc(p.title)}</b> ${confChip(p)}<small>${esc(p.why || '')}</small></span></label>`).join('')}
-        <label class="ix-prop ${props.length ? '' : 'on'}"><input type="radio" name="capP" value="other" ${props.length ? '' : 'checked'}><span><b>Another place…</b><small>choose the kind, find it – or add a new one</small></span></label></div>
-        <div id="capOther" ${props.length ? 'hidden' : ''} style="margin-top:8px"><div style="display:flex;gap:8px;flex-wrap:wrap"><select class="q" id="capKind" style="width:auto"><option value="">Any kind</option>${CAP.kinds.map(k => `<option value="${esc(k.form)}">${esc(k.label)}</option>`).join('')}</select>
-          <input class="q" id="capQ" style="flex:1;min-width:200px" placeholder="Find: PO number, supplier, SKU, order, name…" autocomplete="off"></div><div class="ix-found" id="capFound"></div><div id="capAdd" style="margin-top:6px"></div></div>
-        <div class="ix-act" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" id="capDo" type="button">${ic('check')} Do it</button><button class="btn" id="capKeep" type="button" title="It waits under To place – put it somewhere later">Keep it</button></div></div></div>`;
-    let other = null;
-    $$('[name=capP]').forEach(r => r.onchange = () => { $$('.ix-prop').forEach(l => l.classList.toggle('on', l.contains(r) && r.checked)); $('#capOther').hidden = r.value !== 'other'; if (r.value === 'other') $('#capQ').focus(); });
-    const addBox = () => { const k = CAP.kinds.find(z => z.form === $('#capKind').value); const q = $('#capQ').value.trim();
-      $('#capAdd').innerHTML = k && k.add ? `<button class="btn sm" id="capNew" type="button">＋ New ${esc(k.label.toLowerCase())}${q ? ': ' + esc(q) : ''}</button>` : ''; if ($('#capNew')) $('#capNew').onclick = () => capAdd(k, q); };
-    let tm; const search = () => { clearTimeout(tm); addBox(); tm = setTimeout(async () => { const q = $('#capQ').value.trim(); if (q.length < 2) { $('#capFound').innerHTML = ''; return; }
-      try { const d = await api(`capture/find?q=${encodeURIComponent(q)}&kind=${encodeURIComponent($('#capKind').value)}`);
-        $('#capFound').innerHTML = d.items.length ? d.items.map((i, k) => `<a href="#" data-k="${k}" class="ix-rec">${esc(i.title)} <span class="muted small">${esc(i.kind)}${i.sub && i.sub !== i.kind ? ' · ' + esc(i.sub) : ''}</span></a>`).join('') : '<span class="muted small">Nothing found – add it as new</span>';
-        $$('#capFound .ix-rec').forEach(a => a.onclick = ev => { ev.preventDefault(); other = d.items[+a.dataset.k]; $$('#capFound .ix-rec').forEach(z => z.classList.remove('on')); a.classList.add('on'); }); } catch (e) {} }, 250); };
-    $('#capQ').oninput = search; $('#capKind').onchange = search;
+      <div class="card" style="margin-top:12px"><div class="card-h"><h3>📎 Where does it go?</h3></div><div class="card-b">
+        ${top ? `<div class="card" style="padding:10px 12px;border-left:4px solid var(--accent)"><div>⭐ <b>My top recommendation</b> <span class="chip ${top.pct >= 90 ? 'ok' : top.pct >= 60 ? 'plain' : 'warn'}">${top.pct}%</span></div><div style="margin:4px 0"><b>${esc(top.title)}</b></div><div class="small muted">Why: ${esc(top.why || '')}</div><button class="btn sm" id="capTop" type="button" style="margin-top:6px">Use this</button>${props.length > 1 ? `<div class="small muted" style="margin-top:6px">Also: ${props.slice(1, 4).map((p, i) => `<a href="#" data-cpr="${i + 1}">${esc(p.title)} (${p.pct}%)</a>`).join(' · ')}</div>` : ''}</div>` : `<div class="card" style="padding:10px 12px"><b>No sure match</b><div class="small muted">Nothing in it points clearly to one record – choose it below, or make a new one.</div></div>`}
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><label class="small" style="flex:1;min-width:150px">Put it on<select class="q" id="capKind" style="width:100%">${CAP.kinds.map(k => `<option value="${esc(k.form)}" ${k.form === W.kind ? 'selected' : ''}>${esc(k.label)}</option>`).join('')}</select></label>
+          <label class="small" style="flex:2;min-width:180px">Find<input class="q" id="capQ" type="search" style="width:100%" placeholder="number, name, SKU, order…" autocomplete="off"></label></div>
+        <select class="q" id="capRec" size="7" style="width:100%;height:auto;margin-top:6px" aria-label="Which record – best match first"></select>
+        <div id="capAdd" style="margin-top:6px"></div>
+        <div id="capSel" style="margin-top:10px"></div>
+        <div class="ix-act" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" id="capDo" type="button">${ic('check')} Put it on…</button><button class="btn" id="capKeep" type="button" title="It waits in the inbox (To place) – put it somewhere later">Keep it (inbox)</button></div>
+        <div class="small muted" style="margin-top:6px">Nothing is saved before you press. It can be undone.</div></div></div>`;
+    const drawList = () => { const ranked = props.filter(p => p.entity === W.kind), seen = new Set(ranked.map(p => p.entity_id));
+      const rows = ranked.map(p => ({ entity: p.entity, entity_id: p.entity_id, title: p.title.replace(/^Put it (on|in) /, ''), pct: p.pct, p })).concat(W.found.filter(i => i.entity === W.kind && !seen.has(i.entity_id)).map(i => ({ entity: i.entity, entity_id: i.entity_id, title: i.title + (i.sub && i.sub !== i.kind ? ' · ' + i.sub : ''), pct: 0 })));
+      $('#capRec').innerHTML = rows.map((r, i) => `<option value="${i}" ${W.sel && W.sel.entity === r.entity && +W.sel.entity_id === +r.entity_id ? 'selected' : ''}>${r.pct ? r.pct + '% · ' : ''}${esc(r.title)}</option>`).join('') || '<option value="">— nothing found – ＋ New below —</option>';
+      $('#capRec').onchange = () => { const r = rows[+$('#capRec').value]; if (r) pick(r.p ? { ...r.p, title: r.title } : { action: 'attach', entity: r.entity, entity_id: r.entity_id, title: r.title }); };
+      const k = CAP.kinds.find(z => z.form === W.kind); $('#capAdd').innerHTML = k && k.add ? `<button class="btn sm" id="capNew" type="button">＋ New ${esc(k.label.toLowerCase())}${W.q ? ': ' + esc(W.q) : '…'}</button>` : '';
+      if ($('#capNew')) $('#capNew').onclick = () => capAdd(k, W.q); };
+    let tm; const load = () => { clearTimeout(tm); tm = setTimeout(async () => { try { W.found = (await api(`capture/find?q=${encodeURIComponent(W.q)}&kind=${encodeURIComponent(W.kind)}`)).items || []; } catch (e) { W.found = []; } drawList(); }, W.q ? 250 : 0); };
+    const pick = async sel => { W.sel = sel; W.repl = ''; $('#capDo').innerHTML = `${ic('check')} Put it on ${esc(String(sel.title).slice(0, 40))}`; let docs = [];
+      try { docs = (await api(`capture/docs?entity=${encodeURIComponent(sel.entity)}&entity_id=${sel.entity_id}`)).items || []; } catch (e) {}
+      $('#capSel').innerHTML = `<div style="display:flex;gap:8px;flex-wrap:wrap"><label class="small" style="flex:2;min-width:180px">Name on the record<input class="q" id="capLabel" style="width:100%" value="${esc(defLabel())}"></label>${docs.length && sel.action !== 'vault' ? `<label class="small" style="flex:1;min-width:160px">Add or replace<select class="q" id="capRepl" style="width:100%"><option value="">Add as a new document</option>${docs.map(d => `<option value="${d.id}">Replace: ${esc(d.title.slice(0, 50))} (${esc(d.at)})</option>`).join('')}</select></label>` : ''}</div>`; };
+    $('#capKind').onchange = () => { W.kind = $('#capKind').value; W.found = []; drawList(); load(); };
+    $('#capQ').oninput = () => { W.q = $('#capQ').value.trim(); load(); };
+    if ($('#capTop')) $('#capTop').onclick = () => { W.kind = top.entity; $('#capKind').value = top.entity; drawList(); pick({ ...top, title: top.title.replace(/^Put it (on|in) /, '') }); load(); };
+    $$('[data-cpr]').forEach(a => a.onclick = e => { e.preventDefault(); const p = props[+a.dataset.cpr]; W.kind = p.entity; $('#capKind').value = p.entity; pick({ ...p, title: p.title.replace(/^Put it (on|in) /, '') }); load(); });
+    drawList(); load(); if (W.sel) pick(W.sel);
     $('#capAgain').onclick = async () => { try { busy(true); CAP.item = await api(`capture/${x.id}/text`, { method: 'POST', body: { text: $('#capSays').value } }); busy(false); capWhere(); } catch (e) { busy(false); toast(e.message, 'err'); } };
     $('#capKeep').onclick = async () => { try { capDone(await api(`capture/${x.id}/place`, { method: 'POST', body: { action: 'keep' } })); } catch (e) { toast(e.message, 'err'); } };
-    $('#capDo').onclick = async () => { const v = ($('[name=capP]:checked') || {}).value; let body;
-      if (v === 'other') { if (!other) return toast('Find and click the place first – or add a new one', 'warn'); body = { action: 'attach', entity: other.entity, entity_id: other.entity_id }; }
-      else { const p = props[+v]; body = { action: p.action, entity: p.entity, entity_id: p.entity_id, kind: p.kind, category: p.category }; }
+    $('#capDo').onclick = async () => { const s0 = W.sel; if (!s0) return toast('Choose the record in the list first – or ＋ New', 'warn');
+      const body = { action: s0.action || 'attach', entity: s0.entity, entity_id: s0.entity_id, kind: s0.kind, category: s0.category, label: ($('#capLabel') || {}).value || '', replace: ($('#capRepl') || {}).value || '' };
       try { capDone(await api(`capture/${x.id}/place`, { method: 'POST', body })); } catch (e) { toast(e.message, 'err'); } };
   }
   async function capAdd(k, name) {
