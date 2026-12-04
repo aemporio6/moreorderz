@@ -191,6 +191,7 @@ Route::middleware(['auth', SetContext::class])->group(function () {
         Route::get('filter-meta', [AppController::class, 'filterMeta']);
         Route::get('home', [AdminController::class, 'home']);
         Route::get('today', [AdminController::class, 'today']);      // THE BIG PLAN 1.1
+        Route::get('control', [AdminController::class, 'control']); Route::post('control/run', [AdminController::class, 'controlRun']);      // THE BIG PLAN 1.5
         Route::get('users', [AdminController::class, 'users']);
         Route::get('permissions', [AdminController::class, 'permissions']);
         Route::post('permissions/role', [AdminController::class, 'permRole']);

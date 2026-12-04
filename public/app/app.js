@@ -858,6 +858,7 @@
       if (r === '#/guide' || r.startsWith('#/guide?')) return await pageGuide(new URLSearchParams(r.split('?')[1] || ''));
       if (r === '#/contacts' || r.startsWith('#/contacts')) { const m9 = r.match(/^#\/contacts\/(\w+)\/(\d+)/), q9 = new URLSearchParams(r.split('?')[1] || ''); return await pageContacts(m9 ? { type: m9[1].toUpperCase(), id: +m9[2] } : null, q9); }
       if (r === '#/today' || r.startsWith('#/today?')) return await pageToday();      // THE BIG PLAN 1.1
+      if (r === '#/control') return await pageControl();      // THE BIG PLAN 1.5
       if ((mt = r.match(/^#\/screen\/([\d.]+)/))) return pageScreen(mt[1]);
       if (r && r !== '#/' && !r.startsWith('#/home')) {      /* R-G_CORE-121: an address the app does not know */
         m.innerHTML = `<div class="card"><div class="empty">${ic('alert')}<div style="font-size:16px">Page not found – search or go Home.</div><div style="display:flex;gap:8px;justify-content:center;margin-top:12px;flex-wrap:wrap"><input class="q" id="nfQ" placeholder="Search" style="max-width:260px"><button class="btn" id="nfGo">Search</button><a class="btn primary" href="#/home">Home</a></div></div></div>`;
@@ -1374,6 +1375,21 @@
 
   /* THE BIG PLAN 1.1 (owner 04-12-2026): Today – one door. Everything that needs this person, most important first, one button each. */
   const TODAY = { g: 'all' };
+  /* THE BIG PLAN 1.5: the Control room – the machine checks itself every night; green / amber / red, what it means, the Fix button; Check now. */
+  async function pageControl(fresh) {
+    busy(true); let d; try { d = fresh ? await api('control/run', { method: 'POST' }) : await api('control'); } catch (e) { busy(false); $('#main').innerHTML = `<div class="card"><div class="empty">${ic('alert')}<div>${esc(e.message)}</div></div></div>`; return; } busy(false);
+    const tone = { ok: ['done', 'OK', 'var(--done,#1f7a4d)'], warn: ['warn', 'Look', '#e8a33d'], red: ['err', 'Failed', 'var(--err)'], none: ['plain', 'Not checked', 'var(--line)'] };
+    const bars = (d.history || []).map(h => `<span title="${esc(h.run_at)}: ${h.reds} failed, ${h.warns} to look at" style="display:inline-block;width:8px;height:22px;margin-right:2px;border-radius:2px;background:${h.reds ? 'var(--err)' : h.warns ? '#e8a33d' : 'var(--done,#1f7a4d)'}"></span>`).join('');
+    $('#main').innerHTML = `<div class="page-head"><div><h1>Control room</h1><div class="sub">Every night the tool checks itself – like a bank: stock, books, bank, marketplace money, orders, lots, rates. Nothing is changed by a check; what fails goes to the Today of the person who fixes it. ${d.run_at ? 'Last check ' + esc(d.run_at) + '.' : 'Not checked yet.'}</div></div>
+      <div class="actions"><button class="btn primary" id="crRun">Check now</button></div></div>
+      <div class="kpis"><div class="card kpi ${d.reds ? 'err' : ''}"><div class="bar"></div><div class="lbl">Failed</div><div class="val">${d.reds}</div></div><div class="card kpi ${d.warns ? 'warn' : ''}"><div class="bar"></div><div class="lbl">To look at</div><div class="val">${d.warns}</div></div><div class="card kpi"><div class="bar"></div><div class="lbl">Green</div><div class="val">${d.green}</div></div>
+        ${bars ? `<div class="card kpi"><div class="bar"></div><div class="lbl">Last ${d.history.length} checks</div><div style="margin-top:6px">${bars}</div></div>` : ''}</div>
+      ${d.rows.map(r => { const [cls, word, col] = tone[r.status] || tone.none; return `<div class="card" style="margin-bottom:8px;border-left:4px solid ${col}"><div class="card-b" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+        <span class="chip ${cls}" style="min-width:86px;text-align:center">${word}</span><div style="flex:1;min-width:240px"><div style="font-weight:600">${esc(r.title)} <span class="muted" style="font-weight:400">· ${esc(r.value)}</span></div><div class="small muted">${esc(r.status === 'ok' ? r.means : r.detail)}</div></div>
+        ${r.status === 'red' || r.status === 'warn' ? `<a class="btn sm primary" href="${esc(r.fix)}">Fix</a>` : `<a class="btn sm ghost" href="${esc(r.fix)}">Open</a>`}</div></div>`; }).join('')}`;
+    $('#crRun').onclick = () => pageControl(true);
+  }
+
   async function pageToday() {
     busy(true); let d; try { d = await api('today'); } catch (e) { busy(false); $('#main').innerHTML = `<div class="card"><div class="empty">${ic('alert')}<div>${esc(e.message)}</div></div></div>`; return; } busy(false);
     const hr = new Date().getHours(), hello = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening', first = esc(String(d.name).split(' ')[0]);
