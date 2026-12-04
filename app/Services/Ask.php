@@ -130,10 +130,12 @@ class Ask
         $lines = $rows->map(fn ($r) => ['text' => "Order {$r->order_qty} × " . trim($r->sku . ' · ' . mb_substr((string) $r->name, 0, 50), ' ·'),
             'sub' => ($r->status === 'RED' ? 'Order now – runs out ' . ($r->stock_out ?: 'soon') . ($r->late_days ? ", {$r->late_days} days late" : '') : 'Order by ' . ($r->order_by ?: 'this week')) . ($m && $r->goods ? ' · goods ' . self::money((float) $r->goods, $b['currency']) : '') . ($r->best_mode ? ' · ship by ' . strtolower((string) $r->best_mode) : ''),
             'link' => '#/direct-po?product=' . $r->id . '&qty=' . (int) $r->order_qty, 'button' => 'Create PO'])->values()->all();
+        if (! $lines) foreach (array_slice(array_filter(Forecasts::demand($ent)['rows'], fn ($r) => ! $r['board'] && $r['order_by'] && $r['order_by'] <= date('Y-m-d', strtotime($week ? '+7 days' : '+14 days')) && $r['order_qty'] > 0), 0, 10) as $r)      // THE BIG PLAN 5.2
+            $lines[] = ['text' => "Order {$r['order_qty']} × " . trim($r['sku'] . ' · ' . mb_substr((string) $r['name'], 0, 50), ' ·'), 'sub' => 'Order by ' . $r['order_by'] . ' – runs out ' . ($r['stock_out'] ?: 'soon') . ' (demand forecast: ' . $r['monthly'] . ' a month)' . ($m && $r['goods'] ? ' · goods ' . self::money($r['goods'], $b['currency']) : ''), 'link' => '#/direct-po?product=' . $r['id'] . '&qty=' . $r['order_qty'], 'button' => 'Create PO'];
         $c = $b['counts']; $figs = [['label' => 'Order now', 'value' => $c['order_now']], ['label' => 'This week', 'value' => $c['this_week']], ['label' => 'Covered', 'value' => $c['covered']]];
         if ($m) $figs[] = ['label' => 'Cash needed', 'value' => self::money((float) $b['cash_needed'], $b['currency'])];
         return self::out('order', $lines ? count($lines) . ' product' . (count($lines) === 1 ? '' : 's') . ' to order' . ($week ? ' this week' : '') : 'Nothing has to be ordered' . ($week ? ' this week' : ' now'),
-            $lines, [['label' => 'Open the order board (ICC)', 'url' => '#/icc'], ['label' => 'Step by step: Buy', 'url' => '#/path/buy']], $figs,
+            $lines, [['label' => 'Open the order board (ICC)', 'url' => '#/icc'], ['label' => 'Demand forecast', 'url' => '#/forecasts?tab=demand'], ['label' => 'Step by step: Buy', 'url' => '#/path/buy']], $figs,
             'From the order board: sales of the last months, stock on hand and on the way, and each supplier\'s lead time.' . ($c['no_sales'] ? " {$c['no_sales']} product(s) have no sales yet, so they are not counted." : ''));
     }
 
@@ -181,11 +183,13 @@ class Ask
     private static function cash(object $u, int $ent): array
     {
         if (! Perm::has($u, 'money.SEE') && ! Mask::money($u)) return self::noMoney('cash');
-        $f = CashForecast::build($ent, 8); $b = $f['base']; $low = collect($f['rows'])->sortBy('balance')->first();
-        $lines = collect($f['rows'])->map(fn ($r) => ['text' => $r['label'] . ': ' . self::money((float) $r['balance'], $b), 'sub' => 'in ' . self::money((float) $r['in'], $b) . ' · out ' . self::money((float) $r['out'], $b)])->all();
-        return self::out('cash', 'Bank now ' . self::money((float) $f['bank_now'], $b) . ' – lowest ' . self::money((float) ($low['balance'] ?? 0), $b) . ' (' . ($low['label'] ?? '') . ')', $lines,
-            [['label' => 'Open the cash forecast', 'url' => '#/forecast']], [['label' => 'Bank now', 'value' => self::money((float) $f['bank_now'], $b)], ['label' => 'Lowest point', 'value' => self::money((float) ($low['balance'] ?? 0), $b)]],
-            trim(($f['first_low'] ? 'Below your alarm level from ' . $f['first_low'] . '. ' : '') . 'Money due in (payouts, invoices) and out (supplier terms, freight, duty, subscriptions, expenses) week by week.' . ($f['missing_rates'] ? ' Some amounts are left out – an exchange rate is missing.' : '')));
+        $f = Forecasts::cash($ent); $b = $f['base']; $low = $f['lowest']; $lw = $f['lowest_with_orders'];      // THE BIG PLAN 5.2: 13 weeks, as due and with the planned orders
+        $lines = collect($f['rows'])->map(fn ($r) => ['text' => $r['label'] . ': ' . self::money((float) $r['balance'], $b) . ($r['planned'] ? ' · with the planned orders ' . self::money((float) $r['with_orders'], $b) : ''), 'sub' => 'in ' . self::money((float) $r['in'], $b) . ' · out ' . self::money((float) $r['out'], $b)])->all();
+        $short = $f['short'] ?? $f['short_with_orders'];
+        return self::out('cash', 'Bank now ' . self::money((float) $f['bank_now'], $b) . ' – lowest in 13 weeks ' . self::money((float) $low['balance'], $b) . ' (' . $low['label'] . ')', $lines,
+            [['label' => 'Open the forecasts', 'url' => '#/forecasts'], ['label' => 'Cash forecast in detail', 'url' => '#/forecast']],
+            [['label' => 'Bank now', 'value' => self::money((float) $f['bank_now'], $b)], ['label' => 'Lowest point', 'value' => self::money((float) $low['balance'], $b)], ['label' => 'With the planned orders', 'value' => self::money((float) $lw['balance'], $b)], ['label' => 'Planned orders', 'value' => self::money((float) $f['planned_total'], $b)]],
+            trim(($short ? 'Money runs out: ' . (string) $short['label'] . ($f['short'] ? '.' : ' if the planned orders are placed.') . ' ' : '') . 'Money due in (payouts, invoices) and out (supplier terms, freight, duty, subscriptions, expenses) week by week; the planned orders are the ones the demand forecast says to place in the 13 weeks.' . ($f['missing_rates'] ? ' Some amounts are left out – an exchange rate is missing.' : '')));
     }
 
     private static function stock(object $u, int $ent, string $q): array

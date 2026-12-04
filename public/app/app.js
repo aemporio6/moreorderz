@@ -751,6 +751,7 @@
         if (head) { const h = $$('#main h3').find(x => x.textContent.startsWith(head)); if (h) h.scrollIntoView({ block: 'start' }); } hilite(hl); if (r.includes('tab=payments')) { const h = $$('#main h3').find(x => x.textContent.startsWith('3. Payments')); if (h) h.scrollIntoView({ block: 'start' }); } if (r.includes('tab=landed')) { const h = $$('#main h3').find(x => x.textContent.startsWith('6. Landed')); if (h) h.scrollIntoView({ block: 'start' }); } return; }
       if (r.startsWith('#/quick-buy')) return await pageQuickBuy(+(new URLSearchParams(r.split('?')[1] || '').get('product')) || null);
       if (r === '#/forecast') return await pageForecast();
+      if (r === '#/forecasts' || r.startsWith('#/forecasts?')) return await pageForecasts(new URLSearchParams(r.split('?')[1] || '').get('tab') || '');      // THE BIG PLAN 5.2
       if (r === '#/supplier-schedule') return await pageSupplierSchedule();
       if (r === '#/my-invoices') return await pageMyInvoices();
       if (r === '#/my-portal') return await pageMyPortal();
@@ -1576,6 +1577,38 @@
     $('#capOut').innerHTML = `<div class="card" style="margin-top:12px;border-left:4px solid var(--done,#1f7a4d)"><div class="card-b" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:220px"><b>${esc(r.message)}</b>${r.where ? `<div class="small muted">${esc(r.where)}</div>` : ''}</div>
       ${rel ? `<a class="btn" href="${esc(rel)}">Open</a>` : ''}<button class="btn primary" id="capMore" type="button">${CAP.queue.some(p => !p.sent) ? `Next shared item (${CAP.queue.filter(p => p.sent).length + 1} of ${CAP.total})` : 'Capture another'}</button></div></div>`;
     $('#capIn').hidden = true; $('#capMore').onclick = () => pageCapture(CAP.queue.some(p => !p.sent)); placeBadge();
+  }
+
+  /* THE BIG PLAN 5.2: forecasts – cash for 13 weeks (as due, and with the orders the demand says to place) and the demand per product. Reads only. */
+  async function pageForecasts(tab, fresh) {
+    busy(true); let d; try { d = await api('forecasts' + (fresh ? '?fresh=1' : '')); } catch (e) { busy(false); return toast(e.message, 'err'); } busy(false);
+    tab = tab || (d.cash ? 'cash' : 'demand'); const m = v => (+v).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), D = d.demand, C = d.cash;
+    const st = { RED: ['err', 'Order now'], YELLOW: ['warn', 'This week'], GREEN: ['done', 'Covered'], NONE: ['plain', 'No sales'] };
+    let body = '';
+    if (tab === 'cash' && C) {
+      const max = Math.max(1, ...C.rows.map(r => Math.max(Math.abs(r.balance), Math.abs(r.with_orders))));
+      const bar = (v, cls) => `<div class="fc-bar ${cls} ${v < 0 ? 'neg' : ''}" style="width:${Math.max(2, Math.abs(v) / max * 100)}%"></div>`;
+      const sh = C.short || C.short_with_orders;
+      body = `<div class="kpis"><div class="card kpi"><div class="bar"></div><div class="lbl">In the banks now</div><div class="val">${m(C.bank_now)}</div></div>
+        <div class="card kpi ${C.lowest.balance < 0 ? 'err' : ''}"><div class="bar"></div><div class="lbl">Lowest in 13 weeks</div><div class="val">${m(C.lowest.balance)}</div><div class="foot">${esc(C.lowest.label || '')} · money already due</div></div>
+        <div class="card kpi ${C.lowest_with_orders.balance < 0 ? 'err' : ''}"><div class="bar"></div><div class="lbl">With the planned orders</div><div class="val">${m(C.lowest_with_orders.balance)}</div><div class="foot">${esc(C.lowest_with_orders.label || '')} · orders ${m(C.planned_total)}</div></div>
+        <div class="card kpi ${sh ? 'err' : 'done'}"><div class="bar"></div><div class="lbl">Money runs out</div><div class="val" style="font-size:18px">${sh ? esc(sh.label) : 'Not in 13 weeks'}</div><div class="foot">${sh ? (C.short ? 'with the money already due' : 'only with the planned orders') : (C.below_limit ? 'below the level you keep from ' + esc(C.below_limit.label) : 'stays above 0')}</div></div></div>
+        <div class="card" style="margin-top:14px"><div class="tbl-wrap"><table class="t"><thead><tr><th>Week</th><th class="num">In</th><th class="num">Out</th><th class="num">Balance</th><th class="num">Planned orders</th><th class="num">With the orders</th><th style="width:28%"></th></tr></thead><tbody>
+        ${C.rows.map(r => `<tr><td>${esc(r.label)}</td><td class="num">${m(r.in)}</td><td class="num">${m(r.out)}</td><td class="num ${r.balance < 0 ? 'neg' : ''}"><b>${m(r.balance)}</b></td><td class="num">${r.planned ? m(r.planned) : '–'}</td><td class="num ${r.with_orders < 0 ? 'neg' : ''}">${m(r.with_orders)}</td><td>${bar(r.balance, 'a')}${bar(r.with_orders, 'b')}</td></tr>`).join('')}</tbody></table></div>
+        <div class="card-b small muted"><span class="fc-key a"></span> as due &nbsp; <span class="fc-key b"></span> with the planned orders · The last line (Later) is after the 13 weeks. ${(C.missing_rates || []).length ? '<b>Some amounts are left out – an exchange rate is missing.</b>' : ''}</div></div>
+        ${C.planned.length ? `<div class="card" style="margin-top:14px"><div class="card-h"><h3>Planned orders – from the demand forecast · ${C.planned.length}</h3></div><div class="tbl-wrap"><table class="t"><thead><tr><th>When</th><th>What</th><th class="num">Out</th></tr></thead><tbody>${C.planned.map(p => `<tr><td>${esc(p.date)}</td><td><a href="#/icc/${p.product}">${esc(p.what)}</a></td><td class="num">${m(p.amount)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
+        <div class="small" style="margin-top:10px"><a href="#/forecast">Every amount due in and out ›</a> · <a href="#/scenario">Try a scenario ›</a></div>`;
+    } else {
+      body = `<div class="kpis"><div class="card kpi err"><div class="bar"></div><div class="lbl">Order now</div><div class="val">${D.counts.late}</div></div><div class="card kpi warn"><div class="bar"></div><div class="lbl">Order this week</div><div class="val">${D.counts.week}</div></div><div class="card kpi"><div class="bar"></div><div class="lbl">To order in 13 weeks</div><div class="val">${D.counts.in_13w}</div></div><div class="card kpi"><div class="bar"></div><div class="lbl">Products forecast</div><div class="val">${D.counts.all}</div></div></div>
+        <div class="card" style="margin-top:14px"><div class="tbl-wrap"><table class="t"><thead><tr><th>Product</th><th class="num">A month</th><th class="num">Next 13 weeks</th><th class="num">Have</th><th class="num">Coming</th><th>Runs out</th><th>Order by</th><th class="num">How many</th>${d.money ? '<th class="num">Goods</th>' : ''}<th></th></tr></thead><tbody>
+        ${D.rows.length ? D.rows.map(r => `<tr><td><a href="#/icc/${r.id}"><b>${esc(r.sku)}</b></a> <span class="small muted">${esc((r.name || '').slice(0, 50))}</span>${r.basis ? `<div class="small faint">${esc(r.basis)}</div>` : ''}</td><td class="num">${r.monthly}</td><td class="num">${r.demand_13w}</td><td class="num">${r.available}</td><td class="num">${r.coming || '–'}</td><td>${esc(r.stock_out || '–')}</td>
+          <td><span class="chip ${st[r.status][0]}">${r.order_by ? (r.order_by < D.today ? 'now · was ' + esc(r.order_by) : esc(r.order_by)) : '–'}</span></td><td class="num">${r.order_qty || '–'}</td>${d.money ? `<td class="num">${r.goods ? m(r.goods) : '–'}</td>` : ''}
+          <td>${r.order_qty ? `<a class="btn sm ${r.status === 'RED' ? 'primary' : 'ghost'}" href="#/direct-po?product=${r.id}&qty=${r.order_qty}">Create PO</a>` : ''}</td></tr>`).join('') : `<tr><td colspan="10"><div class="empty">${ic('check')}<div>No product sold in the last 90 days.</div></div></td></tr>`}</tbody></table></div>
+        <div class="card-b small muted">The order board's own rules, worked out now without saving: sales per month × season, trend, stock + what is ordered, in production and on the way, the whole cycle (order → production → freight → clearance) and the safety days. Open a product for its numbers and to change them.</div></div>`;
+    }
+    $('#main').innerHTML = `<div class="page-head"><div><h1>Forecasts</h1><div class="sub">What the next 13 weeks look like – the money, and what to order when. Worked out from the tool's own figures; nothing is changed here.</div></div><div class="actions"><button class="btn" id="fcsRe" title="Work it out again now">↻</button></div></div>
+      <div style="display:flex;gap:6px;margin-bottom:12px">${C ? `<a class="btn sm ${tab === 'cash' ? 'primary' : ''}" href="#/forecasts?tab=cash">Cash · 13 weeks</a>` : ''}<a class="btn sm ${tab === 'demand' ? 'primary' : ''}" href="#/forecasts?tab=demand">Demand per product · ${D.counts.all}</a></div>${body}`;
+    $('#fcsRe').onclick = () => pageForecasts(tab, true);
   }
 
   /* THE BIG PLAN 5.1: ask in words – the question goes to the server, the answer comes with the tool's own figures and links to act (it only reads). */
@@ -7007,7 +7040,7 @@
     $('#ssSt').onchange = e => pageSupplierSchedule({ ...f, status: e.target.value });
     $('#ssSu').onchange = e => pageSupplierSchedule({ ...f, supplier: e.target.value });
   }
-  async function pageForecast(weeks = 8) {
+  async function pageForecast(weeks = 13) {
     busy(true); let d; try { d = await api('cash-forecast?weeks=' + weeks); } finally { busy(false); }
     const max = Math.max(1, ...d.rows.map(r => Math.abs(r.balance)));
     $('#main').innerHTML = `<div class="page-head"><div><h1>Cash forecast</h1><div class="small"><a href="#/supplier-schedule">Supplier payment schedule ›</a></div><div class="sub">Money in the banks today (as booked) plus what is expected in, minus what is due out, week by week. Late items count in “Now”. Amounts in ${esc(d.base)}.</div></div><div class="actions"><select class="q" id="fcW" style="min-width:0">${[4, 8, 13, 26].map(w => `<option value="${w}" ${w === weeks ? 'selected' : ''}>${w} weeks</option>`).join('')}</select></div></div>

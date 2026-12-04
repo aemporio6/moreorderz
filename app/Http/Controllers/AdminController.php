@@ -32,6 +32,10 @@ class AdminController extends Controller
     public function control(Request $r) { if (! in_array($r->user()->role_code, ['OWNER', 'MANAGER', 'FINANCE', 'ACCOUNTANT', 'PARTNER'], true)) abort(403, 'The Control room is for the Owner, managers and finance.'); return \App\Services\ControlRoom::page((int) Context::ent()); }
     public function controlRun(Request $r) { if (! in_array($r->user()->role_code, ['OWNER', 'MANAGER', 'FINANCE', 'ACCOUNTANT', 'PARTNER'], true)) abort(403, 'The Control room is for the Owner, managers and finance.'); return \App\Services\ControlRoom::run((int) Context::ent(), (int) $r->user()->id); }
 
+    /** THE BIG PLAN 5.2: forecasts – demand per product and cash for 13 weeks (reads only). */
+    public function forecasts(Request $r) { abort_unless(in_array($r->user()->role_code, array_merge(\App\Services\Forecasts::BUY_ROLES, \App\Services\Forecasts::MONEY_ROLES), true) || \App\Services\Perm::has($r->user(), 'money.forecast'), 403, 'Forecasts are for the Owner, managers, buying and finance.');
+        return \App\Services\Forecasts::page($r->user(), (int) Context::ent(), (bool) $r->query('fresh')); }
+
     /** THE BIG PLAN 5.1: ask in words (reads only). */
     public function ask(Request $r) { $d = $r->validate(['q' => 'nullable|string|max:300']); return \App\Services\Ask::answer($r->user(), (int) Context::ent(), (string) ($d['q'] ?? '')); }
     public function askRecent(Request $r) { return \App\Services\Ask::recent($r->user(), (int) Context::ent()); }

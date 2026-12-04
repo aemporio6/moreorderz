@@ -153,3 +153,9 @@ img.lgo.lgo-b{max-width:110px;height:24px;border-radius:0;vertical-align:-6px}
 .ask-figs small{display:block;color:var(--muted,#667)}
 .ask-l{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:7px 0;border-bottom:1px solid var(--line)}
 .ask-l:last-child{border-bottom:0}
+/* THE BIG PLAN 5.2: forecasts */
+.fc-bar{height:6px;border-radius:3px;margin:2px 0;background:var(--accent,#2f5bea)}
+.fc-bar.b{background:#e8a33d}
+.fc-bar.neg{background:var(--err,#c0392b)}
+.fc-key{display:inline-block;width:14px;height:6px;border-radius:3px;background:var(--accent,#2f5bea);vertical-align:middle}
+.fc-key.b{background:#e8a33d}

@@ -219,7 +219,7 @@ class MoneyController extends Controller
     public function forecast(Request $r)
     {
         $this->can($r, 'money.forecast');
-        return \App\Services\CashForecast::build((int) Context::ent(), (int) $r->query('weeks', 8));
+        return \App\Services\CashForecast::build((int) Context::ent(), (int) $r->query('weeks', \App\Services\Forecasts::WEEKS));      // THE BIG PLAN 5.2: 13 weeks
     }
 
     public function bankImport(Request $r, int $id)

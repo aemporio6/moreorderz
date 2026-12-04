@@ -56,6 +56,14 @@ class Decisions
                 'money' => ((float) $r->lost_profit > 0 ? number_format((float) $r->lost_profit, 2) . ' profit lost if late · ' : '') . number_format((float) $r->goods, 2) . ' cash needed for the goods',
                 'go' => '#/direct-po?product=' . $r->fk_id_product . '&qty=' . (int) $r->order_qty, 'go_label' => 'Create PO for ' . (int) $r->order_qty, 'more' => '#/icc/' . $r->fk_id_product];
         }
+        // THE BIG PLAN 5.2: products the order board has not run on yet, but the demand forecast says to order within 7 days
+        foreach (Forecasts::demand($ent)['rows'] as $r) {
+            if ($r['board'] || ! $r['order_by'] || $r['order_by'] > date('Y-m-d', strtotime("$today +7 days")) || $r['order_qty'] <= 0) continue;
+            $o[] = ['code' => 'ORDER_NOW', 'amount' => round($r['lost_profit'], 2), 'title' => "Order {$r['order_qty']} × " . trim($r['sku'] . ' · ' . mb_substr((string) $r['name'], 0, 50), ' ·'),
+                'why' => ($r['status'] === 'RED' ? 'Runs out ' . $r['stock_out'] . ' – ' . $r['late_days'] . ' days late already' : 'Order by ' . $r['order_by']) . ' · demand forecast: ' . $r['monthly'] . ' a month, cycle ' . $r['cycle_days'] . ' days',
+                'money' => ($r['lost_profit'] > 0 ? number_format($r['lost_profit'], 2) . ' profit lost if late · ' : '') . number_format($r['goods'], 2) . ' cash needed for the goods',
+                'go' => '#/direct-po?product=' . $r['id'] . '&qty=' . $r['order_qty'], 'go_label' => 'Create PO for ' . $r['order_qty'], 'more' => '#/forecasts?tab=demand'];
+        }
         return $o;
     }
 
@@ -152,12 +160,14 @@ class Decisions
 
     private static function capital(int $ent, string $today): array
     {
-        $f = CashForecast::build($ent, 13); $low = $f['rows'] ? min(array_column($f['rows'], 'balance') ?: [0]) : (float) $f['bank_now'];
-        $limit = (float) ($f['alert_limit'] ?? 0); $icc = 0.0; $soon = date('Y-m-d', strtotime("$today +90 days"));
+        // two ways, the larger one counts: (a) keep-at-least + the order board's orders due in 90 days − the lowest cash as due;
+        // (b) THE BIG PLAN 5.2: keep-at-least − the lowest cash of the 13 weeks with the orders the demand forecast says to place
+        $c = Forecasts::cash($ent); $low = (float) $c['lowest']['balance']; $lowW = (float) $c['lowest_with_orders']['balance']; $limit = (float) ($c['limit'] ?? 0);
+        $icc = 0.0; $soon = date('Y-m-d', strtotime("$today +90 days"));
         foreach (self::latestIcc($ent) as $r) if (in_array($r->status, ['RED', 'YELLOW', 'GREEN'], true) && $r->order_by && $r->order_by <= $soon) $icc += (float) $r->goods;
-        $short = round($limit + $icc - $low, 2); if ($short <= 0) return [];
+        $short = round(max($limit + $icc - $low, $limit - $lowW), 2); if ($short <= 0) return [];
         return [['code' => 'CAPITAL_CALL', 'amount' => $short, 'title' => 'Ask the partners for ' . number_format($short, 2),
-            'why' => 'Lowest cash in the next 13 weeks ' . number_format($low, 2) . ' · ICC orders due in 90 days ' . number_format($icc, 2) . ($limit ? ' · keep at least ' . number_format($limit, 2) : ''),
-            'money' => number_format($short, 2) . ' short', 'go' => '#/capital-calls', 'go_label' => 'New capital call']];
+            'why' => 'Lowest cash in the next 13 weeks ' . number_format($low, 2) . ' · ICC orders due in 90 days ' . number_format($icc, 2) . ' · with the orders the demand forecast plans ' . number_format($lowW, 2) . ' (' . $c['lowest_with_orders']['label'] . ')' . ($limit ? ' · keep at least ' . number_format($limit, 2) : ''),
+            'money' => number_format($short, 2) . ' short', 'go' => '#/capital-calls', 'go_label' => 'New capital call', 'more' => '#/forecasts']];
     }
 }
