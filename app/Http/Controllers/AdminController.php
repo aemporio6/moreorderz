@@ -32,6 +32,11 @@ class AdminController extends Controller
     public function control(Request $r) { if (! in_array($r->user()->role_code, ['OWNER', 'MANAGER', 'FINANCE', 'ACCOUNTANT', 'PARTNER'], true)) abort(403, 'The Control room is for the Owner, managers and finance.'); return \App\Services\ControlRoom::page((int) Context::ent()); }
     public function controlRun(Request $r) { if (! in_array($r->user()->role_code, ['OWNER', 'MANAGER', 'FINANCE', 'ACCOUNTANT', 'PARTNER'], true)) abort(403, 'The Control room is for the Owner, managers and finance.'); return \App\Services\ControlRoom::run((int) Context::ent(), (int) $r->user()->id); }
 
+    /** THE BIG PLAN 4.1: the step-by-step path of each job (per person, resumable). */
+    public function paths(Request $r) { return ['paths' => \App\Services\Paths::all($r->user(), (int) Context::ent())]; }
+    public function path(Request $r, string $job) { try { return \App\Services\Paths::show($r->user(), (int) Context::ent(), $job); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 404); } }
+    public function pathMove(Request $r, string $job, string $go) { if (! in_array($job, \App\Services\Paths::mine($r->user()), true)) return response()->json(['message' => 'This job is not in your menu.'], 404); try { return \App\Services\Paths::move($r->user(), (int) Context::ent(), $job, $go, $r->input('reason')); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); } }
+
     /** THE BIG PLAN 3.3: alarms. */
     public function alarms(Request $r) { $this->steps($r); return \App\Services\Alarms::page((int) Context::ent(), $r->query('code') ? (string) $r->query('code') : null); }
     public function alarmsScan(Request $r) { $this->steps($r); $f = \App\Services\Alarms::scan((int) Context::ent()); return ['found' => $f] + \App\Services\Alarms::page((int) Context::ent()); }

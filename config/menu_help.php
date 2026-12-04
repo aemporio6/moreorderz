@@ -17,13 +17,13 @@ return [
        The full menu above ("groups") is "Everything" – for the Owner and whoever he gives the right menu.everything to. */
     'jobs' => [
         ['name' => 'Today', 'about' => 'Your own work, most important first', 'icon' => 'home', 'sections' => ['Home']],
-        ['name' => 'Buy', 'about' => 'Ideas, suppliers, orders, payments – up to the goods arriving', 'icon' => 'buy', 'sections' => ['Research', 'Buying']],
-        ['name' => 'Receive', 'about' => 'Goods in, put away, counted – where every unit is', 'icon' => 'stock', 'sections' => ['Receiving & Warehouse', 'Inventory']],
-        ['name' => 'Listings', 'about' => 'Products and where they are listed', 'icon' => 'sell', 'sections' => ['Products & Listings']],
-        ['name' => 'Send orders', 'about' => 'Orders in – pick, pack, label, hand over', 'icon' => 'work', 'sections' => ['Selling', 'Dispatch']],
-        ['name' => 'Returns', 'about' => 'Parcels back, cases and buyers', 'icon' => 'people', 'sections' => ['Returns & Customers']],
-        ['name' => 'Money', 'about' => 'Bank, payouts, expenses, invoices and partners', 'icon' => 'money', 'sections' => ['Money', 'Invoicing', 'Partners & Investors']],
-        ['name' => 'Close month', 'about' => 'Check and lock each shop month, tax and filings', 'icon' => 'reports', 'sections' => ['Month Close & Audit']],
+        ['name' => 'Buy', 'path' => 'buy', 'about' => 'Ideas, suppliers, orders, payments – up to the goods arriving', 'icon' => 'buy', 'sections' => ['Research', 'Buying']],
+        ['name' => 'Receive', 'path' => 'receive', 'about' => 'Goods in, put away, counted – where every unit is', 'icon' => 'stock', 'sections' => ['Receiving & Warehouse', 'Inventory']],
+        ['name' => 'Listings', 'path' => 'listings', 'about' => 'Products and where they are listed', 'icon' => 'sell', 'sections' => ['Products & Listings']],
+        ['name' => 'Send orders', 'path' => 'send', 'about' => 'Orders in – pick, pack, label, hand over', 'icon' => 'work', 'sections' => ['Selling', 'Dispatch']],
+        ['name' => 'Returns', 'path' => 'returns', 'about' => 'Parcels back, cases and buyers', 'icon' => 'people', 'sections' => ['Returns & Customers']],
+        ['name' => 'Money', 'path' => 'money', 'about' => 'Bank, payouts, expenses, invoices and partners', 'icon' => 'money', 'sections' => ['Money', 'Invoicing', 'Partners & Investors']],
+        ['name' => 'Close month', 'path' => 'close', 'about' => 'Check and lock each shop month, tax and filings', 'icon' => 'reports', 'sections' => ['Month Close & Audit']],
     ],
     'sections' => [
         'Home' => 'The start page for each role', 'Research' => 'Ideas for new products and their numbers', 'Buying' => 'From quotation to landed cost, one cycle at a time',
@@ -34,7 +34,7 @@ return [
         'Import Center' => 'Load marketplace, bank and carrier files', 'Reports' => 'Every report, grouped', 'Setup' => 'How the tool is set up for your business',
     ],
     'items' => [
-        'M_1_0_TODAY' => 'Your own work today – tasks, approvals, decisions and checks, most important first, one button each', 'M_1_5_ALARMS' => 'Sales that lose money, big price changes, duplicate orders and payments, payouts that do not match, supplier bank changes, negative stock', 'M_1_4_AUTO_STEPS' => 'What the tool did by itself, what it suggests and what it asks – with how sure it was and why', 'M_1_3_CAPTURE_LOG' => 'Everything brought in – who, when, from which device, where it went', 'M_1_2_CAPTURE' => 'Bring in a picture, screenshot, file, chat or number – mark it, correct it, put it where it belongs with one press', 'M_17_0_MY_DEVICES' => 'Phones and the Chrome extension linked with one press – see them, switch them off', 'M_1_1_UNDO' => 'What you did lately – Undo a save, an attached file or a stock move for 30 minutes', 'M_10_0_CONTROL_ROOM' => 'The tool checks itself every night – stock, books, bank, payouts, orders, lots, rates', 'M_1_1_OWNER_HOME_COMMAND_CENTER_' => 'Every number of the business on one page', 'M_1_2_PARTNER_HOME_MY_PARTNER_ACCOUNT_' => 'A partner\'s own share, sales and statements',
+        'M_1_0_TODAY' => 'Your own work today – tasks, approvals, decisions and checks, most important first, one button each', 'M_1_6_PATHS' => 'Each of the 7 jobs one decision at a time – what is done is ticked by itself, the tool says what is left', 'M_1_5_ALARMS' => 'Sales that lose money, big price changes, duplicate orders and payments, payouts that do not match, supplier bank changes, negative stock', 'M_1_4_AUTO_STEPS' => 'What the tool did by itself, what it suggests and what it asks – with how sure it was and why', 'M_1_3_CAPTURE_LOG' => 'Everything brought in – who, when, from which device, where it went', 'M_1_2_CAPTURE' => 'Bring in a picture, screenshot, file, chat or number – mark it, correct it, put it where it belongs with one press', 'M_17_0_MY_DEVICES' => 'Phones and the Chrome extension linked with one press – see them, switch them off', 'M_1_1_UNDO' => 'What you did lately – Undo a save, an attached file or a stock move for 30 minutes', 'M_10_0_CONTROL_ROOM' => 'The tool checks itself every night – stock, books, bank, payouts, orders, lots, rates', 'M_1_1_OWNER_HOME_COMMAND_CENTER_' => 'Every number of the business on one page', 'M_1_2_PARTNER_HOME_MY_PARTNER_ACCOUNT_' => 'A partner\'s own share, sales and statements',
         'M_1_3_MANAGER_HOME' => 'The team\'s work and what needs a decision', 'M_1_4_VA_TL_HOME' => 'Today\'s tasks for a VA or team lead', 'M_1_5_WAREHOUSE_HOME' => 'What to receive, pick and pack today',
         'M_1_6_FINANCE_HOME' => 'Payments due, bank and approvals', 'M_1_7_ACCOUNTANT_HOME' => 'Ledger, month close and filings',
         'M_2_1_RESEARCH_BOARD' => 'Product ideas moving from idea to decision', 'M_2_2_RESEARCH_RECORD' => 'One idea with its costs, sales and margin',

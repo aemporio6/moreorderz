@@ -39,7 +39,8 @@
 
 ## Phase 4 – Guided paths for the 7 jobs
 
-- [ ] **4.1 Step-by-step path per job** (Buy, Receive, Listings, Send orders, Returns, Money, Close month): one decision per screen, "Next", the system says what is left; ends with what was done and its links.
+- [x] ✅ **4.1 Step-by-step path per job** (Buy, Receive, Listings, Send orders, Returns, Money, Close month): one decision per screen, "Next", the system says what is left; ends with what was done and its links.
+  - ✅ 04-12 done: Paths service – 29 steps over the 7 jobs, each read from the live state (what is left now; 0 = ticked by itself); #/paths (the 7 cards with what is left) and #/path/<job> (one decision: the question, why, what is left, Open the screen · Back · Next · Skip with a reason); the path bar above the real screen (Back to the step · Next step · ×); kept per person in sys_paths (resumable; what was left at the start → the end shows what was done, what was skipped and why, with links); each job of the simple menu starts with "Step by step"; only the jobs of the person's own menu. Close month steps use CloseService (shops with a red check / not locked). PathsTest.
 
 ## Phase 5 – Intelligence layer
 

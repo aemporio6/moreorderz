@@ -132,3 +132,14 @@ img.lgo.lgo-b{max-width:110px;height:24px;border-radius:0;vertical-align:-6px}
 
 /* owner 03-12: listing readiness – boxes filled on the screen */
 .lr-in{padding:5px 7px;height:auto}.lr-in.lr-miss{border-color:#e0a23a;background:rgba(224,162,58,.08)}
+/* THE BIG PLAN 4.1: step-by-step paths */
+.pth-steps{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px}
+.pth-s{display:flex;gap:6px;align-items:center;border:1px solid var(--line);background:var(--card,#fff);color:inherit;border-radius:20px;padding:4px 10px 4px 4px;cursor:pointer;max-width:260px;font:inherit;font-size:12px}
+.pth-s .pth-n{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:var(--line);font-weight:600}
+.pth-s .pth-t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pth-s.on{border-color:var(--accent,#2f5bea);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent,#2f5bea) 25%,transparent)}
+.pth-s.on .pth-n{background:var(--accent,#2f5bea);color:#fff}
+.pth-s.ok .pth-n{background:var(--done,#1f7a4d);color:#fff}
+.pth-s.sk{opacity:.65}
+.pth-card{border-left:4px solid var(--accent,#2f5bea)}
+.pth-bar{position:sticky;top:0;z-index:20;display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 12px;margin:-4px 0 12px;border:1px solid var(--accent,#2f5bea);border-radius:10px;background:var(--card,#fff);box-shadow:0 2px 8px rgba(0,0,0,.08)}

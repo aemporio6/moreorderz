@@ -570,6 +570,8 @@
     const secs = mySecs(S.boot.menu || []), used = new Set();
     const G = menuSource().map(g => ({ ...g, secs: g.sections.map(n => secs.find(s => s.name === n)).filter(Boolean) }));
     G.forEach(g => g.secs.forEach(s => used.add(s.id)));
+    /* THE BIG PLAN 4.1: each job starts its step-by-step path */
+    G.forEach(g => { if (g.path && g.secs.some(s => s.items.length)) g.secs.unshift({ id: 'path-' + g.path, name: 'Step by step', about: 'One decision at a time – the tool says what is left', items: [{ id: 'path-' + g.path, name: 'Step by step: ' + g.name, about: 'One decision at a time – what is done is ticked by itself', route: '#/path/' + g.path }] }); });
     const rest = secs.filter(s => !used.has(s.id)); if (rest.length) G.push({ name: 'More', about: 'Other screens', icon: 'file', secs: rest });
     const all = (S.boot.menu || []).flatMap(s => s.items), pins = (MENU_P.pinned || []).map(id => all.find(i => String(i.id) === String(id))).filter(Boolean);
     const out = byOrder(G.filter(g => g.secs.some(s => s.items.length)), MENU_P.groups, g => g.name);
@@ -635,7 +637,7 @@
   function drawSideFold() {
     $('#side').classList.remove('mn');
     const open = S.openSec, cur = currentItem();
-    $('#side').innerHTML = `<div class="nav-label">Menu <span class="faint" style="text-transform:none;letter-spacing:0">· in the order of the work</span></div>` +
+    $('#side').innerHTML = `<div class="nav-label">Menu <span class="faint" style="text-transform:none;letter-spacing:0">· in the order of the work</span></div><div class="nav-item lv1"><a class="lbl" href="#/paths"><b>Step by step</b><small>The 7 jobs, one decision at a time</small></a></div>` +
       foldOrder(mySecs(S.boot.menu)).map(s => `<div class="nav-sec ${open === s.id ? 'open' : ''}" data-sec="${s.id}"><div class="nav-head has">${ic(secIcon(s.name))}${esc(s.name)}<span class="faint small" style="margin-left:6px">${s.items.length}</span>${ic('chev', 'ico chev')}</div>
         <div class="nav-items">${s.items.map(i => i.soon ? `<div class="nav-item lv1" title="Planned – not built yet"><span class="lbl" style="opacity:.55;cursor:default">${esc(i.name)} <span class="chip plain" style="font-size:10px">Soon</span></span></div>` : `<div class="nav-item lv1 ${i.id === cur ? 'active' : ''}"><a class="lbl" href="${esc(i.route)}">${esc(i.name)}${i.about ? `<small>${esc(i.about)}</small>` : ''}</a></div>`).join('')}</div></div>`).join('');
     $$('#side .nav-head').forEach(h => h.onclick = () => { const id = +h.parentNode.dataset.sec; S.openSec = S.openSec === id ? null : id; drawSideFold(); });
@@ -643,7 +645,7 @@
 
   // ---------- pages ----------
   const ALL_ROUTES = /^(#\/?$|#\/(home|sales(\?|$)|sales-annual|sales-detailed|stock(\?|$)|stock\/lots|stock\/product\/|buying(\?|$|\/overview)|money(\?|$)|profit|reports|tasks(\?|$|\/dashboard|\/board)|list\/|rec\/))/;      // R-G_CORE-102 pages that add up every company
-  async function render() { await renderPage(); afterRender(S.route); try { figureHelp(); if (S.tourAfter) { S.tourAfter = 0; setTimeout(screenTour, 900); } } catch (e) {} try { logoDecorate($('#main')); } catch (e) {} try { linkDecorate($('#main')); } catch (e) {} try { trackDecorate($('#main')); if (!trkObs.on && $('#main')) { trkObs.observe($('#main'), { childList: true, subtree: true }); trkObs.on = 1; } } catch (e) {} try { layApply(S.route); } catch (e) {} try { recordMessages(S.route); } catch (e) {} try { brandRec(S.route); } catch (e) {} }
+  async function render() { await renderPage(); afterRender(S.route); try { pathBar(); } catch (e) {} try { figureHelp(); if (S.tourAfter) { S.tourAfter = 0; setTimeout(screenTour, 900); } } catch (e) {} try { logoDecorate($('#main')); } catch (e) {} try { linkDecorate($('#main')); } catch (e) {} try { trackDecorate($('#main')); if (!trkObs.on && $('#main')) { trkObs.observe($('#main'), { childList: true, subtree: true }); trkObs.on = 1; } } catch (e) {} try { layApply(S.route); } catch (e) {} try { recordMessages(S.route); } catch (e) {} try { brandRec(S.route); } catch (e) {} }
   async function renderPage() {
     if (S.boot && S.boot.partner_only && !/^#\/(my-account|my-invoices|my-portal|my-sales|me)\b/.test(S.route || '')) { setTimeout(() => go('#/my-account', false), 0); return; }      // R-FIN-2 a partner account sees only its own pages
     if (!S.landed) { let want = null; try { want = sessionStorage.getItem('mo_after_login'); sessionStorage.removeItem('mo_after_login'); } catch (e) {} if (want && /^#\/[\w-]/.test(want) && want !== S.route) { S.landed = true; setTimeout(() => go(want, false), 0); return; } }      // THE BIG PLAN 2.0: the page asked for before signing in
@@ -874,6 +876,8 @@
       if (r === '#/captures' || r.startsWith('#/captures?')) return await pageCaptureLog();      // THE BIG PLAN 2.4
       if (r === '#/auto-steps') return await pageAutoSteps();      // THE BIG PLAN 3.1
       if (r === '#/alarms' || r.startsWith('#/alarms?')) return await pageAlarms();      // THE BIG PLAN 3.3
+      if (r === '#/paths') return await pagePaths();      // THE BIG PLAN 4.1
+      if (r.startsWith('#/path/')) return await pagePath(r.split('/')[2].split('?')[0]);
       if (r.startsWith('#/connect-device')) return await pageConnectDevice();
       if ((mt = r.match(/^#\/screen\/([\d.]+)/))) return pageScreen(mt[1]);
       if (r && r !== '#/' && !r.startsWith('#/home')) {      /* R-G_CORE-121: an address the app does not know */
@@ -1571,6 +1575,56 @@
     $('#capOut').innerHTML = `<div class="card" style="margin-top:12px;border-left:4px solid var(--done,#1f7a4d)"><div class="card-b" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:220px"><b>${esc(r.message)}</b>${r.where ? `<div class="small muted">${esc(r.where)}</div>` : ''}</div>
       ${rel ? `<a class="btn" href="${esc(rel)}">Open</a>` : ''}<button class="btn primary" id="capMore" type="button">${CAP.queue.some(p => !p.sent) ? `Next shared item (${CAP.queue.filter(p => p.sent).length + 1} of ${CAP.total})` : 'Capture another'}</button></div></div>`;
     $('#capIn').hidden = true; $('#capMore').onclick = () => pageCapture(CAP.queue.some(p => !p.sent)); placeBadge();
+  }
+
+  /* THE BIG PLAN 4.1: a step-by-step path for each job. One decision per step; the counts come from the live state (what is done is ticked by
+     itself); "Open" goes to the real screen with the path bar above it (Back · Next · Skip with a reason); kept per person – it goes on where it was. */
+  const PATH_KEY = 'mo_path';
+  function pathNow() { try { return JSON.parse(localStorage.getItem(PATH_KEY) || 'null'); } catch (e) { return null; } }
+  function pathKeep(p) { try { p ? localStorage.setItem(PATH_KEY, JSON.stringify(p)) : localStorage.removeItem(PATH_KEY); } catch (e) {} }
+  const leftChip = s => s.left === null ? `<span class="chip plain">look</span>` : s.done ? `<span class="chip done">${ic('check')} nothing left</span>` : `<span class="chip warn">${s.left} left</span>`;
+  async function pathGo(job, go, reason) { try { const p = await api(`paths/${job}/${go}`, { method: 'POST', body: reason ? { reason } : {} }); return p; } catch (e) { toast(e.message, 'err'); return null; } }
+  async function pagePaths() {
+    busy(true); let d; try { d = await api('paths'); } catch (e) { busy(false); return toast(e.message, 'err'); } busy(false);
+    $('#main').innerHTML = `<div class="page-head"><div><h1>Step by step</h1><div class="sub">Each job as a path: one decision per step, "Next", and the tool says what is left. What is already done is ticked by itself. You can stop any time – it goes on where you were.</div></div></div>
+      <div class="grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px">${d.paths.map(p => `<a class="card" href="#/path/${p.job}" style="text-decoration:none;color:inherit"><div class="card-b"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><b style="font-size:16px">${esc(p.title)}</b>${p.left ? `<span class="chip warn">${p.left} of ${p.steps} to do</span>` : `<span class="chip done">${ic('check')} all clear</span>`}</div>
+        <div class="small muted" style="margin:6px 0 10px">${esc(p.about)}</div><span class="btn sm ${p.left ? 'primary' : 'ghost'}">${p.started && !p.finished && p.step ? `Go on at step ${p.step + 1}` : 'Start'}</span></div></a>`).join('')}</div>`;
+  }
+  async function pagePath(job, p) {
+    if (!p) { busy(true); try { p = await api('paths/' + job); } catch (e) { busy(false); return toast(e.message, 'err'); } busy(false); }
+    const n = p.steps.length, cur = p.steps[p.step], m = $('#main');
+    pathKeep(p.finished ? null : { job, title: p.title, step: p.step, n });
+    const stepper = `<div class="pth-steps">${p.steps.map(s => `<button type="button" class="pth-s ${s.i === p.step && !p.finished ? 'on' : ''} ${s.done ? 'ok' : s.skipped ? 'sk' : ''}" data-pi="${s.i}" title="${esc(s.ask)}"><span class="pth-n">${s.done ? '✓' : s.skipped ? '–' : s.i + 1}</span><span class="pth-t">${esc(s.ask)}</span></button>`).join('')}</div>`;
+    if (p.finished) {
+      const was = s => s.at_start === null || s.at_start === undefined ? '' : (s.left !== null && s.at_start > s.left ? `${s.at_start - s.left} done (${s.at_start} → ${s.left})` : `${s.at_start} at the start`);
+      m.innerHTML = `<div class="page-head"><div><h1>${esc(p.title)} – done</h1><div class="sub">${p.left ? `${p.left} step${p.left === 1 ? '' : 's'} still show${p.left === 1 ? 's' : ''} work – open it below.` : 'Every step is clear.'}</div></div><div class="actions"><button class="btn" id="pthAgain">Go through again</button><a class="btn ghost" href="#/paths">All jobs</a></div></div>
+        <div class="card"><div class="card-b">${p.steps.map(s => `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:9px 0;border-bottom:1px solid var(--line)"><div style="flex:1;min-width:240px"><b>${esc(s.ask)}</b><div class="small muted">${s.skipped ? 'Skipped: ' + esc(s.skipped) : esc(was(s) || s.why)}</div></div>${leftChip(s)}<a class="btn sm ghost" href="${esc(s.screen)}">Open</a></div>`).join('')}</div></div>`;
+      $('#pthAgain').onclick = async () => { const x = await pathGo(job, 'again'); if (x) pagePath(job, x); };
+      return;
+    }
+    m.innerHTML = `<div class="page-head"><div><h1>${esc(p.title)} <span class="faint" style="font-weight:400">· step ${p.step + 1} of ${n}</span></h1><div class="sub">${esc(p.about)} – ${p.left ? `${p.left} step${p.left === 1 ? '' : 's'} with work` : 'nothing left anywhere'}.</div></div><div class="actions"><a class="btn ghost" href="#/paths">All jobs</a></div></div>
+      ${stepper}
+      <div class="card pth-card"><div class="card-b"><div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap"><h2 style="margin:0;font-size:20px">${esc(cur.ask)}</h2>${leftChip(cur)}</div>
+        <p class="muted" style="margin:8px 0 14px">${esc(cur.why)}</p>
+        ${cur.done ? `<p><b>Nothing left here.</b> Press Next.</p>` : ''}
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="pthBack" ${p.step ? '' : 'disabled'}>Back</button><a class="btn ${cur.done ? 'ghost' : 'primary'}" href="${esc(cur.screen)}" id="pthOpen">Open the screen</a><button class="btn ${cur.done ? 'primary' : ''}" id="pthNext">${p.step + 1 === n ? 'Finish' : 'Next'}</button><button class="btn ghost" id="pthSkip">Skip…</button></div>
+        <div id="pthWhy" hidden style="margin-top:10px"><div style="display:flex;gap:8px;flex-wrap:wrap"><input class="q" id="pthReason" maxlength="200" placeholder="Why is this step skipped?" style="flex:1;min-width:220px"><button class="btn primary" id="pthSkipGo">Skip it</button></div></div>
+        ${cur.skipped ? `<div class="small muted" style="margin-top:8px">Skipped before: ${esc(cur.skipped)}</div>` : ''}</div></div>`;
+    const move = async (go, reason) => { const x = await pathGo(job, go, reason); if (x) pagePath(job, x); };
+    $('#pthBack').onclick = () => move('back'); $('#pthNext').onclick = () => move('next');
+    $('#pthSkip').onclick = () => { $('#pthWhy').hidden = false; $('#pthReason').focus(); };
+    $('#pthSkipGo').onclick = () => { const v = $('#pthReason').value.trim(); if (!v) return toast('Say why this step is skipped.', 'err'); move('skip', v); };
+    $$('.pth-s').forEach(b => b.onclick = async () => { let x = p; const to = +b.dataset.pi; while (x && x.step !== to) x = await pathGo(job, x.step < to ? 'next' : 'back'); if (x) pagePath(job, x); });      // a step above is opened straight – the steps between are only passed, not skipped
+  }
+  /* the path bar above the real screen while a path is open: Back to the step · Next · Skip */
+  function pathBar() {
+    const old = $('#pthBar'); if (old) old.remove(); const p = pathNow();
+    if (!p || !S.route || S.route.startsWith('#/path') || S.route === '#/paths' || !$('#main')) return;
+    const bar = document.createElement('div'); bar.id = 'pthBar'; bar.className = 'pth-bar';
+    bar.innerHTML = `<span><b>${esc(p.title)}</b> · step ${p.step + 1} of ${p.n}</span><span style="flex:1"></span><a class="btn sm" href="#/path/${p.job}">Back to the step</a><button class="btn sm primary" id="pthBarNext">${p.step + 1 === p.n ? 'Finish' : 'Next step'}</button><button class="btn sm ghost" id="pthBarOff" title="Leave the path – it goes on where you were when you open it again">×</button>`;
+    $('#main').prepend(bar);
+    $('#pthBarNext').onclick = async () => { const x = await pathGo(p.job, 'next'); if (x) { pathKeep(x.finished ? null : { job: p.job, title: x.title, step: x.step, n: x.steps.length }); go('#/path/' + p.job); } };
+    $('#pthBarOff').onclick = () => { pathKeep(null); bar.remove(); };
   }
 
   /* THE BIG PLAN 3.3: Alarms – what must not slip through; each with its reason, Fix (the record) and "Not a problem". */
