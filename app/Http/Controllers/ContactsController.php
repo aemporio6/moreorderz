@@ -24,6 +24,8 @@ class ContactsController extends Controller
         $d['rows'] = array_values(array_filter($d['rows'], fn ($x) => $this->may($r, $x['type']))); $d['kinds'] = array_filter($d['kinds'], fn ($k) => $this->may($r, $k), ARRAY_FILTER_USE_KEY);
         return $d;
     }
+    /** Owner 06-12 02:56: one person's whole story – messages, conversation, documents, agreements, job & pay, tasks – with the evidence of each. */
+    public function story(Request $r, int $id) { return $this->run(fn () => \App\Services\PersonStory::get($this->ent(), $id, $r->user())); }
     public function thread(Request $r, string $type, int $id) { return $this->run(fn () => Contacts::thread($this->ent(), $this->type($type), $id)); }
     public function say(Request $r, string $type, int $id) { return $this->run(fn () => Contacts::say($this->ent(), $this->type($type), $id, $r->only(['channel', 'direction', 'text', 'address', 'link_table', 'link_id', 'evidence', 'evidence_note', 'said_at']), $r->file('file'), $r->user())); }
     public function addContact(Request $r, string $type, int $id) { return $this->run(fn () => ['message' => Contacts::addContact($this->ent(), $this->type($type), $id, (string) $r->input('channel'), (string) $r->input('address'), (string) $r->input('label', ''), (int) $r->user()->id)]); }

@@ -706,7 +706,7 @@
       const e = err; if (S.route !== want || (e.shown && e.status !== 403 && e.status !== 404)) return afterRender(S.route); const mm = $('#main'); if (!mm) return; busy(false);
       mm.innerHTML = `<div class="page-head"><div><h1>${e.status === 403 ? 'Not on your access card' : e.status === 404 ? 'Not found' : 'This page could not open'}</h1><div class="sub">${esc(e.message || '')}</div></div></div>
         <div class="card"><div class="empty">${e.status === 403 ? 'Your access card does not include this page – Ask the Owner if you need it.' : 'Nothing here for you.'} <a href="#/today">Open Today</a></div></div>`; }
-    afterRender(S.route); try { pathBar(); } catch (e) {} try { phoneFirst(); } catch (e) {} try { figureHelp(); if (S.tourAfter) { S.tourAfter = 0; setTimeout(screenTour, 900); } } catch (e) {} try { logoDecorate($('#main')); } catch (e) {} try { linkDecorate($('#main')); } catch (e) {} try { trackDecorate($('#main')); if (!trkObs.on && $('#main')) { trkObs.observe($('#main'), { childList: true, subtree: true }); trkObs.on = 1; } } catch (e) {} try { layApply(S.route); } catch (e) {} try { recordMessages(S.route); } catch (e) {} try { brandRec(S.route); } catch (e) {} }
+    afterRender(S.route); try { pathBar(); } catch (e) {} try { phoneFirst(); } catch (e) {} try { figureHelp(); if (S.tourAfter) { S.tourAfter = 0; setTimeout(screenTour, 900); } } catch (e) {} try { logoDecorate($('#main')); } catch (e) {} try { linkDecorate($('#main')); } catch (e) {} try { trackDecorate($('#main')); if (!trkObs.on && $('#main')) { trkObs.observe($('#main'), { childList: true, subtree: true }); trkObs.on = 1; } } catch (e) {} try { layApply(S.route); } catch (e) {} try { recordMessages(S.route); } catch (e) {} try { personStory(S.route); } catch (e) {} try { brandRec(S.route); } catch (e) {} }
   async function renderPage() {
     if (S.boot && S.boot.partner_only && !/^#\/(my-account|my-invoices|my-portal|my-sales|me)\b/.test(S.route || '')) { setTimeout(() => go('#/my-account', false), 0); return; }      // R-FIN-2 a partner account sees only its own pages
     if (!S.landed) { let want = null; try { want = sessionStorage.getItem('mo_after_login'); sessionStorage.removeItem('mo_after_login'); } catch (e) {} if (want && /^#\/[\w-]/.test(want) && want !== S.route) { S.landed = true; setTimeout(() => go(want, false), 0); return; } }      // THE BIG PLAN 2.0: the page asked for before signing in
@@ -1305,6 +1305,38 @@
     const box = document.createElement('div'); box.id = 'brandRec'; head.after(box);
     await brandOne(box, +m[2], S.boot.user && S.boot.user.role === 'OWNER', () => { box.remove(); brandRec(route); });
     if (!box.querySelector('.mb-hero')) box.remove(); else try { figureHelp(); } catch (e) {} }
+  // owner 06-12 02:56: on a person's page – his whole story in one list (what the tool sent him and his replies, the conversation, documents, partner
+  // agreements, job & pay, tasks), newest first, with the EVIDENCE of each (screenshot / file pinned on the agreement, the salary terms, a task or him).
+  const PS = { f: '' };
+  async function personStory(route) {
+    const c = ctxOfRoute(route); if (!c || c.entity !== 't_account' || $('#psCard')) return; let d;
+    try { d = await api(`people/${c.id}/story`); } catch (e) { return; }
+    if (S.route !== route || $('#psCard')) return;
+    const IC = { WHATSAPP: logoFor('WhatsApp') ? logoImg(logoFor('WhatsApp')) : '🟢', EMAIL: '✉', INAPP: '🔔', WECHAT: '💬', SMS: '✉', CALL: '📞', NOTE: '📝', DOC: '📄', AGREE: '🤝', JOB: '💼', TASK: '✅' };
+    const box = document.createElement('div'); box.className = 'card'; box.id = 'psCard'; box.style.marginTop = '12px';
+    const draw = () => { const k = PS.f, rows = d.items.filter(i => !k || (k === 'evidence' ? (i.is_evidence || (i.evidence || []).length) : i.kind === k));
+      const ev = e => `<div class="ps-ev">📌 <b>Evidence</b>${e.note ? ': ' + esc(e.note) : ''}${e.text ? ` <span class="muted">“${esc(e.text)}”</span>` : ''}${e.file ? (e.file.image ? ` <a href="${esc(e.file.url)}" target="_blank" rel="noopener"><img src="${esc(e.file.url)}" alt="" class="ps-thumb"></a>` : ` <a href="${esc(e.file.url)}" target="_blank" rel="noopener">📎 ${esc(e.file.name)}</a>`) : ''}</div>`;
+      box.innerHTML = `<div class="card-h"><h3>📖 ${esc(d.person.name)} – his story &amp; evidence</h3><span class="small muted">everything with him in one place, newest first</span>${d.can_add ? '<button class="btn sm primary" id="psAdd" style="margin-left:auto">📎 Add evidence</button>' : ''}</div>
+        <div class="card-b"><div class="seg" style="flex-wrap:wrap;margin-bottom:8px"><button type="button" data-psf="" class="${!k ? 'on' : ''}">All · ${d.items.length}</button><button type="button" data-psf="evidence" class="${k === 'evidence' ? 'on' : ''}">📌 Evidence · ${d.counts.evidence || 0}</button>${Object.entries(d.kinds).map(([v, l]) => `<button type="button" data-psf="${v}" class="${k === v ? 'on' : ''}">${esc(l)} · ${d.counts[v] || 0}</button>`).join('')}</div>
+        <div class="ps-list">${rows.map(i => `<div class="ps-row${i.is_evidence || (i.evidence || []).length ? ' ev' : ''}"><span class="ml-ic">${IC[i.icon] || '•'}</span><div style="min-width:0"><div><b>${i.url ? `<a href="${esc(i.url)}" ${/^https?:/.test(i.url) ? 'target="_blank" rel="noopener"' : ''}>${esc(i.title)}</a>` : esc(i.title)}</b></div>
+            ${i.text ? `<div class="small" style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(i.text)}</div>` : ''}${i.file ? (i.file.image ? `<a href="${esc(i.file.url)}" target="_blank" rel="noopener"><img src="${esc(i.file.url)}" alt="" class="ps-thumb"></a>` : `<div class="small"><a href="${esc(i.file.url)}" target="_blank" rel="noopener">📎 ${esc(i.file.name)}</a></div>`) : ''}
+            ${i.sub ? `<div class="small muted">${esc(i.sub)}</div>` : ''}${(i.evidence || []).map(ev).join('')}${i.about && d.can_add ? `<button class="btn sm ghost" data-psa="${esc(i.about.table)}:${i.about.id}">📎 Add evidence to this</button>` : ''}</div><div class="small muted" style="white-space:nowrap">${esc(String(i.at).slice(0, 10))}</div></div>`).join('') || '<div class="empty">Nothing here yet.</div>'}</div></div>`;
+      $$('[data-psf]', box).forEach(b => b.onclick = () => { PS.f = b.dataset.psf; draw(); });
+      const add = pre => { const m = modal('Add evidence', 'A screenshot, photo, PDF, signed paper or voice note – kept with the person and pinned on what it proves.', `<div class="grid" style="gap:10px">
+          <label>What does it prove?<select id="psAb">${d.about.map(a => `<option value="${esc(a.table)}:${a.id}" ${pre === a.table + ':' + a.id ? 'selected' : ''}>${esc(a.label)}</option>`).join('')}</select></label>
+          <label>What it shows (e.g. "Agreed salary 300 GBP from 1 Jan")<input id="psNote" maxlength="250"></label>
+          <label>Words (optional – a message as text)<textarea id="psTx" rows="3"></textarea></label>
+          <label>File (screenshot, photo, PDF, voice) <input type="file" id="psFile"></label>
+          <label>How it was said<select id="psCh">${[['WHATSAPP', 'WhatsApp'], ['EMAIL', 'E-mail'], ['CALL', 'Phone call'], ['NOTE', 'Met / signed paper / other']].map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label></div>`,
+          '<button class="btn primary" id="psSave">Save evidence</button>');
+        $('#psSave', m.ov).onclick = async () => { const f = $('#psFile', m.ov).files[0], tx = $('#psTx', m.ov).value.trim(), [lt, li] = $('#psAb', m.ov).value.split(':');
+          if (!f && !tx) return toast('Add the file or write the words.', 'err');
+          const fd = new FormData(); if (f) fd.append('file', f, f.name); if (tx) fd.append('text', tx); fd.append('direction', 'IN'); fd.append('channel', $('#psCh', m.ov).value); fd.append('link_table', lt); fd.append('link_id', li); fd.append('evidence', '1'); fd.append('evidence_note', $('#psNote', m.ov).value.trim());
+          try { const r = await api(`contacts/person/${c.id}`, { method: 'POST', body: fd }); toast('Evidence kept – ' + (r.message || '')); m.close(); box.remove(); personStory(route); } catch (e) { toast(e.message, 'err'); } }; };
+      if ($('#psAdd', box)) $('#psAdd', box).onclick = () => add('');
+      $$('[data-psa]', box).forEach(b => b.onclick = () => add(b.dataset.psa)); };
+    draw(); const rm = $('#recMsgs'); if (rm) rm.before(box); else $('#main').appendChild(box);
+  }
   async function recordMessages(route) {
     const c = ctxOfRoute(route); if (!c || $('#recMsgs')) return; let d; try { d = await api(`contacts/record/${encodeURIComponent(c.entity)}/${c.id}`); } catch (e) { return; }
     if (S.route !== route || $('#recMsgs') || (!d.party && !d.lines.length)) return;

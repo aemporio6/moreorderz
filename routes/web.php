@@ -40,6 +40,9 @@ Route::post('/agent-log', function (\Illuminate\Http\Request $r) {      // owner
             'event' => mb_substr((string) $e['event'], 0, 40), 'ok' => ! array_key_exists('ok', $e) || (bool) $e['ok'], 'detail' => mb_substr((string) ($e['detail'] ?? ''), 0, 1000), 'created_at' => now()]); }
     return ['kept' => $n];
 })->middleware('throttle:120,1,agentlog');
+// owner 06-12 04:32: Meta needs a public privacy policy and data deletion page before the WhatsApp app can be published (nothing private on them)
+Route::get('/privacy', fn () => view('legal', ['page' => 'privacy', 'title' => 'Privacy policy', 'updated' => '6 December 2026']));
+Route::get('/data-deletion', fn () => view('legal', ['page' => 'deletion', 'title' => 'Data deletion', 'updated' => '6 December 2026']));
 Route::get('/android-version', fn () => ['code' => preg_match('/android:versionCode="(\d+)"/', (string) @file_get_contents(base_path('tools/android/AndroidManifest.xml')), $m) ? (int) $m[1] : 0, 'name' => \App\Http\Controllers\DeviceController::androidVersion()])->middleware('throttle:60,1');      // owner 04-12 23:48: the phone agent asks if it is up to date (nothing private)
 Route::post('/share-in', fn () => redirect('/#/capture?share=missed'))->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class])->middleware('throttle:30,1');
 Route::post('/print-agent/{id}/done', [\App\Http\Controllers\PrintController::class, 'agentDone'])->whereNumber('id')->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class])->middleware('throttle:240,1');
@@ -290,6 +293,7 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::get('setup', [AdminController::class, 'setup']);
         Route::get('contacts', [\App\Http\Controllers\ContactsController::class, 'index']);      // owner 27-11 communication hub
         Route::get('contacts/file/{line}', [\App\Http\Controllers\ContactsController::class, 'file'])->whereNumber('line');
+        Route::get('people/{id}/story', [\App\Http\Controllers\ContactsController::class, 'story'])->whereNumber('id');
         Route::get('contacts/record/{table}/{id}', [\App\Http\Controllers\ContactsController::class, 'forRecord'])->where('table', '[\w-]+')->whereNumber('id');
         Route::post('contacts/evidence/{line}', [\App\Http\Controllers\ContactsController::class, 'evidence'])->whereNumber('line');
         Route::get('contacts/{type}/{id}', [\App\Http\Controllers\ContactsController::class, 'thread'])->whereIn('type', ['supplier', 'forwarder', 'person', 'SUPPLIER', 'FORWARDER', 'PERSON'])->whereNumber('id');

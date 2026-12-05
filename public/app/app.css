@@ -250,3 +250,10 @@ body.mini-cap .mini-head .small{display:none}body.mini-cap .mini-head b{flex:1} 
 .ml-step.on span{background:var(--done)}.ml-step.err span{background:var(--err)}
 .ml-body{white-space:pre-wrap;background:var(--surface-2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:13px;max-height:260px;overflow:auto}
 @media (max-width:760px){.ml-row{grid-template-columns:32px minmax(0,1fr) auto;grid-template-areas:"i w t" "i x x" "i s s"}.ml-ic{grid-area:i;align-self:start}.ml-who{grid-area:w}.ml-at{grid-area:t}.ml-txt{grid-area:x}.ml-stc{grid-area:s;justify-content:flex-start}.ml-bar input[data-mlq]{max-width:none}}
+/* owner 06-12 02:56: a person's story & evidence */
+.ps-list{border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.ps-row{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:10px;padding:9px 12px;border-top:1px solid var(--line);align-items:start}
+.ps-row:first-child{border-top:0}
+.ps-row.ev{box-shadow:inset 3px 0 0 var(--warn)}
+.ps-ev{font-size:12px;margin-top:4px;padding:4px 8px;border-radius:8px;background:var(--warn-bg);border:1px solid var(--warn-line)}
+.ps-thumb{max-height:90px;max-width:160px;border-radius:6px;border:1px solid var(--line);display:block;margin-top:4px}

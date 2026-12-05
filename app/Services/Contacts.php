@@ -20,7 +20,8 @@ class Contacts
     public const TYPES = ['SUPPLIER' => ['t_src_suppliers', 'Supplier'], 'FORWARDER' => ['t_src_forwarders', 'Forwarder'], 'PERSON' => ['t_account', 'Person']];
     public const CHANNELS = ['WHATSAPP' => 'WhatsApp', 'WECHAT' => 'WeChat', 'SMS' => 'SMS', 'CALL' => 'Phone call', 'EMAIL' => 'E-mail', 'NOTE' => 'Note (met / other)'];
     public const EVIDENCE_ON = ['t_src_po' => 'Purchase order', 't_src_cycles' => 'Buying cycle', 't_src_payments' => 'Supplier payment', 't_src_shipments' => 'Shipment', 't_src_grn' => 'Goods receipt', 't_src_qc' => 'QC',
-        't_src_suppliers' => 'Supplier', 't_product_vendors' => 'Product', 't_account' => 'Person', 'fin_investor_ledger' => 'Partner ledger line', 't_sales' => 'Sale line'];
+        't_src_suppliers' => 'Supplier', 't_product_vendors' => 'Product', 't_account' => 'Person', 'fin_investor_ledger' => 'Partner ledger line', 't_sales' => 'Sale line',
+        'fin_investor_agreements' => 'Partner agreement', 't_account_job_history' => 'Job / salary terms', 'tasks' => 'Task'];      // owner 06-12 02:56: evidence on the agreement, the salary terms, a task
     public const MAX_BYTES = 25 * 1048576;
     private const EXT = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'heic', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'csv', 'txt', 'zip', 'mp4', 'mov', 'ogg', 'oga', 'opus', 'mp3', 'm4a', 'aac', 'wav', 'webm', 'amr'];
 
