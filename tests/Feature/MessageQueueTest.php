@@ -59,6 +59,7 @@ class MessageQueueTest extends TestCase
 
     public function test_r53_log_provider_and_templates_outside_the_window(): void
     {
+        \App\Services\Settings::set('WA_PAID_MESSAGES', 'ON', 1); \App\Services\Settings::flush();      // owner 06-12: paid only when he says so – this test is about the paid path
         $va = $this->person('VA'); $t = $this->task($va->id);
         $this->connection('WHATSAPP_LOG');
         AlertRules::send('N5', $va->id, ['first_name' => 'Va', 'task_ref' => 'T-1', 'title' => 'x', 'days' => 1, 'link' => ''], $t, "N5:$t:a");
@@ -92,6 +93,7 @@ class MessageQueueTest extends TestCase
 
     public function test_r46_every_engine_goes_through_the_one_door(): void
     {
+        \App\Services\Settings::set('WA_PAID_MESSAGES', 'ON', 1); \App\Services\Settings::flush();      // owner 06-12: paid only when he says so – this test is about the paid path
         $acc = DB::table('t_account')->insertGetId(RecordService::fillNotNull('t_account', ['fk_id_ent' => 1, 'account_code' => 'OD' . random_int(10000, 99999), 'first_name' => 'Door', 'f_active' => 1,
             'whatsapp_number' => '+44770' . random_int(1000000, 9999999), 'timezone' => 'UTC', 'quiet_from' => '00:00', 'quiet_to' => '23:59']));      // quiet almost all day
         $w = \App\Services\Connect\Messenger::queueWa(1, $acc, '447700900999', 'CAPITAL_CALL', ['name' => 'Door', 'amount' => '£500.00', 'due' => '01 Dec', 'link' => 'l'], 'fin_capital_calls', 7, 'CC:7:' . $acc);

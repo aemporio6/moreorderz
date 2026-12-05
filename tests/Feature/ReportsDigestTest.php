@@ -34,6 +34,7 @@ class ReportsDigestTest extends TestCase
 
     public function test_r44_weekly_pdf_goes_as_whatsapp_document_inside_the_window(): void
     {
+        \App\Services\Settings::set('WA_PAID_MESSAGES', 'ON', 1); \App\Services\Settings::flush();      // owner 06-12: paid only when he says so – this test is about the paid path
         $this->assertSame(['EMAIL', 'WHATSAPP', 'INAPP'], json_decode(DB::table('tm_alert_rules')->where('code', 'N14')->value('channels_json'), true));
         Storage::fake('local'); Storage::disk('local')->put('weekly_reports/tasks_2026-W45.pdf', '%PDF-1.4 test');
         $in = $this->person('PARTNER', 'Pia'); $out = $this->person('PARTNER', 'Pete'); $this->inWindow($in); $this->connection();

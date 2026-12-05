@@ -30,6 +30,36 @@ class TmQueue
         return DB::table('wa_inbound')->where('fk_id_account', $accountId)->where('received_at', '>=', $since)->exists();
     }
 
+    public const HOLD_DAYS = 7;
+    public const HOLD_NOTE = 'waits for him to write on WhatsApp – then it goes free';
+
+    /** WA_PAID_MESSAGES: OFF (only free – the default), CAP_200 (at most 200 paid a month), ON. */
+    public static function paidAllowed(int $ent, \DateTimeInterface $now): bool
+    {
+        $v = Choices::get('WA_PAID_MESSAGES', $ent ?: null);
+        if ($v === 'ON') return true;
+        if ($v !== 'CAP_200') return false;
+        return DB::table('tm_messages')->where('channel', 'WHATSAPP')->where('billable', 1)->where('sent_at', '>=', $now->format('Y-m-01 00:00:00'))->count() < 200;
+    }
+
+    /** He wrote: every message held for him goes now – inside his free window. */
+    public static function release(int $accountId): int
+    {
+        $users = DB::table('t_users')->where('fk_id_account', $accountId)->pluck('id')->all();
+        return DB::table('tm_messages')->where('channel', 'WHATSAPP')->where('status', 'QUEUED')->where('held', 1)
+            ->where(fn ($w) => $w->where('fk_id_account', $accountId)->when($users, fn ($x) => $x->orWhereIn('user_id', $users)))->update(['send_after' => null]);
+    }
+
+    /** One e-mail a day: "send hi to the MoreOrderz number – your messages are waiting". */
+    private static function askToWrite(int $ent, ?int $acc, ?int $userId, \DateTimeImmutable $now): void
+    {
+        $acc = $acc ?: ($userId ? (int) DB::table('t_users')->where('id', $userId)->value('fk_id_account') : 0); if (! $acc) return;
+        if (DB::table('tm_messages')->where('rule_code', 'WA_SAY_HI')->where('fk_id_account', $acc)->where('created_at', '>=', $now->modify('-1 day')->format('Y-m-d H:i:s'))->exists()) return;
+        $to = Messenger::emailOf($acc); if (! $to) return;
+        $n = DB::table('tm_messages')->where('channel', 'WHATSAPP')->where('status', 'QUEUED')->where('held', 1)->where(fn ($w) => $w->where('fk_id_account', $acc)->when($userId, fn ($x) => $x->orWhere('user_id', $userId)))->count();
+        Messenger::queueEmail($ent, $acc, $to, 'MoreOrderz: send "hi" on WhatsApp', "Assalam o alaikum,\n\n$n WhatsApp message(s) from MoreOrderz are waiting for you. Send \"hi\" to the MoreOrderz WhatsApp number and they come at once (free).\n\nMoreOrderz", null, 'WA_SAY_HI');
+    }
+
     public static function dispatch(int $max = 200, ?\DateTimeInterface $now = null): array
     {
         $now = \DateTimeImmutable::createFromInterface($now ?? new \DateTimeImmutable()); $ts = $now->format('Y-m-d H:i:s');
@@ -44,14 +74,21 @@ class TmQueue
                     $c = Messenger::waConnection($ent);
                     if (! $c) { self::wait($m, 'No WhatsApp connection is set up (System › API connections). It goes out as soon as one is.'); $done['waiting']++; continue; }
                     $ad = Connections::adapter($c);
-                    if (self::inWindow($acc ?: null, $now)) $id = $ad->sendText((string) $m->to_address, (string) $m->text);
+                    $free = self::inWindow($acc ?: null, $now); $billable = $free ? 0 : 1;
+                    if (! $free && ! self::paidAllowed($ent, $now)) {      // owner 06-12 02:31: only free messages unless he says otherwise
+                        if (strtotime((string) $m->created_at) < $now->getTimestamp() - self::HOLD_DAYS * 86400) {
+                            DB::table('tm_messages')->where('id', $m->id)->update(['status' => 'FAILED', 'failed_at' => now(), 'held' => 0, 'error' => 'Not sent: he did not write to the MoreOrderz number in ' . self::HOLD_DAYS . ' days, and paid messages are off.']); $done['failed']++; continue; }
+                        DB::table('tm_messages')->where('id', $m->id)->update(['status' => 'QUEUED', 'held' => 1, 'note' => self::HOLD_NOTE, 'error' => null, 'send_after' => $now->modify('+1 day')->format('Y-m-d H:i:s')]);
+                        self::askToWrite($ent, $acc ?: null, $m->user_id ? (int) $m->user_id : null, $now); $done['waiting']++; continue;
+                    }
+                    if ($free) $id = $ad->sendText((string) $m->to_address, (string) $m->text);
                     elseif ($m->template_key === 'FREE_TEXT') throw new \DomainException('Outside the 24-hour window – template needed');
                     else {
                         $tpl = DB::table('wa_templates')->where('code', $m->template_key)->where('f_active', 1)->where('approval_status', 'APPROVED')->first();
                         if (! $tpl) throw new \DomainException('Outside the 24-hour window – template needed');
                         $id = $ad->send((string) $m->to_address, (string) ($tpl->provider_name ?: $tpl->code), json_decode((string) $m->template_params, true) ?: []);
                     }
-                    $note = $c->adapter === 'WHATSAPP_LOG' ? 'log provider' : null;
+                    $note = $c->adapter === 'WHATSAPP_LOG' ? 'log provider' : null; $from = 'WhatsApp · ' . ($c->label ?: 'MoreOrderz');
                     $f = (string) ($m->attachment ?? '');      // R-G_CORE-44: the report PDF as a WhatsApp document – free form, so only inside the 24-hour window
                     if ($f !== '' && method_exists($ad, 'sendDocument') && \Illuminate\Support\Facades\Storage::disk('local')->exists($f)) {
                         if (self::inWindow($acc ?: null, $now)) { $ad->sendDocument((string) $m->to_address, \Illuminate\Support\Facades\Storage::disk('local')->get($f), basename($f), (string) ($m->subject ?? '')); $note = trim(($note ? $note . ' · ' : '') . 'PDF sent as document'); }
@@ -69,9 +106,10 @@ class TmQueue
                         $f = (string) ($m->attachment ?? '');
                         if ($f !== '' && \Illuminate\Support\Facades\Storage::disk('local')->exists($f)) $msg->attach(\Illuminate\Support\Facades\Storage::disk('local')->path($f), ['as' => basename($f)]);
                     });
-                    $id = null; $note = null;
+                    $id = null; $note = null; $billable = 0;
+                    $from = trim((string) Settings::get('EMAIL_SENDER_ADDRESS', $ent ?: null, '')) ?: (string) config('mail.from.address');
                 }
-                DB::table('tm_messages')->where('id', $m->id)->update(['status' => 'SENT', 'sent_at' => now(), 'provider_id' => $id, 'error' => null] + ($note ? ['note' => $note] : []));
+                DB::table('tm_messages')->where('id', $m->id)->update(['status' => 'SENT', 'sent_at' => now(), 'provider_id' => $id, 'error' => null, 'held' => 0, 'from_address' => mb_substr((string) $from, 0, 190), 'billable' => $billable] + (($n2 = trim(($m->note === self::HOLD_NOTE ? 'waited for him to write – went free' : '') . ($note && $m->note === self::HOLD_NOTE ? ' · ' : '') . ($note ?? ''))) !== '' ? ['note' => mb_substr($n2, 0, 120)] : []));
                 if ($m->channel === 'WHATSAPP') TaskEngine::close('SYS_WA_FAILING', [$ent], 'WhatsApp sends again');
                 $done['sent']++;
             } catch (\Throwable $e) {

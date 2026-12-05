@@ -100,6 +100,10 @@ class Choices
         'TASK_DIGEST' => ['Morning WhatsApp of late and urgent tasks?', 'One message a day per person who has late or urgent tasks, to the WhatsApp number of the person.', 'WHATSAPP', [
             'WHATSAPP' => ['Yes, by WhatsApp', 'Each morning, only to people with something late or urgent.'],
             'OFF' => ['No', 'People see their tasks only in the tool.']]],
+        'WA_PAID_MESSAGES' => ['WhatsApp: may the tool send a message Meta charges for?', 'Free: every message to a person who wrote to the MoreOrderz number in the last 24 hours. Paid (about 1–5p each): a message to somebody who has not written – it needs a card at Meta. With "Only free" such a message waits and goes free as soon as he writes (he is reminded by e-mail to send "hi"); after 7 days it is given up.', 'OFF', [
+            'OFF' => ['Only free messages – suggested', 'Nothing is ever charged. The team sends "hi" once a day to the MoreOrderz number.'],
+            'CAP_200' => ['Paid allowed, at most 200 a month', 'After 200 paid messages in a month the rest wait for a free window.'],
+            'ON' => ['Paid allowed, no limit', 'Every message goes at once; Meta bills the card.']]],
         'VA_SALARY_SOURCE' => ['Where does the VA\'s salary in the profit waterfall come from?', 'The salary is taken off the shop\'s profit before shares. Take it from one place only, so it is never taken twice.', 'SPLIT_RULE', [
             'SPLIT_RULE' => ['The split rule of the shop', 'The salary typed on the shop\'s split rule (Partners › Split rules).'],
             'JOB_HISTORY' => ['The VA\'s job history', 'The salary on the VA\'s job history row for this shop that is valid in the month (People › job history), turned into the base currency at its rate.'],

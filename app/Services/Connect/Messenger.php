@@ -152,6 +152,7 @@ class Messenger
         foreach ($j['entry'] ?? [] as $e) foreach ($e['changes'] ?? [] as $ch) {
             foreach ($ch['value']['statuses'] ?? [] as $st) {   // delivery receipts of messages we sent
                 $map = ['delivered' => 'DELIVERED', 'read' => 'READ', 'failed' => 'FAILED'];
+                if (isset($st['pricing']) && ($st['id'] ?? '') !== '') DB::table('tm_messages')->where('provider_id', (string) $st['id'])->update(['billable' => ! empty($st['pricing']['billable']) ? 1 : 0, 'price_category' => mb_substr((string) ($st['pricing']['category'] ?? ''), 0, 30) ?: null]);      // Meta says if it was charged
                 if (isset($map[$st['status'] ?? ''])) \App\Services\TmQueue::receipt((string) ($st['id'] ?? ''), $map[$st['status']], (string) ($st['errors'][0]['title'] ?? ''));      // R-G_CORE-46 forward only
                 if (isset($map[$st['status'] ?? ''])) DB::table('wa_outbound')->where('provider_msg_id', $st['id'] ?? '')->update(['status' => $map[$st['status']]] + ($st['status'] === 'failed' ? ['error' => mb_substr((string) ($st['errors'][0]['title'] ?? 'failed'), 0, 255)] : []));
             }
@@ -163,6 +164,7 @@ class Messenger
                 $text = trim((string) ($msg['text']['body'] ?? $msg['button']['text'] ?? ($media['caption'] ?? '')));
                 $rowId = DB::table('wa_inbound')->insertGetId(['fk_id_ent' => (int) $conn->fk_id_ent, 'provider_msg_id' => mb_substr($id, 0, 120), 'phone' => mb_substr($phone, 0, 30), 'fk_id_account' => $acc, 'body' => $text,
                     'media_id' => is_array($media) ? ($media['id'] ?? null) : null, 'reply_to' => ($msg['context']['id'] ?? null) ?: null, 'status' => 'NEW', 'received_at' => now()]);
+                if ($acc) \App\Services\TmQueue::release((int) $acc);      // he wrote: what waited for him goes now – free
                 [$action, $status, $note, $reply, $task, $pending] = WaCommands::handle($conn, $msg, $phone, $acc ? (int) $acc : null);      // R-G_CORE-52
                 DB::table('wa_inbound')->where('id', $rowId)->update(['action' => $action, 'status' => $status, 'note' => $note ? mb_substr($note, 0, 255) : null, 'fk_id_task' => $task, 'pending_json' => $pending]);
                 if ($reply && $acc) self::queueText((int) $conn->fk_id_ent, (int) $acc, $phone, $reply, $task ? 'tasks' : 'wa_inbound', $task ?: $rowId);

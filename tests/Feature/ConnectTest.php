@@ -171,6 +171,7 @@ class ConnectTest extends TestCase
 
     public function test_messages_wait_without_a_channel_and_go_out_when_one_is_set_up(): void
     {
+        \App\Services\Settings::set('WA_PAID_MESSAGES', 'ON', 1); \App\Services\Settings::flush();      // owner 06-12: paid only when he says so – this test is about the paid path
         // R-G_CORE-46: every engine queues into the one queue tm_messages; outside the 24-hour window only an APPROVED template goes (R-G_CORE-53)
         DB::table('wa_templates')->where('code', 'STATEMENT')->update(['approval_status' => 'APPROVED']);
         $partner = DB::table('t_account')->insertGetId(RecordService::fillNotNull('t_account', ['fk_id_ent' => 1, 'account_code' => 'P' . random_int(100, 999), 'first_name' => 'Pat', 'sur_name' => 'Partner', 'f_active' => 1, 'whatsapp_number' => '+44 7700 900123']));
