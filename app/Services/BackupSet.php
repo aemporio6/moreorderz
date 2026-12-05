@@ -18,6 +18,10 @@ use Symfony\Component\Process\Process;
  * one marked, so a changed, swapped or cut-off piece never opens; a big file never sits in memory) and that set key is sealed with the Owner's
  * RSA-4096 public key (OAEP). OpenSSL only – the live server's PHP has no sodium (checked 05-12), and nothing on the hosting is changed for this.
  * Without a backup key the set is still made, unencrypted, and the screens say so plainly.
+ *
+ * Phase 10.2 folders: MoreOrderz Backups / 2026 / 12-December / 2026-12-05 Sat / 03-15-00 / {parts + manifest} (a day can hold more than one set, each by its time).
+ * Kept: every day's last set for BACKUP_KEEP_DAYS days, the week's (Sunday's, else its last) for BACKUP_KEEP_WEEKS weeks, the month's first for
+ * BACKUP_KEEP_MONTHS months, the year's first for good, and always the newest (Settings › Choices). Each set says why it is kept.
  */
 class BackupSet
 {
@@ -25,11 +29,28 @@ class BackupSet
     /** folders of storage/app that are not uploads (the backups themselves, temporary work) */
     public const SKIP = ['backups', 'ds_tmp', 'csv_convert', 'exports', 'import_batches/tmp'];
     private const CHUNK = 1 << 20;      // 1 MB per encrypted piece
-    public const KEEP = 14;              // sets kept on the server until 10.2 (folders + retention) takes over
 
     /** tests point these at a folder of their own */
     public static ?string $setsRoot = null; public static ?string $uploadsBase = null;
     private static function base(): string { return self::$uploadsBase ?? storage_path('app'); }
+
+    /** The folder of a set: <root>/2026/12-December/2026-12-05 Sat/03-15-00 */
+    public static function dirOf(string $set): string
+    {
+        if (! preg_match('/^(\d{4})-(\d{2})-(\d{2})_(\d{2})(\d{2})(\d{2})$/', $set, $m)) throw new \InvalidArgumentException('No such backup set.');
+        $t = mktime(0, 0, 0, (int) $m[2], (int) $m[3], (int) $m[1]);
+        return self::root() . "/{$m[1]}/{$m[2]}-" . date('F', $t) . "/{$m[1]}-{$m[2]}-{$m[3]} " . date('D', $t) . "/{$m[4]}-{$m[5]}-{$m[6]}";
+    }
+
+    /** Once: sets of the first (flat) layout move into the year / month / day folders. */
+    public static function moveFlat(): int
+    {
+        $n = 0;
+        foreach (glob(self::root() . '/*/manifest.json') ?: [] as $f) { $old = dirname($f); $set = basename($old);
+            if (! preg_match('/^\d{4}-\d{2}-\d{2}_\d{6}$/', $set)) continue; $new = self::dirOf($set);
+            if (is_dir($new)) continue; @mkdir(dirname($new), 0750, true); if (@rename($old, $new)) $n++; }
+        return $n;
+    }
 
     public static function root(): string { $d = self::$setsRoot ?? Backups::dir() . '/sets'; if (! is_dir($d)) mkdir($d, 0750, true); return $d; }
 
@@ -85,7 +106,7 @@ class BackupSet
     /** Make one set: returns its manifest. */
     public static function make(?string $stamp = null, ?string $dump = null): array
     {
-        $stamp ??= date('Y-m-d_His'); $dir = self::root() . '/' . $stamp;
+        $stamp ??= date('Y-m-d_His'); self::moveFlat(); $dir = self::dirOf($stamp);
         if (is_dir($dir)) throw new \RuntimeException("A backup set $stamp already exists.");
         mkdir($dir, 0750, true);
         try {
@@ -158,15 +179,14 @@ class BackupSet
 
     public static function manifest(string $set): array
     {
-        if (! preg_match('/^[0-9_\-]+$/', $set)) throw new \InvalidArgumentException('No such backup set.');
-        $f = self::root() . "/$set/manifest.json"; if (! is_file($f)) throw new \InvalidArgumentException('No such backup set.');
+        $f = self::dirOf($set) . '/manifest.json'; if (! is_file($f)) throw new \InvalidArgumentException('No such backup set.');
         return json_decode((string) file_get_contents($f), true) ?: throw new \RuntimeException('The manifest of this set cannot be read.');
     }
 
     /** Check a set without its key: every stored part is there with the size and checksum the manifest wrote. */
     public static function verify(string $set): array
     {
-        $m = self::manifest($set); $dir = self::root() . "/$set"; $bad = [];
+        $m = self::manifest($set); $dir = self::dirOf($set); $bad = [];
         foreach ($m['parts'] as $p) { $f = "$dir/{$p['stored_as']}";
             if (! is_file($f)) $bad[] = "{$p['stored_as']} is missing";
             elseif (filesize($f) !== (int) $p['stored_bytes'] || hash_file('sha256', $f) !== $p['stored_sha256']) $bad[] = "{$p['stored_as']} was changed or is damaged"; }
@@ -176,7 +196,7 @@ class BackupSet
     /** Open a set with the Owner's key file text into $to (a new folder): every part decrypted and checked against its checksum, the files' list checked too. */
     public static function open(string $set, string $keyFile, string $to): array
     {
-        $m = self::manifest($set); $dir = self::root() . "/$set";
+        $m = self::manifest($set); $dir = self::dirOf($set);
         $v = self::verify($set); if (! $v['ok']) throw new \RuntimeException('The set is damaged: ' . implode('; ', $v['problems']));
         if (is_dir($to) && (glob("$to/*") ?: [])) throw new \InvalidArgumentException('Open it into a new, empty folder.');
         if (! is_dir($to)) mkdir($to, 0750, true);
@@ -200,30 +220,63 @@ class BackupSet
     public static function all(): array
     {
         $out = [];
-        foreach (glob(self::root() . '/*/manifest.json') ?: [] as $f) { $m = json_decode((string) file_get_contents($f), true); if (! $m) continue;
+        self::moveFlat();
+        foreach (glob(self::root() . '/*/*/*/*/manifest.json') ?: [] as $f) { $m = json_decode((string) file_get_contents($f), true); if (! $m) continue;
             $out[] = ['set' => $m['set'], 'made_at' => $m['made_at'], 'commit' => substr((string) $m['commit'], 0, 7), 'encrypted' => $m['encrypted'], 'key' => $m['key_fingerprint'],
-                'files' => $m['files'], 'tables' => $m['tables'], 'bytes' => array_sum(array_column($m['parts'], 'stored_bytes'))]; }
+                'files' => $m['files'], 'tables' => $m['tables'], 'bytes' => array_sum(array_column($m['parts'], 'stored_bytes')),
+                'folder' => substr(dirname($f), strlen(self::root()) + 1)]; }
         usort($out, fn ($a, $b) => strcmp($b['set'], $a['set']));
         return $out;
     }
 
+    /** Why each set is kept (set => reasons); a set without a reason goes. Days counted from $today (tests give their own). */
+    public static function keep(array $sets, ?int $ent = null, ?string $today = null): array
+    {
+        $days = max(1, (int) Choices::get('BACKUP_KEEP_DAYS', $ent)); $weeks = max(0, (int) Choices::get('BACKUP_KEEP_WEEKS', $ent)); $months = max(0, (int) Choices::get('BACKUP_KEEP_MONTHS', $ent));
+        $now = strtotime(($today ?? date('Y-m-d')) . ' 00:00:00');
+        $names = array_values(array_unique($sets)); sort($names);      // oldest first
+        $why = []; $day = $week = $month = $year = [];
+        foreach ($names as $s) { $d = substr($s, 0, 10); $t = strtotime($d);
+            $day[$d] = $s;                                         // the day's LAST set
+            $wk = date('o-W', $t); if (! isset($week[$wk]) || date('N', $t) === '7' || date('N', strtotime(substr($week[$wk], 0, 10))) !== '7') $week[$wk] = $s;      // Sunday's, else the week's last
+            $month[substr($d, 0, 7)] ??= $s;                       // the month's FIRST set
+            $year[substr($d, 0, 4)] ??= $s; }                      // the year's FIRST set
+        $age = fn (string $s) => (int) floor(($now - strtotime(substr($s, 0, 10))) / 86400);
+        foreach ($day as $s) if ($age($s) < $days) $why[$s][] = "a day of the last $days days";
+        foreach ($week as $s) if ($age($s) < $weeks * 7) $why[$s][] = "a week of the last $weeks weeks";
+        foreach ($month as $m => $s) if ((int) date('Y', $now) * 12 + (int) date('n', $now) - ((int) substr($m, 0, 4) * 12 + (int) substr($m, 5, 2)) < $months) $why[$s][] = "a month of the last $months months";
+        foreach ($year as $s) $why[$s][] = 'the year\'s set – kept for good';
+        if ($names) $why[end($names)][] = 'the newest set';
+        return $why;
+    }
+
     public static function prune(): int
     {
-        $n = 0; foreach (array_slice(self::all(), self::KEEP) as $s) { self::remove(self::root() . '/' . $s['set']); $n++; }
+        $keep = self::keep(array_column(self::all(), 'set')); $n = 0;
+        foreach (self::all() as $s) if (empty($keep[$s['set']])) { self::remove(self::dirOf($s['set'])); $n++; }
         return $n;
+    }
+
+    /** Health: year › month › day › sets, each with why it is kept. */
+    public static function tree(): array
+    {
+        $all = self::all(); $keep = self::keep(array_column($all, 'set')); $out = [];
+        foreach ($all as $s) { [$y, $mo, $d] = array_slice(explode('/', $s['folder']), 0, 3); $out[$y][$mo][$d][] = $s + ['why' => $keep[$s['set']] ?? []]; }
+        return $out;
     }
 
     private static function remove(string $dir): void
     {
-        if (! is_dir($dir) || ! str_starts_with(realpath($dir), realpath(self::root()))) return;
+        if (! is_dir($dir) || ! str_starts_with(realpath($dir), realpath(self::root()) . '/')) return;
         foreach (glob("$dir/*") ?: [] as $f) @unlink($f); @rmdir($dir);
+        for ($p = dirname($dir), $i = 0; $i < 3 && $p !== self::root() && is_dir($p) && ! (glob("$p/*") ?: []); $i++, $p = dirname($p)) @rmdir($p);      // an empty day / month / year folder goes too
     }
 
     /** For the Health screen: key state + the sets. */
     public static function status(): array
     {
         $j = DB::table('sys_job_runs')->where('job_code', 'BACKUP_SET')->orderByDesc('id')->first(['started_at', 'run_status', 'error_text']);
-        return ['key' => self::fingerprint(), 'encrypted' => (bool) self::publicKey(), 'crypto' => function_exists('openssl_encrypt'), 'last' => $j, 'sets' => array_slice(self::all(), 0, 30),
+        return ['key' => self::fingerprint(), 'encrypted' => (bool) self::publicKey(), 'crypto' => function_exists('openssl_encrypt'), 'last' => $j, 'sets' => array_slice(self::all(), 0, 30), 'tree' => self::tree(), 'keep' => ['days' => (int) Choices::get('BACKUP_KEEP_DAYS', null), 'weeks' => (int) Choices::get('BACKUP_KEEP_WEEKS', null), 'months' => (int) Choices::get('BACKUP_KEEP_MONTHS', null)],
             'note' => self::publicKey() ? null : 'Backup sets are NOT encrypted yet – set up the backup key (Owner, once).'];
     }
 }

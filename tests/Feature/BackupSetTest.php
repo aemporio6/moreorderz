@@ -39,10 +39,10 @@ class BackupSetTest extends TestCase
         $this->assertFalse($m['encrypted']); $this->assertSame(['database.sql.gz', 'files.tar.gz', 'files-list.json'], array_column($m['parts'], 'name'));
         $this->assertSame(2, $m['files'], 'the two uploads – never the backups or the temporary folders');
         $this->assertSame(BackupSet::commit(), $m['commit']); $this->assertMatchesRegularExpression('/^[0-9a-f]{40}$/', (string) $m['commit']);
-        $list = json_decode((string) file_get_contents("$this->tmp/sets/2026-12-05_031500/files-list.json"), true);
+        $list = json_decode((string) file_get_contents(BackupSet::dirOf('2026-12-05_031500') . "/files-list.json"), true);
         $this->assertSame(['owner-logo.png', 'private/documents/invoice 1.pdf'], array_column($list, 'path'));
         $this->assertSame(hash('sha256', 'PNGDATA'), $list[0]['sha256']);
-        exec('tar -tzf ' . escapeshellarg("$this->tmp/sets/2026-12-05_031500/files.tar.gz"), $inTar);
+        exec('tar -tzf ' . escapeshellarg(BackupSet::dirOf('2026-12-05_031500') . "/files.tar.gz"), $inTar);
         $this->assertSame(['owner-logo.png', 'private/documents/invoice 1.pdf'], $inTar);
         $this->assertTrue(BackupSet::verify('2026-12-05_031500')['ok']);
         $this->assertStringContainsString('NOT encrypted', BackupSet::status()['note']);
@@ -55,7 +55,7 @@ class BackupSetTest extends TestCase
         $this->assertStringNotContainsString('SECRET', json_encode(DB::table('sys_audit_log')->latest('id')->first()), 'nor written in the history');
         $m = BackupSet::make('2026-12-05_031600', "$this->tmp/dump.sql.gz");
         $this->assertTrue($m['encrypted']); $this->assertSame($k['fingerprint'], $m['key_fingerprint']);
-        $dir = "$this->tmp/sets/2026-12-05_031600";
+        $dir = BackupSet::dirOf('2026-12-05_031600');
         $this->assertSame(['database.sql.gz.enc', 'files-list.json.enc', 'files.tar.gz.enc', 'manifest.json'], array_map('basename', glob("$dir/*")), 'only encrypted parts and the manifest');
         $this->assertStringNotContainsString('invoice 1.pdf', (string) file_get_contents("$dir/manifest.json"), 'not even the file names are readable');
         $this->assertStringNotContainsString('%PDF invoice', (string) file_get_contents("$dir/files.tar.gz.enc"));
@@ -100,10 +100,44 @@ class BackupSetTest extends TestCase
         $this->assertStringContainsString("'#hKeyGo'", (string) file_get_contents(public_path('app/app.js')));
     }
 
-    public function test_dry_run_writes_nothing_and_only_14_sets_are_kept_until_the_folders_step(): void
+    public function test_dry_run_writes_nothing_and_sets_live_in_year_month_day_folders(): void
     {
         $d = BackupSet::dry(); $this->assertSame(2, $d['files']); $this->assertFalse(is_dir("$this->tmp/sets") && glob("$this->tmp/sets/*"));
-        foreach (range(1, 16) as $i) BackupSet::make(sprintf('2026-11-%02d_031500', $i), "$this->tmp/dump.sql.gz");
-        $sets = array_column(BackupSet::all(), 'set'); $this->assertCount(14, $sets); $this->assertSame('2026-11-16_031500', $sets[0]); $this->assertNotContains('2026-11-02_031500', $sets);
+        BackupSet::make('2026-12-05_031500', "$this->tmp/dump.sql.gz"); BackupSet::make('2026-12-05_140210', "$this->tmp/dump.sql.gz");
+        $this->assertFileExists("$this->tmp/sets/2026/12-December/2026-12-05 Sat/03-15-00/manifest.json");
+        $this->assertFileExists("$this->tmp/sets/2026/12-December/2026-12-05 Sat/14-02-10/manifest.json", 'a second set the same day sits beside it by its time');
+        // a set of the first (flat) layout is moved once
+        mkdir("$this->tmp/sets/2026-11-30_031500"); file_put_contents("$this->tmp/sets/2026-11-30_031500/manifest.json", json_encode(['set' => '2026-11-30_031500', 'made_at' => '', 'commit' => null, 'encrypted' => false, 'key_fingerprint' => null, 'files' => 0, 'tables' => 1, 'parts' => []]));
+        $this->assertContains('2026-11-30_031500', array_column(BackupSet::all(), 'set'));
+        $this->assertDirectoryDoesNotExist("$this->tmp/sets/2026-11-30_031500"); $this->assertFileExists("$this->tmp/sets/2026/11-November/2026-11-30 Mon/03-15-00/manifest.json");
+        $tree = BackupSet::tree(); $this->assertArrayHasKey('2026-12-05 Sat', $tree['2026']['12-December']);
+    }
+
+    public function test_retention_over_two_years_days_weeks_months_years_and_the_newest_never_goes(): void
+    {
+        $sets = []; for ($t = strtotime('2024-11-01'); $t <= strtotime('2026-12-05'); $t += 86400) $sets[] = date('Y-m-d', $t) . '_031500';
+        $sets[] = '2026-12-05_140000';      // a second set today
+        $k = BackupSet::keep($sets, null, '2026-12-05');
+        $kept = array_keys($k); sort($kept);
+        $this->assertArrayHasKey('2026-12-05_140000', $k); $this->assertContains('the newest set', $k['2026-12-05_140000']);
+        $this->assertArrayNotHasKey('2026-12-05_031500', $k, 'a day keeps its last set');
+        foreach (range(0, 29) as $i) $this->assertArrayHasKey(date('Y-m-d', strtotime("2026-12-05 -$i days")) . ($i ? '_031500' : '_140000'), $k, "day -$i");
+        $this->assertArrayNotHasKey('2026-11-05_031500', $k, 'a Thursday 30 days ago is gone');
+        $this->assertArrayHasKey('2026-09-20_031500', $k, 'a Sunday 11 weeks ago is kept'); $this->assertContains('a week of the last 12 weeks', $k['2026-09-20_031500']);
+        $this->assertArrayNotHasKey('2026-08-30_031500', $k, 'a Sunday 14 weeks ago (not a month\'s first) is gone');
+        $this->assertArrayHasKey('2025-01-01_031500', $k, 'the first of a month within 24 months'); $this->assertArrayNotHasKey('2025-01-02_031500', $k);
+        $this->assertArrayHasKey('2024-11-01_031500', $k, 'the year\'s first – for good (also the oldest month)');
+        $this->assertArrayNotHasKey('2024-12-01_031500', $k, 'a month beyond 24 months and not the year\'s first goes');
+        $this->assertSame(['the year\'s set – kept for good', ], array_values(array_filter($k['2024-11-01_031500'], fn ($x) => str_contains($x, 'year'))));
+        $n = count($kept); $this->assertLessThan(80, $n); $this->assertGreaterThan(55, $n);
+        // the settings change it
+        \App\Services\Settings::set('BACKUP_KEEP_DAYS', '14', 0); \App\Services\Settings::flush();
+        $k2 = BackupSet::keep($sets, null, '2026-12-05'); $this->assertArrayNotHasKey('2026-11-19_031500', $k2, 'Thursday 16 days ago goes with 14 days');
+        $this->assertArrayHasKey('2026-11-22_031500', $k2, 'a Sunday stays as the week\'s');
+        // prune on real folders: never the newest, an emptied day folder goes too
+        foreach (['2024-06-04_031500', '2024-06-05_031500', '2026-12-04_031500'] as $x) BackupSet::make($x, "$this->tmp/dump.sql.gz");
+        BackupSet::prune();      // (each make prunes too)
+        $left = array_column(BackupSet::all(), 'set'); $this->assertContains('2026-12-04_031500', $left); $this->assertContains('2024-06-04_031500', $left, 'the year\'s first');
+        $this->assertNotContains('2024-06-05_031500', $left); $this->assertDirectoryDoesNotExist("$this->tmp/sets/2024/06-June/2024-06-05 Wed");
     }
 }

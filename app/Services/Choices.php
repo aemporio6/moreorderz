@@ -25,6 +25,12 @@ class Choices
             '3' => ['3 days', ''], '7' => ['7 days – suggested', ''], '14' => ['14 days', '']]],
         'ALARM_LOOKBACK' => ['Alarms: how many days back are sales and payments checked?', 'THE BIG PLAN 3.3: older ones are not raised again.', '30', [
             '14' => ['14 days', ''], '30' => ['30 days – suggested', ''], '60' => ['60 days', '']]],
+        'BACKUP_KEEP_DAYS' => ['Backups: every day\'s set is kept for how many days?', 'Phase 10.2: after that a day keeps its set only when it is the week\'s, the month\'s or the year\'s set. The newest set is never deleted.', '30', [
+            '14' => ['14 days', ''], '30' => ['30 days – suggested', ''], '60' => ['60 days', ''], '90' => ['90 days', 'More room on the server.']]],
+        'BACKUP_KEEP_WEEKS' => ['Backups: one set a week (Sunday\'s) is kept for how many weeks?', 'Phase 10.2: the Sunday set (or the last set of that week).', '12', [
+            '8' => ['8 weeks', ''], '12' => ['12 weeks – suggested', ''], '26' => ['26 weeks', '']]],
+        'BACKUP_KEEP_MONTHS' => ['Backups: one set a month (the first of the month) is kept for how many months?', 'Phase 10.2: one set of every year (its first) is kept for good.', '24', [
+            '12' => ['12 months', ''], '24' => ['24 months – suggested', ''], '36' => ['36 months', ''], '60' => ['60 months', '']]],
         'CONF_SURE' => ['Automatic steps: from how sure is a step done by itself?', 'THE BIG PLAN 3.1: every automatic step (bank line, sale SKU, payout, kind of a file, where a capture goes) has a confidence. From this level it is done by itself (and shown, with Undo or its reversing step); below it, it is only suggested. Money is never moved past the approvals.', '90', [
             '85' => ['85 % – more by itself', 'Less to press; check the Automatic steps page now and then.'], '90' => ['90 % – suggested', 'Only what can mean one thing.'], '95' => ['95 % – careful', 'Only exact matches and what was taught.'], '101' => ['Never by itself', 'Everything is suggested; a person presses each one.']]],
         'CONF_LIKELY' => ['Automatic steps: from how sure is a step suggested?', 'Below this level the tool does not guess – it asks.', '60', [
