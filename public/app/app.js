@@ -69,10 +69,21 @@
   }
   function zoneChip(open) { const c = $('#zoneChip'); if (!c) return; c.style.display = open ? 'inline-flex' : 'none';      // .tb-btn sets display – hidden alone does not hide it
     const x = $('#zoneClose'); if (x && !x.dataset.w) { x.dataset.w = 1; x.onclick = async e => { e.preventDefault(); try { const r = await api('zone/close', { method: 'POST' }); toast(r.message); } catch (er) { toast(er.message, 'err'); } }; } }
+  // Phase 9.7 passkeys: base64url ⇄ bytes and the two browser ceremonies
+  const pkB = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), c => c.charCodeAt(0));
+  const pkS = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const pkOk = () => !!(window.PublicKeyCredential && navigator.credentials);
+  async function pkCreate(o) { const c = await navigator.credentials.create({ publicKey: { ...o, challenge: pkB(o.challenge), user: { ...o.user, id: pkB(o.user.id) }, excludeCredentials: (o.excludeCredentials || []).map(x => ({ ...x, id: pkB(x.id) })) } });
+    return { id: pkS(c.rawId), clientDataJSON: pkS(c.response.clientDataJSON), attestationObject: pkS(c.response.attestationObject) }; }
+  async function pkGet(o) { const c = await navigator.credentials.get({ publicKey: { ...o, challenge: pkB(o.challenge), allowCredentials: (o.allowCredentials || []).map(x => ({ ...x, id: pkB(x.id) })) } });
+    return { id: pkS(c.rawId), clientDataJSON: pkS(c.response.clientDataJSON), authenticatorData: pkS(c.response.authenticatorData), signature: pkS(c.response.signature) }; }
+  MO.pk = { pkB, pkS, pkCreate, pkGet };
+
   /** Ask the 6-digit code of the phone app (secure pages, Reveal); resolves when the code is accepted. */
   function secureCode(msg) {
     return new Promise((ok, no) => {
-      const m = modal('Two-step check', msg || 'Type the 6-digit code of your phone app.', `<div class="form"><label>6-digit code<input id="scCode" inputmode="numeric" autocomplete="one-time-code" maxlength="7"></label><div class="small" id="scMsg" style="color:var(--err)"></div></div>`, '<button class="btn primary" id="scGo">Open</button>', false);
+      const m = modal('Two-step check', msg || 'Type the 6-digit code of your phone app.', `<div class="form"><label>6-digit code<input id="scCode" inputmode="numeric" autocomplete="one-time-code" maxlength="7"></label><div class="small" id="scMsg" style="color:var(--err)"></div></div>`, `${S.boot && S.boot.user && S.boot.user.passkeys && pkOk() ? '<button class="btn" id="scPk">Use fingerprint / face</button> ' : ''}<button class="btn primary" id="scGo">Open</button>`, false);
+      if ($('#scPk', m.ov)) $('#scPk', m.ov).onclick = async () => { try { const o = await api('me/secure-passkey/options', { method: 'POST' }); const credential = await pkGet(o); await api('me/secure-passkey', { method: 'POST', body: { credential } }); m.close(); ok(); } catch (e) { $('#scMsg', m.ov).textContent = e.message || 'The fingerprint was not given.'; } };      // Phase 9.7
       const go = async () => { try { await api('me/secure-code', { method: 'POST', body: { code: $('#scCode', m.ov).value } }); m.close(); ok(); } catch (e) { $('#scMsg', m.ov).textContent = e.message; } };
       $('#scGo', m.ov).onclick = go; $('#scCode', m.ov).onkeydown = e => { if (e.key === 'Enter') go(); }; setTimeout(() => $('#scCode', m.ov).focus(), 50);
       $('.x', m.ov).addEventListener('click', () => no(new Error('The code was not given – the page stays closed.')));
@@ -6123,6 +6134,15 @@
       if ($('#mDevAll')) $('#mDevAll').onchange = e => devCard(e.target.checked);
       $$('[data-tdend]', box).forEach(b => b.onclick = async () => { try { const r = await api(`trusted-devices/${b.dataset.tdend}/end`, { method: 'POST' }); toast(r.message); devCard(all); } catch (e) { toast(e.message, 'err'); } }); };
     devCard(false);
+    // Phase 9.7: fingerprint / face on this device
+    const pkCard = async () => { let d; try { d = await api('me/passkeys'); } catch (e) { return; }
+      let box = $('#mPk'); if (!box) { $('#main').insertAdjacentHTML('beforeend', '<div class="card" id="mPk" style="margin-top:12px"></div>'); box = $('#mPk'); }
+      box.innerHTML = `<div class="card-h"><h3>Fingerprint / face</h3></div><div class="card-b"><p class="muted" style="margin-top:0">Instead of typing the 6-digit code – at sign-in and when the sensitive zone opens – touch the fingerprint (or look at the phone / Windows Hello / Touch ID). The code stays as the other way.</p>
+        ${d.passkeys.length ? `<div class="tbl-wrap"><table class="t"><thead><tr><th>Device</th><th>Added</th><th>Last used</th><th></th></tr></thead><tbody>${d.passkeys.map(p => `<tr><td>${esc(p.name || 'Device')}</td><td>${esc(String(p.created_at || '').slice(0, 10))}</td><td>${esc(String(p.last_used_at || '–').slice(0, 16))}</td><td><button class="btn sm" data-pkrm="${p.id}">Remove</button></td></tr>`).join('')}</tbody></table></div>` : ''}
+        ${!d.two_step ? '<p class="small muted">Switch on 2-step sign-in above first.</p>' : pkOk() ? '<button class="btn primary" id="mPkAdd">Add fingerprint / face on this device</button> <span class="small" id="mPkMsg"></span>' : '<p class="small muted">This browser cannot use a fingerprint – open My account on your phone or laptop browser.</p>'}</div>`;
+      if ($('#mPkAdd')) $('#mPkAdd').onclick = async () => { try { const o = await api('me/passkeys/options', { method: 'POST' }); const credential = await pkCreate(o); const r = await api('me/passkeys', { method: 'POST', body: { credential } }); toast(r.message); S.boot.user.passkeys = (S.boot.user.passkeys || 0) + 1; pkCard(); } catch (e) { $('#mPkMsg').textContent = e.message || 'Not added.'; } };
+      $$('[data-pkrm]', box).forEach(b => b.onclick = async () => { try { const r = await api(`me/passkeys/${b.dataset.pkrm}/remove`, { method: 'POST' }); toast(r.message); pkCard(); } catch (e) { toast(e.message, 'err'); } }); };
+    pkCard();
     const s = await api('me/two-step');
     const showCodes = codes => { const m = modal('Your recovery codes', 'Each one lets you in once if your phone is lost. Keep them safe – they are shown only now.', `<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;font-family:monospace;font-size:15px;background:var(--surface-2);border-radius:8px;padding:12px">${codes.map(c => `<span>${esc(c)}</span>`).join('')}</div><div style="margin-top:10px"><button class="btn primary" id="rcOk">I have saved them</button></div>`); $('#rcOk', m.ov).onclick = () => { m.close(); pageMe(); }; };      // Phase 9.6
     $('#m2').innerHTML = s.on ? `<span class="chip done">On</span> <span class="small muted" style="margin-left:8px">${s.codes_left} recovery code(s) left</span> <button class="btn sm" id="m2codes" style="margin-left:10px">New recovery codes</button>${s.required ? '<div class="small muted" style="margin-top:6px">It stays on for every login. A new phone? Sign in with a recovery code and set it up again here, or ask the Owner to reset it.</div>' : ' <button class="btn sm" id="m2off" style="margin-left:6px">Switch off</button>'}`

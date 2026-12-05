@@ -23,6 +23,8 @@ Route::post('/login/code', [AuthController::class, 'code']);
 Route::get('/login/setup', [AuthController::class, 'setupForm']);      // Phase 9.6 two-step set up once
 Route::post('/login/setup', [AuthController::class, 'setup']);
 Route::get('/login/recovery', [AuthController::class, 'recovery']);
+Route::post('/login/passkey/options', [AuthController::class, 'passkeyOptions'])->middleware('throttle:20,1');      // Phase 9.7 fingerprint as the second step
+Route::post('/login/passkey', [AuthController::class, 'passkey'])->middleware('throttle:20,1');
 Route::post('/logout', [AuthController::class, 'logout']);
 Route::get('/forgot', [AuthController::class, 'forgotForm']);      // R-G_CORE-65
 Route::post('/forgot', [AuthController::class, 'forgot'])->middleware('throttle:5,10');
@@ -271,6 +273,12 @@ Route::middleware(['auth', SetContext::class])->group(function () {
         Route::post('me/two-step', [AdminController::class, 'twoStepEnable']);
         Route::post('me/two-step-off', [AdminController::class, 'twoStepOff']);
         Route::post('me/recovery-codes', [AdminController::class, 'recoveryCodes']);      // Phase 9.6
+        Route::get('me/passkeys', [AdminController::class, 'passkeys']);      // Phase 9.7
+        Route::post('me/passkeys/options', [AdminController::class, 'passkeyCreateOptions']);
+        Route::post('me/passkeys', [AdminController::class, 'passkeyAdd']);
+        Route::post('me/passkeys/{id}/remove', [AdminController::class, 'passkeyRemove'])->whereNumber('id');
+        Route::post('me/secure-passkey/options', [AdminController::class, 'securePasskeyOptions']);
+        Route::post('me/secure-passkey', [AdminController::class, 'securePasskey']);
         Route::get('choices', [AdminController::class, 'choices']);
         Route::post('choices', [AdminController::class, 'saveChoice']);
         Route::get('settings', [AdminController::class, 'settings']);

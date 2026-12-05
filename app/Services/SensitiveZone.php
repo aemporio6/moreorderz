@@ -35,7 +35,8 @@ class SensitiveZone
         $p = ltrim($r->path(), '/'); $u = $r->user();
         if (preg_match('#^api/access-cards/\d+$#', $p)) return ! $r->isMethod('GET') && Perm::has($u, 'admin.permissions');      // looking at the cards is not the zone; changing them is (who may not, is refused without a code)
         if (str_starts_with($p, 'api/backups')) return SecretLock::realOwner($u);
-        if (preg_match('#^api/users/\d+/two-step-off$#', $p)) return SecretLock::realOwner($u);      // not the Owner → plainly refused, never asked a code first
+        if (preg_match('#^api/users/\d+/two-step-off$#', $p)) return SecretLock::realOwner($u);
+        if (preg_match('#^api/me/passkeys(/|$)#', $p)) return ! $r->isMethod('GET');      // Phase 9.7 adding / removing a fingerprint key is a security change      // not the Owner → plainly refused, never asked a code first
         return (bool) preg_match(self::PATHS, $p);
     }
 

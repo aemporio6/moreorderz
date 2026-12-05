@@ -84,6 +84,25 @@ class AuthController extends Controller
         return redirect('/login/recovery')->withCookies($res->headers->getCookies());
     }
 
+    /** Phase 9.7: the fingerprint / face instead of the 6-digit code at sign-in. */
+    public function passkeyOptions(Request $r)
+    {
+        $p = $r->session()->get('login_2fa'); if (! $p || time() - $p['at'] > 300) return response()->json(['message' => 'Sign in again.'], 422);
+        $u = User::where('id', $p['id'])->where('f_active', 1)->firstOrFail();
+        try { return \App\Services\Passkeys::getOptions($r, $u, 'login'); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); }
+    }
+
+    public function passkey(Request $r)
+    {
+        $p = $r->session()->get('login_2fa'); if (! $p || time() - $p['at'] > 300) return response()->json(['message' => 'Sign in again.'], 422);
+        $u = User::where('id', $p['id'])->where('f_active', 1)->firstOrFail();
+        try { \App\Services\Passkeys::verify($r, $u, (array) $r->input('credential', []), 'login'); }
+        catch (\InvalidArgumentException $e) { Audit::log('t_users', $u->id, 'LOGIN_FAIL', ['step' => 'fingerprint'], null, $u->fk_id_ent ?? 0); return response()->json(['message' => $e->getMessage()], 422); }
+        $r->session()->forget('login_2fa');
+        $res = $this->finish($r, $u, (bool) $p['remember']);
+        return response()->json(['ok' => true, 'go' => $res->getTargetUrl()])->withCookies($res->headers->getCookies());
+    }
+
     public function recovery(Request $r)
     {
         $codes = $r->session()->pull('recovery_once'); if (! $codes || ! Auth::check()) return redirect('/');

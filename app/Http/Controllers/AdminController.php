@@ -207,6 +207,23 @@ class AdminController extends Controller
         return ['message' => $id ? 'Two-step reset – this login sets it up again at the next sign-in.' : '2-step sign-in is off'];
     }
 
+    /* ---------- Phase 9.7 passkeys (fingerprint / face) ---------- */
+    private function pk(callable $fn) { try { return $fn(); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); } }
+    public function passkeys(Request $r) { return ['passkeys' => \App\Services\Passkeys::list($r->user()), 'two_step' => \App\Services\TwoStep::has($r->user())]; }
+    public function passkeyCreateOptions(Request $r) { return $this->pk(fn () => \App\Services\Passkeys::createOptions($r, $r->user())); }
+    public function passkeyAdd(Request $r) { return $this->pk(fn () => \App\Services\Passkeys::register($r, $r->user(), (array) $r->input('credential', []), (string) $r->input('name', '')) + ['message' => 'Fingerprint / face added on this device.']); }
+    public function passkeyRemove(Request $r, int $id) { return $this->pk(function () use ($r, $id) { \App\Services\Passkeys::remove($r->user(), $id); return ['message' => 'Removed.']; }); }
+    public function securePasskeyOptions(Request $r) { return $this->pk(fn () => \App\Services\Passkeys::getOptions($r, $r->user(), 'zone')); }
+    public function securePasskey(Request $r)
+    {
+        return $this->pk(function () use ($r) {
+            \App\Services\Passkeys::verify($r, $r->user(), (array) $r->input('credential', []), 'zone');
+            $r->session()->put('secure_ok_at', time()); $r->session()->put('secure_seen', time()); $r->attributes->set('secure_prev_seen', time());
+            Audit::log('t_users', $r->user()->id, 'SECURE_CODE_OK', ['by' => 'fingerprint'], null, (int) ($r->user()->fk_id_ent ?? 0));
+            return ['ok' => true, 'message' => 'Opened with your fingerprint.'];
+        });
+    }
+
     public function recoveryCodes(Request $r)
     {
         if (! \App\Services\TwoStep::has($r->user())) return response()->json(['message' => 'Set up two-step first.'], 422);

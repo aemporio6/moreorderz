@@ -25,8 +25,27 @@ body{display:grid;place-items:center;min-height:100vh;padding:20px}
   <label for="code">Code</label>
   <input id="code" name="code" type="text" autocomplete="one-time-code" maxlength="12" autofocus required>
   <button class="btn primary" type="submit">Continue</button>
+  <button class="btn" type="button" id="pkGo" style="margin-top:8px;display:none">Use fingerprint / face</button>
+  <div id="pkMsg" style="font-size:12.5px;color:var(--err);margin-top:6px"></div>
   <p style="margin-top:14px"><a href="/login">Start again</a></p>
 </form>
+<script>
+(() => {      // Phase 9.7: the fingerprint / face instead of the code (shown when this login has one and the browser can)
+  const B = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), c => c.charCodeAt(0));
+  const S = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const tok = document.querySelector('input[name=_token]').value, btn = document.getElementById('pkGo'), msg = document.getElementById('pkMsg');
+  const post = (u, b) => fetch(u, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': tok }, body: JSON.stringify(b || {}) }).then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.message || 'Not accepted.'); return j; });
+  if (!(window.PublicKeyCredential && navigator.credentials)) return;
+  let opts = null;
+  post('/login/passkey/options').then(o => { opts = o; btn.style.display = ''; }).catch(() => {});
+  btn.onclick = async () => { msg.textContent = '';
+    try { const o = opts || await post('/login/passkey/options'); opts = null;
+      const c = await navigator.credentials.get({ publicKey: { ...o, challenge: B(o.challenge), allowCredentials: o.allowCredentials.map(x => ({ ...x, id: B(x.id) })) } });
+      const r = await post('/login/passkey', { credential: { id: S(c.rawId), clientDataJSON: S(c.response.clientDataJSON), authenticatorData: S(c.response.authenticatorData), signature: S(c.response.signature) } });
+      location.href = r.go || '/';
+    } catch (e) { msg.textContent = e.message || 'The fingerprint was not given – type the code instead.'; } };
+})();
+</script>
 @elseif (($step ?? '') === 'setup')
 <form class="login" method="post" action="/login/setup" style="width:min(440px,100%)">
   @csrf
