@@ -41,9 +41,12 @@
       body: opt.body ? (opt.body instanceof FormData ? opt.body : JSON.stringify(opt.body)) : undefined });      // files (FormData) go as they are – before, they were sent as empty JSON
     if (res.status === 401 || res.status === 419) { location.href = '/login'; throw new Error('Signed out'); }
     const data = await res.json().catch(() => ({}));
+    { const z = res.headers.get('X-Zone'); if (z) zoneChip(z === 'open'); }      // Phase 9.4: the sensitive zone chip follows every answer
     if (res.status === 409 && data.choose_company && !opt._ent) { const e = await pickCompany(data.message, data.companies); return api(path, { ...opt, _ent: e }); }
     if (data && data.all_companies && opt.method !== 'POST') setTimeout(() => allBox(data.all_companies, path), 60);
-    if (res.status === 428 && data.need === 'CODE' && !opt._secured && !opt._noSecure && path !== 'me/secure-code') { await secureCode(data.message); return api(path, { ...opt, _secured: 1 }); }      // R-G_CORE-59 / 98: the code, then the same call again
+    if (res.status === 428 && data.need === 'CODE' && !opt._secured && !opt._noSecure && path !== 'me/secure-code') { await secureCode(data.message); return api(path, { ...opt, _secured: 1 }); }
+    if (res.status === 428 && data.need === 'SETUP' && !opt._noSecure) { const m = modal('Two-step sign-in first', data.message, `<p>Bank accounts, cards, IDs and other secrets open only with the code of your phone app. Setting it up takes a minute, once.</p><div style="display:flex;gap:8px"><a class="btn primary" href="#/me" id="zsGo">Set it up now</a><button class="btn" id="zsNo">Not now</button></div>`);
+      $('#zsGo', m.ov).onclick = () => m.close(); $('#zsNo', m.ov).onclick = () => m.close(); const e = new Error(data.message); e.status = 428; e.data = data; e.shown = true; throw e; }      // Phase 9.4: never a dead end      // R-G_CORE-59 / 98: the code, then the same call again
     if (!res.ok) { const e = new Error(data.message || 'Something went wrong. Nothing was saved.'); e.status = res.status; e.errors = data.errors || {}; e.data = data;
       if (res.status === 403 && data.perm && data.can_request) askAccess(data);   // never stuck: one click asks the Owner for this right
       throw e; }
@@ -64,6 +67,8 @@
     const old = $('#allBox'); if (old) old.remove();
     const head = main.querySelector('.page-head'); head ? head.insertAdjacentHTML('afterend', html) : main.insertAdjacentHTML('afterbegin', html);
   }
+  function zoneChip(open) { const c = $('#zoneChip'); if (!c) return; c.style.display = open ? 'inline-flex' : 'none';      // .tb-btn sets display – hidden alone does not hide it
+    const x = $('#zoneClose'); if (x && !x.dataset.w) { x.dataset.w = 1; x.onclick = async e => { e.preventDefault(); try { const r = await api('zone/close', { method: 'POST' }); toast(r.message); } catch (er) { toast(er.message, 'err'); } }; } }
   /** Ask the 6-digit code of the phone app (secure pages, Reveal); resolves when the code is accepted. */
   function secureCode(msg) {
     return new Promise((ok, no) => {
@@ -534,6 +539,7 @@
       <button class="tb-btn icon hide-m" id="btnFav" title="Make this page a favourite">${ic('star')}</button>
       <button class="tb-btn icon ${HELP ? 'primary' : ''}" id="btnHelp" title="Help: show the guidance of every screen (press ? for the keyboard shortcuts)">${ic('help')}</button>
       <button class="tb-btn icon" id="btnRefresh" title="Refresh data (keeps filters)">${ic('refresh')}</button>
+      <span id="zoneChip" class="tb-btn" title="Bank accounts, cards, IDs, secrets, partner accounts, backups – open for this session; closes by itself after a while without use" style="display:none;font-size:12px;padding:0 8px;gap:6px;background:#fef3c7;color:#92400e;border-color:#f59e0b">🔓 Sensitive zone open <a href="#" id="zoneClose" style="color:#92400e;text-decoration:underline">Close now</a></span>
       ${b.whats_new ? `<a class="tb-btn" id="btnNews" href="#/whats-new" title="See what changed in release ${esc(b.whats_new)}" style="font-size:12px;padding:0 8px">New</a>` : ''}
       <button class="tb-btn icon hide-m" id="btnNewTab" title="Open this page in a new tab (Ctrl + click on any menu item does the same)">⧉</button>
       <button class="tb-btn icon hide-m" id="btnFull" title="Full screen">⛶</button>

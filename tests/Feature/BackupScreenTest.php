@@ -14,7 +14,7 @@ class BackupScreenTest extends TestCase
 
     protected function setUp(): void
     {
-        parent::setUp();
+        parent::setUp(); \App\Services\Choices::set('SECURE_2FA', 'IF_SET_UP', 1);      // the sensitive zone (9.4) is its own test – here a login without two-step goes on
         $this->tmp = sys_get_temp_dir() . '/mo-bscr-' . bin2hex(random_bytes(4));
         mkdir("$this->tmp/up/private", 0777, true); file_put_contents("$this->tmp/up/private/a.pdf", random_bytes(1500));
         file_put_contents("$this->tmp/dump.sql.gz", gzencode("-- Dump completed\n"));

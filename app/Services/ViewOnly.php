@@ -19,7 +19,7 @@ class ViewOnly
 {
     /** writes that only read or touch his own sign-in / screen */
     public const ALLOW = '#^api/(ask$|bell/read$|find/opened$|nav$|prefs/[^/]+$|views(/\d+/remove)?$|options/[^/]+/[^/]+$|form/[^/]+/calc$|products/view$|tasks/board/view$|sales/view-columns$'
-        . '|me/(password|two-step|name)$|label-designs/preview$|po/\d+/landed/preview$|permissions/view-as$)#';
+        . '|me/(password|two-step|name)$|zone/close$|label-designs/preview$|po/\d+/landed/preview$|permissions/view-as$)#';
     /** reads that take data out */
     public const TAKE_OUT = '#(^|/)(export|exports|download|csv|xlsx|zip|chrome-extension|android-app)(/|$|\?)|\.csv$|/export/|/(csv|xlsx)$#';
     /** rights that are only looking */

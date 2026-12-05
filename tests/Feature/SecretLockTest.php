@@ -12,6 +12,8 @@ use Tests\TestCase;
 /** Phase 9.3: secrets open only for the real Owner and the logins he names one by one – each with his own second step; the Owner is told; no value is ever logged. */
 class SecretLockTest extends TestCase
 {
+    protected function setUp(): void { parent::setUp(); \App\Services\Choices::set('SECURE_2FA', 'IF_SET_UP', 1); }      // the sensitive zone (9.4) is its own test
+
     private function bank(): int
     {
         Context::set(1, $this->owner->id);

@@ -348,6 +348,10 @@ class AdminController extends Controller
         catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); }
     }
 
+    /** Phase 9.4: the sensitive zone – what is in it, open or not; Close now. */
+    public function zone(Request $r) { return ['open' => \App\Services\SensitiveZone::open($r)] + \App\Services\SensitiveZone::list((int) \App\Services\Context::ent() ?: null); }
+    public function zoneClose(Request $r) { \App\Services\SensitiveZone::close($r); return ['ok' => true, 'message' => 'The sensitive zone is closed – the code is asked again next time.']; }
+
     public function backupNow(Request $r) { $this->realOwner($r); return \App\Services\BackupSet::ask((int) $r->user()->id); }
 
     public function health(Request $r)

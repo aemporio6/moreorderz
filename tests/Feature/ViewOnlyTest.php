@@ -12,6 +12,8 @@ use Tests\TestCase;
 /** Phase 9.2: a "View only" login – the whole tool read-only, proven over EVERY write route (not screen by screen). */
 class ViewOnlyTest extends TestCase
 {
+    protected function setUp(): void { parent::setUp(); \App\Services\Choices::set('SECURE_2FA', 'IF_SET_UP', 1); }      // the sensitive zone (9.4) is its own test
+
     private function viewer(string $role = 'MANAGER'): object
     {
         $u = $this->makeUser($role); ViewOnly::set((int) $u->id, true, (int) $this->owner->id); Perm::flush();

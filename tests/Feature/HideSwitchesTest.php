@@ -23,7 +23,7 @@ class HideSwitchesTest extends TestCase
 
     protected function setUp(): void
     {
-        parent::setUp();
+        parent::setUp(); \App\Services\Choices::set('SECURE_2FA', 'IF_SET_UP', 1);      // the sensitive zone (9.4) is its own test – here a login without two-step goes on
         $p = $this->f('t_account', ['fk_id_ent' => 1, 'account_code' => 'HS1', 'first_name' => 'Hidey', 'sur_name' => 'Person', 'current_passport_no' => 'LEAKPASS99', 'emergency_number' => '07000LEAK', 'f_active' => 1, 'l_party_type' => 'P']);
         $this->f('t_account_banks', ['fk_id_account' => $p, 'account_no' => '99887766', 'f_active' => 1]);
         $this->f('t_account_mobiles', ['fk_id_account' => $p, 'mobile_no' => '07111LEAKMOB', 'f_active' => 1]);

@@ -14,7 +14,7 @@ class BackupSetTest extends TestCase
 
     protected function setUp(): void
     {
-        parent::setUp();
+        parent::setUp(); \App\Services\Choices::set('SECURE_2FA', 'IF_SET_UP', 1);      // the sensitive zone (9.4) is its own test – here a login without two-step goes on
         $this->tmp = sys_get_temp_dir() . '/mo-bset-' . bin2hex(random_bytes(4));
         mkdir("$this->tmp/up/private/documents", 0777, true); mkdir("$this->tmp/up/backups", 0777, true); mkdir("$this->tmp/up/ds_tmp", 0777, true);
         file_put_contents("$this->tmp/up/private/documents/invoice 1.pdf", '%PDF invoice ' . random_bytes(2500000));      // 2.5 MB that does not pack smaller: three encrypted pieces
