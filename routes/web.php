@@ -372,6 +372,9 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::post('backups/sets/{set}/verify', [AdminController::class, 'backupVerify'])->where('set', '[0-9_\-]+');
         Route::get('backups', [AdminController::class, 'backups']);      // Phase 10.3
         Route::get('exports', [AdminController::class, 'exports']);      // Phase 9.8
+        Route::get('security', [AdminController::class, 'security']);      // Phase 9.9
+        Route::post('security/{id}/sign-out', [AdminController::class, 'securitySignOut'])->whereNumber('id');
+        Route::post('security/{id}/login', [AdminController::class, 'securityLogin'])->whereNumber('id');
         Route::get('backups/size', [AdminController::class, 'backupSize']);
         Route::get('backups/download', [AdminController::class, 'backupDownload']);
         Route::post('backups/sets/{set}/delete', [AdminController::class, 'backupDelete'])->where('set', '[0-9_\-]+');

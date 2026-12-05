@@ -169,6 +169,13 @@ class ExportLog
             'no_export' => DB::table('t_users')->where('f_active', 1)->get()->filter(fn ($x) => ! self::may($x))->map(fn ($x) => $x->display_name ?: $x->login_id)->values(), 'limit' => (int) Choices::get('EXPORT_ALERT_ROWS', (int) Context::ent() ?: null)];
     }
 
+    /** the newest lines, unusual ones not looked at first – read by the security page (does not mark them seen) */
+    public static function latest(int $n = 30): array
+    {
+        return DB::table('sys_exports as x')->leftJoin('t_users as u', 'u.id', '=', 'x.user_id')->orderByRaw('(x.unusual IS NOT NULL AND x.seen_at IS NULL) DESC')->orderByDesc('x.id')->limit($n)
+            ->get(['x.id', 'x.created_at', DB::raw('COALESCE(NULLIF(u.display_name, ""), u.login_id) as who'), 'x.kind', 'x.what', 'x.row_count', 'x.device', 'x.unusual', 'x.seen_at'])->all();
+    }
+
     /** Today: unusual files the real Owner has not looked at yet (last 7 days). */
     public static function todayLines(object $u, int $ent): array
     {

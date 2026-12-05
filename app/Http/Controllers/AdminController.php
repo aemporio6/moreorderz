@@ -353,6 +353,11 @@ class AdminController extends Controller
         if (! \App\Services\SecretLock::realOwner($r->user())) abort(response()->json(['message' => 'Backups are the Owner\'s own screen.'], 403));
     }
 
+    /** Phase 9.9: the security page – the real Owner only. */
+    public function security(Request $r) { $this->realOwner($r); return \App\Services\SecurityPage::page($r->user()); }
+    public function securitySignOut(Request $r, int $id) { $this->realOwner($r); return $this->guard(fn () => ['ok' => true, 'ended' => $n = \App\Services\SecurityPage::signOutAll($id, $r->user()), 'message' => $n ? "$n sign-in(s) ended" : 'Nothing was signed in']); }
+    public function securityLogin(Request $r, int $id) { $this->realOwner($r); $on = (bool) $r->boolean('on'); return $this->guard(fn () => ['ok' => true, 'message' => \App\Services\SecurityPage::switchLogin($id, $on, $r->user())]); }
+
     /** Phase 9.8: every export and download – the real Owner only. */
     public function exports(Request $r) { $this->realOwner($r); return \App\Services\ExportLog::list($r->only(['user', 'kind', 'from', 'to', 'unusual', 'id'])); }
 
@@ -628,8 +633,7 @@ class AdminController extends Controller
                 ['label' => 'Secrets in the vault', 'n' => $has('sys_vault') ? (int) DB::table('sys_vault')->when($ent, fn ($x) => $x->whereIn('fk_id_ent', [0, $ent]))->count() : 0, 'open' => null],
             ],
             'due' => array_slice($due, 0, 200), 'expired' => count(array_filter($due, fn ($d) => $d['state'] === 'EXPIRED')), 'soon' => count(array_filter($due, fn ($d) => $d['state'] === 'SOON')),
-            'reveals' => DB::table('sys_audit_log as l')->leftJoin('t_users as u', 'u.id', '=', 'l.user_id')->where('l.action', 'REVEAL')->when($ent, fn ($x) => $x->where('l.fk_id_ent', $ent))->orderByDesc('l.id')->limit(20)
-                ->get(['l.created_at', 'l.table_name', 'l.record_id', 'l.changes_json', 'u.login_id'])->map(fn ($x) => ['at' => $x->created_at, 'table' => $x->table_name, 'id' => $x->record_id, 'who' => $x->login_id, 'what' => \App\Services\RecordService::refText((string) $x->table_name, (int) $x->record_id), 'field_label' => ($fk = \App\Services\RecordService::formOfTable((string) $x->table_name)) ? \App\Services\Registry::labelOf($fk, (string) (json_decode((string) $x->changes_json, true)['field'] ?? '')) : null, 'field' => json_decode((string) $x->changes_json, true)['field'] ?? '', 'result' => json_decode((string) $x->changes_json, true)['result'] ?? '']),
+            'reveals' => \App\Services\SecurityPage::reveals($ent ?: null, 20),      // Phase 9.9 one reader for the compliance and security pages
         ];
     }
 

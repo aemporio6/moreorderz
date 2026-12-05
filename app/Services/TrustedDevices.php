@@ -126,7 +126,7 @@ class TrustedDevices
         return DB::table('sys_trusted_devices as d')->join('t_users as u', 'u.id', '=', 'd.user_id')->whereNull('d.ended_at')->where('d.expires_at', '>', now())
             ->when(! $all, fn ($q) => $q->where('d.user_id', $u->id))->orderByDesc('d.last_used_at')
             ->get(['d.id', 'd.user_id', 'u.display_name', 'u.login_id', 'd.label', 'd.ip', 'd.country', 'd.signed_in', 'd.last_used_at', 'd.created_at', 'd.expires_at'])
-            ->map(fn ($x) => ['id' => (int) $x->id, 'who' => $x->display_name ?: $x->login_id, 'mine' => (int) $x->user_id === (int) $u->id, 'label' => $x->label, 'ip' => $x->ip, 'country' => $x->country,
+            ->map(fn ($x) => ['id' => (int) $x->id, 'user_id' => (int) $x->user_id, 'who' => $x->display_name ?: $x->login_id, 'mine' => (int) $x->user_id === (int) $u->id, 'label' => $x->label, 'ip' => $x->ip, 'country' => $x->country,
                 'signed_in' => (bool) $x->signed_in, 'here' => (int) $x->id === (int) $here, 'last_used' => $x->last_used_at, 'since' => $x->created_at, 'until' => $x->expires_at])->all();
     }
 
