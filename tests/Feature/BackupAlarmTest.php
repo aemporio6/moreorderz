@@ -36,7 +36,7 @@ class BackupAlarmTest extends TestCase
     private function fresh(): string
     {
         $s = date('Y-m-d_His', time() - 3600); BackupSet::make($s, "$this->tmp/dump.sql.gz");
-        Cache::forever('bkproof:' . $s, ['ok' => true, 'problems' => [], 'at' => date('Y-m-d H:i')]);
+        BackupSet::note($s, 'proof', ['ok' => true, 'problems' => [], 'at' => date('Y-m-d H:i')]);
         BackupSet::newKey((int) $this->owner->id); Settings::flush();
         return $s;
     }
@@ -55,8 +55,8 @@ class BackupAlarmTest extends TestCase
         DB::table('sys_job_runs')->insert(['job_code' => 'BACKUP_SET', 'run_status' => 'OK', 'started_at' => now(), 'finished_at' => now()]);
         $this->assertSame('ok', BackupHealth::check()['status'], 'cleared by the next good run');
         // not proven
-        Cache::forever('bkproof:' . $s, ['ok' => false, 'problems' => ['1 file(s) do not match the list'], 'at' => 'x']);
-        $this->assertSame('red', BackupHealth::check()['status']); Cache::forever('bkproof:' . $s, ['ok' => true, 'problems' => [], 'at' => 'x']);
+        BackupSet::note($s, 'proof', ['ok' => false, 'problems' => ['1 file(s) do not match the list'], 'at' => 'x']);
+        $this->assertSame('red', BackupHealth::check()['status']); BackupSet::note($s, 'proof', ['ok' => true, 'problems' => [], 'at' => 'x']);
         // no room on the disk
         BackupHealth::$freeBytes = 100; $this->assertStringContainsString('fewer than 3 more sets', BackupHealth::check()['detail']); BackupHealth::$freeBytes = 10 * 1024 ** 3;
         // no key: amber, said plainly
@@ -68,7 +68,7 @@ class BackupAlarmTest extends TestCase
 
     public function test_an_old_set_is_red_and_only_the_real_owner_sees_it_on_today(): void
     {
-        $old = date('Y-m-d_His', time() - 30 * 3600); BackupSet::make($old, "$this->tmp/dump.sql.gz"); Cache::forever('bkproof:' . $old, ['ok' => true, 'problems' => []]);
+        $old = date('Y-m-d_His', time() - 30 * 3600); BackupSet::make($old, "$this->tmp/dump.sql.gz"); BackupSet::note($old, 'proof', ['ok' => true, 'problems' => []]);
         BackupSet::newKey((int) $this->owner->id); Settings::flush();
         $b = BackupHealth::check(); $this->assertSame('red', $b['status']); $this->assertStringContainsString('hours old', $b['detail']);
         $l = $this->line($this->owner); $this->assertNotNull($l); $this->assertSame('#/backups', $l['url']); $this->assertSame('Fix', $l['button']);
@@ -78,7 +78,7 @@ class BackupAlarmTest extends TestCase
         $text = json_encode(\App\Services\TaskDigest::today((int) $this->owner->id));
         $this->assertStringContainsString('Backups', (string) $text);
         // a new set clears it by itself
-        $s = date('Y-m-d_His', time() - 600); BackupSet::make($s, "$this->tmp/dump.sql.gz"); Cache::forever('bkproof:' . $s, ['ok' => true, 'problems' => []]);
+        $s = date('Y-m-d_His', time() - 600); BackupSet::make($s, "$this->tmp/dump.sql.gz"); BackupSet::note($s, 'proof', ['ok' => true, 'problems' => []]);
         $this->assertNull($this->line($this->owner));
         $this->assertArrayHasKey('backups', \App\Services\ControlRoom::CHECKS);
     }

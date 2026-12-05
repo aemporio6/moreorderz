@@ -269,7 +269,7 @@ class BackupSet
     public static function tree(): array
     {
         $all = self::all(); $keep = self::keep(array_column($all, 'set')); $out = [];
-        foreach ($all as $s) { [$y, $mo, $d] = array_slice(explode('/', $s['folder']), 0, 3); $out[$y][$mo][$d][] = $s + ['why' => $keep[$s['set']] ?? [], 'checked' => self::checked($s['set']), 'proof' => BackupRestore::proof($s['set']), 'test' => \Illuminate\Support\Facades\Cache::get('bktest:' . $s['set'])]; }
+        foreach ($all as $s) { [$y, $mo, $d] = array_slice(explode('/', $s['folder']), 0, 3); $out[$y][$mo][$d][] = $s + ['why' => $keep[$s['set']] ?? [], 'checked' => self::checked($s['set']), 'proof' => BackupRestore::proof($s['set']), 'test' => self::note($s['set'], 'test')]; }
         return $out;
     }
 
@@ -323,10 +323,17 @@ class BackupSet
     }
 
     /** Check result kept per set (Check it / the nightly check) – the screen shows it without reading the files again. */
-    public static function checked(string $set): ?array { return \Illuminate\Support\Facades\Cache::get('bkcheck:' . $set); }
+    /** A result kept beside the set (check.json, proof.json, test.json) – a cache would be wiped by every deploy (found on live 05-12). */
+    public static function note(string $set, string $kind, ?array $v = null): ?array
+    {
+        try { $f = self::dirOf($set) . "/$kind.json"; } catch (\InvalidArgumentException) { return null; }
+        if ($v !== null) { if (is_dir(dirname($f))) { file_put_contents($f, json_encode($v)); @chmod($f, 0640); } return $v; }
+        return is_file($f) ? (json_decode((string) file_get_contents($f), true) ?: null) : null;
+    }
+    public static function checked(string $set): ?array { return self::note($set, 'check'); }
     public static function check(string $set): array
     {
-        $v = self::verify($set) + ['at' => date('Y-m-d H:i')]; \Illuminate\Support\Facades\Cache::forever('bkcheck:' . $set, $v); return $v;
+        $v = self::verify($set) + ['at' => date('Y-m-d H:i')]; return self::note($set, 'check', $v);
     }
 
     /** Delete one set (never the newest); logged. */
@@ -334,7 +341,7 @@ class BackupSet
     {
         $all = array_column(self::all(), 'set'); if (! in_array($set, $all, true)) throw new \InvalidArgumentException('No such backup set.');
         if ($set === $all[0]) throw new \InvalidArgumentException('The newest set is never deleted.');
-        $m = self::manifest($set); self::remove(self::dirOf($set)); \Illuminate\Support\Facades\Cache::forget('bkcheck:' . $set);
+        $m = self::manifest($set); self::remove(self::dirOf($set));
         Audit::log('sys_settings', 0, 'DELETE', ['backup_set' => [$set, null], 'files' => [$m['files'], null]], 'Backup set deleted by the Owner', 0);
     }
 

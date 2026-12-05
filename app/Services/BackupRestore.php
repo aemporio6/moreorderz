@@ -92,11 +92,11 @@ class BackupRestore
             $r['how'] = 'Read back fully: the database end to end, every file against its checksum.';
         }
         $r['ok'] = ! $r['problems'];
-        Cache::forever('bkproof:' . $set, $r);
+        BackupSet::note($set, 'proof', $r);
         return $r;
     }
 
-    public static function proof(string $set): ?array { return Cache::get('bkproof:' . $set); }
+    public static function proof(string $set): ?array { return BackupSet::note($set, 'proof'); }
 
     /** The separate database a test restore goes into (never live). */
     public static function testDb(): string
@@ -146,7 +146,7 @@ class BackupRestore
             $d = self::readDump($gz); $c = self::compare($d['rows'], $db, true);
             $r = ['set' => $set, 'database' => $db, 'tables' => count($d['rows']), 'rows' => array_sum($d['rows']), 'loaded_tables' => $c['live_tables'],
                 'missing' => $c['missing'], 'differ' => $c['differ'], 'ok' => $c['live_tables'] === count($d['rows']) && ! $c['differ'], 'at' => date('Y-m-d H:i')];
-            Cache::forever('bktest:' . $set, $r);
+            BackupSet::note($set, 'test', $r);
             Audit::log('sys_settings', 0, 'RESTORE', ['backup_set' => [null, $set], 'into' => [null, 'test copy ' . $db], 'ok' => [null, $r['ok']]], 'Backup restored into the test copy (live untouched)', 0);
             return $r;
         } finally { self::rm($tmp); }
