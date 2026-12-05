@@ -3,21 +3,34 @@
 namespace App\Console\Commands;
 
 use App\Services\Backups;
+use App\Services\BackupSet;
 use App\Services\JobLog;
 use Illuminate\Console\Command;
 
-/** MR-0095 daily database backup (mo:backup) and the monthly restore drill (mo:backup --drill). */
+/**
+ * MR-0095 daily database backup (mo:backup) and the monthly restore drill (mo:backup --drill).
+ * Phase 10.1: the night's dump then goes into one complete set with every uploaded file, the code version and the manifest (BackupSet) –
+ * a failed set never undoes the dump (two run lines: BACKUP and BACKUP_SET). --dry says what a set would hold, writing nothing.
+ */
 class MoBackup extends Command
 {
-    protected $signature = 'mo:backup {--drill : test the newest backup instead of making one}';
-    protected $description = 'Daily database backup (14 daily + 12 monthly kept) or the monthly restore drill';
+    protected $signature = 'mo:backup {--drill : test the newest backup instead of making one} {--dry : what a backup set would hold now – sizes only, nothing written} {--no-set : only the database dump}';
+    protected $description = 'Daily backup set (database + uploaded files + code version + manifest, encrypted with the Owner\'s key) or the monthly restore drill';
 
     public function handle(): int
     {
+        if ($this->option('dry')) { $d = BackupSet::dry(); $mb = fn ($b) => $b === null ? '?' : number_format($b / 1048576, 1) . ' MB';
+            $this->line("Would hold: database ~{$mb($d['database_bytes'])} (before gzip), {$d['files']} files {$mb($d['files_bytes'])}; code " . substr((string) $d['commit'], 0, 7) . '; ' . ($d['encrypted'] ? "encrypted (key {$d['key']})" : 'NOT encrypted (no backup key yet)') . "; free on the server {$mb($d['free_bytes'])}");
+            return 0; }
         $drill = (bool) $this->option('drill'); $out = null;
         $r = JobLog::run($drill ? 'BACKUP_DRILL' : 'BACKUP', null, function () use ($drill, &$out) { $out = $drill ? Backups::drill() : Backups::make(); return $drill ? $out['tables'] : 1; });
         if ($r['status'] !== 'OK') { $this->error(($drill ? 'Restore drill' : 'Backup') . ': ' . $r['status'] . (isset($r['error']) ? ' – ' . $r['error'] : '')); return 1; }
         $this->info($drill ? "Restore drill passed: {$out['file']} – {$out['tables']} tables (live {$out['live_tables']}), complete." : "Backup made: $out");
+        if ($drill || $this->option('no-set')) return 0;
+        $dump = $out; $m = null;
+        $s = JobLog::run('BACKUP_SET', null, function () use ($dump, &$m) { $m = BackupSet::make(null, $dump); return $m['files']; });
+        if ($s['status'] !== 'OK') { $this->error('Backup set: ' . $s['status'] . (isset($s['error']) ? ' – ' . $s['error'] : '')); return 1; }
+        $this->info("Backup set {$m['set']}: {$m['tables']} tables, {$m['files']} files, " . ($m['encrypted'] ? "encrypted (key {$m['key_fingerprint']})" : 'not encrypted – no backup key yet'));
         return 0;
     }
 }

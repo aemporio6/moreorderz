@@ -296,12 +296,29 @@ class AdminController extends Controller
             ->map(function ($x) { $x->what = $x->table_name ? \App\Services\RecordService::refText((string) $x->table_name, (int) $x->record_id ?: null) : null; return $x; })];      // deep audit 04-12: the record in words (was "t_src_cycles #4")
     }
 
+    /** Phase 10.1: the backup key – made only by the real Owner; the secret half goes to him once as a file and is never kept. */
+    public function backupKey(Request $r)
+    {
+        $u = $r->user(); $this->owner($r);
+        if ($u->role_code !== 'OWNER' || $u->custom_role || \App\Services\Perm::viewing()) return response()->json(['message' => 'Only the Owner himself makes the backup key.'], 403);
+        if (! function_exists('sodium_crypto_box_seal')) return response()->json(['message' => 'This server has no encryption library (sodium) – ask the host to switch it on.'], 422);
+        $k = \App\Services\BackupSet::newKey((int) $u->id);
+        return response()->json(['fingerprint' => $k['fingerprint'], 'replaced' => $k['replaced'], 'file' => $k['file']], 200, ['Cache-Control' => 'no-store']);
+    }
+
+    public function backupVerify(Request $r, string $set)
+    {
+        $this->owner($r);
+        try { return \App\Services\BackupSet::verify($set); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 404); }
+    }
+
     public function health(Request $r)
     {
         $this->owner($r);
         return [
             'schema' => \App\Services\SchemaCheck::missing(),
             'backup' => \App\Services\Backups::status(),      // MR-0094 / MR-0095
+            'backup_sets' => \App\Services\BackupSet::status(),      // Phase 10.1 complete sets
             'security' => \App\Services\SecurityCheck::run(),      // MR-1547
             'server' => ['php' => PHP_VERSION, 'sapi' => PHP_SAPI, 'opcache' => function_exists('opcache_get_status') ? (bool) ((@opcache_get_status(false) ?: [])['opcache_enabled'] ?? false) : false, 'memory_limit' => ini_get('memory_limit')],      // owner 26-11 'slow': is the PHP cache on for the web
             'temp_cleanup' => \App\Services\TempCleanup::last(), 'task_worker' => \App\Services\TaskWorker::log() /* R-G_CORE-35 */, 'warnings' => array_merge((array) \App\Services\TaskWeekly::missed(), \App\Services\TaskTemplates::health(), \App\Services\EventCatalogue::check(), \App\Services\JobLog::late(), \App\Services\TaskRoles::health()), 'jobs' => \App\Services\JobLog::overview() /* R-G_CORE-110 */,      // + R-G_CORE-25 (d)      // R-G_CORE-44 "weekly report missed"

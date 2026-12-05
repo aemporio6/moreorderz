@@ -351,6 +351,8 @@ Route::middleware(['auth', SetContext::class])->group(function () {
         Route::post('sku-homes/{id}/refill', [StockController::class, 'homeRefill'])->whereNumber('id');
         Route::post('sku-homes/{id}/remove', [StockController::class, 'homeRemove'])->whereNumber('id');
         Route::get('health', [AdminController::class, 'health']);
+        Route::post('backups/key', [AdminController::class, 'backupKey']);      // Phase 10.1
+        Route::post('backups/sets/{set}/verify', [AdminController::class, 'backupVerify'])->where('set', '[0-9_\-]+');
         Route::post('health/retry', [AdminController::class, 'retryEvents']);
         Route::get('ledger', [AdminController::class, 'ledger']);
         Route::get('ledger/lines', [AdminController::class, 'ledgerLines']);      // deep audit 27-11: account → its lines, journal → its lines and source
