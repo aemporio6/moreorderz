@@ -49,7 +49,45 @@ class AuthController extends Controller
             $r->session()->put('login_2fa', ['id' => $u->id, 'remember' => $r->boolean('remember'), 'at' => time(), 'via' => 'WA', 'to' => $masked]);
             return redirect('/login/code');
         }
+        if (\App\Services\TwoStep::required($u)) {      // Phase 9.6: no second step yet → set it up once, before anything opens
+            $r->session()->put('login_setup', ['id' => $u->id, 'remember' => $r->boolean('remember'), 'at' => time(), 'secret' => \App\Services\TwoStep::newSecret()]);
+            return redirect('/login/setup');
+        }
         return $this->finish($r, $u, $r->boolean('remember'));
+    }
+
+    /* ---------- Phase 9.6: the one-time two-step set-up after the password ---------- */
+    public function setupForm(Request $r)
+    {
+        $p = $r->session()->get('login_setup'); if (! $p || time() - $p['at'] > 900) return redirect('/login');
+        $u = User::where('id', $p['id'])->where('f_active', 1)->firstOrFail();
+        return view('login', ['step' => 'setup', 'qr' => \App\Services\TwoStep::setup($p['secret'], (string) $u->login_id), 'later' => \App\Services\TwoStep::mayLater($u) ? \App\Services\TwoStep::LATER_MAX - (int) $u->two_step_later : 0]);
+    }
+
+    public function setup(Request $r)
+    {
+        $p = $r->session()->get('login_setup');
+        if (! $p || time() - $p['at'] > 900) { $r->session()->forget('login_setup'); return redirect('/login')->withErrors(['login' => 'That took too long. Sign in again.']); }
+        $u = User::where('id', $p['id'])->where('f_active', 1)->firstOrFail();
+        if ($r->input('later')) {
+            if (! \App\Services\TwoStep::mayLater($u)) return back()->withErrors(['code' => 'Two-step has to be set up now.']);
+            \App\Services\TwoStep::later($u); $r->session()->forget('login_setup');
+            return $this->finish($r, $u, (bool) $p['remember']);
+        }
+        $key = 'login3:' . $u->id . '|' . $r->ip();
+        if (RateLimiter::tooManyAttempts($key, 8)) return back()->withErrors(['code' => 'Too many wrong codes. Wait a few minutes and sign in again.']);
+        try { $codes = \App\Services\TwoStep::enable($u, $p['secret'], (string) $r->input('code')); }
+        catch (\InvalidArgumentException $e) { RateLimiter::hit($key, 600); return back()->withErrors(['code' => $e->getMessage()]); }
+        RateLimiter::clear($key); $r->session()->forget('login_setup');
+        $res = $this->finish($r, $u->fresh(), (bool) $p['remember']);
+        $r->session()->put('recovery_once', $codes);      // shown once on the next page
+        return redirect('/login/recovery')->withCookies($res->headers->getCookies());
+    }
+
+    public function recovery(Request $r)
+    {
+        $codes = $r->session()->pull('recovery_once'); if (! $codes || ! Auth::check()) return redirect('/');
+        return view('login', ['step' => 'recovery', 'codes' => $codes]);
     }
 
     /* ---------- R-G_CORE-65 forgot password ---------- */
@@ -81,6 +119,7 @@ class AuthController extends Controller
         if (RateLimiter::tooManyAttempts($key, 5)) return back()->withErrors(['code' => 'Too many wrong codes. Wait a few minutes and sign in again.']);
         $code = preg_replace('/\s+/', '', (string) $r->input('code'));
         $good = ($p['via'] ?? 'APP') === 'WA' ? \App\Services\LoginCode::check($u, $code) : ($u->totp_secret && (new \PragmaRX\Google2FA\Google2FA())->verifyKey(decrypt($u->totp_secret), $code, 1));
+        if (! $good && \App\Services\TwoStep::isRecoveryShape((string) $r->input('code'))) $good = \App\Services\TwoStep::useRecovery($u, (string) $r->input('code'));      // Phase 9.6 a recovery code, once
         if (! $good) {
             RateLimiter::hit($key, 600);
             Audit::log('t_users', $u->id, 'LOGIN_FAIL', ['step' => 'code'], null, $u->fk_id_ent ?? 0);

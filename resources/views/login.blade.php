@@ -20,13 +20,36 @@ body{display:grid;place-items:center;min-height:100vh;padding:20px}
 <form class="login" method="post" action="/login/code">
   @csrf
   <h1>{{ config('app.name') }}</h1>
-  @if (($via ?? 'APP') === 'WA')<p>We sent a 6-digit code to your WhatsApp {{ $to }}. It works for 5 minutes.</p>@else<p>Enter the 6-digit code from the authenticator app on your phone.</p>@endif
+  @if (($via ?? 'APP') === 'WA')<p>We sent a 6-digit code to your WhatsApp {{ $to }}. It works for 5 minutes.</p>@else<p>Enter the 6-digit code from the authenticator app on your phone – or one of your recovery codes.</p>@endif
   @if ($errors->any())<div class="errbox">{{ $errors->first() }}</div>@endif
   <label for="code">Code</label>
-  <input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" autofocus required>
+  <input id="code" name="code" type="text" autocomplete="one-time-code" maxlength="12" autofocus required>
   <button class="btn primary" type="submit">Continue</button>
   <p style="margin-top:14px"><a href="/login">Start again</a></p>
 </form>
+@elseif (($step ?? '') === 'setup')
+<form class="login" method="post" action="/login/setup" style="width:min(440px,100%)">
+  @csrf
+  <h1>Set up two-step sign-in</h1>
+  <p>Once, takes a minute. Every login has it – a password alone is not enough for the company's bank and partner details. On this device you will not be asked again for {{ \App\Services\TrustedDevices::DAYS }} days.</p>
+  @if ($errors->any())<div class="errbox">{{ $errors->first() }}</div>@endif
+  <ol style="font-size:13px;padding-left:18px;margin:0 0 8px"><li>Open an authenticator app on your phone (Google Authenticator, Microsoft Authenticator…).</li><li>Scan this picture (or type the key below).</li><li>Type the 6-digit code it shows.</li></ol>
+  <div style="background:#fff;padding:8px;border-radius:8px;width:216px;margin:6px auto">{!! $qr['qr_svg'] !!}</div>
+  <p style="text-align:center;font-family:monospace;font-size:12px;word-break:break-all;margin:0 0 6px">{{ trim(chunk_split($qr['secret'], 4, ' ')) }}</p>
+  <p style="text-align:center;margin:0 0 6px"><a href="{{ $qr['uri'] }}">On this phone? Open it in the authenticator app</a></p>
+  <label for="code">6-digit code</label>
+  <input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" autofocus>
+  <button class="btn primary" type="submit">Switch it on</button>
+  @if (($later ?? 0) > 0)<button class="btn" type="submit" name="later" value="1" formnovalidate style="margin-top:8px">Later – go in now ({{ $later }} more {{ $later === 1 ? 'time' : 'times' }})</button>@endif
+  <p style="margin-top:14px"><a href="/login">Start again</a></p>
+</form>
+@elseif (($step ?? '') === 'recovery')
+<div class="login" style="width:min(440px,100%)">
+  <h1>Your recovery codes</h1>
+  <p>If your phone is lost, each of these lets you in once instead of the 6-digit code. Write them down or keep them in a safe place – they are shown only now (My account makes new ones).</p>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;font-family:monospace;font-size:15px;background:var(--surface-2);border-radius:8px;padding:12px">@foreach ($codes as $c)<span id="rc{{ $loop->index }}">{{ $c }}</span>@endforeach</div>
+  <a class="btn primary" href="/" id="rcDone">I have saved them – continue</a>
+</div>
 @elseif (($step ?? '') === 'forgot')
 <form class="login" method="post" action="/forgot">
   @csrf

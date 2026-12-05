@@ -69,5 +69,8 @@ class SensitiveZoneTest extends TestCase
         $this->postJson('/api/access-cards/' . $m->id, ['view_only' => true])->assertOk();
         $this->getJson('/api/list/' . RecordService::formOfTable('t_account_photo_ids'))->assertOk();
         $this->getJson('/api/list/' . RecordService::formOfTable('t_account_banks'))->assertStatus(428)->assertJsonPath('need', 'SETUP');      // pages that always asked keep asking
+        // 9.6: with two-step for every login, the zone asks it of everybody
+        \App\Services\Choices::set('TWO_STEP_FOR', 'ALL', 1);
+        $this->postJson('/api/access-cards/' . $m->id, ['view_only' => false])->assertStatus(428)->assertJsonPath('need', 'SETUP');
     }
 }

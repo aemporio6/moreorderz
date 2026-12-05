@@ -21,7 +21,7 @@ class SensitiveZone
         'tax_periods' => 'Tax returns', 'tax_entries' => 'Tax entries',
     ];
     /** screens of the zone (not forms): backups, security settings */
-    public const PATHS = '#^api/(backups(/|$)|me/two-step-off$|access-cards/\d+$)#';
+    public const PATHS = '#^api/(backups(/|$)|me/two-step-off$|me/recovery-codes$|users/\d+/two-step-off$|access-cards/\d+$)#';
     public const SCREENS = ['Backups', 'Security settings (who may open secrets, view only, two-step off)', 'Reveal of any secret value'];
 
     public static function inZone(string $formKey, ?int $ent = null): bool
@@ -34,7 +34,8 @@ class SensitiveZone
     {
         $p = ltrim($r->path(), '/'); $u = $r->user();
         if (preg_match('#^api/access-cards/\d+$#', $p)) return ! $r->isMethod('GET') && Perm::has($u, 'admin.permissions');      // looking at the cards is not the zone; changing them is (who may not, is refused without a code)
-        if (str_starts_with($p, 'api/backups')) return SecretLock::realOwner($u);      // not the Owner → plainly refused, never asked a code first
+        if (str_starts_with($p, 'api/backups')) return SecretLock::realOwner($u);
+        if (preg_match('#^api/users/\d+/two-step-off$#', $p)) return SecretLock::realOwner($u);      // not the Owner → plainly refused, never asked a code first
         return (bool) preg_match(self::PATHS, $p);
     }
 
@@ -55,7 +56,7 @@ class SensitiveZone
     public static function needed(Request $r, object $u, bool $always = false): ?array
     {
         $need = SecureStep::needed($r, $u);
-        return ($need && ($need['need'] ?? '') === 'SETUP' && ! $always) ? null : $need;
+        return ($need && ($need['need'] ?? '') === 'SETUP' && ! $always && ! TwoStep::required($u)) ? null : $need;      // Phase 9.6: with two-step for everybody, the zone asks it of everybody
     }
 
     public static function close(Request $r): void { if ($r->hasSession()) $r->session()->forget('secure_ok_at'); }

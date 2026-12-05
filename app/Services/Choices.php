@@ -25,6 +25,8 @@ class Choices
             '3' => ['3 days', ''], '7' => ['7 days – suggested', ''], '14' => ['14 days', '']]],
         'ALARM_LOOKBACK' => ['Alarms: how many days back are sales and payments checked?', 'THE BIG PLAN 3.3: older ones are not raised again.', '30', [
             '14' => ['14 days', ''], '30' => ['30 days – suggested', ''], '60' => ['60 days', '']]],
+        'TWO_STEP_FOR' => ['Two-step sign-in: who must have it?', 'Phase 9.6: after the password every login sets it up once (QR + a code from the phone app), with 10 recovery codes. The Owner can put it off 3 times – he is never locked out.', 'ALL', [
+            'ALL' => ['Every login – suggested', 'Big-company standard.'], 'OFF' => ['Nobody is made to (not suggested)', 'Each person may still switch it on in My account.']]],
         'BACKUP_DRIVE_FOLLOW' => ['Backups on Google Drive: when the server no longer keeps a set, does it go from Drive too?', 'Phase 10.4: by default nothing on your Drive is ever deleted by the tool – your Drive keeps every set (you have the room).', 'NO', [
             'NO' => ['No – Drive keeps every set – suggested', 'Nothing is ever deleted on Drive.'], 'YES' => ['Yes – Drive keeps the same sets as the server', 'Saves room on Drive.']]],
         'BACKUP_KEEP_DAYS' => ['Backups: every day\'s set is kept for how many days?', 'Phase 10.2: after that a day keeps its set only when it is the week\'s, the month\'s or the year\'s set. The newest set is never deleted.', '30', [

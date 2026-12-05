@@ -20,6 +20,9 @@ Route::get('/login', [AuthController::class, 'form'])->name('login');
 Route::post('/login', [AuthController::class, 'login']);
 Route::get('/login/code', [AuthController::class, 'codeForm']);
 Route::post('/login/code', [AuthController::class, 'code']);
+Route::get('/login/setup', [AuthController::class, 'setupForm']);      // Phase 9.6 two-step set up once
+Route::post('/login/setup', [AuthController::class, 'setup']);
+Route::get('/login/recovery', [AuthController::class, 'recovery']);
 Route::post('/logout', [AuthController::class, 'logout']);
 Route::get('/forgot', [AuthController::class, 'forgotForm']);      // R-G_CORE-65
 Route::post('/forgot', [AuthController::class, 'forgot'])->middleware('throttle:5,10');
@@ -267,6 +270,7 @@ Route::middleware(['auth', SetContext::class])->group(function () {
         Route::get('me/two-step', [AdminController::class, 'twoStepSetup']);
         Route::post('me/two-step', [AdminController::class, 'twoStepEnable']);
         Route::post('me/two-step-off', [AdminController::class, 'twoStepOff']);
+        Route::post('me/recovery-codes', [AdminController::class, 'recoveryCodes']);      // Phase 9.6
         Route::get('choices', [AdminController::class, 'choices']);
         Route::post('choices', [AdminController::class, 'saveChoice']);
         Route::get('settings', [AdminController::class, 'settings']);

@@ -183,7 +183,7 @@ class AdminController extends Controller
         $r->session()->put('totp_pending', $secret);
         $uri = $g->getQRCodeUrl(config('app.name'), $r->user()->login_id, $secret);
         $svg = (new Writer(new ImageRenderer(new RendererStyle(200, 1), new SvgImageBackEnd())))->writeString($uri);
-        return ['secret' => $secret, 'qr_svg' => $svg, 'on' => (bool) $r->user()->totp_secret];
+        return ['secret' => $secret, 'qr_svg' => $svg, 'on' => (bool) $r->user()->totp_secret, 'required' => \App\Services\TwoStep::required($r->user()), 'codes_left' => \App\Services\TwoStep::codesLeft($r->user())];
     }
 
     public function twoStepEnable(Request $r)
@@ -193,18 +193,24 @@ class AdminController extends Controller
         if (! $secret || ! (new Google2FA())->verifyKey($secret, preg_replace('/\s+/', '', $d['code']), 1)) {
             return response()->json(['message' => 'That code is not right. Check the time on your phone and try the next code.', 'errors' => ['code' => ['That code is not right.']]], 422);
         }
-        $u = $r->user(); $u->totp_secret = encrypt($secret); $u->save();
+        $codes = \App\Services\TwoStep::enable($r->user(), $secret, (string) $d['code']);      // Phase 9.6: with 10 recovery codes, shown once
         $r->session()->forget('totp_pending');
-        Audit::log('t_users', $u->id, 'UPDATE', ['two_step' => ['off', 'on']]);
-        return ['message' => '2-step sign-in is on'];
+        return ['message' => '2-step sign-in is on', 'codes' => $codes];
     }
 
     public function twoStepOff(Request $r, ?int $id = null)
     {
-        $u = $id ? (function () use ($r, $id) { $this->owner($r); return User::findOrFail($id); })() : $r->user();
-        $u->totp_secret = null; $u->save();
-        Audit::log('t_users', $u->id, 'UPDATE', ['two_step' => ['on', 'off']]);
-        return ['message' => '2-step sign-in is off'];
+        $u = $id ? User::findOrFail($id) : $r->user();
+        try { \App\Services\TwoStep::off($u, $r->user()); }      // Phase 9.6: never for oneself while it is required; the Owner resets another login
+        catch (\Illuminate\Auth\Access\AuthorizationException $e) { return response()->json(['message' => $e->getMessage()], 403); }
+        catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); }
+        return ['message' => $id ? 'Two-step reset – this login sets it up again at the next sign-in.' : '2-step sign-in is off'];
+    }
+
+    public function recoveryCodes(Request $r)
+    {
+        if (! \App\Services\TwoStep::has($r->user())) return response()->json(['message' => 'Set up two-step first.'], 422);
+        return ['codes' => \App\Services\TwoStep::newCodes($r->user()), 'message' => '10 new recovery codes – the old ones no longer work. Keep them somewhere safe; they are shown only now.'];
     }
 
     // ---- owner 27-11 07:24: workspaces and bank links – the Owner's own options ----
