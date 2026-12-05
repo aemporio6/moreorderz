@@ -368,6 +368,13 @@ class AdminController extends Controller
 
     /** Phase 9.4: the sensitive zone – what is in it, open or not; Close now. */
     public function zone(Request $r) { return ['open' => \App\Services\SensitiveZone::open($r)] + \App\Services\SensitiveZone::list((int) \App\Services\Context::ent() ?: null); }
+    public function trustedDevices(Request $r) { return ['devices' => \App\Services\TrustedDevices::list($r->user(), $r->boolean('all'), \App\Services\TrustedDevices::current($r)?->id), 'owner' => \App\Services\SecretLock::realOwner($r->user()), 'days' => \App\Services\TrustedDevices::DAYS]; }
+    public function trustedEnd(Request $r, int $id)
+    {
+        try { \App\Services\TrustedDevices::end($id, $r->user()); return ['ok' => true, 'message' => 'That device is signed out – it needs the password and the code again.']; }
+        catch (\Illuminate\Auth\Access\AuthorizationException $e) { return response()->json(['message' => $e->getMessage()], 403); }
+        catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); }
+    }
     public function zoneClose(Request $r) { \App\Services\SensitiveZone::close($r); return ['ok' => true, 'message' => 'The sensitive zone is closed – the code is asked again next time.']; }
 
     public function backupNow(Request $r) { $this->realOwner($r); return \App\Services\BackupSet::ask((int) $r->user()->id); }

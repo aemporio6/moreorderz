@@ -39,6 +39,7 @@ class AuthController extends Controller
             return back()->withErrors(['login' => $why])->onlyInput('login');
         }
         RateLimiter::clear($key);
+        if (($u->totp_secret || \App\Services\LoginCode::target($u)) && \App\Services\TrustedDevices::skipsStep($r, $u)) return $this->finish($r, $u, true);      // Phase 9.5: this device passed the second step before – not asked again
         if ($u->totp_secret) {      // 2-step sign-in: the password was right, now ask for the code of the phone app
             $r->session()->put('login_2fa', ['id' => $u->id, 'remember' => $r->boolean('remember'), 'at' => time()]);
             return redirect('/login/code');
@@ -92,18 +93,19 @@ class AuthController extends Controller
 
     private function finish(Request $r, User $u, bool $remember)
     {
-        Auth::login($u, $remember);
+        Auth::login($u);      // Phase 9.5: staying signed in is the trusted device (30 days, renewed by use) – not Laravel's year-long remember cookie
         $r->session()->regenerate();
         $r->session()->put('ent', $u->fk_id_ent);
         \App\Services\Access::attempt((string) $u->login_id, $r->ip(), true); \App\Services\Access::start($r, $u);
         DB::table('t_users')->where('id', $u->id)->update(['last_login_at' => now()]);
         Audit::log('t_users', $u->id, 'LOGIN', [], null, $u->fk_id_ent ?? 0);
-        return redirect()->intended('/');
+        $go = redirect()->intended('/');
+        return $remember ? $go->withCookie(\App\Services\TrustedDevices::trust($r, $u)) : $go;
     }
 
     public function logout(Request $r)
     {
-        if ($u = Auth::user()) { Audit::log('t_users', $u->id, 'LOGOUT', [], null, $u->fk_id_ent ?? 0); \App\Services\Access::end($r); }
+        if ($u = Auth::user()) { Audit::log('t_users', $u->id, 'LOGOUT', [], null, $u->fk_id_ent ?? 0); \App\Services\Access::end($r); \App\Services\TrustedDevices::signedOut($r); }
         Auth::logout();
         $r->session()->invalidate();
         $r->session()->regenerateToken();

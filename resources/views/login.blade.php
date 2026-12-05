@@ -68,7 +68,7 @@ body{display:grid;place-items:center;min-height:100vh;padding:20px}
   <input id="login" name="login" type="text" value="{{ old('login') }}" autocomplete="username" autofocus required>
   <label for="password">Password</label>
   <input id="password" name="password" type="password" autocomplete="current-password" required>
-  <label style="font-weight:400;display:flex;gap:8px;align-items:center"><input type="checkbox" name="remember" value="1"> Keep me signed in on this device</label>
+  <label style="font-weight:400;display:flex;gap:8px;align-items:center"><input type="checkbox" name="remember" value="1" checked> Keep me signed in on this device (30 days – untick on a computer that is not yours)</label>
   <button class="btn primary" type="submit">Sign in</button>
   <p style="margin-top:14px"><a href="/forgot">Forgot your password?</a></p>
 </form>

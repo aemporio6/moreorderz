@@ -14,7 +14,7 @@ class SetContext
     {
         if ($u = Auth::user()) {
             if (! $u->f_active) { Auth::logout(); abort(401, 'This login is switched off.'); }
-            if ($request->hasSession() && ! app()->runningUnitTests() && ! \App\Services\Access::touch($request, $u)) { Auth::logout(); $request->session()->invalidate(); abort(401, 'This sign-in was ended. Sign in again.'); }
+            if ($request->hasSession() && ! app()->runningUnitTests() && ! \App\Services\Access::touch($request, $u)) { Auth::logout(); $request->session()->invalidate(); if (! $request->is('api/*') && ! $request->expectsJson()) return redirect('/login')->withErrors(['login' => 'This sign-in was ended. Sign in again.']); abort(401, 'This sign-in was ended. Sign in again.'); }      // Phase 9.5: a page opens the sign-in, not a bare 401
             $ent = (int) ($request->session()->get('ent') ?: $u->fk_id_ent);
             Context::set($ent ?: null, $u->id); Context::setAll(false);
             // R-G_CORE-102 "All companies (added up)": reads cover every company; a write first names its company (header X-Company)
