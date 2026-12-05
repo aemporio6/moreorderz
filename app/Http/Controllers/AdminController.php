@@ -645,8 +645,9 @@ class AdminController extends Controller
     public function accessSave(Request $r, int $id)
     {
         P::need($r->user(), 'admin.permissions');
-        $d = $r->validate(['role' => 'nullable|string|max:40', 'until' => 'nullable|date', 'approve_limit' => 'nullable|numeric|min:0|max:100000000', 'reset' => 'nullable|boolean', 'ticks' => 'nullable|array', 'ticks.*' => 'boolean', 'areas' => 'nullable|array', 'areas.*' => 'in:edit,view,hidden', 'see' => 'nullable|array', 'see.*' => 'boolean', 'view_only' => 'nullable|boolean']);
+        $d = $r->validate(['role' => 'nullable|string|max:40', 'until' => 'nullable|date', 'approve_limit' => 'nullable|numeric|min:0|max:100000000', 'reset' => 'nullable|boolean', 'ticks' => 'nullable|array', 'ticks.*' => 'boolean', 'areas' => 'nullable|array', 'areas.*' => 'in:edit,view,hidden', 'see' => 'nullable|array', 'see.*' => 'boolean', 'view_only' => 'nullable|boolean', 'may_reveal' => 'nullable|boolean']);
         foreach (['until', 'approve_limit'] as $k) if ($r->has($k)) $d[$k] = $r->input($k);
+        if (array_key_exists('may_reveal', $d) && $d['may_reveal'] !== null && ! \App\Services\SecretLock::realOwner($r->user())) return response()->json(['message' => 'Only the Owner himself decides who may open secrets.'], 403);      // Phase 9.3
         return $this->guard(fn () => ['ok' => true, 'card' => \App\Services\AccessCards::save($id, $d, $r->user())]);
     }
 

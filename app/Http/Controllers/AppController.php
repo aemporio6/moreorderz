@@ -383,7 +383,8 @@ class AppController extends Controller
     /** Reveal one secret of a record (logged as REVEAL: SHOWN or DENIED; never the value). */
     public function reveal(Request $r, string $key, int $id)
     {
-        if ($need = \App\Services\SecureStep::needed($r, $r->user())) return response()->json($need, 428);      // R-G_CORE-59 / 98 2FA before a secret
+        if (! \App\Services\SecretLock::may($r->user())) { try { \App\Services\Vault::reveal($key, $id, (string) $r->input('field')); } catch (\Throwable) {} return response()->json(['message' => 'Only the Owner and the people he named may open secrets. Every attempt is logged.'], 403); }      // Phase 9.3 (the attempt is logged DENIED)
+        if ($need = \App\Services\SecretLock::step($r, $r->user())) return response()->json($need, 428);      // R-G_CORE-59 / 98 2FA before a secret – Phase 9.3: his own step, never optional for a named person
         try { return \App\Services\Vault::reveal($key, $id, (string) $r->input('field')); }
         catch (\Illuminate\Auth\Access\AuthorizationException $e) { return response()->json(['message' => $e->getMessage()], 403); }
         catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); }

@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\DB;
 /**
  * Secret values of records: passwords, memorable answers and dates, gateway codes, full bank account numbers.
  *  - VAULT  the value is kept encrypted (application key) in sys_vault; the record keeps only •••• (account numbers: •••• + last 4).
- *           Revealing it needs the reveal right (choice VAULT_REVEAL); every reveal and every refusal is logged as REVEAL (never the value).
+ *           Revealing it: the real Owner and the logins he named (SecretLock, Phase 9.3), each with his own second step; every reveal and every refusal is logged as REVEAL (never the value).
  *  - CARD   card numbers: only the last 4 digits are kept, nowhere the full number (spec: "card numbers keep the last 4 digits only").
  *  - NEVER  CVV / CVC / PIN: never stored, a typed value is dropped.
  * Which columns: every field the registry marks secret, plus bank account numbers and IBANs, plus every CVV / PIN column.
@@ -111,11 +111,9 @@ class Vault
         return $row;
     }
 
-    public static function mayReveal(?string $role, ?string $table = null): bool
+    public static function mayReveal(?string $role = null, ?string $table = null): bool
     {
-        if ($role === 'OWNER') return true;
-        if ($table && isset(AccHubAdmin::HUB_SECRETS[$table]) && AccHubAdmin::canReveal(\Illuminate\Support\Facades\Auth::user())) return true;      /* R-ACC-16 a Hub member with can_reveal */
-        return $role === 'MANAGER' && Choices::get('VAULT_REVEAL', Context::ent()) === 'OWNER_MANAGER';
+        return SecretLock::may(\Illuminate\Support\Facades\Auth::user());      // Phase 9.3: the real Owner and the logins he named one by one – never a role alone
     }
 
     /** Reveal one secret of a record the user may open. Logged SHOWN or DENIED; the value itself is never logged. */
@@ -135,6 +133,7 @@ class Vault
         if ($cell) $value = Crypt::decryptString($cell->cipher);
         else { $raw = DB::table($table)->where(Registry::pk($table), $id)->value($col); $value = self::isMasked($raw) ? null : $raw; }   // an old row not yet sealed
         Audit::log($table, $id, 'REVEAL', ['field' => $col, 'result' => $value === null ? 'EMPTY' : 'SHOWN'], null, Context::ent());
+        if ($value !== null && ($u = \Illuminate\Support\Facades\Auth::user())) SecretLock::told($u, RecordService::refText($table, $id) . ': ' . (collect(Registry::fields($formKey))->firstWhere('column_name', $col)['label'] ?? $col), "#/rec/$formKey/$id");      // Phase 9.3
         return ['field' => $field, 'value' => $value];
     }
 

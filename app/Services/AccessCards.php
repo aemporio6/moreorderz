@@ -99,7 +99,8 @@ class AccessCards
                 'until' => $u->access_until ?? null, 'expired' => ! empty($u->access_until) && $u->access_until < date('Y-m-d'), 'approve_limit' => $u->approve_limit ?? null,
                 'shops' => $scope === null ? null : DB::table('t_branches')->whereIn('id', $scope ?: [0])->orderBy('shop_name')->pluck('shop_name')->all(),
                 'ticks' => $ticks, 'areas' => $owner ? [] : array_map(fn ($k) => ['key' => $k, 'label' => self::AREAS[$k][0]] + self::areaLevel($u, $k) + ['role' => self::areaLevel($u, $k, true)['level']], array_keys(self::AREAS)), 'last_login' => $u->last_login_at, 'requests' => DB::table('mo_access_requests')->where('user_id', $u->id)->where('status', 'OPEN')->count(),
-                'see' => $owner ? [] : Hide::card($u), 'view_only' => ! $owner && (bool) ($u->view_only ?? 0),      // Phase 9.2      // Phase 9.1 what this person may see
+                'see' => $owner ? [] : Hide::card($u), 'view_only' => ! $owner && (bool) ($u->view_only ?? 0),      // Phase 9.2
+                'may_reveal' => $owner || (bool) (int) ($u->may_reveal ?? 0), 'two_step' => ! empty($u->totp_secret),      // Phase 9.3      // Phase 9.1 what this person may see
                 'suggest' => $owner ? null : self::suggest($u, $ticks)];
         }
         return ['cards' => $cards, 'roles' => $roles, 'ticks' => array_map(fn ($k, $t) => ['key' => $k, 'label' => $t[0]], array_keys(self::TICKS), self::TICKS)];
@@ -144,6 +145,7 @@ class AccessCards
         }
         if (! empty($in['see']) && is_array($in['see'])) Hide::save($userId, $in['see'], (int) $by->id);
         if (array_key_exists('view_only', $in) && $in['view_only'] !== null) ViewOnly::set($userId, (bool) $in['view_only'], (int) $by->id);      // Phase 9.2
+        if (array_key_exists('may_reveal', $in) && $in['may_reveal'] !== null) SecretLock::set($userId, (bool) $in['may_reveal'], $by);      // Phase 9.3 (the Owner himself only)
         return collect(self::cards((int) Context::ent())['cards'])->firstWhere('id', $userId) ?? [];
     }
 }

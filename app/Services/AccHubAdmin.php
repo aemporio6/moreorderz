@@ -26,7 +26,7 @@ class AccHubAdmin
 
     public static function canReveal(?object $u): bool
     {
-        if (! $u) return false; if (($u->role_code ?? '') === 'OWNER') return true;
+        if (! SecretLock::may($u)) return false; if (SecretLock::realOwner($u)) return true;      // Phase 9.3: named by the Owner first – a hub "can reveal" alone is not enough
         return (bool) (self::member((int) ($u->fk_id_ent ?: Context::ent()), (int) $u->id)->can_reveal ?? false);
     }
 
@@ -177,6 +177,7 @@ class AccHubAdmin
         $c = $s->{$field . '_enc'}; if (! $c) return ['field' => $field, 'value' => null];
         try { $v = Crypt::decryptString($c); } catch (\Throwable) { Audit::log('acc_person_settings', (int) $s->id, 'REVEAL', ['field' => $field, 'result' => 'UNREADABLE'], null, $ent); throw new \InvalidArgumentException('The value cannot be read (the encryption key changed). Type it again.'); }
         Audit::log('acc_person_settings', (int) $s->id, 'REVEAL', ['field' => $field, 'result' => 'SHOWN'], null, $ent);
+        SecretLock::told($u, RecordService::refText('t_account', $accountId) . ': ' . strtoupper($field), '#/person-tree/' . $accountId);      // Phase 9.3
         return ['field' => $field, 'value' => $v];
     }
 

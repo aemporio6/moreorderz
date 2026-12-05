@@ -33,8 +33,10 @@ class AccHubAdminTest extends TestCase
         $this->postJson("/api/reveal/cat_company_house/$id", ['field' => 'gateway_pass'])->assertStatus(403);
         $this->assertSame('DENIED', json_decode(DB::table('sys_audit_log')->where('table_name', 'cat_company_house')->where('record_id', $id)->where('action', 'REVEAL')->orderByDesc('id')->value('changes_json'), true)['result'], 'DENIED row logged, value not returned');
         H::saveMember(1, (int) $acc->id, ['can_reveal' => 1], $this->owner);
-        $this->assertSame('Gw-pass-9876', $this->postJson("/api/reveal/cat_company_house/$id", ['field' => 'gateway_pass'])->assertOk()->json('value'), 'a Hub member with can_reveal sees it');
-        $h = H::history('cat_company_house', $id); $this->assertSame(['SHOWN', 'DENIED'], array_column(array_slice($h, 0, 2), 'result'));
+        $this->postJson("/api/reveal/cat_company_house/$id", ['field' => 'gateway_pass'])->assertStatus(403);      // Phase 9.3: a hub "can reveal" alone is not enough …
+        \App\Services\SecretLock::set((int) $acc->id, true, $this->owner); DB::table('t_users')->where('id', $acc->id)->update(['totp_secret' => 'x']); $acc->refresh(); $this->actingAs($acc);
+        $this->assertSame('Gw-pass-9876', $this->withSession(['secure_ok_at' => time(), 'secure_seen' => time()])->postJson("/api/reveal/cat_company_house/$id", ['field' => 'gateway_pass'])->assertOk()->json('value'), '… the Owner names him, and with his own step he sees it');
+        $h = H::history('cat_company_house', $id); $this->assertSame(['SHOWN', 'DENIED', 'DENIED'], array_column(array_slice($h, 0, 3), 'result'));
         $this->assertNotEmpty($h[0]['at']); $this->assertArrayHasKey('ip', $h[0]);
     }
 

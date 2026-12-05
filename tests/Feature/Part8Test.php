@@ -53,8 +53,8 @@ class Part8Test extends TestCase
         $this->postJson('/api/choices', ['key' => 'STOCK_COST_LAYER', 'shop' => $this->shop2, 'value' => 'FIFO_AT_CONFIRM'])->assertOk();
         $this->assertSame(['PICKED_LOT', 'FIFO_AT_CONFIRM'], [Choices::get('STOCK_COST_LAYER', 1, $this->shop), Choices::get('STOCK_COST_LAYER', 1, $this->shop2)]);
         $this->postJson('/api/choices', ['key' => 'STOCK_COST_LAYER', 'shop' => $this->shop2, 'value' => ''])->assertOk();
-        $this->assertFalse($c['VAULT_REVEAL']['per_shop']);
-        $this->postJson('/api/choices', ['key' => 'VAULT_REVEAL', 'shop' => $this->shop, 'value' => 'OWNER'])->assertStatus(422);
+        $this->assertFalse($c['CONF_SURE']['per_shop']);
+        $this->postJson('/api/choices', ['key' => 'CONF_SURE', 'shop' => $this->shop, 'value' => '90'])->assertStatus(422);
         $this->actingAs($this->makeUser('MANAGER'))->postJson('/api/choices', ['key' => 'TEMU_SALE_VALUE', 'shop' => $this->shop, 'value' => 'BASE'])->assertStatus(403);
     }
 

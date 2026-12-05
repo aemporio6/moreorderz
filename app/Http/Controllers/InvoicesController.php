@@ -42,7 +42,7 @@ class InvoicesController extends Controller
     public function hubPersonSave(Request $r, int $acc) { Perm::need($r->user(), 'money.EDIT'); return $this->run(fn () => \App\Services\AccHubAdmin::savePerson($this->ent(), $acc, $r->only(['utr', 'ni', 'sa_registered', 'poa_required', 'first_tax_year', 'fk_accountant', 'notes']), $r->user())); }
     public function hubPersonReveal(Request $r, int $acc)
     {
-        if ($need = \App\Services\SecureStep::needed($r, $r->user())) return response()->json($need, 428);      /* R-G_CORE-59 the 2FA step before a secret */
+        if (\App\Services\AccHubAdmin::canReveal($r->user()) && ($need = \App\Services\SecretLock::step($r, $r->user()))) return response()->json($need, 428);      /* R-G_CORE-59 the 2FA step before a secret – Phase 9.3 his own */
         try { return \App\Services\AccHubAdmin::revealPerson($this->ent(), $acc, (string) $r->input('field'), $r->user()); }
         catch (\Illuminate\Auth\Access\AuthorizationException $e) { return response()->json(['message' => $e->getMessage()], 403); }
         catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); }

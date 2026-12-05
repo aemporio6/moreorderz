@@ -88,9 +88,6 @@ class Choices
             'SALES' => ['From the product\'s own sales (recommended)', 'Season = this month last year against the year; trend = last 90 days against the 90 before.'], 'CALENDAR' => ['Calendar only', 'Oct–Jan ×1.5, Jun–Aug ×0.9, else ×1.0; no trend.']]],
         'MENU_NAMES' => ['Which names does the menu show?', 'Only the words in the menu change; every screen stays where it is.', 'SIMPLE', [
             'SIMPLE' => ['Short names', 'For example "Owner Home" – the part in brackets is left out.'], 'ORIGINAL' => ['Full names of the specification', 'For example "Owner Home ("Command Center")".']]],
-        'VAULT_REVEAL' => ['Who may reveal a secret (passwords, memorable answers, full account numbers)?', 'Every reveal and every refusal is written to the audit log with the user, the record and the field – never the value.', 'OWNER', [
-            'OWNER' => ['Owner only', 'Everybody else sees ••••; the Owner opens a value when it is needed.'],
-            'OWNER_MANAGER' => ['Owner and Manager', 'A Manager who may open the record may also reveal its secrets.']]],
         'STATEMENT_SEND' => ['How do partners get their statement when a month is locked?', 'WhatsApp and / or e-mail to the partner\'s own number and address in People & companies. Nothing goes out until a WhatsApp connection or an e-mail server is set up – it waits and leaves then.', 'AUTO', [
             'AUTO' => ['Sent by themselves at the lock', 'Every partner gets the new statement as soon as the month is locked (and every new version).'],
             'BUTTON' => ['Only when someone presses Send', 'The statement waits on the partner page until the Owner or Finance sends it.']]],

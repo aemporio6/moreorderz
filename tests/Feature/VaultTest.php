@@ -72,9 +72,11 @@ class VaultTest extends TestCase
         $this->actingAs($mgr)->postJson("/api/reveal/t_account_bank/$id", ['field' => 'memorable_word'])->assertStatus(403)->assertJsonMissing(['value' => 'bluebird']);
         $this->assertSame('DENIED', json_decode(DB::table('sys_audit_log')->where(['table_name' => 't_account_banks', 'record_id' => $id, 'action' => 'REVEAL'])->orderByDesc('id')->value('changes_json'), true)['result']);
         $this->assertSame('••••', $this->actingAs($mgr)->getJson("/api/record/t_account_bank/$id")->json('values.memorable_word'));
-        // the Owner lets Managers reveal
-        Context::set(1, $this->owner->id); Choices::set('VAULT_REVEAL', 'OWNER_MANAGER', 1);
-        $this->actingAs($mgr)->postJson("/api/reveal/t_account_bank/$id", ['field' => 'memorable_word'])->assertOk()->assertJsonPath('value', 'bluebird');
+        // Phase 9.3: the Owner names this Manager – he still needs his own two-step, then it opens and the Owner is told
+        \App\Services\SecretLock::set((int) $mgr->id, true, $this->owner); $mgr->refresh();
+        $this->actingAs($mgr)->postJson("/api/reveal/t_account_bank/$id", ['field' => 'memorable_word'])->assertStatus(428)->assertJsonPath('need', 'SETUP');
+        DB::table('t_users')->where('id', $mgr->id)->update(['totp_secret' => 'set-for-test']); $mgr->refresh();
+        $this->actingAs($mgr)->withSession(['secure_ok_at' => time(), 'secure_seen' => time()])->postJson("/api/reveal/t_account_bank/$id", ['field' => 'memorable_word'])->assertOk()->assertJsonPath('value', 'bluebird');
     }
 
     public function test_old_plain_values_are_sealed_once_and_stay_readable_by_reveal(): void
