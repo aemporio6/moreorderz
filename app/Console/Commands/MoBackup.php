@@ -34,6 +34,7 @@ class MoBackup extends Command
         $s = JobLog::run('BACKUP_SET', null, function () use ($dump, &$m) { $m = BackupSet::make(null, $dump); return $m['files']; });
         if ($s['status'] !== 'OK') { $this->error('Backup set: ' . $s['status'] . (isset($s['error']) ? ' – ' . $s['error'] : '')); return 1; }
         try { BackupSet::check($m['set']); } catch (\Throwable) {}      // checked right away – the screen shows ✓
+        $pr = null; JobLog::run('BACKUP_PROOF', null, function () use ($m, &$pr) { $pr = \App\Services\BackupRestore::prove($m['set']); if (! $pr['ok']) throw new \RuntimeException('Backup set ' . $m['set'] . ' is not proven: ' . implode('; ', $pr['problems'])); return 1; });      // Phase 10.5 read back and compared
         $d = null; JobLog::run('BACKUP_DRIVE', null, function () use (&$d) { $d = \App\Services\DriveBackup::run(); return $d['done']; });      // Phase 10.4 off the server (WAITING with its reason until Drive is connected)
         $this->info("Backup set {$m['set']}: {$m['tables']} tables, {$m['files']} files, " . ($m['encrypted'] ? "encrypted (key {$m['key_fingerprint']})" : 'not encrypted – no backup key yet'));
         return 0;

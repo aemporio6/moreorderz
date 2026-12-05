@@ -19,7 +19,7 @@ class JobLog
         'PULL' => ['Marketplace pulls + Drive folders (mo:pull)', 60], 'FIN_HOURLY' => ['Finance hourly (mo:finance-hourly)', 60],
         'FIN_NIGHTLY' => ['Finance nightly (mo:finance-nightly)', 1440], 'NIGHTLY' => ['Nightly jobs (mo:nightly)', 1440], 'ACC_REMINDERS' => ['Filing reminders (Tax & filings, with mo:nightly)', 1440], 'TEMP_CLEANUP' => ['Temporary files clean-up (mo:cleanup-temp)', 1440],
         'FIN_MONTHLY' => ['Finance monthly (mo:finance-monthly)', 44640],
-        'BACKUP' => ['Database backup (mo:backup)', 1440], 'BACKUP_SET' => ['Complete backup set – database + files + code + manifest (mo:backup)', 1440], 'BACKUP_DRIVE' => ['Backup sets copied to Google Drive (mo:backup / --drive)', 1440], 'BACKUP_DRILL' => ['Restore drill (mo:backup --drill)', 44640],
+        'BACKUP' => ['Database backup (mo:backup)', 1440], 'BACKUP_SET' => ['Complete backup set – database + files + code + manifest (mo:backup)', 1440], 'BACKUP_DRIVE' => ['Backup sets copied to Google Drive (mo:backup / --drive)', 1440], 'BACKUP_PROOF' => ['The night\'s backup set read back and compared (mo:backup)', 1440], 'BACKUP_DRILL' => ['Restore drill (mo:backup --drill)', 44640],
     ];
 
     /** Every planned job with its last run and whether it is late. */

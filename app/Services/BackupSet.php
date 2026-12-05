@@ -33,6 +33,7 @@ class BackupSet
     /** tests point these at a folder of their own */
     public static ?string $setsRoot = null; public static ?string $uploadsBase = null;
     private static function base(): string { return self::$uploadsBase ?? storage_path('app'); }
+    public static function uploadsDir(): string { return self::base(); }
 
     /** The folder of a set: <root>/2026/12-December/2026-12-05 Sat/03-15-00 */
     public static function dirOf(string $set): string
@@ -268,7 +269,7 @@ class BackupSet
     public static function tree(): array
     {
         $all = self::all(); $keep = self::keep(array_column($all, 'set')); $out = [];
-        foreach ($all as $s) { [$y, $mo, $d] = array_slice(explode('/', $s['folder']), 0, 3); $out[$y][$mo][$d][] = $s + ['why' => $keep[$s['set']] ?? [], 'checked' => self::checked($s['set'])]; }
+        foreach ($all as $s) { [$y, $mo, $d] = array_slice(explode('/', $s['folder']), 0, 3); $out[$y][$mo][$d][] = $s + ['why' => $keep[$s['set']] ?? [], 'checked' => self::checked($s['set']), 'proof' => BackupRestore::proof($s['set']), 'test' => \Illuminate\Support\Facades\Cache::get('bktest:' . $s['set'])]; }
         return $out;
     }
 

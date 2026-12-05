@@ -360,6 +360,7 @@ Route::middleware(['auth', SetContext::class])->group(function () {
         Route::get('backups/download', [AdminController::class, 'backupDownload']);
         Route::post('backups/sets/{set}/delete', [AdminController::class, 'backupDelete'])->where('set', '[0-9_\-]+');
         Route::post('backups/now', [AdminController::class, 'backupNow']);
+        Route::post('backups/sets/{set}/restore', [AdminController::class, 'backupRestoreAsk'])->where('set', '[0-9_\-]+');      // Phase 10.5 (asks only)
         Route::post('zone/close', [AdminController::class, 'zoneClose']);
         Route::get('trusted-devices', [AdminController::class, 'trustedDevices']);      // Phase 9.5
         Route::post('trusted-devices/{id}/end', [AdminController::class, 'trustedEnd'])->whereNumber('id');      // Phase 9.4

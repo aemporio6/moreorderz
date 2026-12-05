@@ -318,7 +318,7 @@ class AdminController extends Controller
         if (! \App\Services\SecretLock::realOwner($r->user())) abort(response()->json(['message' => 'Backups are the Owner\'s own screen.'], 403));
     }
 
-    public function backups(Request $r) { $this->realOwner($r); return \App\Services\BackupSet::status() + ['dumps' => \App\Services\Backups::status(), 'drive' => \App\Services\DriveBackup::state(), 'drive_sets' => \App\Services\DriveBackup::of()]; }
+    public function backups(Request $r) { $this->realOwner($r); return \App\Services\BackupSet::status() + ['restore_asked' => \App\Services\BackupRestore::asked(), 'dumps' => \App\Services\Backups::status(), 'drive' => \App\Services\DriveBackup::state(), 'drive_sets' => \App\Services\DriveBackup::of()]; }
 
     /** Phase 10.4: Connect Google Drive – off to Google's own sign-in page; back with a code that becomes the lasting sign-in (vault). */
     private function driveRedirect(): string { return rtrim((string) config('app.url'), '/') . '/connect/google-drive/back'; }
@@ -376,6 +376,13 @@ class AdminController extends Controller
         catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); }
     }
     public function zoneClose(Request $r) { \App\Services\SensitiveZone::close($r); return ['ok' => true, 'message' => 'The sensitive zone is closed – the code is asked again next time.']; }
+
+    /** Phase 10.5: the Owner asks for a real restore – recorded only; the command mo:restore {set} --real does it (safety set first). */
+    public function backupRestoreAsk(Request $r, string $set)
+    {
+        $this->realOwner($r);
+        try { return \App\Services\BackupRestore::ask($set, $r->user()); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 404); }
+    }
 
     public function backupNow(Request $r) { $this->realOwner($r); return \App\Services\BackupSet::ask((int) $r->user()->id); }
 
