@@ -14,8 +14,9 @@ use Symfony\Component\Process\Process;
  *
  * Encryption: the Owner makes the backup key once (Health › Backups › Set up the backup key). The server keeps only its PUBLIC half;
  * the secret half is handed to the Owner once as a file and never stored, logged or shown again – so a set can be opened only with his file.
- * Each set gets its own random 256-bit key; the parts are encrypted with it (libsodium secretstream, XChaCha20-Poly1305 – 256-bit, authenticated,
- * the same strength class as AES-256-GCM, streamed so a big file never sits in memory) and that set key is sealed with the Owner's public key.
+ * Each set gets its own random 256-bit key; the parts are encrypted with it in AES-256-GCM, 1 MB pieces (each piece authenticated, numbered and the last
+ * one marked, so a changed, swapped or cut-off piece never opens; a big file never sits in memory) and that set key is sealed with the Owner's
+ * RSA-4096 public key (OAEP). OpenSSL only – the live server's PHP has no sodium (checked 05-12), and nothing on the hosting is changed for this.
  * Without a backup key the set is still made, unencrypted, and the screens say so plainly.
  */
 class BackupSet
@@ -33,15 +34,14 @@ class BackupSet
     public static function root(): string { $d = self::$setsRoot ?? Backups::dir() . '/sets'; if (! is_dir($d)) mkdir($d, 0750, true); return $d; }
 
     /** The Owner's public key (base64) or null; its short fingerprint for the manifest and screens. */
-    public static function publicKey(): ?string { $k = (string) Settings::get(self::KEY_SETTING, 0, ''); return $k !== '' && strlen((string) base64_decode($k, true)) === SODIUM_CRYPTO_BOX_PUBLICKEYBYTES ? $k : null; }
+    public static function publicKey(): ?string { $k = (string) Settings::get(self::KEY_SETTING, 0, ''); if ($k === '') return null; $pem = (string) base64_decode($k, true); return $pem !== '' && @openssl_pkey_get_public($pem) ? $k : null; }
     public static function fingerprint(?string $pub = null): ?string { $pub ??= self::publicKey(); return $pub ? strtoupper(substr(hash('sha256', $pub), 0, 12)) : null; }
 
     /** A new key pair: the public half is kept, the secret half returned ONCE (the caller hands it to the Owner as a file). */
     public static function newKey(int $by): array
     {
-        $pair = sodium_crypto_box_keypair();
-        $pub = base64_encode(sodium_crypto_box_publickey($pair)); $sec = base64_encode(sodium_crypto_box_secretkey($pair));
-        sodium_memzero($pair);
+        $res = openssl_pkey_new(['private_key_bits' => 4096, 'private_key_type' => OPENSSL_KEYTYPE_RSA]) ?: throw new \RuntimeException('The server could not make a key (OpenSSL).');
+        openssl_pkey_export($res, $secPem); $pub = base64_encode((string) openssl_pkey_get_details($res)['key']); $sec = base64_encode($secPem); unset($secPem, $res);
         $old = self::fingerprint();
         Settings::set(self::KEY_SETTING, $pub, 0, $by);
         Audit::log('sys_settings', 0, 'UPDATE', ['backup_key' => [$old, self::fingerprint($pub)]], 'Backup key set up by the Owner (only its public half is kept)', 0);
@@ -102,7 +102,7 @@ class BackupSet
             if (! $tar->isSuccessful() || ! is_file("$dir/files.tar.gz")) throw new \RuntimeException('The files could not be packed: ' . mb_substr(trim($tar->getErrorOutput()), 0, 200));
             file_put_contents("$dir/files-list.json", json_encode($list, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT));
             // 3 each part: checksum, then sealed with the set key
-            $parts = []; $setKey = $pub ? sodium_crypto_secretstream_xchacha20poly1305_keygen() : null;
+            $parts = []; $setKey = $pub ? random_bytes(32) : null;
             foreach (['database.sql.gz', 'files.tar.gz', 'files-list.json'] as $p) {
                 $row = ['name' => $p, 'bytes' => filesize("$dir/$p"), 'sha256' => hash_file('sha256', "$dir/$p")];
                 if ($setKey) { self::encryptFile("$dir/$p", "$dir/$p.enc", $setKey); unlink("$dir/$p"); $row += ['stored_as' => "$p.enc", 'stored_bytes' => filesize("$dir/$p.enc"), 'stored_sha256' => hash_file('sha256', "$dir/$p.enc")]; }
@@ -111,9 +111,9 @@ class BackupSet
             }
             $m = ['set' => $stamp, 'made_at' => date('c'), 'app' => 'MoreOrderz', 'commit' => self::commit(), 'php' => PHP_VERSION,
                 'tables' => count(DB::select("SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'")), 'files' => count($list), 'files_bytes' => array_sum(array_column($list, 'bytes')),
-                'encrypted' => (bool) $setKey, 'cipher' => $setKey ? 'libsodium secretstream XChaCha20-Poly1305 (256-bit); set key sealed with the Owner\'s backup key (crypto_box_seal)' : null,
-                'key_fingerprint' => $setKey ? self::fingerprint($pub) : null, 'sealed_key' => $setKey ? base64_encode(sodium_crypto_box_seal($setKey, base64_decode($pub))) : null, 'parts' => $parts];
-            if ($setKey) sodium_memzero($setKey);
+                'encrypted' => (bool) $setKey, 'cipher' => $setKey ? 'AES-256-GCM in 1 MB authenticated pieces; the set key sealed with the Owner\'s RSA-4096 backup key (OAEP)' : null,
+                'key_fingerprint' => $setKey ? self::fingerprint($pub) : null, 'sealed_key' => $setKey ? self::seal($setKey, $pub) : null, 'parts' => $parts];
+            $setKey = null;
             file_put_contents("$dir/manifest.json", json_encode($m, JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT));
             foreach (glob("$dir/*") ?: [] as $f) @chmod($f, 0640);      // the server's own user only
             self::prune();
@@ -121,28 +121,39 @@ class BackupSet
         } catch (\Throwable $e) { self::remove($dir); throw $e; }
     }
 
+    private static function seal(string $key, string $pub): string
+    {
+        if (! openssl_public_encrypt($key, $out, (string) base64_decode($pub), OPENSSL_PKCS1_OAEP_PADDING)) throw new \RuntimeException('The set key could not be sealed.');
+        return base64_encode($out);
+    }
+
+    /** MOBK2 | per piece: kind (M / F = last) · length (4 bytes) · nonce (12) · tag (16) · AES-256-GCM text; the piece number and kind are part of what is authenticated. */
     private static function encryptFile(string $in, string $out, string $key): void
     {
-        [$state, $header] = sodium_crypto_secretstream_xchacha20poly1305_init_push($key);
-        $r = fopen($in, 'rb'); $w = fopen($out, 'wb'); fwrite($w, "MOBK1" . $header);
-        $size = filesize($in); $done = 0;
-        do { $chunk = (string) fread($r, self::CHUNK); $done += strlen($chunk); $last = $done >= $size;
-            fwrite($w, sodium_crypto_secretstream_xchacha20poly1305_push($state, $chunk, '', $last ? SODIUM_CRYPTO_SECRETSTREAM_XCHACHA20POLY1305_TAG_FINAL : SODIUM_CRYPTO_SECRETSTREAM_XCHACHA20POLY1305_TAG_MESSAGE));
-        } while (! $last);
+        $r = fopen($in, 'rb'); $w = fopen($out, 'wb'); fwrite($w, 'MOBK2');
+        $size = filesize($in); $done = 0; $i = 0;
+        do { $chunk = (string) fread($r, self::CHUNK); $done += strlen($chunk); $kind = $done >= $size ? 'F' : 'M'; $nonce = random_bytes(12); $tag = '';
+            $ct = openssl_encrypt($chunk, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $nonce, $tag, pack('J', $i++) . $kind, 16);
+            if ($ct === false) throw new \RuntimeException('Encryption failed.');
+            fwrite($w, $kind . pack('N', strlen($ct)) . $nonce . $tag . $ct);
+        } while ($kind !== 'F');
         fclose($r); fclose($w);
     }
 
     private static function decryptFile(string $in, string $out, string $key): void
     {
-        $r = fopen($in, 'rb'); if (fread($r, 5) !== 'MOBK1') throw new \RuntimeException(basename($in) . ' is not a MoreOrderz backup part.');
-        $state = sodium_crypto_secretstream_xchacha20poly1305_init_pull(fread($r, SODIUM_CRYPTO_SECRETSTREAM_XCHACHA20POLY1305_HEADERBYTES), $key);
-        $w = fopen($out, 'wb'); $tag = null;
-        while (! feof($r)) { $c = fread($r, self::CHUNK + SODIUM_CRYPTO_SECRETSTREAM_XCHACHA20POLY1305_ABYTES); if ($c === '' || $c === false) break;
-            $res = sodium_crypto_secretstream_xchacha20poly1305_pull($state, $c);
-            if ($res === false) { fclose($w); @unlink($out); throw new \RuntimeException(basename($in) . ' was changed or is damaged – it does not open.'); }
-            [$plain, $tag] = $res; fwrite($w, $plain); if ($tag === SODIUM_CRYPTO_SECRETSTREAM_XCHACHA20POLY1305_TAG_FINAL) break; }
+        $r = fopen($in, 'rb'); if (fread($r, 5) !== 'MOBK2') throw new \RuntimeException(basename($in) . ' is not a MoreOrderz backup part.');
+        $w = fopen($out, 'wb'); $i = 0; $final = false;
+        $bad = function (string $why) use ($w, $out, $in) { fclose($w); @unlink($out); throw new \RuntimeException(basename($in) . " $why"); };
+        while (! $final) { $head = fread($r, 33); if ($head === '' || $head === false) break;
+            if (strlen($head) < 33 || ! in_array($head[0], ['M', 'F'], true)) $bad('was changed or is damaged – it does not open.');
+            $kind = $head[0]; $len = unpack('N', substr($head, 1, 4))[1]; $ct = $len > 0 ? (string) fread($r, $len) : '';
+            if (strlen($ct) !== $len) $bad('is cut off.');
+            $plain = openssl_decrypt($ct, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, substr($head, 5, 12), substr($head, 17, 16), pack('J', $i++) . $kind);
+            if ($plain === false) $bad('was changed or is damaged – it does not open.');
+            fwrite($w, $plain); $final = $kind === 'F'; }
         fclose($r); fclose($w);
-        if ($tag !== SODIUM_CRYPTO_SECRETSTREAM_XCHACHA20POLY1305_TAG_FINAL) { @unlink($out); throw new \RuntimeException(basename($in) . ' is cut off.'); }
+        if (! $final) { @unlink($out); throw new \RuntimeException(basename($in) . ' is cut off.'); }
     }
 
     public static function manifest(string $set): array
@@ -173,15 +184,15 @@ class BackupSet
         if ($m['encrypted']) {
             if (! preg_match('/^SECRET:([A-Za-z0-9+\/=]+)$/m', $keyFile, $s) || ! preg_match('/^PUBLIC:([A-Za-z0-9+\/=]+)$/m', $keyFile, $pk)) throw new \InvalidArgumentException('This is not a MoreOrderz backup key file.');
             if (self::fingerprint($pk[1]) !== $m['key_fingerprint']) throw new \InvalidArgumentException('This set was made with another backup key (fingerprint ' . $m['key_fingerprint'] . ').');
-            $pair = sodium_crypto_box_keypair_from_secretkey_and_publickey(base64_decode($s[1]), base64_decode($pk[1]));
-            $setKey = sodium_crypto_box_seal_open(base64_decode($m['sealed_key']), $pair); sodium_memzero($pair);
-            if ($setKey === false) throw new \InvalidArgumentException('The key file does not open this set.');
+            $priv = @openssl_pkey_get_private((string) base64_decode($s[1]));
+            if (! $priv || ! openssl_private_decrypt((string) base64_decode($m['sealed_key']), $setKey, $priv, OPENSSL_PKCS1_OAEP_PADDING)) throw new \InvalidArgumentException('The key file does not open this set.');
+            unset($priv);
         }
         foreach ($m['parts'] as $p) {
             if ($setKey) self::decryptFile("$dir/{$p['stored_as']}", "$to/{$p['name']}", $setKey); else copy("$dir/{$p['stored_as']}", "$to/{$p['name']}");
             if (hash_file('sha256', "$to/{$p['name']}") !== $p['sha256']) throw new \RuntimeException("{$p['name']} does not match its checksum.");
         }
-        if ($setKey) sodium_memzero($setKey);
+        $setKey = null;
         return ['set' => $set, 'folder' => $to, 'parts' => array_column($m['parts'], 'name'), 'files' => $m['files']];
     }
 
@@ -212,7 +223,7 @@ class BackupSet
     public static function status(): array
     {
         $j = DB::table('sys_job_runs')->where('job_code', 'BACKUP_SET')->orderByDesc('id')->first(['started_at', 'run_status', 'error_text']);
-        return ['key' => self::fingerprint(), 'encrypted' => (bool) self::publicKey(), 'sodium' => function_exists('sodium_crypto_box_seal'), 'last' => $j, 'sets' => array_slice(self::all(), 0, 30),
+        return ['key' => self::fingerprint(), 'encrypted' => (bool) self::publicKey(), 'crypto' => function_exists('openssl_encrypt'), 'last' => $j, 'sets' => array_slice(self::all(), 0, 30),
             'note' => self::publicKey() ? null : 'Backup sets are NOT encrypted yet – set up the backup key (Owner, once).'];
     }
 }

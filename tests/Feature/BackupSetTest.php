@@ -73,12 +73,22 @@ class BackupSetTest extends TestCase
         $f = fopen("$dir/files.tar.gz.enc", 'r+b'); fseek($f, 2000); fwrite($f, 'X'); fclose($f);      // one byte changed
         $v = BackupSet::verify('2026-12-05_031600'); $this->assertFalse($v['ok']); $this->assertSame(['files.tar.gz.enc was changed or is damaged'], $v['problems']);
         try { BackupSet::open('2026-12-05_031600', $k['file'], "$this->tmp/open4"); $this->fail('a damaged set opened'); } catch (\RuntimeException $e) { $this->assertStringContainsString('damaged', $e->getMessage()); }
+        // even when somebody also rewrites the manifest's checksum, the piece itself does not open (it is authenticated)
+        $mf = "$dir/manifest.json"; $mm = json_decode((string) file_get_contents($mf), true);
+        foreach ($mm['parts'] as &$p) if ($p['stored_as'] === 'files.tar.gz.enc') $p['stored_sha256'] = hash_file('sha256', "$dir/files.tar.gz.enc"); unset($p);
+        file_put_contents($mf, json_encode($mm));
+        try { BackupSet::open('2026-12-05_031600', $k['file'], "$this->tmp/open5"); $this->fail('a changed piece opened'); } catch (\RuntimeException $e) { $this->assertStringContainsString('does not open', $e->getMessage()); }
+        // a part cut short (its last piece gone) never opens as if it were whole
+        $db = "$dir/database.sql.gz.enc"; $h = fopen($db, 'r+b'); ftruncate($h, 5); fclose($h);      // only the header left
+        foreach ($mm['parts'] as &$p) if ($p['stored_as'] === 'database.sql.gz.enc') { $p['stored_sha256'] = hash_file('sha256', $db); $p['stored_bytes'] = 5; } unset($p);
+        file_put_contents($mf, json_encode($mm)); clearstatcache();
+        try { BackupSet::open('2026-12-05_031600', $k['file'], "$this->tmp/open6"); $this->fail('a cut-off part opened'); } catch (\RuntimeException $e) { $this->assertStringContainsString('cut off', $e->getMessage()); }
     }
 
     public function test_the_owner_makes_the_key_on_health_and_nobody_else_can(): void
     {
         $this->actingAs($this->owner);
-        $h = $this->getJson('/api/health')->assertOk()->json('backup_sets'); $this->assertFalse($h['encrypted']); $this->assertTrue($h['sodium']);
+        $h = $this->getJson('/api/health')->assertOk()->json('backup_sets'); $this->assertFalse($h['encrypted']); $this->assertTrue($h['crypto']);
         $r = $this->postJson('/api/backups/key')->assertOk(); $this->assertSame('no-store, private', $r->headers->get('Cache-Control'));
         $this->assertStringContainsString('SECRET:', $r->json('file')); Settings::flush();
         $h = $this->getJson('/api/health')->json('backup_sets'); $this->assertTrue($h['encrypted']); $this->assertSame($r->json('fingerprint'), $h['key']);

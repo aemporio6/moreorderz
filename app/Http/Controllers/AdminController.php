@@ -301,7 +301,7 @@ class AdminController extends Controller
     {
         $u = $r->user(); $this->owner($r);
         if ($u->role_code !== 'OWNER' || $u->custom_role || \App\Services\Perm::viewing()) return response()->json(['message' => 'Only the Owner himself makes the backup key.'], 403);
-        if (! function_exists('sodium_crypto_box_seal')) return response()->json(['message' => 'This server has no encryption library (sodium) – ask the host to switch it on.'], 422);
+        if (! function_exists('openssl_pkey_new')) return response()->json(['message' => 'This server has no encryption library (OpenSSL).'], 422);
         $k = \App\Services\BackupSet::newKey((int) $u->id);
         return response()->json(['fingerprint' => $k['fingerprint'], 'replaced' => $k['replaced'], 'file' => $k['file']], 200, ['Cache-Control' => 'no-store']);
     }
