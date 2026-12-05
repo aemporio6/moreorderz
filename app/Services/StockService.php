@@ -350,8 +350,24 @@ class StockService
         return max(0, min($all, $mine - $held));
     }
 
+    /** recheck 05-12 (live: Guide me on Inventory took 13–19 s – one pair of queries per listing): the sellable − reserved units of many products in two queries,
+     *  kept only while one screen is worked out (pass null to forget them). */
+    private static ?array $avail = null;
+    public static function preloadAvailable(?array $productIds): void
+    {
+        if ($productIds === null) { self::$avail = null; return; }
+        $ids = array_values(array_unique(array_filter(array_map('intval', $productIds)))); self::$avail = array_fill_keys($ids, 0);
+        foreach (array_chunk($ids, 2000) as $ch) {
+            foreach (DB::table('fin_lot_balances as b')->join('fin_lots as l', 'l.id', '=', 'b.fk_id_lot')->join('cat_inventory_locations as c', 'c.id', '=', 'b.fk_id_location')->whereIn('l.fk_id_product', $ch)
+                ->where(fn ($w) => $w->whereNull('c.kind')->orWhereNotIn('c.kind', self::NOT_SELLABLE))->where(fn ($w) => $w->whereNull('c.f_sellable')->orWhere('c.f_sellable', 1))
+                ->groupBy('l.fk_id_product')->selectRaw('l.fk_id_product p, SUM(b.qty) q')->get() as $r) self::$avail[(int) $r->p] += (int) $r->q;
+            foreach (DB::table('wh_reservations')->whereIn('fk_id_product', $ch)->whereIn('status', ['OPEN', 'ALLOCATED'])->groupBy('fk_id_product')->selectRaw('fk_id_product p, SUM(qty - COALESCE(qty_picked,0)) q')->get() as $r) self::$avail[(int) $r->p] -= (int) $r->q;
+        }
+    }
+
     public static function available(int $productId): int
     {
+        if (self::$avail !== null && array_key_exists($productId, self::$avail)) return max(0, self::$avail[$productId]);
         $sellable = (int) DB::table('fin_lot_balances as b')->join('fin_lots as l', 'l.id', '=', 'b.fk_id_lot')->join('cat_inventory_locations as c', 'c.id', '=', 'b.fk_id_location')
             ->where('l.fk_id_product', $productId)->where(fn ($w) => $w->whereNull('c.kind')->orWhereNotIn('c.kind', self::NOT_SELLABLE))->where(fn ($w) => $w->whereNull('c.f_sellable')->orWhere('c.f_sellable', 1))->sum('b.qty');
         $reserved = (int) DB::table('wh_reservations')->where('fk_id_product', $productId)->whereIn('status', ['OPEN', 'ALLOCATED'])->sum(DB::raw('qty - COALESCE(qty_picked,0)'));       // picked units already left the sellable bins

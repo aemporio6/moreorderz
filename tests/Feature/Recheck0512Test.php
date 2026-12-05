@@ -49,4 +49,18 @@ class Recheck0512Test extends TestCase
         if ($b) $this->assertSame([(int) $b->id], array_keys(\App\Services\Ask::shops('health of ' . $b->iso_branch, 1)));
         foreach (['#/security' => 'Logins', '#/exports' => 'Files today', '#/person-codes' => 'Used twice now'] as $r => $l) $this->assertTrue(\App\Services\Why::find($r, $l)['specific'], "$r $l has its why");
     }
+
+    public function test_batch3_the_shop_quantity_check_counts_stock_in_two_queries_with_the_same_answer(): void
+    {
+        $this->actingAs($this->owner); \App\Services\Context::set(1, $this->owner->id);
+        $ids = DB::table('t_product_vendors')->limit(40)->pluck('id')->map(fn ($x) => (int) $x)->all();
+        $plain = array_map(fn ($id) => \App\Services\StockService::available($id), $ids);
+        \App\Services\StockService::preloadAvailable($ids); $n = 0; DB::listen(function () use (&$n) { $n++; });
+        $fast = array_map(fn ($id) => \App\Services\StockService::available($id), $ids);
+        $this->assertSame($plain, $fast, 'the same units'); $this->assertSame(0, $n, 'no query per product');
+        \App\Services\StockService::preloadAvailable(null);
+        $a = \App\Services\ShopStockCheck::rows(1, $this->owner); $this->assertArrayHasKey('totals', $a);
+        $q = 0; DB::listen(function () use (&$q) { $q++; }); \App\Services\ShopStockCheck::rows(1, $this->owner);
+        $this->assertLessThan(40, $q, 'a handful of queries, not two per listing');
+    }
 }

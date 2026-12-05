@@ -249,3 +249,25 @@ Batch 2 – inside the screens built 04-12 → 05-12, with demo data, as Owner, 
 
 Proof: Recheck0512Test (3 tests), WhyTest with the new tiles; full suite 1157 green (ser246).
 
+Batch 3 – live health, read only (cPanel terminal): error log, failed jobs, slow screens (storage/logs/slow-*.log), the Control room's last run, the phone agent's report.
+
+| # | Found | Fixed / what it is |
+|---|---|---|
+| 11 | **Guide me on Inventory took 13–19 s on live** (5,485 queries: two stock sums for every one of 3,310 listings in the shop quantity check). | The sellable and reserved units of all products in two grouped queries (StockService::preloadAvailable) – the same answer, a handful of queries. |
+| 12 | The People & Accounts bar took 2.8 s on live (counts every list each time). | Kept until the next save (2 minutes at most); Refresh reads it again. |
+| – | Error log since 04-12: **0 errors**. Control room last run (02:32): 0 red, 0 to look at. | – |
+| – | Failed job: Tax & filings reminders ×6 – "No e-mail sender in the settings – nothing was sent". | Not a fault: no e-mail sender is set up yet (keys stage with the Owner); the job says so plainly and opens a system task. |
+| – | Phone agent (v8.1, 81 steps on the Owner's phone, last 05-12 07:07): 1 step not done – "Start now not pressed" (Android's screen-capture question was closed). | Not a fault: the person chose; the card asks again next time. |
+
+## Recheck 05-12 – closing
+
+| Batch | Checked | Found | Fixed |
+|---|---|---|---|
+| 1 – every menu screen as Owner, Manager, VA | 184 screen opens | 5 | 5 |
+| 2 – inside the new screens, 4 roles, phone, every number tile | ~120 screens / steps, 340 tiles, 13 questions | 5 | 5 |
+| 3 – live health (errors, jobs, slow screens, Control room, phone agent) | 2 days of live logs | 2 | 2 |
+| **Total** | | **12** | **12** |
+
+Tests 1154 → 1158, all green (ser247). Nothing on live was changed except deploying the fixes.
+Waiting for the Owner (unchanged): e-mail sender, Google sign-in client, marketplace / bank keys (Phase 7); his backup key; his two-step.
+

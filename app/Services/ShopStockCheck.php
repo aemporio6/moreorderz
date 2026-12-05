@@ -25,6 +25,9 @@ class ShopStockCheck
         $list = $q->orderBy('b.shop_name')->orderBy('l.marketplace_sku')->limit(5000)
             ->get(['l.*', 'b.shop_name', 'p.SKU_VENDOR as our_sku', 'p.product_name_vendor as pname', 'p.product_img']);
         $prof = []; $rows = []; $tot = ['OVERSELL' => 0, 'SHORT' => 0, 'MATCH' => 0, 'NOT_REPORTED' => 0]; $byShop = [];
+        $comp = DB::table('t_listing_components')->whereIn('fk_id_listing', $list->where('f_bundle', 1)->pluck('id')->all() ?: [0])->pluck('fk_id_product')->all();
+        StockService::preloadAvailable(array_merge($list->pluck('fk_id_product')->all(), $comp));      // recheck 05-12: two queries instead of two per listing
+        try {
         foreach ($list as $l) {
             $p = $prof[$l->fk_id_branch] ??= (ListingQty::profile((int) $l->fk_id_branch) ?? (object) ['stock_sync_mode' => 'OFF', 'stock_buffer_units' => 0, 'oos_action' => 'ZERO']);
             $should = $l->fk_id_product || (int) $l->f_bundle ? ListingQty::qty($l, $p) : 0;
@@ -42,6 +45,7 @@ class ShopStockCheck
                     'MATCH' => 'the shop shows what we have',
                     default => 'no listings report with a quantity yet – load the shop\'s active listings file (Products › Listings import)' }];
         }
+        } finally { StockService::preloadAvailable(null); }
         $order = ['OVERSELL' => 0, 'SHORT' => 1, 'NOT_REPORTED' => 2, 'MATCH' => 3];
         usort($rows, fn ($a, $b) => [$order[$a['state']], -abs((int) $a['diff'])] <=> [$order[$b['state']], -abs((int) $b['diff'])]);
         return ['rows' => array_slice($rows, 0, 1500), 'count' => count($rows), 'totals' => $tot, 'shops' => array_values($byShop),
