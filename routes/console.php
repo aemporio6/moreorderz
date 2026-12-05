@@ -16,6 +16,7 @@ Schedule::command('mo:finance-monthly')->monthlyOn(1, '08:00')->withoutOverlappi
 Schedule::command('mo:src-alerts')->everyFifteenMinutes()->withoutOverlapping(30);
 Schedule::command('mo:dispatch-watch')->everyFifteenMinutes()->withoutOverlapping(30);
 Schedule::command('mo:backup')->dailyAt('03:15')->withoutOverlapping(720);      // MR-0095 daily backup, 14 daily + 12 monthly kept
+Schedule::command('mo:backup --drive')->dailyAt('04:30')->withoutOverlapping(240);      // Phase 10.4 the copy to Google Drive tried again
 Schedule::command('mo:backup --if-asked')->everyMinute()->withoutOverlapping(120);      // Phase 10.3 "Back up now" on the Backups screen
 Schedule::command('mo:backup --drill')->monthlyOn(2, '04:00')->withoutOverlapping(720);      // MR-0095 monthly restore drill
 Schedule::command('mo:fx-live')->cron('20 6,15,17 * * 1-5')->withoutOverlapping(30);      // owner 27-11 09:33: live exchange rates (ECB publishes about 16:00 CET)

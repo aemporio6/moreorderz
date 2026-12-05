@@ -232,6 +232,7 @@ class BackupSet
     /** Why each set is kept (set => reasons); a set without a reason goes. Days counted from $today (tests give their own). */
     public static function keep(array $sets, ?int $ent = null, ?string $today = null): array
     {
+        $ent ??= self::ownerEnt();      // the nightly job has no company of its own: the Owner's choices count
         $days = max(1, (int) Choices::get('BACKUP_KEEP_DAYS', $ent)); $weeks = max(0, (int) Choices::get('BACKUP_KEEP_WEEKS', $ent)); $months = max(0, (int) Choices::get('BACKUP_KEEP_MONTHS', $ent));
         $now = strtotime(($today ?? date('Y-m-d')) . ' 00:00:00');
         $names = array_values(array_unique($sets)); sort($names);      // oldest first
@@ -248,6 +249,12 @@ class BackupSet
         foreach ($year as $s) $why[$s][] = 'the year\'s set – kept for good';
         if ($names) $why[end($names)][] = 'the newest set';
         return $why;
+    }
+
+    /** The Owner's own company – where his Settings › Choices for the backups are kept (the nightly job runs without a company). */
+    public static function ownerEnt(): ?int
+    {
+        return (int) (Context::ent() ?: DB::table('t_users')->where('role_code', 'OWNER')->whereNull('custom_role')->where('f_active', 1)->orderBy('id')->value('fk_id_ent')) ?: null;
     }
 
     public static function prune(): int
@@ -345,7 +352,7 @@ class BackupSet
     public static function status(): array
     {
         $j = DB::table('sys_job_runs')->where('job_code', 'BACKUP_SET')->orderByDesc('id')->first(['started_at', 'run_status', 'error_text']);
-        return ['asked' => self::asked(), 'key' => self::fingerprint(), 'encrypted' => (bool) self::publicKey(), 'crypto' => function_exists('openssl_encrypt'), 'last' => $j, 'sets' => array_slice(self::all(), 0, 30), 'tree' => self::tree(), 'keep' => ['days' => (int) Choices::get('BACKUP_KEEP_DAYS', null), 'weeks' => (int) Choices::get('BACKUP_KEEP_WEEKS', null), 'months' => (int) Choices::get('BACKUP_KEEP_MONTHS', null)],
+        return ['asked' => self::asked(), 'key' => self::fingerprint(), 'encrypted' => (bool) self::publicKey(), 'crypto' => function_exists('openssl_encrypt'), 'last' => $j, 'sets' => array_slice(self::all(), 0, 30), 'tree' => self::tree(), 'keep' => ['days' => (int) Choices::get('BACKUP_KEEP_DAYS', self::ownerEnt()), 'weeks' => (int) Choices::get('BACKUP_KEEP_WEEKS', self::ownerEnt()), 'months' => (int) Choices::get('BACKUP_KEEP_MONTHS', self::ownerEnt())],
             'note' => self::publicKey() ? null : 'Backup sets are NOT encrypted yet – set up the backup key (Owner, once).'];
     }
 }

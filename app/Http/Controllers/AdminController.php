@@ -318,7 +318,25 @@ class AdminController extends Controller
         if (! \App\Services\SecretLock::realOwner($r->user())) abort(response()->json(['message' => 'Backups are the Owner\'s own screen.'], 403));
     }
 
-    public function backups(Request $r) { $this->realOwner($r); return \App\Services\BackupSet::status() + ['dumps' => \App\Services\Backups::status()]; }
+    public function backups(Request $r) { $this->realOwner($r); return \App\Services\BackupSet::status() + ['dumps' => \App\Services\Backups::status(), 'drive' => \App\Services\DriveBackup::state(), 'drive_sets' => \App\Services\DriveBackup::of()]; }
+
+    /** Phase 10.4: Connect Google Drive – off to Google's own sign-in page; back with a code that becomes the lasting sign-in (vault). */
+    private function driveRedirect(): string { return rtrim((string) config('app.url'), '/') . '/connect/google-drive/back'; }
+    public function driveStart(Request $r)
+    {
+        if (! \App\Services\SecretLock::realOwner($r->user())) return redirect('/#/backups?drive=owner');
+        $state = bin2hex(random_bytes(16)); $r->session()->put('drive_state', $state);
+        try { return redirect()->away(\App\Services\DriveBackup::start($this->driveRedirect(), $state)); }
+        catch (\InvalidArgumentException $e) { return redirect('/#/backups?drive=missing'); }
+    }
+    public function driveBack(Request $r)
+    {
+        if (! \App\Services\SecretLock::realOwner($r->user())) return redirect('/#/backups?drive=owner');
+        $state = (string) $r->session()->pull('drive_state', '');
+        if ($state === '' || ! hash_equals($state, (string) $r->query('state', '')) || ! $r->query('code')) return redirect('/#/backups?drive=' . ($r->query('error') ? 'refused' : 'bad'));
+        try { \App\Services\DriveBackup::back((string) $r->query('code'), $this->driveRedirect()); return redirect('/#/backups?drive=ok'); }
+        catch (\Throwable $e) { return redirect('/#/backups?drive=failed'); }
+    }
 
     public function backupSize(Request $r)
     {

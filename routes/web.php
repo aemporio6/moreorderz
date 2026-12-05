@@ -71,7 +71,9 @@ Route::middleware(['auth', SetContext::class])->group(function () {
     // short links for messages (old tool: My, T): after sign-in the person lands on the task list / the task
     Route::get('/my', fn () => redirect('/#/tasks'));
     Route::get('/t/{id}', fn (int $id) => redirect('/#/task/' . $id))->whereNumber('id');
-    Route::get('/r/{n}', [AppController::class, 'shortLink'])->whereNumber('n');      // MR-0089 a short link of any record: after the sign-in (WhatsApp code when set) it opens the record
+    Route::get('/r/{n}', [AppController::class, 'shortLink'])->whereNumber('n');
+    Route::get('/connect/google-drive/start', [AdminController::class, 'driveStart']);      // Phase 10.4 the Owner signs in at Google himself
+    Route::get('/connect/google-drive/back', [AdminController::class, 'driveBack']);      // MR-0089 a short link of any record: after the sign-in (WhatsApp code when set) it opens the record
     Route::prefix('api')->group(function () {
         Route::get('boot', [AppController::class, 'boot']);
         Route::post('company', [AppController::class, 'company']);

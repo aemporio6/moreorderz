@@ -10,6 +10,14 @@ namespace App\Services\Connect;
  *  - file:    GET  https://www.googleapis.com/drive/v3/files/<id>?alt=media   (Google Sheets are exported as .xlsx through /export)
  * The folders must be shared with the service account's e-mail. Secrets: service_account_json (the whole key file). Settings: root_folder_id.
  * Built to contract and tested with Google-shaped answers; NOT yet run against the owner's Drive.
+ *
+ * Phase 10.4: the Owner's OWN Google sign-in (OAuth, offline) – a service account has no storage of its own in a personal Drive, so the backups
+ * go in with the Owner's sign-in: secrets oauth_client_id / oauth_client_secret (the Google Cloud sign-in client, made once – keys stage) and the
+ * refresh_token the sign-in brings back (never typed). With a refresh_token the sign-in is used, else the service account as before.
+ *  - sign-in:   https://accounts.google.com/o/oauth2/v2/auth?client_id&redirect_uri&response_type=code&scope&access_type=offline&prompt=consent&state
+ *  - code:      POST https://oauth2.googleapis.com/token grant_type=authorization_code → refresh_token
+ *  - renew:     POST https://oauth2.googleapis.com/token grant_type=refresh_token
+ *  - big files: POST upload/drive/v3/files?uploadType=resumable (metadata) → Location; PUT 8 MB pieces with Content-Range (308 = go on) → md5Checksum
  */
 class GoogleDrive extends Adapter
 {
@@ -34,6 +42,14 @@ class GoogleDrive extends Adapter
     private function token(): string
     {
         if (! empty($this->s['access_token']) && (int) ($this->s['access_expires'] ?? 0) > time() + 60) return $this->s['access_token'];
+        if (! empty($this->s['refresh_token'])) {      // Phase 10.4 the Owner's own sign-in
+            $this->need('oauth_client_id', 'oauth_client_secret');
+            $j = Api::ok($this->call('POST', 'https://oauth2.googleapis.com/token', ['form' => ['grant_type' => 'refresh_token', 'refresh_token' => $this->s['refresh_token'], 'client_id' => $this->s['oauth_client_id'], 'client_secret' => $this->s['oauth_client_secret']]]), 'Google sign-in');
+            $this->s['access_token'] = $j['access_token'] ?? throw new ApiError('Google sign-in gave no access token – sign in again (Backups › Connect Google Drive).', true);
+            $this->s['access_expires'] = time() + (int) ($j['expires_in'] ?? 3600);
+            $this->renewed = ['access_token' => $this->s['access_token'], 'access_expires' => $this->s['access_expires']];
+            return $this->s['access_token'];
+        }
         $j = Api::ok($this->call('POST', 'https://oauth2.googleapis.com/token', ['form' => ['grant_type' => 'urn:ietf:params:oauth:grant-type:jwt-bearer', 'assertion' => self::jwt($this->key(), time())]]), 'Google sign-in');
         $this->s['access_token'] = $j['access_token'] ?? throw new ApiError('Google sign-in gave no access token.');
         $this->s['access_expires'] = time() + (int) ($j['expires_in'] ?? 3600);
@@ -69,6 +85,51 @@ class GoogleDrive extends Adapter
         $j = Api::ok($this->call('POST', 'https://www.googleapis.com/upload/drive/v3/files', ['headers' => $this->h() + ['Content-Type' => "multipart/related; boundary=$b"], 'timeout' => 120,
             'query' => ['uploadType' => 'multipart', 'supportsAllDrives' => 'true', 'fields' => 'id,webViewLink'], 'raw' => $body]), 'Google Drive upload');
         return ['id' => (string) $j['id'], 'url' => (string) ($j['webViewLink'] ?? 'https://drive.google.com/file/d/' . $j['id'])];
+    }
+
+    public const SIGNIN_SCOPE = 'https://www.googleapis.com/auth/drive';
+
+    /** The Google sign-in page for the Owner (he signs in there himself). */
+    public static function signInUrl(string $clientId, string $redirect, string $state): string
+    {
+        return 'https://accounts.google.com/o/oauth2/v2/auth?' . http_build_query(['client_id' => $clientId, 'redirect_uri' => $redirect, 'response_type' => 'code', 'scope' => self::SIGNIN_SCOPE,
+            'access_type' => 'offline', 'prompt' => 'consent', 'include_granted_scopes' => 'true', 'state' => $state]);
+    }
+
+    /** The code Google sent back → the refresh token (kept in the vault by the caller, never shown). */
+    public function exchange(string $code, string $redirect): array
+    {
+        $this->need('oauth_client_id', 'oauth_client_secret');
+        $j = Api::ok($this->call('POST', 'https://oauth2.googleapis.com/token', ['form' => ['grant_type' => 'authorization_code', 'code' => $code, 'redirect_uri' => $redirect, 'client_id' => $this->s['oauth_client_id'], 'client_secret' => $this->s['oauth_client_secret']]]), 'Google sign-in');
+        if (empty($j['refresh_token'])) throw new ApiError('Google gave no lasting sign-in – press Connect Google Drive again and allow it.');
+        return ['refresh_token' => $j['refresh_token'], 'access_token' => $j['access_token'] ?? null, 'access_expires' => time() + (int) ($j['expires_in'] ?? 3600)];
+    }
+
+    /** Phase 10.4: a big file in pieces (resumable upload) – never the whole file in memory. Returns [id, md5, size]. */
+    public function uploadFile(string $folderId, string $name, string $path, string $mime = 'application/octet-stream', int $piece = 8 * 1024 * 1024): array
+    {
+        $size = filesize($path); $piece = max(256 * 1024, intdiv($piece, 256 * 1024) * 256 * 1024);
+        $r = $this->call('POST', 'https://www.googleapis.com/upload/drive/v3/files', ['headers' => $this->h() + ['X-Upload-Content-Type' => $mime, 'X-Upload-Content-Length' => (string) $size, 'Content-Type' => 'application/json; charset=UTF-8'],
+            'query' => ['uploadType' => 'resumable', 'supportsAllDrives' => 'true', 'fields' => 'id,md5Checksum,size'], 'raw' => json_encode(['name' => mb_substr($name, 0, 200), 'parents' => [$folderId]])]);
+        if ($r->failed() || ! ($session = $r->header('Location'))) throw new ApiError('Google Drive would not start the upload of ' . $name . ' – ' . Api::errorText($r));
+        $fh = fopen($path, 'rb'); $at = 0; $last = null;
+        try {
+            do { $chunk = (string) fread($fh, $piece); $end = $at + strlen($chunk) - 1;
+                $range = $size === 0 ? 'bytes */0' : "bytes $at-$end/$size";
+                $last = $this->call('PUT', $session, ['headers' => ['Content-Range' => $range, 'Content-Type' => $mime], 'raw' => $chunk, 'timeout' => 300]);
+                if (! in_array($last->status(), [200, 201, 308], true)) throw new ApiError('Google Drive stopped the upload of ' . $name . ' at ' . $at . ' bytes – ' . Api::errorText($last));
+                $at = $end + 1;
+            } while ($last->status() === 308 && $at < $size);
+        } finally { fclose($fh); }
+        $j = $last->json() ?: [];
+        if (empty($j['id'])) throw new ApiError('Google Drive did not confirm ' . $name . '.');
+        return ['id' => (string) $j['id'], 'md5' => (string) ($j['md5Checksum'] ?? ''), 'size' => (int) ($j['size'] ?? $size)];
+    }
+
+    public function delete(string $id): void
+    {
+        $r = $this->call('DELETE', 'https://www.googleapis.com/drive/v3/files/' . rawurlencode($id), ['headers' => $this->h(), 'query' => ['supportsAllDrives' => 'true']]);
+        if ($r->failed() && $r->status() !== 404) throw new ApiError('Google Drive would not remove a folder – ' . Api::errorText($r));
     }
 
     /** Files directly in a folder (newest first). */
