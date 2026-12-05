@@ -20,7 +20,16 @@ class PersonAccess
             ->get(['id', 'device_label', 'ip', 'started_at', 'last_seen_at', 'ended_at', 'end_reason'])->map(function ($s) { $s->open = ! $s->ended_at; return $s; }) : collect();
         return ['user' => $u ? ['id' => (int) $u->id, 'login_id' => $u->login_id, 'can_login' => (bool) $u->f_active, 'role' => $u->custom_role ?: $u->role_code, 'two_step' => (bool) $u->totp_secret,
             'has_password' => (bool) $u->password_hash, 'last_login' => $u->last_login_at] : null, 'devices' => $dev->values(), 'roles' => array_keys(Perm::roles()),
-            'may_edit' => Perm::has($me, 'admin.users'), 'may_end' => Perm::has($me, 'admin.endSession'), 'email' => (bool) DB::table('t_account_emails')->where('fk_id_account', $personId)->where('f_active', 1)->exists()];
+            'may_edit' => Perm::has($me, 'admin.users'), 'may_card' => Perm::has($me, 'admin.permissions'), 'first' => trim((string) $p->first_name) ?: null, 'suggest_login' => $u ? null : self::suggest($p), 'may_end' => Perm::has($me, 'admin.endSession'), 'email' => (bool) DB::table('t_account_emails')->where('fk_id_account', $personId)->where('f_active', 1)->exists()];
+    }
+
+    /** Phase 9.6c "Give him a login": a free login id made from his name (automatic first; the Owner may change it). */
+    public static function suggest(object $p): ?string
+    {
+        $base = substr(preg_replace('/[^a-z0-9]/', '', strtolower(\Illuminate\Support\Str::ascii(trim(($p->first_name ?? '') . ' ' . ($p->sur_name ?? ''))))), 0, 12);
+        if ($base === '') return null;
+        for ($i = 0; $i < 200; $i++) { $c = $i ? substr($base, 0, 15 - strlen((string) $i)) . $i : $base; if (! DB::table('t_users')->where('login_id', $c)->exists()) return $c; }
+        return null;
     }
 
     /** Create or change the login of a person. */
@@ -47,6 +56,7 @@ class PersonAccess
             foreach ($new as $k => $x) if ((string) $u->$k !== (string) $x) $ch[$k] = [$u->$k, $x];
             DB::table('t_users')->where('id', $u->id)->update($new);
             if ($ch) Audit::log('t_users', (int) $u->id, 'UPDATE', $ch, 'Access section of the person', $ent);
+            if (isset($ch['role_code']) || isset($ch['custom_role'])) AccessCards::roleChanged((int) $u->id);      // Phase 9.6c the same rule as the access card
             $ended = 0; if (! $can && (int) $u->f_active) { try { $ended = Access::endSessions($ent, null, (int) $u->id); } catch (\InvalidArgumentException $e) { $ended = 0; } }      // the next request of that login is signed out (SetContext) – open sessions end now
             return ['id' => (int) $u->id, 'message' => $ch ? 'Login updated' . ($ended ? " – $ended sign-in(s) ended" : '') : 'Nothing changed'];
         }

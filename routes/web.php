@@ -251,6 +251,7 @@ Route::middleware(['auth', SetContext::class])->group(function () {
         Route::post('permissions/scope', [AdminController::class, 'permScope']);
         Route::post('permissions/roles', [AdminController::class, 'permExtraRoles']);
         Route::get('access-cards', [AdminController::class, 'accessCards']);
+        Route::get('access-cards/{id}', [AdminController::class, 'accessCard'])->whereNumber('id');      // Phase 9.6c
         Route::post('access-cards/{id}', [AdminController::class, 'accessSave'])->whereNumber('id');
         Route::post('permissions/field', [AdminController::class, 'permField']);
         Route::post('permissions/request', [AdminController::class, 'permRequest']);

@@ -88,22 +88,40 @@ class AccessCards
     public static function cards(int $ent): array
     {
         $users = DB::table('t_users')->where('f_active', 1)->orderByRaw("role_code = 'OWNER' DESC")->orderBy('display_name')->get();
-        $roles = collect(Perm::roles())->map(fn ($r) => ['code' => $r['code'] ?? $r->code ?? null, 'label' => $r['label'] ?? $r->label ?? null])->filter(fn ($r) => $r['code'])->values();
-        $cards = [];
-        foreach ($users as $u) {
-            $owner = $u->role_code === 'OWNER' && ! $u->custom_role;
-            $ticks = [];
-            foreach (self::TICKS as $k => [$label]) { $mine = $owner ? 'on' : self::state($u, $k); $role = $owner ? 'on' : self::state($u, $k, true); $ticks[] = ['key' => $k, 'label' => $label, 'state' => $mine, 'role' => $role, 'changed' => $mine !== $role]; }
-            $scope = Perm::shops($u);
-            $cards[] = ['id' => (int) $u->id, 'name' => $u->display_name ?: $u->login_id, 'login' => $u->login_id, 'role' => $u->custom_role ?: $u->role_code, 'owner' => $owner,
-                'until' => $u->access_until ?? null, 'expired' => ! empty($u->access_until) && $u->access_until < date('Y-m-d'), 'approve_limit' => $u->approve_limit ?? null,
-                'shops' => $scope === null ? null : DB::table('t_branches')->whereIn('id', $scope ?: [0])->orderBy('shop_name')->pluck('shop_name')->all(),
-                'ticks' => $ticks, 'areas' => $owner ? [] : array_map(fn ($k) => ['key' => $k, 'label' => self::AREAS[$k][0]] + self::areaLevel($u, $k) + ['role' => self::areaLevel($u, $k, true)['level']], array_keys(self::AREAS)), 'last_login' => $u->last_login_at, 'requests' => DB::table('mo_access_requests')->where('user_id', $u->id)->where('status', 'OPEN')->count(),
-                'see' => $owner ? [] : Hide::card($u), 'view_only' => ! $owner && (bool) ($u->view_only ?? 0),      // Phase 9.2
-                'may_reveal' => $owner || (bool) (int) ($u->may_reveal ?? 0), 'two_step' => ! empty($u->totp_secret),      // Phase 9.3      // Phase 9.1 what this person may see
-                'suggest' => $owner ? null : self::suggest($u, $ticks)];
-        }
-        return ['cards' => $cards, 'roles' => $roles, 'ticks' => array_map(fn ($k, $t) => ['key' => $k, 'label' => $t[0]], array_keys(self::TICKS), self::TICKS)];
+        return ['cards' => $users->map(fn ($u) => self::one($u))->all(), 'roles' => self::roles(), 'ticks' => array_map(fn ($k, $t) => ['key' => $k, 'label' => $t[0]], array_keys(self::TICKS), self::TICKS)];
+    }
+
+    /** Phase 9.6c (owner 05-12 11:27 / 11:30): ONE card – the same one the Access cards page draws – for one login, e.g. on the person's own page. A switched-off login keeps its card. */
+    public static function card(int $userId): ?array
+    {
+        $u = DB::table('t_users')->where('id', $userId)->first();
+        return $u ? self::one($u) : null;
+    }
+
+    public static function roles(): array
+    {
+        return collect(Perm::roles())->map(fn ($r) => ['code' => $r['code'] ?? $r->code ?? null, 'label' => $r['label'] ?? $r->label ?? null])->filter(fn ($r) => $r['code'])->values()->all();
+    }
+
+    /** A login got another role (here, on the person or on the Users page): its own ticks are cleared – the ticks come from the new role again. One rule for every place. */
+    public static function roleChanged(int $userId): void
+    {
+        DB::table('mo_user_perms')->where('user_id', $userId)->delete(); Perm::flush();
+    }
+
+    private static function one(object $u): array
+    {
+        $owner = $u->role_code === 'OWNER' && ! $u->custom_role;
+        $ticks = [];
+        foreach (self::TICKS as $k => [$label]) { $mine = $owner ? 'on' : self::state($u, $k); $role = $owner ? 'on' : self::state($u, $k, true); $ticks[] = ['key' => $k, 'label' => $label, 'state' => $mine, 'role' => $role, 'changed' => $mine !== $role]; }
+        $scope = Perm::shops($u);
+        return ['id' => (int) $u->id, 'name' => $u->display_name ?: $u->login_id, 'login' => $u->login_id, 'role' => $u->custom_role ?: $u->role_code, 'owner' => $owner, 'active' => (bool) $u->f_active, 'person' => $u->fk_id_account ? (int) $u->fk_id_account : null,
+            'until' => $u->access_until ?? null, 'expired' => ! empty($u->access_until) && $u->access_until < date('Y-m-d'), 'approve_limit' => $u->approve_limit ?? null,
+            'shops' => $scope === null ? null : DB::table('t_branches')->whereIn('id', $scope ?: [0])->orderBy('shop_name')->pluck('shop_name')->all(),
+            'ticks' => $ticks, 'areas' => $owner ? [] : array_map(fn ($k) => ['key' => $k, 'label' => self::AREAS[$k][0]] + self::areaLevel($u, $k) + ['role' => self::areaLevel($u, $k, true)['level']], array_keys(self::AREAS)), 'last_login' => $u->last_login_at, 'requests' => DB::table('mo_access_requests')->where('user_id', $u->id)->where('status', 'OPEN')->count(),
+            'see' => $owner ? [] : Hide::card($u), 'view_only' => ! $owner && (bool) ($u->view_only ?? 0),      // Phase 9.2
+            'may_reveal' => $owner || (bool) (int) ($u->may_reveal ?? 0), 'two_step' => ! empty($u->totp_secret),      // Phase 9.3      // Phase 9.1 what this person may see
+            'suggest' => $owner ? null : self::suggest($u, $ticks)];
     }
 
     /** One plain suggestion per person: a right the role has but the person was refused, a person who never signed in, a past "until". */
@@ -129,7 +147,7 @@ class AccessCards
             $known = collect(Perm::roles())->map(fn ($r) => $r['code'] ?? $r->code ?? null)->filter()->all(); if (! in_array($in['role'], $known, true)) throw new \InvalidArgumentException('Unknown role.');
             $sys = in_array($in['role'], ['OWNER', 'PARTNER', 'MANAGER', 'FINANCE', 'ACCOUNTANT', 'TL', 'VA', 'WAREHOUSE', 'SOURCING'], true);
             $upd['role_code'] = $sys ? $in['role'] : (string) (DB::table('mo_roles')->where('role_code', $in['role'])->value('like_role') ?? 'VA'); $upd['custom_role'] = $sys ? null : $in['role'];
-            DB::table('mo_user_perms')->where('user_id', $userId)->delete();      // a new role: the ticks come from the role again
+            self::roleChanged($userId);      // a new role: the ticks come from the role again
         }
         if ($upd) { DB::table('t_users')->where('id', $userId)->update($upd); Audit::log('t_users', $userId, 'UPDATE', array_map(fn ($v) => [null, $v], $upd), 'Access card'); Perm::flush(); }
         if (! empty($in['reset'])) { DB::table('mo_user_perms')->where('user_id', $userId)->delete(); Perm::flush(); Audit::log('t_users', $userId, 'UPDATE', ['access' => [null, 'back to the role']], 'Access card'); }
@@ -146,6 +164,6 @@ class AccessCards
         if (! empty($in['see']) && is_array($in['see'])) Hide::save($userId, $in['see'], (int) $by->id);
         if (array_key_exists('view_only', $in) && $in['view_only'] !== null) ViewOnly::set($userId, (bool) $in['view_only'], (int) $by->id);      // Phase 9.2
         if (array_key_exists('may_reveal', $in) && $in['may_reveal'] !== null) SecretLock::set($userId, (bool) $in['may_reveal'], $by);      // Phase 9.3 (the Owner himself only)
-        return collect(self::cards((int) Context::ent())['cards'])->firstWhere('id', $userId) ?? [];
+        return self::card($userId) ?? [];
     }
 }

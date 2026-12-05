@@ -160,6 +160,7 @@ class AdminController extends Controller
         foreach ($before as $k => $v) if ((string) $v !== (string) $u->$k) $changes[$k] = [$v, $u->$k];
         if (! empty($d['password'])) $changes['password'] = ['***', '***'];
         Audit::log('t_users', $u->id, $id ? 'UPDATE' : 'INSERT', $changes);
+        if ($id && (isset($changes['role_code']) || isset($changes['custom_role']))) \App\Services\AccessCards::roleChanged((int) $u->id);      // Phase 9.6c one rule everywhere: a new role → the ticks come from it again
         $msg = $id ? 'User updated' : 'User created';
         if (! $id && empty($d['password']) && $u->f_active) { try { $msg .= '. ' . \App\Services\PasswordReset::byAdmin((int) $u->id, $r->user(), $r->ip())['message']; } catch (\InvalidArgumentException $e) { $msg .= '. No password yet: ' . $e->getMessage() . ' Then press "Reset password".'; } }
         return ['id' => $u->id, 'message' => $msg];
@@ -748,6 +749,14 @@ class AdminController extends Controller
     {
         P::need($r->user(), 'admin.permissions');
         return \App\Services\AccessCards::cards((int) \App\Services\Context::ent());
+    }
+
+    /** Phase 9.6c: the one access card of one login – the person's page draws the same card as Settings › Roles and rights › Access cards. */
+    public function accessCard(Request $r, int $id)
+    {
+        P::need($r->user(), 'admin.permissions');
+        $c = \App\Services\AccessCards::card($id) ?? abort(404, 'Login not found.');
+        return ['card' => $c, 'roles' => \App\Services\AccessCards::roles()];
     }
 
     public function accessSave(Request $r, int $id)
