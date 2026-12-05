@@ -353,6 +353,11 @@ Route::middleware(['auth', SetContext::class])->group(function () {
         Route::get('health', [AdminController::class, 'health']);
         Route::post('backups/key', [AdminController::class, 'backupKey']);      // Phase 10.1
         Route::post('backups/sets/{set}/verify', [AdminController::class, 'backupVerify'])->where('set', '[0-9_\-]+');
+        Route::get('backups', [AdminController::class, 'backups']);      // Phase 10.3
+        Route::get('backups/size', [AdminController::class, 'backupSize']);
+        Route::get('backups/download', [AdminController::class, 'backupDownload']);
+        Route::post('backups/sets/{set}/delete', [AdminController::class, 'backupDelete'])->where('set', '[0-9_\-]+');
+        Route::post('backups/now', [AdminController::class, 'backupNow']);
         Route::post('health/retry', [AdminController::class, 'retryEvents']);
         Route::get('ledger', [AdminController::class, 'ledger']);
         Route::get('ledger/lines', [AdminController::class, 'ledgerLines']);      // deep audit 27-11: account → its lines, journal → its lines and source

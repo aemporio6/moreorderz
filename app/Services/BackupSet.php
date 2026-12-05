@@ -261,7 +261,7 @@ class BackupSet
     public static function tree(): array
     {
         $all = self::all(); $keep = self::keep(array_column($all, 'set')); $out = [];
-        foreach ($all as $s) { [$y, $mo, $d] = array_slice(explode('/', $s['folder']), 0, 3); $out[$y][$mo][$d][] = $s + ['why' => $keep[$s['set']] ?? []]; }
+        foreach ($all as $s) { [$y, $mo, $d] = array_slice(explode('/', $s['folder']), 0, 3); $out[$y][$mo][$d][] = $s + ['why' => $keep[$s['set']] ?? [], 'checked' => self::checked($s['set'])]; }
         return $out;
     }
 
@@ -272,11 +272,80 @@ class BackupSet
         for ($p = dirname($dir), $i = 0; $i < 3 && $p !== self::root() && is_dir($p) && ! (glob("$p/*") ?: []); $i++, $p = dirname($p)) @rmdir($p);      // an empty day / month / year folder goes too
     }
 
+    /** Sets made on the days from – to (Y-m-d, both included), newest first. */
+    public static function range(string $from, string $to): array
+    {
+        if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $from) || ! preg_match('/^\d{4}-\d{2}-\d{2}$/', $to)) throw new \InvalidArgumentException('Choose the days as YYYY-MM-DD.');
+        if ($from > $to) [$from, $to] = [$to, $from];
+        return array_values(array_filter(self::all(), fn ($s) => substr($s['set'], 0, 10) >= $from && substr($s['set'], 0, 10) <= $to));
+    }
+
+    /** The files of the chosen sets as they lie (still encrypted): [path in the download => full path]. */
+    public static function filesOf(array $sets): array
+    {
+        $out = [];
+        foreach ($sets as $set) { $dir = self::dirOf($set); if (! is_file("$dir/manifest.json")) continue;
+            foreach (glob("$dir/*") ?: [] as $f) if (is_file($f)) $out['MoreOrderz Backups/' . substr($f, strlen(self::root()) + 1)] = $f; }
+        return $out;
+    }
+
+    /** The exact size of the .tar of these files (headers + data rounded to 512 + the end). */
+    public static function tarSize(array $files): int
+    {
+        $n = 1024; foreach ($files as $f) $n += 512 + (int) (ceil(filesize($f) / 512) * 512);
+        return $n;
+    }
+
+    /** Write one .tar (ustar) of the files to $out (a stream) – piece by piece, never the whole in memory. */
+    public static function tarStream(array $files, $out): void
+    {
+        foreach ($files as $name => $f) {
+            $size = filesize($f); [$prefix, $base] = strlen($name) > 100 ? [dirname($name), basename($name)] : ['', $name];
+            if (strlen($base) > 100 || strlen($prefix) > 155) throw new \RuntimeException("Name too long for the archive: $name");
+            $h = str_pad($base, 100, "\0") . str_pad('0000640', 7, '0', STR_PAD_LEFT) . "\0" . str_pad(decoct(0), 7, '0', STR_PAD_LEFT) . "\0" . str_pad(decoct(0), 7, '0', STR_PAD_LEFT) . "\0"
+                . str_pad(decoct($size), 11, '0', STR_PAD_LEFT) . "\0" . str_pad(decoct((int) filemtime($f)), 11, '0', STR_PAD_LEFT) . "\0" . '        ' . '0' . str_repeat("\0", 100)
+                . "ustar\0" . '00' . str_pad('', 32, "\0") . str_pad('', 32, "\0") . str_repeat("\0", 8) . str_repeat("\0", 8) . str_pad($prefix, 155, "\0") . str_repeat("\0", 12);
+            $sum = 0; for ($i = 0; $i < 512; $i++) $sum += ord($h[$i]);
+            $h = substr_replace($h, str_pad(decoct($sum), 6, '0', STR_PAD_LEFT) . "\0 ", 148, 8);
+            fwrite($out, $h);
+            $r = fopen($f, 'rb'); while (! feof($r)) { $c = fread($r, self::CHUNK); if ($c === '' || $c === false) break; fwrite($out, $c); } fclose($r);
+            if ($size % 512) fwrite($out, str_repeat("\0", 512 - $size % 512));
+        }
+        fwrite($out, str_repeat("\0", 1024));
+    }
+
+    /** Check result kept per set (Check it / the nightly check) – the screen shows it without reading the files again. */
+    public static function checked(string $set): ?array { return \Illuminate\Support\Facades\Cache::get('bkcheck:' . $set); }
+    public static function check(string $set): array
+    {
+        $v = self::verify($set) + ['at' => date('Y-m-d H:i')]; \Illuminate\Support\Facades\Cache::forever('bkcheck:' . $set, $v); return $v;
+    }
+
+    /** Delete one set (never the newest); logged. */
+    public static function delete(string $set, int $by): void
+    {
+        $all = array_column(self::all(), 'set'); if (! in_array($set, $all, true)) throw new \InvalidArgumentException('No such backup set.');
+        if ($set === $all[0]) throw new \InvalidArgumentException('The newest set is never deleted.');
+        $m = self::manifest($set); self::remove(self::dirOf($set)); \Illuminate\Support\Facades\Cache::forget('bkcheck:' . $set);
+        Audit::log('sys_settings', 0, 'DELETE', ['backup_set' => [$set, null], 'files' => [$m['files'], null]], 'Backup set deleted by the Owner', 0);
+    }
+
+    /** "Back up now": asked here, made by the scheduler within a minute (mo:backup --if-asked) – never inside the web request. */
+    public const ASK = 'BACKUP_NOW_ASKED';
+    public static function ask(int $by): array
+    {
+        if (Settings::get(self::ASK, 0, '')) return ['message' => 'Already asked – the set is being made.', 'asked' => true];
+        Settings::set(self::ASK, date('Y-m-d H:i:s'), 0, $by);
+        return ['message' => 'Asked – the set is made in the background within a minute or two; this page shows it when it is ready.', 'asked' => true];
+    }
+    public static function asked(): ?string { $v = (string) Settings::get(self::ASK, 0, ''); return $v !== '' ? $v : null; }
+    public static function answered(): void { Settings::set(self::ASK, '', 0); }
+
     /** For the Health screen: key state + the sets. */
     public static function status(): array
     {
         $j = DB::table('sys_job_runs')->where('job_code', 'BACKUP_SET')->orderByDesc('id')->first(['started_at', 'run_status', 'error_text']);
-        return ['key' => self::fingerprint(), 'encrypted' => (bool) self::publicKey(), 'crypto' => function_exists('openssl_encrypt'), 'last' => $j, 'sets' => array_slice(self::all(), 0, 30), 'tree' => self::tree(), 'keep' => ['days' => (int) Choices::get('BACKUP_KEEP_DAYS', null), 'weeks' => (int) Choices::get('BACKUP_KEEP_WEEKS', null), 'months' => (int) Choices::get('BACKUP_KEEP_MONTHS', null)],
+        return ['asked' => self::asked(), 'key' => self::fingerprint(), 'encrypted' => (bool) self::publicKey(), 'crypto' => function_exists('openssl_encrypt'), 'last' => $j, 'sets' => array_slice(self::all(), 0, 30), 'tree' => self::tree(), 'keep' => ['days' => (int) Choices::get('BACKUP_KEEP_DAYS', null), 'weeks' => (int) Choices::get('BACKUP_KEEP_WEEKS', null), 'months' => (int) Choices::get('BACKUP_KEEP_MONTHS', null)],
             'note' => self::publicKey() ? null : 'Backup sets are NOT encrypted yet – set up the backup key (Owner, once).'];
     }
 }

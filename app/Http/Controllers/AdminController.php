@@ -308,9 +308,47 @@ class AdminController extends Controller
 
     public function backupVerify(Request $r, string $set)
     {
-        $this->owner($r);
-        try { return \App\Services\BackupSet::verify($set); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 404); }
+        $this->realOwner($r);
+        try { return \App\Services\BackupSet::check($set); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 404); }
     }
+
+    /** Phase 10.3: the Backups screen – the real Owner only. */
+    private function realOwner(Request $r): void
+    {
+        if (! \App\Services\SecretLock::realOwner($r->user())) abort(response()->json(['message' => 'Backups are the Owner\'s own screen.'], 403));
+    }
+
+    public function backups(Request $r) { $this->realOwner($r); return \App\Services\BackupSet::status() + ['dumps' => \App\Services\Backups::status()]; }
+
+    public function backupSize(Request $r)
+    {
+        $this->realOwner($r);
+        try { $sets = \App\Services\BackupSet::range((string) $r->query('from'), (string) $r->query('to')); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); }
+        $files = \App\Services\BackupSet::filesOf(array_column($sets, 'set'));
+        return ['sets' => array_column($sets, 'set'), 'bytes' => $files ? \App\Services\BackupSet::tarSize($files) : 0, 'files' => count($files)];
+    }
+
+    public function backupDownload(Request $r)
+    {
+        $this->realOwner($r);
+        try { $sets = \App\Services\BackupSet::range((string) $r->query('from'), (string) $r->query('to')); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); }
+        if (! $sets) return response()->json(['message' => 'No backup set on those days.'], 404);
+        $names = array_column($sets, 'set'); $files = \App\Services\BackupSet::filesOf($names);
+        \App\Services\Audit::log('sys_settings', 0, 'EXPORT', ['backup_sets' => [null, implode(', ', $names)], 'bytes' => [null, \App\Services\BackupSet::tarSize($files)]], 'Backup sets downloaded by the Owner', 0);
+        $name = 'MoreOrderz-backups-' . substr(end($names), 0, 10) . (count($names) > 1 ? '-to-' . substr($names[0], 0, 10) : '') . '.tar';
+        @set_time_limit(0);
+        return response()->streamDownload(function () use ($files) { $out = fopen('php://output', 'wb'); \App\Services\BackupSet::tarStream($files, $out); fclose($out); }, $name,
+            ['Content-Type' => 'application/x-tar', 'Content-Length' => (string) \App\Services\BackupSet::tarSize($files), 'Cache-Control' => 'no-store']);
+    }
+
+    public function backupDelete(Request $r, string $set)
+    {
+        $this->realOwner($r);
+        try { \App\Services\BackupSet::delete($set, (int) $r->user()->id); return ['ok' => true, 'message' => 'Backup set deleted.']; }
+        catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); }
+    }
+
+    public function backupNow(Request $r) { $this->realOwner($r); return \App\Services\BackupSet::ask((int) $r->user()->id); }
 
     public function health(Request $r)
     {
@@ -318,7 +356,7 @@ class AdminController extends Controller
         return [
             'schema' => \App\Services\SchemaCheck::missing(),
             'backup' => \App\Services\Backups::status(),      // MR-0094 / MR-0095
-            'backup_sets' => \App\Services\BackupSet::status(),      // Phase 10.1 complete sets
+            'backup_sets' => \App\Services\BackupSet::status(),      // Phase 10.1 complete sets (the full screen: #/backups)
             'security' => \App\Services\SecurityCheck::run(),      // MR-1547
             'server' => ['php' => PHP_VERSION, 'sapi' => PHP_SAPI, 'opcache' => function_exists('opcache_get_status') ? (bool) ((@opcache_get_status(false) ?: [])['opcache_enabled'] ?? false) : false, 'memory_limit' => ini_get('memory_limit')],      // owner 26-11 'slow': is the PHP cache on for the web
             'temp_cleanup' => \App\Services\TempCleanup::last(), 'task_worker' => \App\Services\TaskWorker::log() /* R-G_CORE-35 */, 'warnings' => array_merge((array) \App\Services\TaskWeekly::missed(), \App\Services\TaskTemplates::health(), \App\Services\EventCatalogue::check(), \App\Services\JobLog::late(), \App\Services\TaskRoles::health()), 'jobs' => \App\Services\JobLog::overview() /* R-G_CORE-110 */,      // + R-G_CORE-25 (d)      // R-G_CORE-44 "weekly report missed"
