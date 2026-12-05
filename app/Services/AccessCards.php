@@ -53,7 +53,7 @@ class AccessCards
     public static function areaLevel(object $u, string $area, bool $roleOnly = false): array
     {
         [$all, $view] = self::areaCodes($area); [$base, $key] = Perm::rolesOf($u);
-        $has = fn ($c) => $roleOnly ? Perm::roleCan($base, $key, $c) : Perm::has($u, $c);
+        $has = fn ($c) => $roleOnly ? Perm::rolesCan($u, $c) : Perm::has($u, $c);
         $v = count(array_filter($view, $has)); $e = count(array_filter(array_diff($all, $view), $has)); $ne = count($all) - count($view);
         $level = $v === 0 && $e === 0 ? 'hidden' : ($e > 0 ? 'edit' : 'view');
         return ['level' => $level, 'part' => $level === 'edit' ? $e < $ne : ($level === 'view' ? $v < count($view) : false)];
@@ -81,7 +81,7 @@ class AccessCards
     {
         $codes = self::codes($tick); if (! $codes) return 'off'; $yes = 0;
         [$base, $key] = Perm::rolesOf($u);
-        foreach ($codes as $c) if ($roleOnly ? Perm::roleCan($base, $key, $c) : Perm::has($u, $c)) $yes++;
+        foreach ($codes as $c) if ($roleOnly ? Perm::rolesCan($u, $c) : Perm::has($u, $c)) $yes++;
         return $yes === 0 ? 'off' : ($yes === count($codes) ? 'on' : 'part');
     }
 
@@ -153,12 +153,12 @@ class AccessCards
         if (! empty($in['reset'])) { DB::table('mo_user_perms')->where('user_id', $userId)->delete(); Perm::flush(); Audit::log('t_users', $userId, 'UPDATE', ['access' => [null, 'back to the role']], 'Access card'); }
         foreach ((array) ($in['ticks'] ?? []) as $k => $on) {
             if (! isset(self::TICKS[$k])) continue; $fresh = DB::table('t_users')->where('id', $userId)->first(); [$base, $key] = Perm::rolesOf($fresh);
-            foreach (self::codes($k) as $c) { $role = Perm::roleCan($base, $key, $c); Perm::setUser($userId, $c, $role === (bool) $on ? null : ($on ? 'GRANTED' : 'REVOKED'), 'Access card: ' . self::TICKS[$k][0] . ($on ? ' on' : ' off'), null, (int) $by->id); }
+            foreach (self::codes($k) as $c) { $role = Perm::rolesCan($fresh, $c); Perm::setUser($userId, $c, $role === (bool) $on ? null : ($on ? 'GRANTED' : 'REVOKED'), 'Access card: ' . self::TICKS[$k][0] . ($on ? ' on' : ' off'), null, (int) $by->id); }
         }
         foreach ((array) ($in['areas'] ?? []) as $k => $lvl) {
             if (! isset(self::AREAS[$k]) || ! in_array($lvl, ['edit', 'view', 'hidden'], true)) continue;
             $fresh = DB::table('t_users')->where('id', $userId)->first(); [$base, $key] = Perm::rolesOf($fresh); [$all, $view] = self::areaCodes($k);
-            foreach ($all as $c) { $on = $lvl === 'edit' || ($lvl === 'view' && in_array($c, $view, true)); $role = Perm::roleCan($base, $key, $c);
+            foreach ($all as $c) { $on = $lvl === 'edit' || ($lvl === 'view' && in_array($c, $view, true)); $role = Perm::rolesCan($fresh, $c);      // owner 05-12 15:19: his extra roles count too, else "View only" left the extra role's rights on
                 Perm::setUser($userId, $c, $role === $on ? null : ($on ? 'GRANTED' : 'REVOKED'), 'Access card: ' . self::AREAS[$k][0] . ' – ' . $lvl, null, (int) $by->id); }
         }
         if (! empty($in['see']) && is_array($in['see'])) Hide::save($userId, $in['see'], (int) $by->id);

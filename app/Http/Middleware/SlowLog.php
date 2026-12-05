@@ -17,6 +17,7 @@ class SlowLog
         DB::listen(function ($q) use (&$n, &$qms, &$worst, &$shapes) { $n++; $qms += $q->time; $k = mb_substr(preg_replace('/\s+/', ' ', $q->sql), 0, 160); $shapes[$k] = ($shapes[$k] ?? 0) + 1; if ($q->time > $worst[0]) $worst = [$q->time, mb_substr(preg_replace('/\s+/', ' ', $q->sql), 0, 300)]; });
         $res = $next($request);
         if ($request->method() !== 'GET' && $request->method() !== 'HEAD' && $res->getStatusCode() < 400) \App\Services\ReadCache::bump();      // a save by anyone: cached dashboard cards are read again
+        if (str_starts_with($request->path(), 'api/')) { static $v = null; $v ??= (string) @filemtime(public_path('app/app.js')); $res->headers->set('X-App-V', $v); }      // owner 05-12 15:24: a page opened before an update learns there is a newer screen
         $ms = (microtime(true) - $t) * 1000;
         if ($ms > 1200 && ! app()->runningUnitTests()) {
             arsort($shapes); $top = implode(' || ', array_map(fn ($k, $c) => $c . "× " . $k, array_keys(array_slice($shapes, 0, 3, true)), array_slice($shapes, 0, 3, true)));

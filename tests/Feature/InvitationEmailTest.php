@@ -52,4 +52,12 @@ class InvitationEmailTest extends TestCase
         $this->assertStringContainsString('ran out', (string) DB::table('tm_messages')->where('id', $id)->value('error'));
         $this->assertSame('CONNECTED', collect(\App\Services\Connect\ConnectorsHub::list(1))->firstWhere('code', 'email')['state']);
     }
+
+    /** owner 05-12 15:24: his page was open before the update – the old screen never showed the new window. Every answer now carries the version. */
+    public function test_an_open_page_learns_of_an_update(): void
+    {
+        $this->actingAs($this->owner)->getJson('/api/boot')->assertOk()->assertHeader('X-App-V', (string) filemtime(public_path('app/app.js')));
+        $this->get('/')->assertSee("window.MO_V = '" . filemtime(public_path('app/app.js')) . "'", false);
+        $this->assertStringContainsString('function appUpdated()', (string) file_get_contents(public_path('app/app.js')));
+    }
 }

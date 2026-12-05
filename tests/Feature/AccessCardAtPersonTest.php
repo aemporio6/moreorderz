@@ -76,4 +76,21 @@ class AccessCardAtPersonTest extends TestCase
         foreach (["ac.cards.map(c => acCardHtml(c, ac.roles))", "box.innerHTML = acCardHtml(r.card, r.roles)", "acModal(+b.dataset.ucard"] as $use) $this->assertStringContainsString($use, $js);
         $this->assertSame(1, substr_count($js, "act('access-cards/' + id"), 'one save');
     }
+
+    /** owner 05-12 15:19 (Zone 1 = Warehouse + extra roles Manager, VA): pressing View only / Hidden on an area changed nothing on the card. */
+    public function test_an_area_change_holds_for_a_person_with_extra_roles(): void
+    {
+        $this->actingAs($this->owner); $u = $this->makeUser('WAREHOUSE');
+        \App\Services\Perm::setExtraRoles((int) $u->id, ['MANAGER', 'VA'], (int) $this->owner->id); \App\Services\Perm::flush();
+        $lvl = fn ($a) => collect($this->getJson("/api/access-cards/{$u->id}")->json('card.areas'))->firstWhere('key', $a)['level'];
+        $this->assertSame('edit', $lvl('buying'), 'his extra Manager role gives Buying');
+        foreach (['view', 'hidden', 'edit'] as $want) foreach (['buying', 'money', 'setup'] as $a) {
+            $c = $this->postJson("/api/access-cards/{$u->id}", ['areas' => [$a => $want]])->assertOk()->json('card');
+            $this->assertSame($want, collect($c['areas'])->firstWhere('key', $a)['level'], "$a → $want shows on the card"); \App\Services\Perm::flush();
+            $this->assertSame($want, $lvl($a), "$a → $want is kept");
+        }
+        [$all, $view] = \App\Services\AccessCards::areaCodes('buying');
+        $this->postJson("/api/access-cards/{$u->id}", ['areas' => ['buying' => 'hidden']])->assertOk(); \App\Services\Perm::flush();
+        foreach ($all as $c) $this->assertFalse(\App\Services\Perm::has($u->fresh(), $c), "$c is really closed");
+    }
 }

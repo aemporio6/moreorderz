@@ -307,6 +307,15 @@ class Perm
         return false;
     }
 
+    /** What his roles give – the main role and every extra role – before his own changes (owner 05-12 15:19: the access card compared with the main role only). */
+    public static function rolesCan(object $u, string $code): bool
+    {
+        [$base, $key] = self::rolesOf($u);
+        if (self::roleCan($base, $key, $code)) return true;
+        foreach (self::extraRoles((int) $u->id) as $r) if (self::roleCan(self::baseOf($r), $r, $code)) return true;
+        return false;
+    }
+
     /** The extra roles of a person beside his main role (R-A_SALES-82). */
     public static function extraRoles(int $userId): array { return self::$extraRoles[$userId] ??= DB::table('mo_user_roles')->where('user_id', $userId)->orderBy('role_code')->pluck('role_code')->all(); }
 

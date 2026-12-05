@@ -35,10 +35,16 @@
       $('.x', m.ov).addEventListener('click', () => no(new Error('No company chosen – nothing was saved.')));
     });
   }
+  /* owner 05-12 15:24: the page was open before an update – it still ran the old screens (the new invitation window never showed). Now: a bar, and the next page opens fresh. */
+  function appUpdated() { if (S.updated) return; S.updated = true;
+    const b = document.createElement('div'); b.id = 'updBar'; b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:16px;z-index:9999;background:var(--accent,#0f6e5c);color:#fff;padding:10px 14px;border-radius:12px;box-shadow:0 6px 20px rgba(0,0,0,.2);display:flex;gap:10px;align-items:center;font-size:14px';
+    b.innerHTML = 'MoreOrderz was updated. <button class="btn sm" type="button" style="background:#fff;color:#0f6e5c">Reload now</button>'; b.querySelector('button').onclick = () => location.reload(); document.body.appendChild(b);
+    window.addEventListener('hashchange', () => location.reload(), { once: true }); }
   async function api(path, opt = {}) {
     const res = await fetch('/api/' + path, { method: opt.method || 'GET', credentials: 'same-origin',
       headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf, ...coHdr(opt), ...(S.fresh ? { 'X-Fresh': '1' } : {}), ...(opt.body && !(opt.body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}) },
       body: opt.body ? (opt.body instanceof FormData ? opt.body : JSON.stringify(opt.body)) : undefined });      // files (FormData) go as they are – before, they were sent as empty JSON
+    { const v = res.headers.get('X-App-V'); if (v && window.MO_V && v !== String(window.MO_V)) appUpdated(); }      // owner 05-12 15:24: an update reaches a page that was already open
     if (res.status === 401 || res.status === 419) { location.href = '/login'; throw new Error('Signed out'); }
     const data = await res.json().catch(() => ({}));
     { const z = res.headers.get('X-Zone'); if (z) zoneChip(z === 'open'); }      // Phase 9.4: the sensitive zone chip follows every answer
