@@ -26,6 +26,7 @@ class ControlRoom
         'po_received' => ['Purchase orders received in full', 'POs marked received whose lines came in short and have no claim.', ['OWNER', 'SOURCING', 'MANAGER'], '#/list/t_src_po'],
         'fba_linked' => ['Every FBA SKU linked', 'Every SKU of Amazon\'s last inventory report is linked to a product.', ['OWNER', 'MANAGER'], '#/fba-check'],
         'fx' => ['Exchange rate of every day', 'The day\'s rates came in (the last working day is present) – every money record locks the rate of its own day.', ['OWNER', 'FINANCE'], '#/list/fin_fx_rate'],
+        'backups' => ['Backups made, proven and kept', 'Phase 10.6: the newest backup set is less than a day old, every backup step went through, it was read back, it went to Google Drive (once connected), the server has room for more, the sets are encrypted.', ['OWNER'], '#/backups'],
         'events' => ['Every automatic step went through', 'No automatic step (event) failed and waits for a retry.', ['OWNER'], '#/health'],
     ];
 
@@ -56,15 +57,20 @@ class ControlRoom
     /** Lines for Today: the red / amber checks of the last run, to the people who fix them. */
     public static function todayLines(object $u, int $ent): array
     {
-        $last = DB::table('sys_control_runs')->where('fk_id_ent', $ent)->orderByDesc('id')->first(); if (! $last) return [];
         $out = [];
+        if (! BackupHealth::$quiet && SecretLock::realOwner($u)) { $b = BackupHealth::check();      // Phase 10.6: the backup alarm – at the moment it is shown, so it clears by itself
+            if ($b['status'] !== 'ok') $out[] = Today::line('control', 'check', ($b['status'] === 'red' ? 'Backups: ' : 'Backups – look at: ') . $b['value'], $b['detail'], '#/backups', 'Fix', null, $b['status'] === 'red' ? 95 : 40, ['more' => '#/backups']); }
+        $last = DB::table('sys_control_runs')->where('fk_id_ent', $ent)->orderByDesc('id')->first(); if (! $last) return $out;
         foreach (json_decode((string) $last->results_json, true) ?: [] as $k => $r) {
             if (! isset(self::CHECKS[$k]) || ! in_array($r['status'], ['red', 'warn'], true)) continue;
             [$title, , $roles, $fix] = self::CHECKS[$k]; if (! in_array((string) ($u->role_code ?? ''), $roles, true)) continue;
+            if ($k === 'backups') continue;      // Phase 10.6: worked out live below, for the real Owner only
             $out[] = Today::line('control', 'check', ($r['status'] === 'red' ? 'Check failed: ' : 'Check: ') . $title . ' – ' . $r['value'], (string) $r['detail'], (string) ($r['fix'] ?? $fix), 'Fix', null, $r['status'] === 'red' ? 92 : 45, ['more' => '#/control']);
         }
         return $out;
     }
+
+    private static function backups(int $ent): array { $b = BackupHealth::check(); return ['status' => $b['status'], 'value' => $b['value'], 'detail' => $b['detail'], 'fix' => '#/backups']; }
 
     private static function ok(string $value, string $detail, ?string $fix = null): array { return ['status' => 'ok', 'value' => $value, 'detail' => $detail] + ($fix ? ['fix' => $fix] : []); }
     private static function bad(string $status, string $value, string $detail, ?string $fix = null): array { return ['status' => $status, 'value' => $value, 'detail' => $detail] + ($fix ? ['fix' => $fix] : []); }
