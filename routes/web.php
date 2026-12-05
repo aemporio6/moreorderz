@@ -71,7 +71,7 @@ Route::middleware([\App\Http\Middleware\DeviceAuth::class, 'throttle:240,1,dv-do
 });
 Route::post('/wa/inbound', [ConnectController::class, 'waInbound'])->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class])->middleware('throttle:120,1');
 
-Route::middleware(['auth', SetContext::class])->group(function () {
+Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::class])->group(function () {      // Phase 9.8 exports watched
     Route::get('/', [AppController::class, 'shell']);
     // short links for messages (old tool: My, T): after sign-in the person lands on the task list / the task
     Route::get('/my', fn () => redirect('/#/tasks'));
@@ -371,6 +371,7 @@ Route::middleware(['auth', SetContext::class])->group(function () {
         Route::post('backups/key', [AdminController::class, 'backupKey']);      // Phase 10.1
         Route::post('backups/sets/{set}/verify', [AdminController::class, 'backupVerify'])->where('set', '[0-9_\-]+');
         Route::get('backups', [AdminController::class, 'backups']);      // Phase 10.3
+        Route::get('exports', [AdminController::class, 'exports']);      // Phase 9.8
         Route::get('backups/size', [AdminController::class, 'backupSize']);
         Route::get('backups/download', [AdminController::class, 'backupDownload']);
         Route::post('backups/sets/{set}/delete', [AdminController::class, 'backupDelete'])->where('set', '[0-9_\-]+');

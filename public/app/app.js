@@ -518,10 +518,12 @@
   // Phase 9.2: a view-only person sees no button that changes or takes out anything (the server refuses them anyway – this keeps the screen honest)
   const VO_WRITE = /^(\+|＋|↶|🗑)?\s*(new|add|edit|delete|save(?! view)|import|export|upload|approve|reject|book|create|duplicate|remove|move|change|merge|split|apply|undo|load|confirm|send|file a document|reveal|archive|switch (off|on)|do it|keep it|put it|attach|make|print|download|hand over|cover|link|fill|take|mark|reopen|lock|unlock|record|receive|pick|pack|start|run|accept|not this|booked|not needed|dismiss|teach|forget|ask the owner)\b/i;
   let voObs = null;
-  function viewOnlyHide(root) { $$('button:not([data-vo-off]), a.btn:not([data-vo-off]), [role=button]:not([data-vo-off])', root).forEach(b => {
-    if (b.closest('.vo-keep, nav, #nav, .side, .menu')) return;
-    if (VO_WRITE.test((b.textContent || b.title || '').trim())) b.setAttribute('data-vo-off', ''); }); }
-  function viewOnlyWatch() { if (voObs || !(S.boot.user && S.boot.user.view_only)) return; viewOnlyHide(document.body);
+  const NO_EXPORT = /^(⬇|↓|⤓|📤)?\s*(export|csv|excel|xlsx|saved exports?|download (csv|excel|xlsx|the list|list|report|all|sales|ledger|valuation))\b/i;      // Phase 9.8 "Download / export" off on the card
+  function viewOnlyHide(root) { const vo = !!(S.boot.user && S.boot.user.view_only), nx = !!(S.boot.user && S.boot.user.no_export);
+    $$('button:not([data-vo-off]), a.btn:not([data-vo-off]), [role=button]:not([data-vo-off])', root).forEach(b => {
+    if (b.closest('.vo-keep, nav, #nav, .side, .menu')) return; const t = (b.textContent || b.title || '').trim();
+    if ((vo && VO_WRITE.test(t)) || (nx && (NO_EXPORT.test(t) || /\/(export|exports)(\/|\?|$)|\.csv(\?|$)/.test(b.getAttribute('href') || '')))) b.setAttribute('data-vo-off', ''); }); }
+  function viewOnlyWatch() { if (voObs || !(S.boot.user && (S.boot.user.view_only || S.boot.user.no_export))) return; viewOnlyHide(document.body);
     voObs = new MutationObserver(() => viewOnlyHide(document.body)); voObs.observe(document.body, { childList: true, subtree: true }); }
 
   function drawViewAs() {
@@ -902,6 +904,7 @@
       if (r === '#/settings') return await pageSettings();
       if (r.startsWith('#/audit')) { const u = new URLSearchParams(r.split('?')[1] || ''); const st = Object.fromEntries(['user_id', 'from', 'to', 'preset'].filter(k => u.get(k)).map(k => [k, u.get(k)])); if (st.preset && st.preset !== 'custom' && !st.from) [st.from, st.to] = auditRange(st.preset); return await pageAudit(st); }
       if (r === '#/health') return await pageHealth();
+      if (r === '#/exports' || r.startsWith('#/exports?')) return await pageExports(Object.fromEntries(new URLSearchParams(r.split('?')[1] || '')));      // Phase 9.8
       if (r === '#/backups' || r.startsWith('#/backups?')) return await pageBackups(new URLSearchParams(r.split('?')[1] || '').get('drive') || '');      // Phase 10.3 / 10.4
       if (r === '#/ledger') return await pageLedger();
       if (r === '#/me') return await pageMe();
@@ -6247,6 +6250,27 @@
 
 
   // ---------- Phase 10.3: Backups (the real Owner's own screen) ----------
+  /* Phase 9.8 every export and download – who, what, rows, columns, device; the unusual ones first (the real Owner only) */
+  async function pageExports(f) {
+    f = f || {}; busy(true); let d; try { d = await api('exports?' + new URLSearchParams(f)); } catch (e) { $('#main').innerHTML = `<div class="page-head"><div><h1>Exports and downloads</h1><div class="sub">${esc(e.message)}</div></div></div>`; return; } finally { busy(false); }
+    const go = x => { const n = Object.fromEntries(Object.entries(Object.assign({}, f, x)).filter(([, v]) => v !== '' && v != null)); delete n.id; location.hash = '#/exports' + (Object.keys(n).length ? '?' + new URLSearchParams(n) : ''); };
+    const dt = x => x ? String(x).slice(0, 16).replace('T', ' ') : '', kb = n => n == null ? '' : n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+    $('#main').innerHTML = `<div class="page-head"><div><h1>Exports and downloads</h1><div class="sub">Every file that leaves the tool – who, what, how many rows, which columns, what was hidden from him, from which device. A big or unusual one tells you at once. Only you see this screen.</div></div></div>
+      <div class="kpis" style="margin-bottom:12px">${[['Files today', d.today.files, 'every download and export'], ['Unusual today', d.today.unusual, 'you were told about each'], ['Cannot take anything out', d.no_export.length, d.no_export.slice(0, 6).join(', ') + (d.no_export.length > 6 ? ' …' : '')]].map(([l, v, x]) => `<div class="card kpi"><div class="bar"></div><div class="lbl">${esc(l)}</div><div class="val">${v}</div><div class="small muted">${esc(x)}</div></div>`).join('')}</div>
+      <div class="card" style="padding:10px 14px;margin-bottom:12px;display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;align-items:end">
+        <label class="small" style="display:flex;flex-direction:column;gap:3px">Person <select id="exU"><option value="">Everybody</option>${d.people.map(p => `<option value="${p.id}" ${String(f.user || '') === String(p.id) ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
+        <label class="small" style="display:flex;flex-direction:column;gap:3px">Kind <select id="exK"><option value="">Every kind</option>${d.kinds.map(k => `<option ${f.kind === k ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select></label>
+        <label class="small" style="display:flex;flex-direction:column;gap:3px">From <input type="date" id="exF" value="${esc(f.from || '')}"></label><label class="small" style="display:flex;flex-direction:column;gap:3px">To <input type="date" id="exT" value="${esc(f.to || '')}"></label>
+        <label class="chk small"><input type="checkbox" id="exO" ${f.unusual ? 'checked' : ''}> Unusual only</label>
+        <span class="small muted" style="grid-column:1/-1">${d.total} line${d.total === 1 ? '' : 's'}${d.total > 500 ? ' – the newest 500 shown' : ''} · unusual from ${d.limit ? d.limit.toLocaleString() + ' rows' : 'data, night or a new device'} (<a href="#/choices">change</a>)</span></div>
+      <div class="card"><div class="tbl-wrap"><table class="t"><thead><tr><th>When</th><th>Who</th><th>What</th><th>File</th><th class="num">Rows</th><th>Device</th><th>Unusual</th></tr></thead><tbody>
+      ${d.rows.length ? d.rows.map(x => `<tr data-ex="${x.id}" class="click" ${x.unusual ? 'style="background:color-mix(in srgb, var(--err) 7%, transparent)"' : ''}><td style="white-space:nowrap">${esc(dt(x.created_at))}</td><td>${esc(x.who || '')}</td><td><span class="chip plain">${esc(x.kind)}</span> ${esc(x.what)}</td>
+        <td class="small">${esc(x.file_name || x.format || '')} <span class="muted">${kb(x.bytes)}</span></td><td class="num">${x.row_count == null ? '—' : (+x.row_count).toLocaleString()}</td><td class="small">${esc(x.device || '')}<div class="muted">${esc(x.ip || '')}</div></td>
+        <td class="small">${x.unusual ? `<span class="chip err plain">${esc(x.unusual)}</span>` : ''}</td></tr>
+        <tr class="ex-more" data-exm="${x.id}" ${String(f.id || '') === String(x.id) ? '' : 'hidden'}><td colspan="7" class="small"><b>Columns:</b> ${esc(x.columns || '—')}<br><b>Hidden from him:</b> ${esc(x.hidden || 'nothing')}</td></tr>`).join('') : '<tr><td colspan="7" class="empty">Nothing taken out yet.</td></tr>'}</tbody></table></div></div>`;
+    $('#exU').onchange = e => go({ user: e.target.value }); $('#exK').onchange = e => go({ kind: e.target.value }); $('#exF').onchange = e => go({ from: e.target.value }); $('#exT').onchange = e => go({ to: e.target.value }); $('#exO').onchange = e => go({ unusual: e.target.checked ? 1 : '' });
+    $$('#main tr[data-ex]').forEach(tr => tr.onclick = () => { const m = $(`[data-exm="${tr.dataset.ex}"]`); if (m) m.hidden = !m.hidden; });
+  }
   async function pageBackups(driveMsg) {
     busy(true); let b; try { b = await api('backups'); } catch (e) { $('#main').innerHTML = `<div class="page-head"><div><h1>Backups</h1><div class="sub">${esc(e.message)}</div></div></div>`; return; } finally { busy(false); }
     const today = new Date().toISOString().slice(0, 10), first = b.sets.length ? b.sets[b.sets.length - 1].set.slice(0, 10) : today;

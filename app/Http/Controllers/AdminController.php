@@ -353,6 +353,9 @@ class AdminController extends Controller
         if (! \App\Services\SecretLock::realOwner($r->user())) abort(response()->json(['message' => 'Backups are the Owner\'s own screen.'], 403));
     }
 
+    /** Phase 9.8: every export and download – the real Owner only. */
+    public function exports(Request $r) { $this->realOwner($r); return \App\Services\ExportLog::list($r->only(['user', 'kind', 'from', 'to', 'unusual', 'id'])); }
+
     public function backups(Request $r) { $this->realOwner($r); return \App\Services\BackupSet::status() + ['restore_asked' => \App\Services\BackupRestore::asked(), 'dumps' => \App\Services\Backups::status(), 'drive' => \App\Services\DriveBackup::state(), 'drive_sets' => \App\Services\DriveBackup::of()]; }
 
     /** Phase 10.4: Connect Google Drive – off to Google's own sign-in page; back with a code that becomes the lasting sign-in (vault). */

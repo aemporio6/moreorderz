@@ -157,7 +157,7 @@ class Perm
     private static ?array $viewAs = null;
     private static ?array $fieldRules = null;
 
-    public static function flush(): void { self::$cat = self::$rolePerms = self::$userPerms = self::$roles = self::$extraRoles = []; self::$viewAs = null; self::$fieldRules = null; Rights::flush(); }
+    public static function flush(): void { ExportLog::flush(); self::$cat = self::$rolePerms = self::$userPerms = self::$roles = self::$extraRoles = []; self::$viewAs = null; self::$fieldRules = null; Rights::flush(); }
 
     public static function viewAs(?string $base, ?string $key = null): void { self::$viewAs = $base ? [$base, $key ?: $base] : null; }
     public static function viewing(): ?array { return self::$viewAs; }
@@ -294,7 +294,8 @@ class Perm
         if (! $base) return false;
         if ($key === 'OWNER') return true;
         if ((! self::$viewAs || $u->role_code !== 'OWNER') && Hide::denies($u, $code)) return false;
-        if (ViewOnly::is($u) && ! ViewOnly::readCode($code)) return false;      // Phase 9.2: a view-only person has no right that changes or takes out anything      // Phase 9.1: a switched-off thing is refused before the role is looked at
+        if (ViewOnly::is($u) && ! ViewOnly::readCode($code)) return false;
+        if (str_starts_with($code, 'form:') && str_ends_with($code, ':EXPORT') && ! ExportLog::may($u)) return false;      // Phase 9.8: "Download / export" off on the card = no list export anywhere      // Phase 9.2: a view-only person has no right that changes or takes out anything      // Phase 9.1: a switched-off thing is refused before the role is looked at
         if (! empty($u->access_until) && $u->access_until < date('Y-m-d') && ! preg_match('/(\.SEE$|^report:|^menu:|:VIEW$|^work\.TASK)/', $code)) return false;      // access card: after "access until" the person can only look
         if (! self::$viewAs || $u->role_code !== 'OWNER') {
             $mine = self::userRows((int) $u->id);

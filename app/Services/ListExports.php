@@ -17,7 +17,7 @@ class ListExports
     public static function build(string $formKey, array $p, string $format = 'CSV', string $title = ''): array
     {
         $format = isset(self::FORMATS[$format]) ? $format : 'CSV';
-        [$head, $rows] = RecordService::export($formKey, $p);
+        [$head, $rows] = RecordService::export($formKey, $p); ExportLog::note(count($rows), $head);      // Phase 9.8
         [$ext, $mime] = self::FORMATS[$format];
         if ($format === 'CSV') {
             $o = fopen('php://temp', 'w+'); fwrite($o, "\xEF\xBB\xBF"); fputcsv($o, $head);
@@ -141,11 +141,11 @@ class ListExports
                     $c = Connect\DriveFolders::connection() ?? throw new \RuntimeException('No Google Drive connection.'); $ad = Connect\Connections::adapter($c);
                     $ad->upload(substr((string) $t->send_to, 6), $name, $bytes, self::FORMATS[$t->format][1] ?? 'text/csv');
                     DB::table('mo_export_templates')->where('id', $t->id)->update(['last_run_at' => $today . ' ' . date('H:i:s')]);
-                    Audit::log(Registry::table($t->list_key), 0, 'EXPORT', ['rows' => $rows, 'template' => $t->name, 'scheduled' => true, 'to' => $t->send_to]); $n++; continue;
+                    Audit::log(Registry::table($t->list_key), 0, 'EXPORT', ['rows' => $rows, 'template' => $t->name, 'scheduled' => true, 'to' => $t->send_to]); $n++; ExportLog::scheduled($u, $t, (int) $rows); continue;
                 }
                 Connect\Messenger::queueEmail((int) Context::ent(), null, (string) $t->send_to, 'Export: ' . $t->name . ' (' . date('j M Y', strtotime($today)) . ')', "Your scheduled export \"{$t->name}\" is attached. Rows: $rows.", $path, 'EXPORT_SCHEDULED', 'mo_export_templates', (int) $t->id);
                 DB::table('mo_export_templates')->where('id', $t->id)->update(['last_run_at' => $today . ' ' . date('H:i:s')]);
-                Audit::log(Registry::table($t->list_key), 0, 'EXPORT', ['rows' => $rows, 'template' => $t->name, 'scheduled' => true, 'to' => $t->send_to]); $n++;
+                Audit::log(Registry::table($t->list_key), 0, 'EXPORT', ['rows' => $rows, 'template' => $t->name, 'scheduled' => true, 'to' => $t->send_to]); $n++; ExportLog::scheduled($u, $t, (int) $rows);
             } catch (\Throwable $e) { report($e); }
         }
         return $n;
