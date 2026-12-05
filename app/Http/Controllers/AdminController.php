@@ -162,8 +162,9 @@ class AdminController extends Controller
         Audit::log('t_users', $u->id, $id ? 'UPDATE' : 'INSERT', $changes);
         if ($id && (isset($changes['role_code']) || isset($changes['custom_role']))) \App\Services\AccessCards::roleChanged((int) $u->id);      // Phase 9.6c one rule everywhere: a new role → the ticks come from it again
         $msg = $id ? 'User updated' : 'User created';
-        if (! $id && empty($d['password']) && $u->f_active) { try { $msg .= '. ' . \App\Services\PasswordReset::byAdmin((int) $u->id, $r->user(), $r->ip())['message']; } catch (\InvalidArgumentException $e) { $msg .= '. No password yet: ' . $e->getMessage() . ' Then press "Reset password".'; } }
-        return ['id' => $u->id, 'message' => $msg];
+        $inv = [];
+        if (! $id && empty($d['password']) && $u->f_active) { try { $inv = \App\Services\PasswordReset::byAdmin((int) $u->id, $r->user(), $r->ip()); $msg .= '. ' . $inv['message']; } catch (\InvalidArgumentException $e) { $msg .= '. No password yet: ' . $e->getMessage() . ' Then press "Reset password".'; } }
+        return ['id' => $u->id, 'message' => $msg] + array_intersect_key($inv, array_flip(['invite_link', 'minutes', 'to']));      // owner 05-12 14:53
     }
 
     // ---- my security ----

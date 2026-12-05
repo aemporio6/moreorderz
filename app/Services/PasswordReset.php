@@ -29,7 +29,18 @@ class PasswordReset
         if ((int) DB::table('sys_password_resets')->where('user_id', $u->id)->max('id') === $before) throw new \InvalidArgumentException('The link could not be made – try again.');
         Audit::log('t_users', (int) $u->id, 'RESET_REQUEST', ['result' => 'link sent by an administrator', 'by' => (int) $admin->id], null, (int) ($u->fk_id_ent ?? 0));
         $m = $emails[0]; $at = strpos($m, '@'); $shown = substr($m, 0, 1) . '•••' . ($at !== false ? substr($m, $at) : '');
-        return ['message' => 'A link to choose a new password was sent to ' . $shown . '. It works once, for ' . self::minutes((int) ($u->fk_id_ent ?? 0) ?: null) . ' minutes.'];
+        $ent = (int) ($u->fk_id_ent ?? 0) ?: null; $min = self::minutes($ent);
+        $wa = $u->fk_id_account && Connect\Messenger::whatsappOf((int) $u->fk_id_account) && Connect\Messenger::waConnection((int) ($ent ?? 0));
+        if (Connect\Messenger::emailReady($ent)) return ['message' => 'A link to choose a new password was sent to ' . $shown . '. It works once, for ' . $min . ' minutes.', 'sent' => true];
+        /* owner 05-12 14:53: the screen said "sent" while no e-mail could leave the server – the person never got it. Now it says so plainly; the real Owner
+           gets the link to pass on himself (by his own WhatsApp) – it only lets that person choose his own password, works once, for $min minutes; logged. */
+        $out = ['sent' => (bool) $wa, 'email_ready' => false, 'message' => ($wa ? 'Sent by WhatsApp. ' : '') . 'The e-mail to ' . $shown . ' could NOT go out – no e-mail is set up yet (System › API connections › E-mail, your own mail account, e.g. Gmail).'];
+        if (\App\Services\SecretLock::realOwner($admin) && $token) {
+            $out['invite_link'] = rtrim((string) config('app.url'), '/') . '/reset/' . $token; $out['minutes'] = $min; $out['to'] = $u->display_name ?: $u->login_id;
+            $out['message'] .= ' Send him the link yourself – it works once, for ' . $min . ' minutes.';
+            Audit::log('t_users', (int) $u->id, 'RESET_REQUEST', ['result' => 'link handed to the Owner – no e-mail set up', 'by' => (int) $admin->id], null, (int) ($u->fk_id_ent ?? 0));
+        } else $out['message'] .= ' Ask the Owner to set up e-mail, then press "Reset password" again.';
+        return $out;
     }
 
     /** Step 1. Returns the same answer in every case; $token is filled only for a match (tests / the mailer). */

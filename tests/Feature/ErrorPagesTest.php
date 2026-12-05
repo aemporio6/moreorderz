@@ -58,7 +58,8 @@ class ErrorPagesTest extends TestCase
         // Reset password: a one-time link to the person's own e-mail; nothing secret comes back
         $this->postJson("/api/users/{$u->id}/reset-password")->assertStatus(422)->assertJsonPath('message', 'This person has no e-mail on record – add one to the person first.');
         $f('t_account_emails', ['fk_id_account' => $acc, 'email' => 'sana@example.test', 'f_active' => 1]); $n = DB::table('sys_password_resets')->where('user_id', $u->id)->count();
-        $r = $this->postJson("/api/users/{$u->id}/reset-password")->assertOk()->json(); $this->assertSame(['message'], array_keys($r)); $this->assertStringContainsString('s•••@example.test', $r['message']);
+        \Illuminate\Support\Facades\Mail::fake();      // e-mail set up: the link goes by e-mail and nothing secret comes back (owner 05-12 14:53: without e-mail the real Owner gets the link – InvitationEmailTest)
+        $r = $this->postJson("/api/users/{$u->id}/reset-password")->assertOk()->json(); $this->assertSame(['message', 'sent'], array_keys($r)); $this->assertTrue($r['sent']); $this->assertStringContainsString('s•••@example.test', $r['message']);
         $this->assertSame($n + 1, DB::table('sys_password_resets')->where('user_id', $u->id)->count()); $this->assertSame(1, DB::table('sys_audit_log')->where('table_name', 't_users')->where('record_id', $u->id)->where('changes_json', 'like', '%by an administrator%')->count());
         $this->actingAs($u)->postJson("/api/users/{$u->id}/reset-password")->assertStatus(403);
     }

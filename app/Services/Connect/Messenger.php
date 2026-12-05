@@ -128,7 +128,12 @@ class Messenger
         return DB::table('api_connections')->whereIn('adapter', self::WA_ADAPTERS)->whereIn('fk_id_ent', [$ent, 0])->whereNotIn('status', ['OFF', 'EXPIRED'])->orderByDesc('fk_id_ent')->first();
     }
 
-    public static function emailReady(): bool { return ! in_array(config('mail.default'), ['log', 'array', null, ''], true) || app()->bound('mail.fake'); }
+    public static function emailReady(?int $ent = null): bool
+    {
+        if (app()->bound('mail.fake') || \Illuminate\Support\Facades\Mail::getFacadeRoot() instanceof \Illuminate\Support\Testing\Fakes\MailFake) return true;      // tests
+        if (SmtpMail::apply($ent ?: ((int) \App\Services\Context::ent() ?: null))) return true;      // owner 05-12 14:53: the Owner's own mail account, set up on the screen
+        return ! in_array(config('mail.default'), ['log', 'array', null, ''], true);
+    }
 
     /** The worker: send what is due – one sender for every engine (R-G_CORE-46). */
     public static function sendDue(int $max = 100): array { return \App\Services\TmQueue::dispatch($max); }

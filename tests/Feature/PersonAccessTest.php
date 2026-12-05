@@ -12,7 +12,7 @@ class PersonAccessTest extends TestCase
 {
     public function test_c44_access_section_makes_and_switches_off_a_login_without_any_password_field(): void
     {
-        $this->actingAs($this->owner);
+        $this->actingAs($this->owner); \Illuminate\Support\Facades\Mail::fake();      // e-mail is set up (owner 05-12 14:53: without it the screen says so and hands the Owner the link)
         $f = fn ($t, $d) => (int) DB::table($t)->insertGetId(RecordService::fillNotNull($t, $d));
         $p = $f('t_account', ['fk_id_ent' => 1, 'first_name' => 'Asma', 'sur_name' => 'Khan', 'f_active' => 1]);
         $f('t_account_emails', ['fk_id_account' => $p, 'email' => 'asma.khan@example.test', 'f_active' => 1]);

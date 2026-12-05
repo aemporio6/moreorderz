@@ -190,7 +190,7 @@ class ConnectTest extends TestCase
         $e = Messenger::queueEmail(1, $partner, 'pat@example.test', 'Statement', 'Hello');
         config(['mail.default' => 'log']); Messenger::sendDue();
         $this->assertSame('QUEUED', DB::table('tm_messages')->where('id', $e)->value('status'));
-        $this->assertStringContainsString('No e-mail server', (string) DB::table('tm_messages')->where('id', $e)->value('error'));
+        $this->assertStringContainsString('No e-mail is set up', (string) DB::table('tm_messages')->where('id', $e)->value('error'));
         config(['mail.default' => 'smtp']); Mail::fake(); Messenger::sendDue();
         $this->assertSame('SENT', DB::table('tm_messages')->where('id', $e)->value('status'));
         // the first try + 3 retries fail → FAILED with the provider error and a task for the admin

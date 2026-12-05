@@ -39,7 +39,7 @@ class ConnectorsHub
         'ecb' => ['Exchange rates (ECB)', 'Money', ['ECB_RATES'], 'Nothing to set – public rates', 'CNY, USD, EUR … rates every working day', '#/fx'],
         'whatsapp' => ['WhatsApp', 'Messaging', ['WHATSAPP_CLOUD', 'WHATSAPP_360'], 'Business number + Meta keys (owner, with the developer)', 'Alerts out, replies and files in, chat on records', '#/contacts'],
         'wechat' => ['WeChat', 'Messaging', [], 'WeChat Official Account (owner)', 'Chat with Chinese suppliers kept on their record', '#/contacts'],
-        'email' => ['E-mail (SMTP)', 'Messaging', ['SMTP'], 'Mail server settings (owner, on the server)', 'Mails the tool sends: digests, POs, statements', null],
+        'email' => ['E-mail (SMTP)', 'Messaging', ['SMTP'], 'Your mail account – e.g. Gmail with an app password, typed by you (kept in the vault)', 'Mails the tool sends: invitations and password links, digests, POs, statements', null],
         'royalmail' => ['Royal Mail', 'Carriers', ['ROYALMAIL_CLICKDROP', 'ROYALMAIL_TRACKING'], 'Click & Drop API key (owner)', 'Labels and tracking', '#/tracking-upload'],
         'carriers' => ['Other carriers', 'Carriers', ['TRACK_LINK'], 'Nothing to set', 'Every tracking number opens the carrier\'s own page', null],
         'printnode' => ['PrintNode', 'Printing', ['PRINTNODE'], 'PrintNode API key (owner)', 'One-click printing to any printer', '#/settings/printer'],
@@ -55,7 +55,7 @@ class ConnectorsHub
             $mine = $rows->whereIn('adapter', $adapters); $on = $mine->filter(fn ($c) => $c->status !== 'OFF');
             $built = array_values(array_filter($adapters, fn ($a) => isset(Connections::ADAPTERS[$a])));
             $own = $adapters && ! $built;      // set up on its own page (MY TOOL link, mail server, live rates)
-            $state = $on->count() || in_array($code, ['ecb', 'carriers'], true) || ($code === 'email' && ! in_array((string) config('mail.default'), ['log', 'array', ''], true)) ? 'CONNECTED'
+            $state = $on->count() || in_array($code, ['ecb', 'carriers'], true) || ($code === 'email' && Messenger::emailReady($ent)) ? 'CONNECTED'
                 : ($built ? 'READY' : ($own ? 'OWN_PAGE' : ($file ? 'BY_FILE' : 'TO_BUILD')));
             $out[] = ['code' => $code, 'name' => $name, 'group' => $group, 'how' => $how, 'does' => $does, 'file' => $file, 'adapters' => $built, 'state' => $state,
                 'connections' => $mine->map(fn ($c) => ['id' => (int) $c->id, 'label' => $c->label, 'status' => $c->status, 'last' => $c->last_sync_at, 'error' => $c->last_error])->values()->all()];

@@ -58,7 +58,9 @@ class TmQueue
                         else $note = trim(($note ? $note . ' · ' : '') . 'PDF not sent – outside the 24-hour window (the e-mail has it)');
                     }
                 } else {
-                    if (! Messenger::emailReady()) { self::wait($m, 'No e-mail server is set up (MAIL_… lines of the .env file). It goes out as soon as one is.'); $done['waiting']++; continue; }
+                    if ($m->rule_code === 'PASSWORD_RESET' && strtotime((string) $m->created_at) < time() - 60 * \App\Services\PasswordReset::minutes($ent ?: null)) {      // owner 05-12 14:53: a password link that ran out is never sent late
+                        DB::table('tm_messages')->where('id', $m->id)->update(['status' => 'FAILED', 'failed_at' => now(), 'error' => 'The link ran out before it could be sent – press "Reset password" (or "Send the invitation") again.']); $done['failed']++; continue; }
+                    if (! Messenger::emailReady($ent ?: null)) { self::wait($m, 'No e-mail is set up yet (System › API connections › E-mail). It goes out as soon as it is.'); $done['waiting']++; continue; }
                     $send = str_starts_with(ltrim((string) $m->text), '<') ? 'html' : 'raw';      // an HTML report (N14) goes as HTML
                     Mail::$send((string) $m->text, function ($msg) use ($m) {
                         $msg->to((string) $m->to_address)->subject((string) ($m->subject ?: 'MoreOrderz'));

@@ -64,7 +64,8 @@ class PersonAccess
             'display_name' => trim(($p->first_name ?? '') . ' ' . ($p->sur_name ?? '')) ?: $in['login_id'], 'fk_id_ent' => $ent]);
         Audit::log('t_users', $id, 'INSERT', ['login_id' => [null, $in['login_id']], 'person' => $personId, 'role' => $in['role_code']], 'Access section of the person', $ent);
         $msg = 'Login made.';
-        if ($can) { try { $msg .= ' ' . PasswordReset::byAdmin($id, $me, $ip)['message']; } catch (\InvalidArgumentException $e) { $msg .= ' No password yet: ' . $e->getMessage() . ' Then press "Reset password".'; } }
-        return ['id' => $id, 'message' => $msg];
+        $inv = [];
+        if ($can) { try { $inv = PasswordReset::byAdmin($id, $me, $ip); $msg .= ' ' . $inv['message']; } catch (\InvalidArgumentException $e) { $msg .= ' No password yet: ' . $e->getMessage() . ' Then press "Reset password".'; } }
+        return ['id' => $id, 'message' => $msg] + array_intersect_key($inv, array_flip(['invite_link', 'minutes', 'to']));      // owner 05-12 14:53
     }
 }
