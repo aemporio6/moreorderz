@@ -32,6 +32,7 @@ class SecureStep
      */
     public static function needed(Request $r, object $u): ?array
     {
+        if (EasyLogin::is($u)) return null;      // Phase 9.6b: the Owner and a Partner are not asked again after the sign-in
         $ent = (int) (Context::ent() ?: ($u->fk_id_ent ?? 0)) ?: null;
         if (Cache::get(self::lockKey($u))) return ['need' => 'LOCKED', 'message' => 'Too many wrong codes – secure pages are locked for ' . self::LOCK_MIN . ' minutes.'];
         if (empty($u->totp_secret)) return Choices::get('SECURE_2FA', $ent) === 'REQUIRE'

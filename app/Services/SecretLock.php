@@ -33,6 +33,7 @@ class SecretLock
     /** The second step before a reveal: the usual secure check; a named (non-Owner) person must have two-step – it is never optional for him. */
     public static function step(Request $r, object $u): ?array
     {
+        if (EasyLogin::is($u)) return null;      // Phase 9.6b: a named Partner opens what the Owner gave him without a code
         if (! self::realOwner($u) && empty($u->totp_secret)) return ['need' => 'SETUP', 'message' => 'Opening secrets needs your own two-step sign-in. Set it up under My profile › Two-step sign-in, then open this again.'];
         return SecureStep::needed($r, $u);
     }

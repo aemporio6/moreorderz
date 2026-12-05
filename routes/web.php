@@ -279,6 +279,8 @@ Route::middleware(['auth', SetContext::class])->group(function () {
         Route::post('me/passkeys/{id}/remove', [AdminController::class, 'passkeyRemove'])->whereNumber('id');
         Route::post('me/secure-passkey/options', [AdminController::class, 'securePasskeyOptions']);
         Route::post('me/secure-passkey', [AdminController::class, 'securePasskey']);
+        Route::post('me/confirm/options', [AdminController::class, 'confirmOptions']);      // Phase 9.6b
+        Route::post('me/confirm', [AdminController::class, 'confirm']);
         Route::get('choices', [AdminController::class, 'choices']);
         Route::post('choices', [AdminController::class, 'saveChoice']);
         Route::get('settings', [AdminController::class, 'settings']);

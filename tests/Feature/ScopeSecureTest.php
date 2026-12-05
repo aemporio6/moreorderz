@@ -12,6 +12,8 @@ use Tests\TestCase;
 /** RULES_G_CORE R-G_CORE-59 secure pages ask the code before they open, R-G_CORE-63 data scope "own shops" by role – spec examples. */
 class ScopeSecureTest extends TestCase
 {
+    protected function setUp(): void { parent::setUp(); \App\Services\EasyLogin::$off = true; }      // the code mechanism itself (the Owner signs in once – 9.6b – so he is used here only as a login with every right)
+
     public function test_r59_secure_page_asks_the_code_before_it_opens_and_logs_the_open(): void
     {
         $g = new Google2FA(); $secret = $g->generateSecretKey(32);

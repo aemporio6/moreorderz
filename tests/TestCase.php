@@ -37,7 +37,7 @@ abstract class TestCase extends BaseTestCase
         if (! DB::table('t_enterprise')->where('id', 1)->exists()) {
             DB::table('t_enterprise')->insert(['id' => 1, 'fk_id_module' => 0, 'iso_ent' => 'TST', 'ent_name' => 'Test Company Ltd', 'ent_address' => '1 Test Street', 'f_active' => 1, 'ent_short' => 'TST']);
         }
-        \App\Services\BackupHealth::$quiet = true;      // Phase 10.6 is tested on its own (BackupAlarmTest)
+        \App\Services\BackupHealth::$quiet = true; \App\Services\EasyLogin::$off = false;      // Phase 10.6 is tested on its own (BackupAlarmTest)
         DB::table('sys_settings')->updateOrInsert(['setting_key' => 'TWO_STEP_FOR', 'fk_id_ent' => 0], ['setting_value' => 'OFF']); Settings::flush();      // Phase 9.6: the two-step gate is tested on its own (TwoStepTest / SensitiveZoneTest switch it on)
         $this->owner = User::create(['login_id' => 'owner@test', 'password_hash' => bcrypt('secret-password'), 'role_code' => 'OWNER', 'display_name' => 'Owner', 'fk_id_ent' => 1, 'f_active' => 1]);
         Context::set(1, $this->owner->id);

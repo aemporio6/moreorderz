@@ -213,6 +213,17 @@ class AdminController extends Controller
     public function passkeyCreateOptions(Request $r) { return $this->pk(fn () => \App\Services\Passkeys::createOptions($r, $r->user())); }
     public function passkeyAdd(Request $r) { return $this->pk(fn () => \App\Services\Passkeys::register($r, $r->user(), (array) $r->input('credential', []), (string) $r->input('name', '')) + ['message' => 'Fingerprint / face added on this device.']); }
     public function passkeyRemove(Request $r, int $id) { return $this->pk(function () use ($r, $id) { \App\Services\Passkeys::remove($r->user(), $id); return ['message' => 'Removed.']; }); }
+    /** Phase 9.6b: the Owner's quick fingerprint before a can-break action. */
+    public function confirmOptions(Request $r) { return $this->pk(fn () => \App\Services\Passkeys::getOptions($r, $r->user(), 'confirm')); }
+    public function confirm(Request $r)
+    {
+        return $this->pk(function () use ($r) {
+            \App\Services\Passkeys::verify($r, $r->user(), (array) $r->input('credential', []), 'confirm');
+            \App\Services\EasyLogin::confirmed($r, (string) $r->input('path'));
+            return ['ok' => true];
+        });
+    }
+
     public function securePasskeyOptions(Request $r) { return $this->pk(fn () => \App\Services\Passkeys::getOptions($r, $r->user(), 'zone')); }
     public function securePasskey(Request $r)
     {

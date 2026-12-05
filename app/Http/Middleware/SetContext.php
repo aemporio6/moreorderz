@@ -32,6 +32,7 @@ class SetContext
             if ($request->is('api/*') && \App\Services\FinanceRoles::locked($u) && ! \App\Services\FinanceRoles::allowed($request, $u)) abort(response()->json(['message' => 'Partner Account: this page is not available.'], 403));      // R-FIN-2
             if ($request->is('api/*') && \App\Services\ViewOnly::is($u) && ! \App\Services\ViewOnly::allowed($request)) abort(\App\Services\ViewOnly::refuse());      // Phase 9.2 view only – at the door of every request
             \App\Services\SecureStep::seen($request);
+            if ($request->is('api/*') && ($c = \App\Services\EasyLogin::confirmNeeded($request, $u))) abort(response()->json($c, 428));      // Phase 9.6b the Owner's quick fingerprint before a can-break action
             if ($request->is('api/*') && \App\Services\SensitiveZone::pathInZone($request) && ($need = \App\Services\SensitiveZone::needed($request, $u))) abort(response()->json($need + ['zone' => true], 428));      // Phase 9.4 the zone's screens      // R-G_CORE-98 activity for the 2FA re-ask
             // shop scope: a person limited to some shops cannot name another shop on any screen
             foreach (['shop', 'shop_id', 'branch', 'branch_id', 'fk_id_branch', 'fk_id_shop'] as $k) {
@@ -46,7 +47,7 @@ class SetContext
             }
         }
         $res = $next($request);
-        if ($request->is('api/*') && Auth::user() && $request->hasSession() && method_exists($res, 'header')) $res->headers->set('X-Zone', \App\Services\SensitiveZone::open($request) ? 'open' : 'closed');      // Phase 9.4 the top-bar chip
+        if ($request->is('api/*') && Auth::user() && $request->hasSession() && method_exists($res, 'header')) $res->headers->set('X-Zone', \App\Services\EasyLogin::is(Auth::user()) ? 'none' : (\App\Services\SensitiveZone::open($request) ? 'open' : 'closed'));      // Phase 9.4 the top-bar chip
         if (($u = Auth::user()) && $request->is('api/*') && $res instanceof \Illuminate\Http\JsonResponse && ! \App\Services\Mask::money($u)) { \App\Services\Mask::$screens = $request->isMethod('GET'); $res->setData(\App\Services\Mask::stripMoney($res->getData(true))); \App\Services\Mask::$screens = false; }      // R-FIN-11
         if (($u = Auth::user()) && $request->isMethod('GET') && $request->is('api/*') && ! $request->is('api/boot') && $res instanceof \Illuminate\Http\JsonResponse && \App\Services\Hide::of($u)) $res->setData(\App\Services\Hide::strip($res->getData(true), $u, $request->path()));      // Phase 9.1
         return $res;

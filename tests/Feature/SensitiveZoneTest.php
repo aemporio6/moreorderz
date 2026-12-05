@@ -12,6 +12,8 @@ use Tests\TestCase;
 /** Phase 9.4: the sensitive zone – one list, one door; one code opens all of it; nothing outside asks; it closes by itself or on Close now. */
 class SensitiveZoneTest extends TestCase
 {
+    protected function setUp(): void { parent::setUp(); \App\Services\EasyLogin::$off = true; }      // the code mechanism itself (the Owner signs in once – 9.6b – so he is used here only as a login with every right)
+
     private string $secret;
 
     private function owner2fa(): object

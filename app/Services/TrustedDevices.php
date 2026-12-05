@@ -21,6 +21,8 @@ class TrustedDevices
 {
     public const COOKIE = 'mo_td';
     public const DAYS = 30;
+    public const EASY_DAYS = 400;      // Phase 9.6b: the Owner / a Partner – renewed by use, so it does not run out (400 days = the longest a browser keeps a cookie)
+    public static function days(?object $u): int { return EasyLogin::is($u) ? self::EASY_DAYS : self::DAYS; }
 
     private static function mark(object $u): string { return substr(hash('sha256', 'pw|' . (string) $u->password_hash), 0, 16); }
     private static function country(Request $r): ?string { $c = strtoupper((string) ($r->header('CF-IPCountry') ?? $r->header('X-Country') ?? '')); return preg_match('/^[A-Z]{2}$/', $c) && $c !== 'XX' ? $c : null; }
@@ -55,22 +57,22 @@ class TrustedDevices
     /** After a full sign-in (password + second step, or a login without one): trust this browser (or renew it). Returns the cookie. */
     public static function trust(Request $r, object $u): \Symfony\Component\HttpFoundation\Cookie
     {
-        $d = self::current($r); $exp = now()->addDays(self::DAYS);
+        $d = self::current($r); $exp = now()->addDays(self::days($u));
         if ($d && (int) $d->user_id === (int) $u->id) {
             DB::table('sys_trusted_devices')->where('id', $d->id)->update(['signed_in' => 1, 'session_hash' => Access::hash($r), 'last_used_at' => now(), 'expires_at' => $exp, 'ip' => $r->ip(), 'updated_at' => now()]);
-            return self::cookie((string) $r->cookie(self::COOKIE));
+            return self::cookie((string) $r->cookie(self::COOKIE), self::days($u));
         }
         $tok = bin2hex(random_bytes(40));
         DB::table('sys_trusted_devices')->insert(['user_id' => $u->id, 'token_hash' => hash('sha256', $tok), 'pw_mark' => self::mark($u), 'label' => mb_substr(self::label($r), 0, 120), 'ip' => $r->ip(),
             'country' => self::country($r), 'signed_in' => 1, 'session_hash' => Access::hash($r), 'last_used_at' => now(), 'expires_at' => $exp, 'created_at' => now(), 'updated_at' => now()]);
         Audit::log('t_users', (int) $u->id, 'LOGIN', ['trusted_device' => self::label($r)], 'A new device is trusted for ' . self::DAYS . ' days', (int) ($u->fk_id_ent ?? 0));
         self::tellOwner($u, $r, 'on a new device');
-        return self::cookie($tok);
+        return self::cookie($tok, self::days($u));
     }
 
-    private static function cookie(string $tok): \Symfony\Component\HttpFoundation\Cookie
+    private static function cookie(string $tok, int $days = self::DAYS): \Symfony\Component\HttpFoundation\Cookie
     {
-        return cookie(self::COOKIE, $tok, self::DAYS * 24 * 60, '/', null, app()->environment('production') || request()->isSecure(), true, false, 'lax');
+        return cookie(self::COOKIE, $tok, $days * 24 * 60, '/', null, app()->environment('production') || request()->isSecure(), true, false, 'lax');
     }
 
     /** Every web request without a signed-in session: a trusted, signed-in device signs its person in again (no password, no code). */
@@ -81,7 +83,8 @@ class TrustedDevices
         $u = \App\Models\User::where('id', $d->user_id)->where('f_active', 1)->first(); if (! $u) return false;
         Auth::login($u); $r->session()->regenerate(); $r->session()->put('ent', $u->fk_id_ent);
         Access::start($r, $u);
-        DB::table('sys_trusted_devices')->where('id', $d->id)->update(['session_hash' => Access::hash($r), 'last_used_at' => now(), 'expires_at' => now()->addDays(self::DAYS), 'ip' => $r->ip(), 'updated_at' => now()]);
+        DB::table('sys_trusted_devices')->where('id', $d->id)->update(['session_hash' => Access::hash($r), 'last_used_at' => now(), 'expires_at' => now()->addDays(self::days($u)), 'ip' => $r->ip(), 'updated_at' => now()]);
+        if (EasyLogin::is($u)) \Illuminate\Support\Facades\Cookie::queue(self::cookie((string) $r->cookie(self::COOKIE), self::EASY_DAYS));
         return true;
     }
 
@@ -89,8 +92,9 @@ class TrustedDevices
     public static function renew(Request $r): void
     {
         $d = self::current($r); if (! $d || ! Auth::check() || (int) $d->user_id !== (int) Auth::id()) return;
-        if (! $d->last_used_at || strtotime($d->last_used_at) < time() - 3600)
-            DB::table('sys_trusted_devices')->where('id', $d->id)->update(['last_used_at' => now(), 'expires_at' => now()->addDays(self::DAYS), 'ip' => $r->ip(), 'updated_at' => now()]);
+        if (! $d->last_used_at || strtotime($d->last_used_at) < time() - 3600) { $u = Auth::user();
+            DB::table('sys_trusted_devices')->where('id', $d->id)->update(['last_used_at' => now(), 'expires_at' => now()->addDays(self::days($u)), 'ip' => $r->ip(), 'updated_at' => now()]);
+            if (EasyLogin::is($u)) \Illuminate\Support\Facades\Cookie::queue(self::cookie((string) $r->cookie(self::COOKIE), self::EASY_DAYS)); }      // the browser keeps it as long as it is used
     }
 
     /** "Sign out" on the device: its session ends, it stays trusted (no code next time), it does not sign in by itself. */
