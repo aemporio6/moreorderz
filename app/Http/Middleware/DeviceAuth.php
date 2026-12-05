@@ -17,6 +17,7 @@ class DeviceAuth
         $h = (string) $r->header('Authorization', ''); $tok = preg_match('/^(?:Device|Bearer)\s+(\S+)$/i', $h, $m) ? $m[1] : null;
         $a = Devices::auth($tok, $r->ip());
         if (! $a) return DeviceController::cors(response()->json(['message' => 'This device is not linked (or was switched off) – press Connect on it once.', 'connect' => true], 401));
+        if (\App\Services\ViewOnly::is($a['user']) && ! \App\Services\ViewOnly::allowed($r)) return DeviceController::cors(\App\Services\ViewOnly::refuse());      // Phase 9.2
         Auth::setUser($a['user']); Context::set((int) $a['device']->fk_id_ent, (int) $a['user']->id);
         $r->attributes->set('device', $a['device']);
         return DeviceController::cors($next($r));

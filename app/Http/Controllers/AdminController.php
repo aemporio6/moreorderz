@@ -645,7 +645,7 @@ class AdminController extends Controller
     public function accessSave(Request $r, int $id)
     {
         P::need($r->user(), 'admin.permissions');
-        $d = $r->validate(['role' => 'nullable|string|max:40', 'until' => 'nullable|date', 'approve_limit' => 'nullable|numeric|min:0|max:100000000', 'reset' => 'nullable|boolean', 'ticks' => 'nullable|array', 'ticks.*' => 'boolean', 'areas' => 'nullable|array', 'areas.*' => 'in:edit,view,hidden', 'see' => 'nullable|array', 'see.*' => 'boolean']);
+        $d = $r->validate(['role' => 'nullable|string|max:40', 'until' => 'nullable|date', 'approve_limit' => 'nullable|numeric|min:0|max:100000000', 'reset' => 'nullable|boolean', 'ticks' => 'nullable|array', 'ticks.*' => 'boolean', 'areas' => 'nullable|array', 'areas.*' => 'in:edit,view,hidden', 'see' => 'nullable|array', 'see.*' => 'boolean', 'view_only' => 'nullable|boolean']);
         foreach (['until', 'approve_limit'] as $k) if ($r->has($k)) $d[$k] = $r->input($k);
         return $this->guard(fn () => ['ok' => true, 'card' => \App\Services\AccessCards::save($id, $d, $r->user())]);
     }

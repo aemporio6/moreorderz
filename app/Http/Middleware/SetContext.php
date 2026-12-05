@@ -30,6 +30,7 @@ class SetContext
                 }
             }
             if ($request->is('api/*') && \App\Services\FinanceRoles::locked($u) && ! \App\Services\FinanceRoles::allowed($request, $u)) abort(response()->json(['message' => 'Partner Account: this page is not available.'], 403));      // R-FIN-2
+            if ($request->is('api/*') && \App\Services\ViewOnly::is($u) && ! \App\Services\ViewOnly::allowed($request)) abort(\App\Services\ViewOnly::refuse());      // Phase 9.2 view only – at the door of every request
             \App\Services\SecureStep::seen($request);      // R-G_CORE-98 activity for the 2FA re-ask
             // shop scope: a person limited to some shops cannot name another shop on any screen
             foreach (['shop', 'shop_id', 'branch', 'branch_id', 'fk_id_branch', 'fk_id_shop'] as $k) {

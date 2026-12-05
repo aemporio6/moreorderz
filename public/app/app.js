@@ -493,8 +493,23 @@
     $$('#main [data-pe]').forEach(b => b.onclick = () => { const r = d.rows[+b.dataset.pe]; openForm('playbook_step', r.playbook ? r.playbook.id : null, { preset: { workflow_code: r.workflow, step_code: r.step, title: r.step_name, f_active: 1 }, onSaved: () => pagePlaybooks() }); });
   }
 
+  // Phase 9.2: a view-only person sees no button that changes or takes out anything (the server refuses them anyway – this keeps the screen honest)
+  const VO_WRITE = /^(\+|＋|↶|🗑)?\s*(new|add|edit|delete|save(?! view)|import|export|upload|approve|reject|book|create|duplicate|remove|move|change|merge|split|apply|undo|load|confirm|send|file a document|reveal|archive|switch (off|on)|do it|keep it|put it|attach|make|print|download|hand over|cover|link|fill|take|mark|reopen|lock|unlock|record|receive|pick|pack|start|run|accept|not this|booked|not needed|dismiss|teach|forget|ask the owner)\b/i;
+  let voObs = null;
+  function viewOnlyHide(root) { $$('button:not([data-vo-off]), a.btn:not([data-vo-off]), [role=button]:not([data-vo-off])', root).forEach(b => {
+    if (b.closest('.vo-keep, nav, #nav, .side, .menu')) return;
+    if (VO_WRITE.test((b.textContent || b.title || '').trim())) b.setAttribute('data-vo-off', ''); }); }
+  function viewOnlyWatch() { if (voObs || !(S.boot.user && S.boot.user.view_only)) return; viewOnlyHide(document.body);
+    voObs = new MutationObserver(() => viewOnlyHide(document.body)); voObs.observe(document.body, { childList: true, subtree: true }); }
+
   function drawViewAs() {
-    let v = $('#viewAsBar'); if (v) v.remove(); if (!S.boot.view_as) return;
+    viewOnlyWatch();
+    let v = $('#viewAsBar'); if (v) v.remove();
+    document.body.classList.toggle('view-only', !!(S.boot.user && S.boot.user.view_only));      // Phase 9.2: a view-only login sees it always
+    if (!S.boot.view_as && S.boot.user && S.boot.user.view_only) { v = document.createElement('div'); v.id = 'viewAsBar'; v.className = 'vo-bar';
+      v.style.cssText = 'position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:9000;background:#475569;color:#fff;padding:8px 16px;border-radius:999px;box-shadow:0 6px 20px rgba(0,0,0,.25);font-size:13px;pointer-events:none';
+      v.textContent = 'View only – you can look, nothing can be changed'; document.body.appendChild(v); return; }
+    if (!S.boot.view_as) return;
     v = document.createElement('div'); v.id = 'viewAsBar'; v.style.cssText = 'position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:9000;background:#b45309;color:#fff;padding:8px 14px;border-radius:999px;box-shadow:0 6px 20px rgba(0,0,0,.25);font-size:13px;display:flex;gap:10px;align-items:center';
     v.innerHTML = `<span>Viewing as <b>${esc(S.boot.view_as)}</b> – nothing can be changed</span><button class="btn sm">Back to myself</button>`;
     v.querySelector('button').onclick = async () => { await api('permissions/view-as', { method: 'POST', body: { role: '' } }); location.reload(); };
@@ -5909,6 +5924,7 @@
           ${c.requests ? `<div class="ac-tip warn">${c.requests} request${c.requests > 1 ? 's' : ''} waiting – <a href="#/permissions" data-pt-go="requests">answer</a></div>` : ''}
           ${c.owner ? '' : `<div class="ac-ticks">${c.ticks.map(t => `<label class="ac-tick ${t.changed ? 'ch' : ''}" title="${t.changed ? 'Changed for this person – the role has: ' + (t.role === 'on' ? 'yes' : t.role === 'part' ? 'some' : 'no') : 'From the role'}"><input type="checkbox" data-tk="${t.key}" ${t.state === 'part' ? 'data-part="1"' : ''} ${t.state === 'on' ? 'checked' : ''} ${c.owner ? 'disabled' : ''}><span>${esc(t.label)}${t.state === 'part' ? ' <span class="muted small">(some)</span>' : ''}</span>${t.changed ? '<span class="chip warn plain">changed</span>' : ''}</label>`).join('')}</div>`}
           ${c.owner || !(c.areas || []).length ? '' : `<div class="ac-areas"><div class="small muted" style="margin:8px 0 4px">Each area</div>${c.areas.map(a => `<div class="ac-area ${a.level !== a.role ? 'ch' : ''}" title="${a.level !== a.role ? 'Changed for this person – the role has: ' + a.role : 'From the role'}"><span>${esc(a.label)}${a.part ? ' <span class="muted small">(part)</span>' : ''}</span><span class="seg sm">${[['edit', 'Edit'], ['view', 'View only'], ['hidden', 'Hidden']].map(([k, l]) => `<button type="button" class="${a.level === k ? 'on' : ''}" data-area="${a.key}" data-lvl="${k}">${l}</button>`).join('')}</span></div>`).join('')}</div>`}
+          ${c.owner ? '' : `<div class="ac-vo" style="margin:10px 0 0"><label class="chip ${c.view_only ? 'err' : 'plain'}" style="cursor:pointer"><input type="checkbox" data-vo ${c.view_only ? 'checked' : ''}> <b>View only</b> – looks at what he is given; saves, imports, exports, approves nothing</label></div>`}
           ${c.owner || !(c.see || []).length ? '' : `<div class="ac-see"><div class="small muted" style="margin:10px 0 4px"><b>What ${esc(c.name.split(' ')[0])} may see</b> – off = gone everywhere (lists, records, reports, search, exports)</div><div style="display:flex;flex-wrap:wrap;gap:6px">${c.see.filter(x => !x.marketplace).map(x => `<label class="chip ${x.see ? 'plain' : 'warn'}" style="cursor:pointer"><input type="checkbox" data-see="${esc(x.key)}" ${x.see ? 'checked' : ''} style="margin-right:4px">${esc(x.label)}${x.see ? '' : ' – hidden'}</label>`).join('')}</div>
             ${c.see.some(x => x.marketplace) ? `<div class="small muted" style="margin:8px 0 4px">Marketplaces</div><div style="display:flex;flex-wrap:wrap;gap:6px">${c.see.filter(x => x.marketplace).map(x => `<label class="chip ${x.see ? 'plain' : 'warn'}" style="cursor:pointer"><input type="checkbox" data-see="${esc(x.key)}" ${x.see ? 'checked' : ''} style="margin-right:4px">${esc(x.label)}${x.see ? '' : ' – hidden'}</label>`).join('')}</div>` : ''}</div>`}
           ${c.owner ? '' : `<div class="ac-row"><label>Approve up to £ <input class="q ac-lim" type="number" min="0" step="50" value="${c.approve_limit ?? ''}" placeholder="role's limit"></label>
@@ -5933,6 +5949,7 @@
       const rs = card.querySelector('.ac-role'); if (rs) rs.onchange = () => save({ role: rs.value }, 'Role changed – the ticks now come from it');
       card.querySelectorAll('[data-tk]').forEach(x => { if (x.dataset.part) x.indeterminate = true; });
       card.querySelectorAll('[data-tk]').forEach(x => x.onchange = () => save({ ticks: { [x.dataset.tk]: x.checked } }));
+      card.querySelectorAll('[data-vo]').forEach(x => x.onchange = () => save({ view_only: x.checked }, x.checked ? 'View only: he can look, nothing can be changed' : 'View only switched off'));      // Phase 9.2
       card.querySelectorAll('[data-see]').forEach(x => x.onchange = () => save({ see: { [x.dataset.see]: x.checked } }, x.parentElement.textContent.trim().replace(/ – hidden$/, '') + (x.checked ? ': may see' : ': hidden everywhere')));      // Phase 9.1
       card.querySelectorAll('[data-area]').forEach(x => x.onclick = () => save({ areas: { [x.dataset.area]: x.dataset.lvl } }, x.closest('.ac-area').firstElementChild.textContent.trim() + ': ' + x.textContent));
       const lim = card.querySelector('.ac-lim'); if (lim) lim.onchange = () => save({ approve_limit: lim.value === '' ? null : lim.value });

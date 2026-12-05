@@ -221,3 +221,4 @@ body.mini-cap #capIn textarea{min-height:120px}
 
 .cap-find:not([hidden]){display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
 body.mini-cap .mini-head .small{display:none}body.mini-cap .mini-head b{flex:1}      /* owner 05-12 00:42: the small window's top line on one row */
+[data-vo-off]{display:none!important}      /* Phase 9.2 view only: a button that changes or takes out anything */
