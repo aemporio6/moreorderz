@@ -32,7 +32,7 @@ class PersonStoryTest extends TestCase
         $this->assertGreaterThanOrEqual(2, $d['counts']['evidence']);
         $this->assertContains('t_account_job_history', collect($d['about'])->pluck('table')->all(), 'evidence can be added to the salary terms');
         // the VA sees his own story, not somebody else's
-        $this->actingAs($va)->getJson("/api/people/$p/story")->assertOk();
+        $va = $va->fresh(); $this->actingAs($va)->getJson("/api/people/$p/story")->assertOk();
         $other = (int) DB::table('t_account')->insertGetId(RecordService::fillNotNull('t_account', ['fk_id_ent' => 1, 'first_name' => 'Other', 'f_active' => 1]));
         $this->actingAs($va)->getJson("/api/people/$other/story")->assertForbidden();
         $js = (string) file_get_contents(public_path('app/app.js'));
