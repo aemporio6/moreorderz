@@ -37,4 +37,16 @@ class Recheck0512Test extends TestCase
         $this->assertStringContainsString("id=\"tdNew\"", $js, 'the task dashboard adds a task');
         $this->assertStringContainsString("PHUB = { at: Date.now(), d: { forms: [], accounts: [] } }", $js, 'a refused people bar is asked once');
     }
+
+    public function test_batch2_refused_pages_say_so_and_ask_knows_a_shop_by_its_code(): void
+    {
+        $m = $this->makeUser('MANAGER');
+        foreach (['security', 'exports', 'backups'] as $x) $this->actingAs($m)->getJson("/api/$x")->assertForbidden()->assertJsonPath('message', "This is the Owner's own screen.");
+        $js = (string) file_get_contents(public_path('app/app.js'));
+        $this->assertStringContainsString("'Not on your access card'", $js, 'a refused page no longer leaves the previous screen standing');
+        $this->actingAs($this->owner); \App\Services\Context::set(1, $this->owner->id);
+        $b = DB::table('t_branches')->where('fk_id_ent', 1)->whereNotNull('iso_branch')->where('iso_branch', '<>', '')->first();
+        if ($b) $this->assertSame([(int) $b->id], array_keys(\App\Services\Ask::shops('health of ' . $b->iso_branch, 1)));
+        foreach (['#/security' => 'Logins', '#/exports' => 'Files today', '#/person-codes' => 'Used twice now'] as $r => $l) $this->assertTrue(\App\Services\Why::find($r, $l)['specific'], "$r $l has its why");
+    }
 }

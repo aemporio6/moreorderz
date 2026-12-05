@@ -55,7 +55,7 @@ class AdminController extends Controller
     public function alarmDismiss(Request $r, int $id) { $this->steps($r); try { return \App\Services\Alarms::dismiss($r->user(), (int) Context::ent(), $id); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); } }
 
     /** THE BIG PLAN 3.1: automatic steps – what was done by itself, suggested, asked; accept / not this. */
-    private function steps(Request $r): void { abort_unless(in_array($r->user()->role_code, ['OWNER', 'MANAGER', 'FINANCE', 'ACCOUNTANT'], true), 403, 'Automatic steps are for the Owner, managers and finance.'); }
+    private function steps(Request $r): void { abort_unless(in_array($r->user()->role_code, ['OWNER', 'MANAGER', 'FINANCE', 'ACCOUNTANT'], true), 403, 'This screen (automatic steps, alarms) is for the Owner, managers and finance.'); }
     public function autoSteps(Request $r) { $this->steps($r); return \App\Services\Confidence::page((int) Context::ent(), $r->only(['area', 'result'])); }
     public function autoStep(Request $r, int $id, string $what)
     {
@@ -350,7 +350,7 @@ class AdminController extends Controller
     /** Phase 10.3: the Backups screen – the real Owner only. */
     private function realOwner(Request $r): void
     {
-        if (! \App\Services\SecretLock::realOwner($r->user())) abort(response()->json(['message' => 'Backups are the Owner\'s own screen.'], 403));
+        if (! \App\Services\SecretLock::realOwner($r->user())) abort(response()->json(['message' => 'This is the Owner\'s own screen.'], 403));      // recheck 05-12: Security / Exports said "Backups are…"
     }
 
     /** Phase 9.9: the security page – the real Owner only. */

@@ -277,7 +277,7 @@
 },
 {
 "route": "#/auto-steps",
-"label": "Suggested \u2013 one press",
+"label": "Suggested – one press",
 "own": false,
 "opens": true
 },
@@ -367,7 +367,7 @@
 },
 {
 "route": "#/bank",
-"label": "Main GBP \u00b7 GBP",
+"label": "Main GBP · GBP",
 "own": false,
 "opens": true
 },
@@ -553,13 +553,13 @@
 },
 {
 "route": "#/buying",
-"label": "Purchase Orders \u00b7 PO Lines \u00b7 Cartons",
+"label": "Purchase Orders · PO Lines · Cartons",
 "own": true,
 "opens": true
 },
 {
 "route": "#/buying",
-"label": "Payment Schedule \u00b7 Payments",
+"label": "Payment Schedule · Payments",
 "own": true,
 "opens": true
 },
@@ -607,7 +607,7 @@
 },
 {
 "route": "#/buying",
-"label": "Inventory Receiving \u00b7 Landed Cost",
+"label": "Inventory Receiving · Landed Cost",
 "own": true,
 "opens": true
 },
@@ -919,25 +919,19 @@
 },
 {
 "route": "#/loans",
-"label": "Borrowed \u2013 still owed",
+"label": "Borrowed – still owed",
 "own": false,
 "opens": true
 },
 {
 "route": "#/loans",
-"label": "Lent \u2013 still to come back",
+"label": "Lent – still to come back",
 "own": false,
 "opens": true
 },
 {
 "route": "#/ledger",
 "label": "Trial balance",
-"own": false,
-"opens": true
-},
-{
-"route": "#/ledger",
-"label": "Income \u00b7 2026-12-01 to 2026-12-04",
 "own": false,
 "opens": true
 },
@@ -1105,7 +1099,7 @@
 },
 {
 "route": "#/tasks",
-"label": "My score \u00b7 30 days",
+"label": "My score · 30 days",
 "own": true,
 "opens": true
 },
@@ -1202,6 +1196,84 @@
 {
 "route": "#/health",
 "label": "Active users",
+"own": false,
+"opens": true
+},
+{
+"route": "#/person-codes",
+"label": "People",
+"own": false,
+"opens": true
+},
+{
+"route": "#/person-codes",
+"label": "Codes to change",
+"own": false,
+"opens": true
+},
+{
+"route": "#/person-codes",
+"label": "Used twice now",
+"own": false,
+"opens": true
+},
+{
+"route": "#/exports",
+"label": "Files today",
+"own": false,
+"opens": true
+},
+{
+"route": "#/exports",
+"label": "Unusual today",
+"own": false,
+"opens": true
+},
+{
+"route": "#/exports",
+"label": "Cannot take anything out",
+"own": false,
+"opens": true
+},
+{
+"route": "#/security",
+"label": "Logins",
+"own": false,
+"opens": true
+},
+{
+"route": "#/security",
+"label": "No two-step",
+"own": false,
+"opens": true
+},
+{
+"route": "#/security",
+"label": "No fingerprint",
+"own": false,
+"opens": true
+},
+{
+"route": "#/security",
+"label": "May open secrets",
+"own": false,
+"opens": true
+},
+{
+"route": "#/security",
+"label": "Cannot take data out",
+"own": false,
+"opens": true
+},
+{
+"route": "#/security",
+"label": "Devices signed in",
+"own": false,
+"opens": true
+},
+{
+"route": "#/security",
+"label": "Unusual downloads",
 "own": false,
 "opens": true
 }

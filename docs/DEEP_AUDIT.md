@@ -235,3 +235,17 @@ Batch 1 – every menu screen opened in a real browser as the Owner (119 screens
 | – | "NaN" on Plan & progress | Not a fault: the words of the roadmap itself ("NaN where a money box holds words"). |
 
 Proof: Recheck0512Test; full suite 1156 green (ser245).
+
+Batch 2 – inside the screens built 04-12 → 05-12, with demo data, as Owner, Manager, VA and Warehouse: every button of Today opened, Control room, Undo, Capture + log, Automatic steps, Alarms, Approvals, Paths (all 7 jobs), Ask (13 kinds of question, English and Roman Urdu), Forecasts, Backups, Security, Exports, devices, person tree, learned; phone sweep (iPhone + S25 Ultra) and every number tile (203 screens, 340 tiles).
+
+| # | Found | Fixed at the source |
+|---|---|---|
+| 6 | A page whose answer was refused (403) or not found drew nothing and **left the previous screen standing** under the new address (a VA typing #/alarms saw the Capture log). | One rule for every page: it says "Not on your access card" / "Not found" with the reason and "Open Today". |
+| 7 | Security and Exports, opened by somebody else, said "Backups are the Owner's own screen". | "This is the Owner's own screen." |
+| 8 | Alarms refused with "Automatic steps are for …". | Words name both screens. |
+| 9 | Ask: "health of D1" – a shop by its code was not understood. | A shop is found by its code too. |
+| 10 | 13 number tiles of the new screens (Security, Exports, Person codes) opened nothing and had only the general "why". | Each has its own rule and opens its records (Security tiles filter the list). Fixture: 213 tiles. |
+| – | Phone sweep: 0 faults. Today, Paths, Ask, Forecasts, Control room, Undo, Capture: no script error, no junk, counts match. | – |
+
+Proof: Recheck0512Test (3 tests), WhyTest with the new tiles; full suite 1157 green (ser246).
+

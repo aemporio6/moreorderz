@@ -53,7 +53,7 @@
       return api(path, { ...opt, _confirmed: 1 }); }
     if (res.status === 428 && data.need === 'SETUP' && !opt._noSecure) { const m = modal('Two-step sign-in first', data.message, `<p>Bank accounts, cards, IDs and other secrets open only with the code of your phone app. Setting it up takes a minute, once.</p><div style="display:flex;gap:8px"><a class="btn primary" href="#/me" id="zsGo">Set it up now</a><button class="btn" id="zsNo">Not now</button></div>`);
       $('#zsGo', m.ov).onclick = () => m.close(); $('#zsNo', m.ov).onclick = () => m.close(); const e = new Error(data.message); e.status = 428; e.data = data; e.shown = true; throw e; }      // Phase 9.4: never a dead end      // R-G_CORE-59 / 98: the code, then the same call again
-    if (!res.ok) { const e = new Error(data.message || 'Something went wrong. Nothing was saved.'); e.status = res.status; e.errors = data.errors || {}; e.data = data;
+    if (!res.ok) { const e = new Error(data.message || 'Something went wrong. Nothing was saved.'); e.status = res.status; e.errors = data.errors || {}; e.data = data; if (!opt.method || opt.method === 'GET') S.lastErr = e;
       if (res.status === 403 && data.perm && data.can_request) askAccess(data);   // never stuck: one click asks the Owner for this right
       throw e; }
     if (opt.method === 'POST' && data && data.undo && data.undo.id) setTimeout(() => undoOffer(data.undo), 0);      // THE BIG PLAN 1.6: Undo right after it
@@ -691,7 +691,16 @@
 
   // ---------- pages ----------
   const ALL_ROUTES = /^(#\/?$|#\/(home|sales(\?|$)|sales-annual|sales-detailed|stock(\?|$)|stock\/lots|stock\/product\/|buying(\?|$|\/overview)|money(\?|$)|profit|reports|tasks(\?|$|\/dashboard|\/board)|list\/|rec\/))/;      // R-G_CORE-102 pages that add up every company
-  async function render() { await renderPage(); afterRender(S.route); try { pathBar(); } catch (e) {} try { phoneFirst(); } catch (e) {} try { figureHelp(); if (S.tourAfter) { S.tourAfter = 0; setTimeout(screenTour, 900); } } catch (e) {} try { logoDecorate($('#main')); } catch (e) {} try { linkDecorate($('#main')); } catch (e) {} try { trackDecorate($('#main')); if (!trkObs.on && $('#main')) { trkObs.observe($('#main'), { childList: true, subtree: true }); trkObs.on = 1; } } catch (e) {} try { layApply(S.route); } catch (e) {} try { recordMessages(S.route); } catch (e) {} try { brandRec(S.route); } catch (e) {} }
+  function staleMark() { const mm = $('#main'); if (mm && mm.firstChild) mm.insertAdjacentHTML('afterbegin', '<i data-stale hidden></i>'); }
+  async function render() { const want = S.route; staleMark(); S.lastErr = null; let err = null; try { await renderPage(); } catch (e) { err = e; }
+    const stale = !!$('#main [data-stale]'); if (!err && S.lastErr && stale) err = S.lastErr;      // the page caught its refusal itself and drew nothing
+    { const sm = $('#main [data-stale]'); if (sm) sm.remove(); }
+    if (err && !stale && err.status !== 403 && err.status !== 404) { console.error(err); err = null; }      // the page drew itself – keep it
+    if (err) {      // recheck 05-12: a page whose answer is refused or missing said nothing and left the previous screen standing
+      const e = err; if (S.route !== want || (e.shown && e.status !== 403 && e.status !== 404)) return afterRender(S.route); const mm = $('#main'); if (!mm) return; busy(false);
+      mm.innerHTML = `<div class="page-head"><div><h1>${e.status === 403 ? 'Not on your access card' : e.status === 404 ? 'Not found' : 'This page could not open'}</h1><div class="sub">${esc(e.message || '')}</div></div></div>
+        <div class="card"><div class="empty">${e.status === 403 ? 'Your access card does not include this page – Ask the Owner if you need it.' : 'Nothing here for you.'} <a href="#/today">Open Today</a></div></div>`; }
+    afterRender(S.route); try { pathBar(); } catch (e) {} try { phoneFirst(); } catch (e) {} try { figureHelp(); if (S.tourAfter) { S.tourAfter = 0; setTimeout(screenTour, 900); } } catch (e) {} try { logoDecorate($('#main')); } catch (e) {} try { linkDecorate($('#main')); } catch (e) {} try { trackDecorate($('#main')); if (!trkObs.on && $('#main')) { trkObs.observe($('#main'), { childList: true, subtree: true }); trkObs.on = 1; } } catch (e) {} try { layApply(S.route); } catch (e) {} try { recordMessages(S.route); } catch (e) {} try { brandRec(S.route); } catch (e) {} }
   async function renderPage() {
     if (S.boot && S.boot.partner_only && !/^#\/(my-account|my-invoices|my-portal|my-sales|me)\b/.test(S.route || '')) { setTimeout(() => go('#/my-account', false), 0); return; }      // R-FIN-2 a partner account sees only its own pages
     if (!S.landed) { let want = null; try { want = sessionStorage.getItem('mo_after_login'); sessionStorage.removeItem('mo_after_login'); } catch (e) {} if (want && /^#\/[\w-]/.test(want) && want !== S.route) { S.landed = true; setTimeout(() => go(want, false), 0); return; } }      // THE BIG PLAN 2.0: the page asked for before signing in

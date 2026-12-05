@@ -15,6 +15,20 @@ class Why
 
     /** [screen (route prefix, '*' = any), label pattern (regex, case-insensitive), the rule, the records (route | BELOW)] – first match wins */
     public const RULES = [
+        // ---------- recheck 05-12: Security (9.9), Exports and downloads (9.8), Person codes (8.2f) ----------
+        ['#/security', '^logins', 'Logins that are switched on (a switched-off login cannot sign in).', self::BELOW],
+        ['#/security', '^no two-step', 'Switched-on logins without the phone-app code yet – each is asked to set it up at his next sign-in.', '#/security?show=nots'],
+        ['#/security', '^no fingerprint', 'Switched-on logins without a fingerprint / face on any device (My account › Fingerprint / face).', '#/security?show=nofp'],
+        ['#/security', '^may open secrets', 'Logins you named on their access card ("May open secrets"), besides the Owner – each opens with his own second step and you are told.', '#/security?show=secrets'],
+        ['#/security', '^cannot take data out', 'Logins whose access card has "Download / export" off – no Export button and no file.', '#/security?show=noexp'],
+        ['#/security', '^devices signed in', 'Trusted devices that stay signed in (30 days, 400 for the Owner and a Partner, renewed by use).', self::BELOW],
+        ['#/security', '^unusual downloads', 'Unusual exports and downloads you have not opened yet (many rows, bank / personal data, at night, a new device).', '#/exports?unusual=1'],
+        ['#/exports', '^files today', 'Every file that left the tool today through a signed-in person – exports, downloads, PDFs, labels, Copy.', self::BELOW],
+        ['#/exports', '^unusual today', 'Today\'s files that told you at once: many rows (your choice EXPORT_ALERT_ROWS), bank / personal data, at night, the first file from a device.', '#/exports?unusual=1'],
+        ['#/exports', '^cannot take anything out', 'Logins whose access card has "Download / export" off.', '#/security?show=noexp'],
+        ['#/person-codes', '^people', 'Every person with a code.', self::BELOW],
+        ['#/person-codes', '^codes to change', 'People whose code is not yet in the 001, 002 … form – the new code is shown on their line.', self::BELOW],
+        ['#/person-codes', '^used twice', 'Codes that two or more people have now – each gets the next free number.', self::BELOW],
         // ---------- Forecasts (5.2) ----------
         ['#/forecasts', '^in the banks now', 'The booked balance of every company bank account, in the base currency.', '#/bank'],
         ['#/forecasts', '^lowest in 13 weeks', 'Bank now + money due in − money due out, week by week; the lowest week of the next 13 (supplier terms, freight, duty, approved withdrawals, payouts of booked statements).', '#/forecast'],
