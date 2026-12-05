@@ -205,7 +205,20 @@ class Registry
         't_src_cycles' => 't.status', 't_src_po' => 't.status',
     ];
     /** Label of a row where the plain label column is not enough. */
-    public const LABELS = ['cat_inventory_locations' => "CONCAT(CONCAT_WS(' › ', (SELECT s.location_name FROM cat_inventory_locations s WHERE s.id = t.fk_id_site AND s.id <> t.id), (SELECT z.location_name FROM cat_inventory_locations z WHERE z.id = t.fk_id_parent AND z.kind = 'ZONE'), t.location_name), CASE WHEN COALESCE(t.bin_type, '') <> '' THEN CONCAT(' (', UPPER(LEFT(REPLACE(t.bin_type, '_', ' '), 1)), LOWER(SUBSTRING(REPLACE(t.bin_type, '_', ' '), 2)), ')') ELSE '' END)",      /* R-H-2 path label WH1 › W3 › W3-B-2 (Shelf) */
+    public const LABELS = [
+        // recheck 05-12: lists whose plain label column was a number (the bank list showed its Company as "1" – the person's company link)
+        't_account_company_houses' => "COALESCE((SELECT CONCAT_WS(' · ', NULLIF(h.company_name,''), NULLIF(h.registration_no,'')) FROM cat_company_house h WHERE h.id = t.fk_company_house_id), CONCAT('Company link ', t.id))",
+        't_account_photo_ids' => "CONCAT_WS(' · ', (SELECT COALESCE(NULLIF(r.reference_heading,''), r.ref_code) FROM cat_references r WHERE r.id = t.fk_photo_id), IF(t.photo_expiry_date IS NULL, NULL, CONCAT('to ', t.photo_expiry_date)))",
+        't_inv_periods' => "CONCAT_WS(' · ', (SELECT b.shop_name FROM t_branches b WHERE b.id = t.fk_id_branch), CONCAT(t.d_from, ' – ', t.d_to), t.status)",
+        't_src_po_lines' => "CONCAT_WS(' · ', (SELECT COALESCE(NULLIF(p.po_number,''), p.po_code) FROM t_src_po p WHERE p.id = t.fk_id_po), NULLIF(t.sku,''), CONCAT(t.qty_ordered + 0, ' pcs'))",
+        't_inv_profit_splits' => "CONCAT_WS(' · ', (SELECT b.shop_name FROM t_branches b WHERE b.id = t.fk_id_branch), CONCAT('from ', t.d_effective_from))",
+        'tax_periods' => "CONCAT_WS(' · ', (SELECT h.company_name FROM cat_company_house h WHERE h.id = t.fk_company_house), NULLIF(t.period_label,''))",
+        'fin_capital_calls' => "CONCAT_WS(' · ', CONCAT('Capital call ', t.id), t.amount_requested + 0, t.status)",
+        'fin_statements' => "CONCAT_WS(' · ', (SELECT TRIM(CONCAT_WS(' ', a.first_name, a.sur_name)) FROM t_account a WHERE a.id = t.investor_id), CONCAT('statement v', t.version))",
+        'fin_periods' => "CONCAT_WS(' · ', (SELECT b.shop_name FROM t_branches b WHERE b.id = t.branch_id), CONCAT(t.period_start, ' – ', t.period_end), t.status)",
+        't_product_listings' => "CONCAT_WS(' · ', (SELECT COALESCE(NULLIF(b.shop_name,''), b.iso_branch) FROM t_branches b WHERE b.id = t.fk_id_branch), COALESCE(NULLIF(t.marketplace_sku,''), NULLIF(t.asin,''), NULLIF(t.item_id,'')), NULLIF(LEFT(t.listing_title, 40),''))",
+        'product_packaging' => "CONCAT_WS(' · ', (SELECT p.SKU_VENDOR FROM t_product_vendors p WHERE p.id = t.fk_id_product), CONCAT(t.pack_qty + 0, ' per pack'), NULLIF(t.box_type,''))",
+        'cat_inventory_locations' => "CONCAT(CONCAT_WS(' › ', (SELECT s.location_name FROM cat_inventory_locations s WHERE s.id = t.fk_id_site AND s.id <> t.id), (SELECT z.location_name FROM cat_inventory_locations z WHERE z.id = t.fk_id_parent AND z.kind = 'ZONE'), t.location_name), CASE WHEN COALESCE(t.bin_type, '') <> '' THEN CONCAT(' (', UPPER(LEFT(REPLACE(t.bin_type, '_', ' '), 1)), LOWER(SUBSTRING(REPLACE(t.bin_type, '_', ' '), 2)), ')') ELSE '' END)",      /* R-H-2 path label WH1 › W3 › W3-B-2 (Shelf) */
         't_product_vendors' => "CONCAT_WS(' · ', NULLIF(t.SKU_VENDOR,''), NULLIF(t.product_name_vendor,''))", 'cat_banks' => "COALESCE(NULLIF(t.bank_name,''), t.bank_short_name)",
         't_src_suppliers' => "CONCAT_WS(' · ', NULLIF(t.supplier_name,''), NULLIF(t.supplier_code,''))",
         't_branches' => "CONCAT_WS(' · ', NULLIF(t.iso_branch,''), NULLIF(t.shop_name,''))",

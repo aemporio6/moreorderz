@@ -548,6 +548,7 @@ class RecordService
             foreach (Registry::options($f, Context::ent(), null, 1000) as [$v, $l]) $out[$f['column_name']][$v] = $l;
             $miss = $vals->filter(fn ($v) => ! is_array($v) && (string) $v !== '0' && ! isset($out[$f['column_name']][(string) $v]))->map(fn ($v) => (string) $v)->values()->all();      // deep audit 04-12: a saved value that is no longer offered (switched off, beyond the first 1000) showed as a bare number in lists
             if ($miss && ! empty($f['form_key'])) foreach (FormAssist::savedLabels((string) $f['form_key'], (string) $f['field_name'], $miss) as $v => $l) if ((string) $l !== (string) $v) $out[$f['column_name']][$v] = $l;
+            foreach ($miss as $v) if (! isset($out[$f['column_name']][$v]) && ctype_digit($v) && FormAssist::sourceTable($f)) $out[$f['column_name']][$v] = 'No longer in the list';      // recheck 05-12: a list never shows a bare number for a choice that is gone
         }
         return $out;
     }

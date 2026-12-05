@@ -220,3 +220,18 @@ Tests: 1019 → 1026, all green. Migrations 000236 – 000239. Registry 4141 →
 | Reading the Buying page repaired skipped steps (a write while reading) | A GET never writes: while a screen is read the step simply shows as un-skipped; the change is stored when the step's record is saved. |
 
 Still to look at on live once: "Add partner" opens with the Partner role chosen. Month close / Warehouse mode keep the setting names in capitals beside the values (useful to the Owner).
+
+## Recheck 05-12 (owner 05-12 04:14: "recheck everything since yesterday's audit and fix mistakes")
+
+Batch 1 – every menu screen opened in a real browser as the Owner (119 screens), a Manager (54) and a VA (11) with tools/dev/audit-sweep.cjs (looks only); every answer of the server read.
+
+| # | Found | Fixed at the source |
+|---|---|---|
+| 1 | The bank account list showed **Company** as a bare number ("1") – the company box of a person's bank account is his own company link, and that list was labelled by its first column (the person's number). The same shape in 10 more lists (ID documents, sale periods, PO lines, profit splits, tax periods, capital calls, statements, finance periods, listings, packaging). | One label rule per table (Registry::LABELS) – the company name and its number, the shop and dates, the PO and SKU …; lists use the same label as the dropdown; a value whose row is gone reads "No longer in the list", never a number. |
+| 2 | A VA had the menu lines "This week" (weekly report) and the task dashboard – both answer 403 for him. | Shown only to a Partner / Manager / Owner (the same rule as the door). |
+| 3 | Every list a VA opened asked for the People & Accounts bar and got 403 each time. | A refused bar is asked once (cached), never on every list. |
+| 4 | The task dashboard had no way to add a task. | "+ New task" on the dashboard. |
+| 5 | FBA check: "Units were sent from …" became a long plain dropdown with many warehouses. | The searchable dropdown once it has more than 7 choices. |
+| – | "NaN" on Plan & progress | Not a fault: the words of the roadmap itself ("NaN where a money box holds words"). |
+
+Proof: Recheck0512Test; full suite 1156 green (ser245).

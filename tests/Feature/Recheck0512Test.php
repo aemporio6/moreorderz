@@ -1,0 +1,40 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Services\Registry;
+use App\Services\RecordService;
+use Illuminate\Support\Facades\DB;
+use Tests\TestCase;
+
+/** Recheck 05-12 of what was built since the 04-12 deep audit – each found mistake, fixed at its source. */
+class Recheck0512Test extends TestCase
+{
+    public function test_a_list_never_shows_a_bare_number_for_a_link_the_bank_list_company(): void
+    {
+        $this->actingAs($this->owner); $f = fn ($t, $d) => (int) DB::table($t)->insertGetId(RecordService::fillNotNull($t, $d));
+        $p = $f('t_account', ['fk_id_ent' => 1, 'first_name' => 'Rafi', 'sur_name' => 'Link', 'f_active' => 1]);
+        $house = $f('cat_company_house', ['fk_id_ent' => 1, 'company_name' => 'Rafi Trading Ltd', 'registration_no' => '0991', 'fk_director_1' => $p, 'f_active' => 1]);
+        $link = $f('t_account_company_houses', ['fk_id_account' => $p, 'fk_company_house_id' => $house, 'f_active' => 1]);
+        $b1 = $f('t_account_banks', ['fk_id_account' => $p, 'fk_id_company' => $link, 'f_active' => 1]);
+        $b2 = $f('t_account_banks', ['fk_id_account' => $p, 'fk_id_company' => 987654, 'f_active' => 1]);
+        $rows = collect(RecordService::list('t_account_bank', ['per_page' => 500])['rows'])->keyBy('id');
+        $this->assertSame('Rafi Trading Ltd · 0991', $rows[$b1]['fk_id_company__label'], 'the company, not "' . $link . '"');
+        $this->assertSame('No longer in the list', $rows[$b2]['fk_id_company__label']);
+        // every list label rule is valid SQL
+        foreach (Registry::LABELS as $t => $expr) if (\Illuminate\Support\Facades\Schema::hasTable($t)) DB::table($t . ' as t')->selectRaw("$expr as l")->limit(1)->get();
+        $this->assertTrue(true);
+    }
+
+    public function test_the_weekly_report_and_task_dashboard_are_not_offered_to_whom_they_refuse(): void
+    {
+        $routes = fn ($u) => collect($this->actingAs($u)->getJson('/api/boot')->json('menu'))->flatMap(fn ($s) => collect($s['items'])->pluck('route'))->all();
+        $va = $routes($this->makeUser('VA'));
+        $this->assertNotContains('#/tasks?scope=weekly', $va); $this->assertNotContains('#/tasks?scope=dashboard', $va);
+        $this->actingAs($this->makeUser('VA'))->getJson('/api/tasks/weekly')->assertForbidden();      // the door stays shut
+        $this->assertContains('#/tasks?scope=weekly', $routes($this->makeUser('MANAGER')));
+        $js = (string) file_get_contents(public_path('app/app.js'));
+        $this->assertStringContainsString("id=\"tdNew\"", $js, 'the task dashboard adds a task');
+        $this->assertStringContainsString("PHUB = { at: Date.now(), d: { forms: [], accounts: [] } }", $js, 'a refused people bar is asked once');
+    }
+}

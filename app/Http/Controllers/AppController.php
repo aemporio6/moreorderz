@@ -89,7 +89,8 @@ class AppController extends Controller
         foreach ($rows->whereNotNull('parent_id') as $m) {
             if (! isset($secs[$m->parent_id]) || ! \App\Services\Perm::has(Auth::user(), 'menu:' . $m->module_key)) continue;
             $rt = self::route($m); $soon = str_starts_with($rt, '#/screen/');
-            if (in_array($rt, ['#/my-invoices', '#/my-portal', '#/my-sales'], true) && ($portal ??= (self::hasPortal() ? 'Y' : 'N')) === 'N') continue;      // after the deep audit: a partner's own screens show only to a login that has a partner portal
+            if (in_array($rt, ['#/my-invoices', '#/my-portal', '#/my-sales'], true) && ($portal ??= (self::hasPortal() ? 'Y' : 'N')) === 'N') continue;
+            if (in_array($rt, ['#/tasks?scope=weekly', '#/tasks?scope=dashboard'], true) && Auth::user() && ! \App\Services\TaskLists::boss(Auth::user())) continue;      // recheck 05-12: the weekly report and the task dashboard are a Partner's / Manager's – a VA got a menu line that answered 403      // after the deep audit: a partner's own screens show only to a login that has a partner portal
             $dup = null; foreach ($secs[$m->parent_id]['items'] ?? [] as $di => $have) if ($have['route'] === $rt && ! $soon) { $dup = $di; break; }
             if ($dup !== null) { $secs[$m->parent_id]['items'][$dup]['about'] = trim((string) ($secs[$m->parent_id]['items'][$dup]['about'] ?? '') . ' Also called: ' . $m->module_name . '.'); continue; }      // two menu names for one screen: one line, the other name kept in its help      // R-G_CORE-55: a screen not built yet = a muted "Soon" item, only the Owner sees it
             if ($soon && $role !== 'OWNER') continue;
