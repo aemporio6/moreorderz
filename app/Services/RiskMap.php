@@ -94,6 +94,28 @@ class RiskMap
         $names = DB::table('t_users')->pluck('display_name', 'id');
         $visits = DB::table('sys_risk_visits')->where('started_at', '>=', now()->subDays($days))->orderByDesc('id')->limit(300)->get()
             ->map(fn ($v) => ['id' => (int) $v->id, 'who' => $names[$v->user_id] ?? ('#' . $v->user_id), 'user_id' => (int) $v->user_id, 'route' => $v->route, 'title' => $v->title, 'at' => (string) $v->started_at, 'seconds' => (int) $v->seconds, 'ip' => $v->ip])->all();
-        return ['lines' => $lines, 'visits' => $visits, 'levels' => self::LEVELS];
+        return ['lines' => $lines, 'visits' => $visits, 'evidence' => self::evidenceList($days), 'levels' => self::LEVELS];
+    }
+
+    /** Phase 11.3: the picture of the screen at the moment somebody (not the real Owner) saved on a HIGH screen. */
+    public static function evidence(object $u, string $route, ?string $formKey, ?int $recordId, string $dataUrl, ?string $ip): ?int
+    {
+        if (SecretLock::realOwner($u)) return null;
+        if (self::level($route) !== 'HIGH' && ! ($formKey && self::level('#/rec/' . $formKey) === 'HIGH')) return null;
+        if (! preg_match('~^data:image/(jpeg|png);base64,([A-Za-z0-9+/=]+)$~', $dataUrl, $m)) throw new \InvalidArgumentException('Not a picture.');
+        $bytes = base64_decode($m[2], true); if ($bytes === false || strlen($bytes) > 4 * 1024 * 1024 || ! @getimagesizefromstring($bytes)) throw new \InvalidArgumentException('Not a picture.');
+        $rel = 'risk-evidence/' . date('Y/m') . '/' . $u->id . '-' . date('His') . '-' . bin2hex(random_bytes(4)) . '.' . ($m[1] === 'png' ? 'png' : 'jpg');
+        \Illuminate\Support\Facades\Storage::disk('local')->put($rel, $bytes);
+        $id = (int) DB::table('sys_risk_evidence')->insertGetId(['user_id' => $u->id, 'fk_id_ent' => (int) ($u->fk_id_ent ?? 0), 'route' => mb_substr($route, 0, 190), 'form_key' => $formKey ? mb_substr($formKey, 0, 80) : null,
+            'record_id' => $recordId, 'file' => $rel, 'bytes' => strlen($bytes), 'ip' => $ip, 'created_at' => now()]);
+        Audit::log('sys_risk_evidence', $id, 'INSERT', ['form' => [null, $formKey], 'record' => [null, $recordId]], 'Picture of the screen kept – saved on a high-risk screen', (int) ($u->fk_id_ent ?? 0));
+        return $id;
+    }
+
+    public static function evidenceList(int $days = 7): array
+    {
+        $names = DB::table('t_users')->pluck('display_name', 'id');
+        return DB::table('sys_risk_evidence')->where('created_at', '>=', now()->subDays($days))->orderByDesc('id')->limit(200)->get()
+            ->map(fn ($e) => ['id' => (int) $e->id, 'who' => $names[$e->user_id] ?? ('#' . $e->user_id), 'route' => $e->route, 'form' => $e->form_key, 'record_id' => $e->record_id, 'at' => (string) $e->created_at, 'url' => '/api/risk/evidence/' . $e->id])->all();
     }
 }

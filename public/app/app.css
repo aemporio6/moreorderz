@@ -326,3 +326,6 @@ img.emo { height: 1.15em; width: auto; max-width: 2.4em; vertical-align: -0.2em;
 .rk-bar { margin: 0 0 12px; padding: 9px 12px; border-radius: 10px; background: color-mix(in srgb, #dc2626 12%, var(--surface, #fff)); border: 1px solid color-mix(in srgb, #dc2626 40%, transparent); color: var(--text); font-size: 13px; }
 .rk-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-left: 6px; vertical-align: middle; }
 .rk-dot.rk-med { background: #f59e0b; } .rk-dot.rk-high { background: #dc2626; }
+.rk-ev { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; padding: 12px 14px; }
+.rk-evi { display: grid; gap: 6px; color: inherit; text-decoration: none; border: 1px solid var(--line); border-radius: 10px; padding: 6px; min-width: 0; }
+.rk-evi img { width: 100%; height: 110px; object-fit: cover; object-position: top; border-radius: 6px; }

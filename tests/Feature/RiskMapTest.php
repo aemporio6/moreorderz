@@ -32,4 +32,19 @@ class RiskMapTest extends TestCase
         $js = (string) file_get_contents(public_path('app/app.js'));
         foreach (['function riskOf(route)', 'High-risk area.', 'async function pageRiskMap('] as $x) $this->assertStringContainsString($x, $js);
     }
+
+    public function test_a_save_on_a_high_risk_screen_keeps_the_picture_of_the_screen(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('local');
+        $img = 'data:image/png;base64,' . base64_encode((string) file_get_contents(base_path(\App\Services\Brand::SEAL)));
+        $m = $this->makeUser('MANAGER');
+        $id = $this->actingAs($m)->postJson('/api/risk/evidence', ['route' => '#/rec/fin_withdrawal/5', 'key' => 'fin_withdrawal', 'id' => 5, 'image' => $img])->assertOk()->json('id');
+        $this->assertNotNull($id); $this->assertSame(5, (int) DB::table('sys_risk_evidence')->where('id', $id)->value('record_id'));
+        $this->assertNull($this->postJson('/api/risk/evidence', ['route' => '#/today', 'image' => $img])->json('id'), 'only high-risk screens');
+        $this->postJson('/api/risk/evidence', ['route' => '#/security', 'image' => 'data:image/png;base64,AAAA'])->assertStatus(422);
+        $this->get("/api/risk/evidence/$id")->assertForbidden();
+        $this->actingAs($this->owner); $this->get("/api/risk/evidence/$id")->assertOk();
+        $this->assertSame($id, $this->getJson('/api/risk-map')->json('evidence.0.id'));
+        $js = (string) file_get_contents(public_path('app/app.js')); foreach (['function rkWatch(path, opt)', 'html2canvas/1.4.1'] as $x) $this->assertStringContainsString($x, $js);
+    }
 }

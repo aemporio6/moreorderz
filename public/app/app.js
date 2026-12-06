@@ -41,11 +41,13 @@
     b.innerHTML = 'MoreOrderz was updated. <button class="btn sm" type="button" style="background:#fff;color:#0f6e5c">Reload now</button>'; b.querySelector('button').onclick = () => location.reload(); document.body.appendChild(b);
     window.addEventListener('hashchange', () => location.reload(), { once: true }); }
   async function api(path, opt = {}) {
+    const rkShot = rkWatch(path, opt);      // Phase 11.3: a save on a high-risk screen – the picture of the screen as it was, kept as evidence
     const res = await fetch('/api/' + path, { method: opt.method || 'GET', credentials: 'same-origin',
       headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf, ...coHdr(opt), ...(S.fresh ? { 'X-Fresh': '1' } : {}), ...(opt.body && !(opt.body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}) },
       body: opt.body ? (opt.body instanceof FormData ? opt.body : JSON.stringify(opt.body)) : undefined });      // files (FormData) go as they are – before, they were sent as empty JSON
     { const v = res.headers.get('X-App-V'); if (v && window.MO_V && v !== String(window.MO_V)) appUpdated(); }      // owner 05-12 15:24: an update reaches a page that was already open
     if (res.status === 401 || res.status === 419) { location.href = '/login'; throw new Error('Signed out'); }
+    if (rkShot && res.ok) res.clone().json().then(j => rkSend(rkShot, path, j)).catch(() => {});
     const data = await res.json().catch(() => ({}));
     { const z = res.headers.get('X-Zone'); if (z) zoneChip(z === 'open'); }      // Phase 9.4: the sensitive zone chip follows every answer
     if (res.status === 409 && data.choose_company && !opt._ent) { const e = await pickCompany(data.message, data.companies); return api(path, { ...opt, _ent: e }); }
@@ -532,6 +534,20 @@
       RK.route = route; RK.at = Date.now(); api('risk/visit', { method: 'POST', body: { route, title: (h1 && h1.childNodes[0] ? h1.childNodes[0].textContent : document.title).trim() } }).then(r => { RK.id = r.id; }).catch(() => {});
     }
   }
+  function rkWatch(path, opt) {
+    try { const m = String(path).match(/^record\/([a-z0-9_]+)(?:\/(\d+))?$/); if (!m || (opt.method || 'GET') !== 'POST' || rkOwner() || !S.boot || !S.boot.risk) return null;
+      if (riskOf(S.route) !== 'HIGH' && riskOf('#/rec/' + m[1]) !== 'HIGH') return null;
+      return { key: m[1], id: m[2] ? +m[2] : null, route: S.route, pic: rkPicture() }; } catch (e) { return null; }
+  }
+  async function rkPicture() {
+    if (!window.html2canvas) await new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js'; sc.onload = ok; sc.onerror = no; document.head.append(sc); });
+    const ovs = $$('.ov'), el = ovs.length ? (ovs[ovs.length - 1].querySelector('.modal') || ovs[ovs.length - 1]) : $('#main');
+    const c = await window.html2canvas(el, { scale: Math.min(1, 1400 / Math.max(1, el.scrollWidth)), logging: false, useCORS: true, backgroundColor: getComputedStyle(document.body).backgroundColor || '#fff' });
+    return c.toDataURL('image/jpeg', 0.62);
+  }
+  async function rkSend(shot, path, j) {
+    try { const image = await shot.pic; if (!image) return; await api('risk/evidence', { method: 'POST', body: { route: shot.route, key: shot.key, id: shot.id || (j && (j.id || (j.record && j.record.id))) || null, image } }); } catch (e) {}
+  }
   function riskMenu() { $$('#side a[href^="#/"]').forEach(a => { if (a.dataset.rk) return; a.dataset.rk = 1; const lv = riskOf(a.getAttribute('href')); if (lv !== 'LOW') a.insertAdjacentHTML('beforeend', `<span class="rk-dot ${RK_IC[lv][2]}" title="${RK_IC[lv][1]}"></span>`); }); }
   addEventListener('beforeunload', () => { if (RK.id) try { navigator.sendBeacon && fetch('/api/risk/visit', { method: 'POST', keepalive: true, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': (document.querySelector('meta[name=csrf-token]') || {}).content || '' }, body: JSON.stringify({ route: RK.route, id: RK.id, seconds: Math.round((Date.now() - RK.at) / 1000) }) }); } catch (e) {} });
 
@@ -541,6 +557,7 @@
     $('#main').innerHTML = `<div class="page-head"><div><h1>Risk map</h1><div class="sub">Every screen is 🟢 low, 🟠 medium or 🔴 high risk. On a 🔴 screen everybody but you sees a red bar, and each visit is kept here (who, when, how long).</div></div></div>
       <div class="card" style="margin-bottom:12px"><div class="card-h"><h3>Visits to 🔴 screens – last 7 days (${d.visits.length})</h3></div><div class="tbl-wrap"><table class="t"><thead><tr><th>When</th><th>Who</th><th>Screen</th><th>How long</th><th>From</th></tr></thead><tbody>
         ${d.visits.length ? d.visits.map(v => `<tr><td class="small">${esc(laWhen(v.at))}</td><td>${esc(v.who)}</td><td><a href="${esc(v.route)}">${esc(v.title || v.route)}</a></td><td class="small">${v.seconds >= 60 ? Math.floor(v.seconds / 60) + ' min ' : ''}${v.seconds % 60} s</td><td class="small">${esc(v.ip || '')}</td></tr>`).join('') : '<tr><td colspan="5" class="muted">Nobody went into a high-risk screen.</td></tr>'}</tbody></table></div></div>
+      <div class="card" style="margin-bottom:12px"><div class="card-h"><h3>Changes on 🔴 screens, with the picture of the screen (${d.evidence.length})</h3></div><div class="rk-ev">${d.evidence.length ? d.evidence.map(e => `<a class="rk-evi" href="${esc(e.url)}" target="_blank" rel="noopener"><img src="${esc(e.url)}" alt="" loading="lazy"><div class="small"><b>${esc(e.who)}</b> · ${esc(laWhen(e.at))}<br>${esc(e.form || e.route)}${e.record_id ? ' #' + e.record_id : ''}</div></a>`).join('') : '<div class="muted small" style="padding:12px 14px">No change on a high-risk screen yet.</div>'}</div></div>
       ${groups.map(g => `<div class="card" style="margin-bottom:10px"><div class="card-h"><h3>${esc(g)}</h3></div><div class="tbl-wrap"><table class="t"><tbody>${d.lines.filter(l => l.group === g).map(l => `<tr><td>${esc(l.name)}</td><td class="small muted">${esc(l.url)}</td>
         <td style="width:190px"><select class="q" data-rkset="${esc(l.url)}">${Object.entries(d.levels).map(([k, v]) => `<option value="${k}" ${k === l.level ? 'selected' : ''}>${RK_IC[k][0]} ${esc(v)}${k === l.default ? ' (default)' : ''}</option>`).join('')}</select></td><td class="small">${l.changed ? '<span class="chip warn">changed</span>' : ''}</td></tr>`).join('')}</tbody></table></div></div>`).join('')}`;
     $$('[data-rkset]').forEach(sel => sel.onchange = async () => { try { await api('risk-map', { method: 'POST', body: { key: sel.dataset.rkset, level: sel.value } }); toast('Saved – ' + RK_IC[sel.value][1]); try { S.boot.risk = (await api('boot')).risk; } catch (e) {} } catch (e) { toast(e.message, 'err'); } });
