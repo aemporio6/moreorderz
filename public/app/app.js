@@ -6410,24 +6410,43 @@
     const b = document.createElement('button'); b.id = 'fbBtn'; b.type = 'button'; b.className = 'fb-btn'; b.title = 'Tell us what is missing, wrong or wanted on this page'; b.textContent = '💬 Feedback';
     b.onclick = () => fbOpen(); document.body.append(b);
   }
+  let FB_META = null;
+  // owner 07-12 03:52: English, every part of the need as a dropdown, and speak instead of typing (the browser's own speech-to-text)
+  function fbMic(btn, ta, langSel) {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) { btn.disabled = true; btn.title = 'This browser cannot turn speech into text – use Google Chrome (computer or Android).'; btn.textContent = '🎤 Not in this browser'; return; }
+    let rec = null;
+    btn.onclick = () => { if (rec) { rec.stop(); return; }
+      rec = new SR(); rec.lang = langSel.value; rec.continuous = true; rec.interimResults = true; const start = ta.value ? ta.value.replace(/\s*$/, ' ') : '';
+      rec.onresult = e => { let t = ''; for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript; ta.value = start + t; };
+      rec.onerror = e => { toast(e.error === 'not-allowed' ? 'Allow the microphone for this site (the lock icon next to the address).' : 'Microphone: ' + e.error, 'err'); };
+      rec.onend = () => { rec = null; btn.classList.remove('primary'); btn.textContent = '🎤 Speak'; };
+      try { rec.start(); btn.classList.add('primary'); btn.textContent = '⏹ Stop'; } catch (er) { rec = null; } };
+  }
   async function fbOpen() {
-    const h1 = $('#main .page-head h1'), h1c = h1 ? h1.cloneNode(true) : null; if (h1c) h1c.querySelectorAll('.rk-chip, .chip').forEach(x => x.remove()); const screen = h1c ? h1c.textContent.replace(/\s+/g, ' ').trim().slice(0, 150) : document.title, route = S.route || location.hash, rec = (route.match(/\/(\d+)(?:\/|$|\?)/) || [])[1];
-    const m = modal('💬 Feedback – ' + screen, 'Write what is missing, wrong or wanted. The tool adds this page, the record that is open and the time by itself.',
-      `<div style="display:grid;gap:10px;font-size:15px">
-        <div class="seg" id="fbK">${Object.entries({ BUG: 'Kami / ghalti', IDEA: 'Suggestion', NEED: 'Zaroorat', QUESTION: 'Sawal' }).map(([k, l], i) => `<button type="button" data-k="${k}" class="${i ? '' : 'on'}">${l}</button>`).join('')}</div>
-        <div class="seg" id="fbU">${Object.entries({ NOW: 'Abhi chahiye', SOON: 'Jald', LATER: 'Baad mein' }).map(([k, l]) => `<button type="button" data-u="${k}" class="${k === 'SOON' ? 'on' : ''}">${l}</button>`).join('')}</div>
-        <textarea class="q" id="fbT" rows="6" placeholder="Urdu, Roman Urdu ya English – jaise marzi likhein (ya mic se bolein)." style="font-size:15px"></textarea>
-        <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="fbP"> Is screen ki chhoti tasveer saath lagao</label>
-        <div class="small muted">Page: ${esc(screen)} · ${esc(route)}${rec ? ' · record #' + esc(rec) : ''}</div><div class="errtext" id="fbE"></div></div>`,
+    if (!FB_META) { try { FB_META = await api('feedback/meta'); } catch (e) { return toast(e.message, 'err'); } }
+    const M = FB_META, h1 = $('#main .page-head h1'), h1c = h1 ? h1.cloneNode(true) : null; if (h1c) h1c.querySelectorAll('.rk-chip, .chip').forEach(x => x.remove());
+    const screen = h1c ? h1c.textContent.replace(/\s+/g, ' ').trim().slice(0, 150) : document.title, route = S.route || location.hash, rec = (route.match(/\/(\d+)(?:\/|$|\?)/) || [])[1];
+    const areas = (S.boot.menu || []).map(x => x.name), here = (() => { const id = currentItem(); for (const x of S.boot.menu || []) if (x.items.some(i => i.id === id)) return x.name; return ''; })();
+    const dd = (id, label, list, val, first) => `<label class="pa-f"><span>${esc(label)}</span><select class="q" id="${id}">${first ? `<option value="">${esc(first)}</option>` : ''}${list.map(([v, l]) => `<option value="${esc(v)}" ${v === val ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
+    const m = modal('💬 Feedback', `About: <b>${esc(screen)}</b>${rec ? ' · record #' + esc(rec) : ''} – the page, the record and the time are added by themselves.`,
+      `<div class="fb-form">
+        <div class="pa-bar">${dd('fbKind', 'Type', Object.entries(M.kinds), 'BUG')}${dd('fbUrg', 'Priority', Object.entries(M.urgency), 'SOON')}${dd('fbArea', 'Area of the tool', areas.map(a => [a, a]), here, 'Choose…')}</div>
+        <div class="pa-bar">${Object.entries(M.fields).map(([k, [label, opts]]) => dd('fbF_' + k, label, opts.map(o => [o, o]), '', 'Choose…')).join('')}</div>
+        <label class="pa-f" style="max-width:none"><span>What happened / what do you need?</span><textarea class="q" id="fbT" rows="4" placeholder="Write in English, Urdu or Roman Urdu – or press 🎤 Speak and talk."></textarea></label>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button type="button" class="btn" id="fbMic">🎤 Speak</button><select class="q" id="fbLang" style="width:auto"><option value="en-GB">English</option><option value="ur-PK">اردو Urdu</option><option value="hi-IN">Hindi / Roman</option></select><span class="small muted">Speak, then press Stop – the words come into the box.</span></div>
+        <label class="pa-f" style="max-width:none"><span>How should it be? (optional)</span><textarea class="q" id="fbX" rows="2" placeholder="e.g. a Marketplace dropdown on top, sorted A → Z"></textarea></label>
+        <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="fbP"> Add a small picture of this screen</label>
+        <div class="errtext" id="fbE"></div></div>`,
       '<button class="btn" id="fbNo">Cancel</button> <button class="btn primary" id="fbGo">Send</button>', false);
-    let kind = 'BUG', urg = 'SOON';
-    $$('#fbK [data-k]', m.ov).forEach(x => x.onclick = () => { kind = x.dataset.k; $$('#fbK button', m.ov).forEach(y => y.classList.toggle('on', y === x)); });
-    $$('#fbU [data-u]', m.ov).forEach(x => x.onclick = () => { urg = x.dataset.u; $$('#fbU button', m.ov).forEach(y => y.classList.toggle('on', y === x)); });
+    m.ov.querySelector('.modal') && (m.ov.querySelector('.modal').style.maxWidth = '820px');
+    fbMic($('#fbMic', m.ov), $('#fbT', m.ov), $('#fbLang', m.ov));
     $('#fbNo', m.ov).onclick = () => m.close(); setTimeout(() => $('#fbT', m.ov).focus(), 50);
-    $('#fbGo', m.ov).onclick = async () => { const text = $('#fbT', m.ov).value.trim(); if (text.length < 3) { $('#fbE', m.ov).textContent = 'Kuch likhein.'; return; }
+    $('#fbGo', m.ov).onclick = async () => { const text = $('#fbT', m.ov).value.trim(); if (text.length < 3) { $('#fbE', m.ov).textContent = 'Please write (or speak) what you want to say.'; return; }
+      const details = { area: $('#fbArea', m.ov).value }; Object.keys(M.fields).forEach(k => details[k] = $('#fbF_' + k, m.ov).value);
       const go = $('#fbGo', m.ov); go.disabled = true; go.textContent = 'Sending…'; let picture = null;
       if ($('#fbP', m.ov).checked) { m.ov.style.visibility = 'hidden'; try { picture = await rkPicture(); } catch (e) {} m.ov.style.visibility = ''; }
-      try { const r = await api('feedback', { method: 'POST', body: { kind, urgency: urg, text, route, screen, record: rec ? (screen + ' #' + rec) : null, size: innerWidth + 'x' + innerHeight, picture } }); m.close(); toast(r.message); }
+      try { const r = await api('feedback', { method: 'POST', body: { kind: $('#fbKind', m.ov).value, urgency: $('#fbUrg', m.ov).value, text, expected: $('#fbX', m.ov).value.trim(), details, route, screen, record: rec ? (screen + ' #' + rec) : null, size: innerWidth + 'x' + innerHeight, picture } }); m.close(); toast(r.message); }
       catch (e) { go.disabled = false; go.textContent = 'Send'; $('#fbE', m.ov).textContent = e.message; } };
   }
   const FB_ST = { NEW: 'lock', WORKING: 'warn', DONE: 'done', CONFIRMED: 'done', REOPENED: 'err' };
@@ -6441,7 +6460,7 @@
         ${sel('fbKd', 'Kind', Object.entries(d.kinds), FB.kind)}${d.boss ? sel('fbW', 'Who', d.people.map(p => [p.id, p.name]), FB.user) : ''}</div></div>
       <div class="card pa-big"><div class="tbl-wrap"><table class="t"><thead><tr><th>No.</th><th>What</th><th>Page</th><th>Who · when</th><th>Status</th><th></th></tr></thead><tbody>
       ${d.rows.map(r => `<tr id="fb${r.id}" style="${+one === r.id ? 'background:rgba(245,158,11,.12)' : ''}"><td><b>${r.ref}</b><div><span class="chip ${r.urgency === 'NOW' ? 'err' : r.urgency === 'SOON' ? 'warn' : 'lock'} plain">${esc(r.urgency_name)}</span></div></td>
-        <td style="max-width:460px"><div class="small muted">${esc(r.kind_name)}</div><div style="white-space:pre-wrap">${esc(r.text)}</div>${r.picture ? `<a href="${esc(r.picture)}" target="_blank" class="small">🖼 picture</a>` : ''}${r.dev_note ? `<div class="small" style="margin-top:4px">🔧 ${esc(r.dev_note)}${r.commit ? ' · update ' + esc(r.commit) : ''}</div>` : ''}${r.reopen_note ? `<div class="small" style="color:var(--err,#b42318)">↩️ ${esc(r.reopen_note)}</div>` : ''}</td>
+        <td style="max-width:460px"><div class="small muted">${esc(r.kind_name)}</div><div style="white-space:pre-wrap">${esc(r.text)}</div>${Object.keys(r.details || {}).length ? `<div class="small muted" style="margin-top:3px">${Object.values(r.details).map(esc).join(' · ')}</div>` : ''}${r.expected ? `<div class="small" style="margin-top:3px">➜ <i>${esc(r.expected)}</i></div>` : ''}${r.picture ? `<a href="${esc(r.picture)}" target="_blank" class="small">🖼 picture</a>` : ''}${r.dev_note ? `<div class="small" style="margin-top:4px">🔧 ${esc(r.dev_note)}${r.commit ? ' · update ' + esc(r.commit) : ''}</div>` : ''}${r.reopen_note ? `<div class="small" style="color:var(--err,#b42318)">↩️ ${esc(r.reopen_note)}</div>` : ''}</td>
         <td class="small">${r.route ? `<a href="${esc(r.route)}">${esc(r.screen || r.route)}</a>` : esc(r.screen || '')}${r.record ? `<div class="muted">${esc(r.record)}</div>` : ''}</td><td class="small">${esc(r.who)}<div class="muted">${esc(laWhen(r.at))}</div></td>
         <td><span class="chip ${FB_ST[r.status]}">${esc(r.status_name)}</span></td>
         <td style="white-space:nowrap">${d.boss && ['NEW', 'REOPENED'].includes(r.status) ? `<button class="btn sm" data-fbm="${r.id}|WORKING">Start</button> ` : ''}${d.boss && r.status !== 'DONE' && r.status !== 'CONFIRMED' ? `<button class="btn sm" data-fbm="${r.id}|DONE">Done</button> ` : ''}${(r.mine || d.boss) && r.status === 'DONE' ? `<button class="btn sm primary" data-fbm="${r.id}|CONFIRMED">👍 OK</button> <button class="btn sm" data-fbm="${r.id}|REOPENED">↩️ Not right</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6"><div class="empty">Nothing here.</div></td></tr>'}</tbody></table></div></div>`;

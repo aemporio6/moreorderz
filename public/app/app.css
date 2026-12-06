@@ -368,3 +368,5 @@ td.u-act { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; 
 .fb-btn { position: fixed; right: calc(max(14px, env(safe-area-inset-right, 0px)) + 150px); bottom: max(14px, env(safe-area-inset-bottom, 0px)); z-index: 55; border: 0; border-radius: 999px; padding: 9px 15px; font-size: 14px; font-weight: 600; background: var(--accent, #0f766e); color: #fff; box-shadow: 0 6px 18px rgba(0,0,0,.18); cursor: pointer; }
 .fb-btn:hover { filter: brightness(1.08); }
 @media print { .fb-btn { display: none; } }
+
+.fb-form { display: grid; gap: 12px; font-size: 15px; } .fb-form textarea.q { font-size: 15px; width: 100%; }

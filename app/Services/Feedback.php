@@ -11,8 +11,15 @@ use Illuminate\Support\Facades\Storage;
  */
 class Feedback
 {
-    public const KINDS = ['BUG' => 'Kami / ghalti', 'IDEA' => 'Suggestion', 'NEED' => 'Zaroorat', 'QUESTION' => 'Sawal'];
-    public const URGENCY = ['NOW' => 'Abhi chahiye', 'SOON' => 'Jald', 'LATER' => 'Baad mein'];
+    public const KINDS = ['BUG' => 'Something is wrong / not working', 'DATA' => 'Wrong numbers or data', 'MISSING' => 'Something is missing', 'IDEA' => 'Improvement / suggestion', 'NEED' => 'New need', 'SLOW' => 'Too slow', 'LOOK' => 'Layout / design / font', 'ACCESS' => 'Access / permission', 'QUESTION' => 'Question – how do I…'];
+    public const URGENCY = ['NOW' => 'Urgent – blocks my work', 'SOON' => 'Soon – this week', 'LATER' => 'Later – nice to have'];
+    /** The dropdowns of the window: key => [label, options]. Saved in details as key => value. */
+    public const FIELDS = [
+        'part' => ['Which part of the page', ['Filter / dropdown', 'Search', 'Button', 'Form / field', 'List / table', 'Columns / sorting', 'Report / export / PDF', 'Numbers / calculation', 'Upload / import', 'Menu / navigation', 'Words / text / language', 'Notification / WhatsApp / e-mail', 'Phone / mobile view', 'Whole page', 'Other']],
+        'problem' => ['What is the problem', ['Not there – needs to be added', 'Shows wrong', 'Does not work / error', 'Hard to use / too many steps', 'Too slow', 'Hard to read (small / unclear)', 'Should be automatic', 'Needs a filter / dropdown', 'Needs more detail', 'Too much – remove it', 'Other']],
+        'affects' => ['Who is affected', ['Only me', 'My team', 'Everybody', 'Customers / partners']],
+        'often' => ['How often', ['Every time', 'Sometimes', 'Once']],
+    ];
     public const STATUS = ['NEW' => '🆕 New', 'WORKING' => '🔧 Being done', 'DONE' => '✅ Done – please check', 'CONFIRMED' => '👍 Confirmed', 'REOPENED' => '↩️ Not right yet'];
 
     public static function ref(int $id): string { return 'FB-' . $id; }
@@ -32,7 +39,8 @@ class Feedback
         }
         $id = (int) DB::table('sys_feedback')->insertGetId(['fk_id_ent' => (int) (Context::ent() ?: ($u->fk_id_ent ?? 0)), 'user_id' => $u->id, 'kind' => $kind, 'urgency' => $urg, 'text' => mb_substr($text, 0, 5000),
             'route' => mb_substr((string) ($d['route'] ?? ''), 0, 255) ?: null, 'screen' => mb_substr((string) ($d['screen'] ?? ''), 0, 190) ?: null, 'record' => mb_substr((string) ($d['record'] ?? ''), 0, 190) ?: null,
-            'screen_size' => mb_substr((string) ($d['size'] ?? ''), 0, 20) ?: null, 'picture' => $pic, 'status' => 'NEW', 'created_at' => now(), 'updated_at' => now()]);
+            'screen_size' => mb_substr((string) ($d['size'] ?? ''), 0, 20) ?: null, 'picture' => $pic,
+            'details' => json_encode(array_filter(array_intersect_key((array) ($d['details'] ?? []), self::FIELDS + ['area' => 1]), fn ($v) => is_string($v) && $v !== '' && mb_strlen($v) <= 120) ?: null), 'expected' => mb_substr(trim((string) ($d['expected'] ?? '')), 0, 3000) ?: null, 'status' => 'NEW', 'created_at' => now(), 'updated_at' => now()]);
         Audit::log('sys_feedback', $id, 'INSERT', ['kind' => [null, $kind], 'urgency' => [null, $urg]], self::ref($id) . ' written');
         if ($urg === 'NOW') foreach (DB::table('t_users')->where('f_active', 1)->where('role_code', 'OWNER')->whereNull('custom_role')->pluck('id') as $o) if ((int) $o !== (int) $u->id)
             Notify::push((int) $o, 'SYSTEM', self::ref($id) . ' (urgent) from ' . ($u->display_name ?: $u->login_id) . ': ' . mb_substr($text, 0, 120), '#/feedback?id=' . $id);
@@ -50,9 +58,9 @@ class Feedback
             ->map(fn ($r) => ['id' => (int) $r->id, 'ref' => self::ref((int) $r->id), 'who' => (string) ($names[$r->user_id] ?? '#' . $r->user_id), 'user_id' => (int) $r->user_id, 'kind' => $r->kind, 'kind_name' => self::KINDS[$r->kind] ?? $r->kind,
                 'urgency' => $r->urgency, 'urgency_name' => self::URGENCY[$r->urgency] ?? $r->urgency, 'text' => $r->text, 'route' => $r->route, 'screen' => $r->screen, 'record' => $r->record, 'size' => $r->screen_size,
                 'picture' => $r->picture ? '/api/feedback/' . $r->id . '/picture' : null, 'status' => $r->status, 'status_name' => self::STATUS[$r->status] ?? $r->status, 'dev_note' => $r->dev_note, 'commit' => $r->commit_ref,
-                'done_at' => $r->done_at, 'reopen_note' => $r->reopen_note, 'at' => (string) $r->created_at, 'mine' => (int) $r->user_id === (int) $u->id])->all();
+                'done_at' => $r->done_at, 'reopen_note' => $r->reopen_note, 'details' => json_decode((string) ($r->details ?? ''), true) ?: [], 'expected' => $r->expected ?? null, 'at' => (string) $r->created_at, 'mine' => (int) $r->user_id === (int) $u->id])->all();
         $people = $boss ? DB::table('sys_feedback')->distinct()->pluck('user_id')->map(fn ($i) => ['id' => (int) $i, 'name' => (string) ($names[$i] ?? '#' . $i)])->values()->all() : [];
-        return ['rows' => $rows, 'boss' => $boss, 'kinds' => self::KINDS, 'urgency' => self::URGENCY, 'status' => self::STATUS, 'people' => $people,
+        return ['rows' => $rows, 'boss' => $boss, 'fields' => self::FIELDS, 'kinds' => self::KINDS, 'urgency' => self::URGENCY, 'status' => self::STATUS, 'people' => $people,
             'open' => DB::table('sys_feedback')->when(! $boss, fn ($w) => $w->where('user_id', $u->id))->whereIn('status', ['NEW', 'WORKING', 'REOPENED'])->count()];
     }
 

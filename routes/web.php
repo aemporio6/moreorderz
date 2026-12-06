@@ -649,6 +649,7 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::get('access/people', [\App\Http\Controllers\PersonAccessController::class, 'people']);      // Phase 13.1 / 13.2
         Route::post('feedback', [\App\Http\Controllers\FeedbackController::class, 'store']);      // Phase 13.2b
         Route::get('feedback', [\App\Http\Controllers\FeedbackController::class, 'index']);
+        Route::get('feedback/meta', [\App\Http\Controllers\FeedbackController::class, 'meta']);
         Route::post('feedback/{id}/move', [\App\Http\Controllers\FeedbackController::class, 'move'])->whereNumber('id');
         Route::get('feedback/{id}/picture', [\App\Http\Controllers\FeedbackController::class, 'picture'])->whereNumber('id');
         Route::get('access/person/{id}', [\App\Http\Controllers\PersonAccessController::class, 'page'])->whereNumber('id');
