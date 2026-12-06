@@ -300,6 +300,8 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::get('wa/chat/{id}', [\App\Http\Controllers\WaChatController::class, 'thread'])->whereNumber('id');      // owner 06-12 WhatsApp chat window
         Route::post('wa/chat/{id}', [\App\Http\Controllers\WaChatController::class, 'send'])->whereNumber('id')->middleware('throttle:60,1');
         Route::get('wa/chat-new', [\App\Http\Controllers\WaChatController::class, 'fresh']);
+        Route::post('wa/chat/{id}/knock', [\App\Http\Controllers\WaChatController::class, 'knock'])->whereNumber('id')->middleware('throttle:20,1');
+        Route::get('wa/conversations', [\App\Http\Controllers\WaChatController::class, 'summary']);
         Route::get('login-approvals', [\App\Http\Controllers\LoginApprovalController::class, 'page']);      // owner 06-12 login approval
         Route::post('login-approvals/{id}/{what}', [\App\Http\Controllers\LoginApprovalController::class, 'decide'])->whereNumber('id')->whereIn('what', ['approve', 'refuse']);
         Route::post('users/{id}/stop-access', [\App\Http\Controllers\LoginApprovalController::class, 'stop'])->whereNumber('id');

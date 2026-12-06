@@ -311,3 +311,9 @@ img.emo { height: 1.15em; width: auto; max-width: 2.4em; vertical-align: -0.2em;
 .wc-rule { padding: 0 10px 8px; font-size: 10.5px; }
 .wc-pop { position: fixed; right: 16px; bottom: 16px; z-index: 86; display: flex; gap: 8px; align-items: center; max-width: min(360px, calc(100vw - 32px)); padding: 10px 12px; background: var(--surface, #fff); border: 1px solid var(--line); border-left: 4px solid #25d366; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.2); }
 .wc-pop .wc-x { color: var(--muted); }
+.wc-knock { padding: 8px 10px; border-bottom: 1px solid var(--line); display: grid; gap: 6px; }
+.wc-kres a { margin-top: 4px; }
+.wcv-list { display: grid; }
+.wcv-row { display: flex; gap: 10px; align-items: center; padding: 9px 14px; border-top: 1px solid var(--line); cursor: pointer; }
+.wcv-row:hover { background: color-mix(in srgb, var(--line) 25%, transparent); }
+.wcv-msg { color: var(--text); margin-top: 2px; overflow-wrap: anywhere; }

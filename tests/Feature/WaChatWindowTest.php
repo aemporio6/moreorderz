@@ -25,6 +25,13 @@ class WaChatWindowTest extends TestCase
         $this->assertTrue($r['ok']); $this->assertTrue($r['window']['open']); $this->assertGreaterThan(1300, $r['window']['minutes_left']);
         $this->assertSame(['in', 'out'], array_column($r['messages'], 'dir'));
         $this->assertSame('SENT', DB::table('tm_messages')->where('fk_id_account', $p)->where('channel', 'WHATSAPP')->value('status'));
+        // the dashboard line: 2 messages → the words show; first / last time
+        $sum = $this->getJson('/api/wa/conversations?hours=24')->assertOk()->json(); $row = collect($sum['rows'])->firstWhere('account_id', $p);
+        $this->assertSame([2, 1, 1], [$row['count'], $row['in'], $row['out']]); $this->assertCount(2, $row['messages']);
+        // closed window: ask him to chat (free) – the words carry the one-tap link to the MoreOrderz number
+        \App\Services\Settings::set('WA_BUSINESS_NUMBER', '+44 7359 191335', 1); \App\Services\Settings::flush();
+        $k = $this->postJson("/api/wa/chat/$p/knock")->assertOk()->json();
+        $this->assertStringContainsString('https://wa.me/447359191335?text=Hi%20MoreOrderz', $k['text']); $this->assertSame('923001231231', $k['phone']);
         // 25 hours later: closed again
         $this->travel(25)->hours(); $this->assertFalse($this->getJson("/api/wa/chat/$p")->json('window.open'));
         $va = $this->makeUser('VA'); $this->actingAs($va)->getJson("/api/wa/chat/$p")->assertForbidden();

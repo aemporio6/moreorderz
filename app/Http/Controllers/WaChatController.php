@@ -20,4 +20,8 @@ class WaChatController extends Controller
     }
 
     public function fresh(Request $r) { $this->boss($r); return WaChat::fresh((int) $r->query('after', 0)); }
+
+    public function knock(Request $r, int $id) { $this->boss($r); try { return WaChat::knock((int) ($r->user()->fk_id_ent ?: 1), $id, $r->user()); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); } }
+
+    public function summary(Request $r) { $this->boss($r); return WaChat::summary((int) $r->query('hours', 24)); }
 }

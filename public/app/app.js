@@ -512,7 +512,7 @@
   }
   MO.trackUrl = trackUrl;
   const trkObs = new MutationObserver(() => { clearTimeout(trkObs.t); trkObs.t = setTimeout(() => { try { trackDecorate(document.getElementById('main')); } catch (e) { } try { logoDecorate(document.getElementById('main')); } catch (e) { } try { emoDecorate(document.getElementById('main')); } catch (e) { } try { linkDecorate(document.getElementById('main')); } catch (e) { } }, 200); });
-  let navTimer; function afterRender(route) { try { $$('#main .kpi').forEach(k => { if (!k.dataset.go && !k.onclick && k.tagName !== 'A' && !k.closest('a') && !k.hasAttribute('data-click')) k.style.cursor = 'default'; }); } catch (e) {}      /* owner 27-11: a hand only where a press does something */
+  let navTimer; function afterRender(route) { try { if (route === '#/messages' || route === '#/today' || route.startsWith('#/today?')) { const h = $('#main .page-head'); if (h) { const box = document.createElement('div'); h.after(box); waConvCard(box); } } } catch (e) {} try { $$('#main .kpi').forEach(k => { if (!k.dataset.go && !k.onclick && k.tagName !== 'A' && !k.closest('a') && !k.hasAttribute('data-click')) k.style.cursor = 'default'; }); } catch (e) {}      /* owner 27-11: a hand only where a press does something */
     try { ensureHead(route); } catch (e) {} try { pageFrame(route); } catch (e) {} try { takeHandoff(); } catch (e) {} taskHead(route); paintFav(); playbookBar(route); stepPager(route); guideNow(route); clearTimeout(navTimer);
     navTimer = setTimeout(async () => { if (S.route !== route || route === '#/home') return; const h = $('#main h1'); if (!h) return; try { NAV = await api('nav', { method: 'POST', body: { title: h.textContent.trim().slice(0, 150), url: route } }); paintFav(); } catch (e) {} }, 1500); }
   // R-B_SOURCING-20: floating Previous / Next on every step place of a cycle record (cycle page sections, Samples · QC · Customs, the step lists of the cycle); skipped steps are jumped
@@ -6057,23 +6057,40 @@
     list.innerHTML = d.messages.length ? d.messages.map(m => `<div class="wc-m ${m.dir}"><div class="wc-b">${esc(m.text).replace(/\n/g, '<br>')}<div class="wc-t">${esc(wcTime(m.at))} ${m.dir === 'out' ? wcTicks(m.status) : ''}</div>${m.error ? `<div class="wc-err">${esc(m.error)}</div>` : ''}</div></div>`).join('') : '<div class="muted small" style="padding:12px">No WhatsApp yet.</div>';
     try { emoDecorate(list); } catch (e) {}
     if (atEnd || !list.dataset.seen) { list.scrollTop = list.scrollHeight; list.dataset.seen = 1; }
+    const kn = box.querySelector('.wc-knock'); kn.hidden = w.open || !d.connected;
     const ta = box.querySelector('textarea'), btn = box.querySelector('.wc-send'); ta.disabled = btn.disabled = !w.open || !d.connected;
     ta.placeholder = !d.connected ? 'WhatsApp is not connected' : w.open ? 'Write a message…' : 'Closed – he has to write first';
   }
   async function waChat(id, name) {
     id = +id; if (WC.open[id]) { WC.open[id].querySelector('textarea').focus(); return; }
     const box = document.createElement('div'); box.className = 'wc-box'; box.style.right = (16 + Object.keys(WC.open).length * 340) + 'px';
-    box.innerHTML = `<div class="wc-head"><div style="min-width:0"><b class="wc-who">${esc(name || '')}</b><div class="small wc-ph"></div></div><button class="wc-x" title="Close">×</button></div><div class="wc-win"></div><div class="wc-list"></div>
+    box.innerHTML = `<div class="wc-head"><div style="min-width:0"><b class="wc-who">${esc(name || '')}</b><div class="small wc-ph"></div></div><button class="wc-x" title="Close">×</button></div><div class="wc-win"></div><div class="wc-knock" hidden><span class="small">He has to write first. Ask him – free:</span> <button class="btn sm primary wc-kbtn">🔔 Ask him to chat</button><div class="wc-kres small"></div></div><div class="wc-list"></div>
       <div class="wc-foot"><textarea rows="2" maxlength="4000" placeholder="Write a message…" data-f="message"></textarea><button class="btn primary wc-send">Send</button></div><div class="wc-rule small muted">WhatsApp rule: after his last message you may write freely for 24 hours (free, no limit). After that he has to write first.</div>`;
     document.body.append(box); WC.open[id] = box;
     const load = async () => { try { wcDraw(box, await api('wa/chat/' + id)); } catch (e) { box.querySelector('.wc-list').innerHTML = `<div class="small" style="padding:12px;color:var(--err)">${esc(e.message)}</div>`; } };
     const send = async () => { const ta = box.querySelector('textarea'), t = ta.value.trim(); if (!t) return; box.querySelector('.wc-send').disabled = true;
       try { const d = await api('wa/chat/' + id, { method: 'POST', body: { text: t } }); ta.value = ''; wcDraw(box, d); if (!d.ok) toast(d.error || 'Not sent', 'err'); } catch (e) { toast(e.message, 'err'); } box.querySelector('.wc-send').disabled = false; };
+    box.querySelector('.wc-kbtn').onclick = async () => { const res = box.querySelector('.wc-kres'); res.textContent = '…';
+      try { const k = await api('wa/chat/' + id + '/knock', { method: 'POST' }); const wa = 'https://wa.me/' + (k.phone || '') + '?text=' + encodeURIComponent(k.text);
+        res.innerHTML = `${esc(k.message)} <a class="btn sm" target="_blank" rel="noopener" href="${esc(wa)}">Send from my WhatsApp</a>`; } catch (e) { res.textContent = e.message; } };
     box.querySelector('.wc-send').onclick = send; box.querySelector('textarea').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } };
     const t = setInterval(load, 8000); box.querySelector('.wc-x').onclick = () => { clearInterval(t); box.remove(); delete WC.open[id]; };
     await load(); box.querySelector('textarea').focus();
   }
   document.addEventListener('click', e => { const b = e.target.closest('[data-wachat]'); if (!b) return; e.preventDefault(); e.stopPropagation(); waChat(b.dataset.wachat, b.dataset.name); }, true);
+  // owner 06-12 20:47: the dashboards show WhatsApp per person – first and last time, how many; the words only for 1–2 messages; a press opens the chat
+  async function waConvCard(host) {
+    if (!host || !G_BOSS() || (S.boot.user && S.boot.user.view_only) || host.querySelector('.wcv-card')) return;
+    const card = document.createElement('div'); card.className = 'card wcv-card'; card.style.marginBottom = '12px'; host.prepend(card);
+    const draw = async (hours) => { let d; try { d = await api('wa/conversations?hours=' + hours); } catch (e) { card.remove(); return; }
+      card.innerHTML = `<div class="card-h"><h3>💬 WhatsApp – ${d.people} ${d.people === 1 ? 'person' : 'people'}, ${d.messages} message${d.messages === 1 ? '' : 's'}</h3><select class="q wcv-h" style="margin-left:auto;width:auto">${[[24, 'Last 24 hours'], [72, 'Last 3 days'], [168, 'Last 7 days']].map(([h, l]) => `<option value="${h}" ${+h === +hours ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+        <div class="wcv-list">${d.rows.length ? d.rows.map(r => `<div class="wcv-row" data-wachat="${r.account_id}" data-name="${esc(r.name)}"><div style="min-width:0;flex:1"><b>${esc(r.name)}</b> <span class="chip ${r.open ? 'done' : 'plain'}" title="${r.open ? 'Free to write for ' + Math.floor(r.minutes_left / 60) + ' h ' + (r.minutes_left % 60) + ' min' : 'He has to write first'}">${r.open ? '🟢 open' : '🔒 closed'}</span>
+          <div class="small muted">${r.count} message${r.count === 1 ? '' : 's'} (${r.in} in · ${r.out} out) · first ${esc(wcTime(r.first_at))} · last ${esc(wcTime(r.last_at))} ${r.last_dir === 'in' ? '· <b>he wrote last</b>' : ''}</div>
+          ${r.messages ? r.messages.map(m => `<div class="small wcv-msg">${m.dir === 'in' ? '⬅' : '➡'} ${esc(m.text)}</div>`).join('') : ''}</div><button class="btn sm">Open chat</button></div>`).join('') : '<div class="muted small" style="padding:12px 14px">No WhatsApp in this time.</div>'}</div>`;
+      try { emoDecorate(card); } catch (e) {} card.querySelector('.wcv-h').onchange = e => draw(+e.target.value); };
+    draw(24);
+  }
+
   async function wcWatch() {      // a boss sees a small pop-up when a team member writes on WhatsApp
     if (!G_BOSS() || (S.boot && S.boot.user && S.boot.user.view_only)) return;
     try { let after = WC.last; if (after === null) { try { after = +(localStorage.getItem('mo_wc_last') || 0); } catch (e) { after = 0; } }
