@@ -33,7 +33,7 @@ class TaskAlerts
     }
 
     /** Active Managers of the company. */
-    private static function managers(?int $ent): array { return DB::table('t_users')->where('f_active', 1)->where('role_code', 'MANAGER')->when($ent, fn ($q) => $q->where('fk_id_ent', $ent))->pluck('id')->map(fn ($x) => (int) $x)->all(); }
+    private static function managers(?int $ent): array { return DB::table('t_users')->where('f_active', 1)->where('view_only', 0)->where('role_code', 'MANAGER')->when($ent, fn ($q) => $q->where('fk_id_ent', $ent))->pluck('id')->map(fn ($x) => (int) $x)->all(); }
     private static function partners(?int $ent): array { return DB::table('t_users')->where('f_active', 1)->whereIn('role_code', ['OWNER', 'PARTNER'])->when($ent, fn ($q) => $q->where('fk_id_ent', $ent))->pluck('id')->map(fn ($x) => (int) $x)->all(); }
     /** A system task (opened by a rule, or nobody assigned it): the bosses instead of the assigner. */
     private static function assigners(object $t): array { return $t->assigned_by_user_id && $t->source !== 'RULE' ? [(int) $t->assigned_by_user_id] : array_values(array_unique(array_merge(self::partners((int) $t->fk_id_ent), self::managers((int) $t->fk_id_ent)))); }

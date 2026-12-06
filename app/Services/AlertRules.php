@@ -216,6 +216,8 @@ class AlertRules
         if (! $r || ! $r->is_active) return [];
         if ($r->skip_blocked && self::isBlocked($taskId)) return [];
         $user = DB::table('t_users')->where('id', $userId)->first(); if (! $user) return [];
+        // owner 06-12: a view-only login (a developer, a viewer) is never told about other people's work – only about a task of his own
+        if ((int) ($user->view_only ?? 0) && (! $taskId || (int) DB::table('tasks')->where('id', $taskId)->value('owner_user_id') !== (int) $userId)) return [];
         $m = self::render($template ?? $r->template_key, $vars, $lang); $m['text'] = $prefix . $m['text'] . $suffix;      // N2 "ESCALATED: ", N7 Managers "You may approve it."
         $ids = []; $key = mb_substr($eventKey . '|u' . $userId, 0, 120);
         // R-G_CORE-47 quiet hours / R-G_CORE-3: only N1 of an URGENT task goes through at once; the bell (INAPP) is never delayed
