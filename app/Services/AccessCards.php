@@ -117,6 +117,8 @@ class AccessCards
         $scope = Perm::shops($u);
         return ['id' => (int) $u->id, 'name' => $u->display_name ?: $u->login_id, 'login' => $u->login_id, 'role' => $u->custom_role ?: $u->role_code, 'owner' => $owner, 'active' => (bool) $u->f_active, 'person' => $u->fk_id_account ? (int) $u->fk_id_account : null,
             'until' => $u->access_until ?? null, 'expired' => ! empty($u->access_until) && $u->access_until < date('Y-m-d'), 'approve_limit' => $u->approve_limit ?? null,
+            'temporary' => self::temporary((int) $u->id),      // Phase 11.8
+            'duties' => Duties::conflicts($u),      // Phase 11.9
             'shops' => $scope === null ? null : DB::table('t_branches')->whereIn('id', $scope ?: [0])->orderBy('shop_name')->pluck('shop_name')->all(),
             'ticks' => $ticks, 'areas' => $owner ? [] : array_map(fn ($k) => ['key' => $k, 'label' => self::AREAS[$k][0]] + self::areaLevel($u, $k) + ['role' => self::areaLevel($u, $k, true)['level']], array_keys(self::AREAS)), 'last_login' => $u->last_login_at, 'requests' => DB::table('mo_access_requests')->where('user_id', $u->id)->where('status', 'OPEN')->count(),
             'see' => $owner ? [] : Hide::card($u), 'view_only' => ! $owner && (bool) ($u->view_only ?? 0),      // Phase 9.2
@@ -197,19 +199,44 @@ class AccessCards
         }
         if ($upd) { DB::table('t_users')->where('id', $userId)->update($upd); Audit::log('t_users', $userId, 'UPDATE', array_map(fn ($v) => [null, $v], $upd), 'Access card'); Perm::flush(); }
         if (! empty($in['reset'])) { DB::table('mo_user_perms')->where('user_id', $userId)->delete(); Perm::flush(); Audit::log('t_users', $userId, 'UPDATE', ['access' => [null, 'back to the role']], 'Access card'); }
+        $tmp = ! empty($in['for_days']) ? date('Y-m-d', strtotime('+' . max(1, min(365, (int) $in['for_days'])) . ' days')) : null;      // Phase 11.8: "Money for 3 days" – the rights given now end by themselves
         foreach ((array) ($in['ticks'] ?? []) as $k => $on) {
             if (! isset(self::TICKS[$k])) continue; $fresh = DB::table('t_users')->where('id', $userId)->first(); [$base, $key] = Perm::rolesOf($fresh);
-            foreach (self::codes($k) as $c) { $role = Perm::rolesCan($fresh, $c); Perm::setUser($userId, $c, $role === (bool) $on ? null : ($on ? 'GRANTED' : 'REVOKED'), 'Access card: ' . self::TICKS[$k][0] . ($on ? ' on' : ' off'), null, (int) $by->id); }
+            foreach (self::codes($k) as $c) { $role = Perm::rolesCan($fresh, $c); Perm::setUser($userId, $c, $role === (bool) $on ? null : ($on ? 'GRANTED' : 'REVOKED'), 'Access card: ' . self::TICKS[$k][0] . ($on ? ' on' : ' off') . ($on && $tmp ? " until $tmp" : ''), $on ? $tmp : null, (int) $by->id); }
         }
         foreach ((array) ($in['areas'] ?? []) as $k => $lvl) {
             if (! isset(self::AREAS[$k]) || ! in_array($lvl, ['edit', 'view', 'hidden'], true)) continue;
             $fresh = DB::table('t_users')->where('id', $userId)->first(); [$base, $key] = Perm::rolesOf($fresh); [$all, $view] = self::areaCodes($k);
             foreach ($all as $c) { $on = $lvl === 'edit' || ($lvl === 'view' && in_array($c, $view, true)); $role = Perm::rolesCan($fresh, $c);      // owner 05-12 15:19: his extra roles count too, else "View only" left the extra role's rights on
-                Perm::setUser($userId, $c, $role === $on ? null : ($on ? 'GRANTED' : 'REVOKED'), 'Access card: ' . self::AREAS[$k][0] . ' – ' . $lvl, null, (int) $by->id); }
+                Perm::setUser($userId, $c, $role === $on ? null : ($on ? 'GRANTED' : 'REVOKED'), 'Access card: ' . self::AREAS[$k][0] . ' – ' . $lvl . ($on && $tmp ? " until $tmp" : ''), $on ? $tmp : null, (int) $by->id); }
         }
         if (! empty($in['see']) && is_array($in['see'])) Hide::save($userId, $in['see'], (int) $by->id);
         if (array_key_exists('view_only', $in) && $in['view_only'] !== null) ViewOnly::set($userId, (bool) $in['view_only'], (int) $by->id);      // Phase 9.2
         if (array_key_exists('may_reveal', $in) && $in['may_reveal'] !== null) SecretLock::set($userId, (bool) $in['may_reveal'], $by);      // Phase 9.3 (the Owner himself only)
         return self::card($userId) ?? [];
+    }
+
+    /** Phase 11.8: the rights a person has only for a while – grouped by area / tick, with the last day. */
+    public static function temporary(int $userId): array
+    {
+        $rows = DB::table('mo_user_perms')->where('user_id', $userId)->where('effect', 'GRANTED')->whereNotNull('until')->get(['perm_code', 'until']); if ($rows->isEmpty()) return [];
+        $label = function (string $code): string { foreach (self::TICKS as $k => $t) if (in_array($code, self::codes($k), true)) return $t[0]; foreach (self::AREAS as $k => $a) if (in_array($code, self::areaCodes($k)[0], true)) return $a[0]; return $code; };
+        return $rows->groupBy(fn ($r) => $label($r->perm_code) . '|' . $r->until)->map(fn ($g, $k) => ['what' => explode('|', $k)[0], 'until' => (string) $g->first()->until, 'rights' => $g->count(), 'ended' => $g->first()->until < date('Y-m-d')])->values()->all();
+    }
+
+    /** Phase 11.8, hourly: a right given "for 3 days" goes back by itself after its last day – written in the history, the person and the Owner are told once. */
+    public static function expire(): int
+    {
+        $n = 0;
+        foreach (DB::table('mo_user_perms')->where('effect', 'GRANTED')->whereNotNull('until')->where('until', '<', date('Y-m-d'))->get()->groupBy('user_id') as $uid => $g) {
+            $what = collect(self::temporary((int) $uid))->where('ended', true)->pluck('what')->unique()->implode(', ') ?: $g->count() . ' right(s)';
+            DB::table('mo_user_perms')->whereIn('id', $g->pluck('id'))->delete(); Perm::flush();
+            Audit::log('mo_user_perms', (int) $uid, 'DELETE', ['ended' => [$g->pluck('perm_code')->implode(', '), null]], 'Time-limited access ended by itself: ' . $what);
+            $name = (string) DB::table('t_users')->where('id', $uid)->value('display_name');
+            Notify::push((int) $uid, 'ACCESS', "Your time-limited access ended: $what", '#/me');
+            foreach (DB::table('t_users')->where('f_active', 1)->where('role_code', 'OWNER')->whereNull('custom_role')->pluck('id') as $o) Notify::push((int) $o, 'ACCESS', "$name's time-limited access ended by itself: $what", '#/permissions');
+            $n++;
+        }
+        return $n;
     }
 }

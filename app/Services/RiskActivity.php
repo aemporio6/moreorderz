@@ -40,7 +40,7 @@ class RiskActivity
         $rows = collect($people)->sortByDesc(fn ($r) => $r['high_changes'] * 3 + $r['deletes'] * 5 + $r['exports'] * 5 + $r['night'] * 2 + $r['visits'])->values()->all();
         $recent = $audit->filter(fn ($a) => self::highTable((string) $a->table_name) && in_array($a->action, ['INSERT', 'UPDATE', 'DELETE'], true))->take(150)
             ->map(fn ($a) => ['at' => (string) $a->created_at, 'who' => $names[$a->user_id] ?? ('#' . $a->user_id), 'table' => $a->table_name, 'record' => (int) $a->record_id, 'action' => $a->action, 'reason' => mb_substr((string) $a->reason, 0, 160)])->values()->all();
-        return ['days' => $days, 'people' => $rows, 'odd' => self::odd($days), 'recent' => $recent, 'rules' => ['night' => self::NIGHT_FROM . ':00–0' . self::NIGHT_TO . ':00', 'deletes' => self::MANY_DELETES, 'export' => self::BIG_EXPORT, 'long_minutes' => self::LONG_STAY / 60]];
+        return ['days' => $days, 'review' => AccessReview::list(), 'duties' => Duties::matrix(), 'people' => $rows, 'odd' => self::odd($days), 'recent' => $recent, 'rules' => ['night' => self::NIGHT_FROM . ':00–0' . self::NIGHT_TO . ':00', 'deletes' => self::MANY_DELETES, 'export' => self::BIG_EXPORT, 'long_minutes' => self::LONG_STAY / 60]];
     }
 
     /** Times are kept in UTC; night is the Owner's night (setting OWNER_TIMEZONE, default Asia/Karachi). */

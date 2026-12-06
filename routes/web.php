@@ -646,6 +646,8 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::get('close/month', [CloseController::class, 'page']);
         // Phase 12: the shop month file
         Route::get('risk-activity', [\App\Http\Controllers\RiskController::class, 'activity']);      // Phase 11.4
+        Route::post('area-use', [\App\Http\Controllers\RiskController::class, 'areaUse']);      // Phase 11.10
+        Route::post('access-review', [\App\Http\Controllers\RiskController::class, 'reviewApply']);
         Route::post('create-harvest', [\App\Http\Controllers\AppController::class, 'createHarvest']);      // owner 07-12: + Add pulls every make-button by itself
         Route::get('shop-month', [\App\Http\Controllers\ShopMonthController::class, 'overview']);
         Route::get('shop-month/history/{shop}', [\App\Http\Controllers\ShopMonthController::class, 'history'])->whereNumber('shop');

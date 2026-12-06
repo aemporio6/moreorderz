@@ -44,4 +44,15 @@ class RiskController extends Controller
         if (! \App\Services\SecretLock::realOwner($r->user())) return response()->json(['message' => 'Only the Owner sees the risk activity.'], 403);
         return \App\Services\RiskActivity::page((int) $r->query('days', 7));
     }
+
+    /** Phase 11.10: each screen opened counts as use of its area (for the monthly access review). */
+    public function areaUse(\Illuminate\Http\Request $r) { return ['area' => \App\Services\AccessReview::touch($r->user(), (string) $r->input('route', ''))]; }
+
+    /** Phase 11.10: one press – an unused area goes away (Owner only). */
+    public function reviewApply(\Illuminate\Http\Request $r)
+    {
+        if (! \App\Services\SecretLock::realOwner($r->user())) return response()->json(['message' => 'Only the Owner decides the access review.'], 403);
+        try { \App\Services\AccessReview::apply((int) $r->input('user_id'), (string) $r->input('area'), $r->user(), (string) $r->input('to', 'hidden')); return ['message' => 'Removed – written in his history.']; }
+        catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); }
+    }
 }

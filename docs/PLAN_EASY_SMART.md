@@ -142,10 +142,10 @@
 - [x] ✅ (06-12 live 1feba49 – AccessCards::risky / riskToken, accessSave answers 428 RISK_CONFIRM until the second yes (tick + type YES); setting RISK_CONFIRM, TestCase OFF; RiskConfirmTest) **11.5 Giving a high-risk right asks twice.** First a plain sentence of what is given and the risk, then a second confirmation (or fingerprint / code). A mis-press changes nothing.
 - [ ] **11.6 Module → lines tree on the access card.** Open a module, tick its lines (screens / forms / buttons); the role fills the defaults (Finance → Money + Bank).
 - [x] ✅ (06-12 live 1feba49 – AccessCards::rolePreview, GET access-cards/{id}/role-preview, keep_shops on save, wizard window on the access card's role box) **11.7 Role-change wizard.** VA → Finance shows "gets: … / loses: … / keep his shops?" and applies in one press, with history.
-- [ ] **11.8 Time-limited rights.** "Money for 3 days" – it goes back by itself.
-- [ ] **11.9 Separation of duties.** The one who makes a payment cannot approve it (and other pairs).
-- [ ] **11.10 Monthly access review.** "Jameela has Money and never used it in 30 days – remove?" – one press.
-- [ ] **11.11 Partner access follows his agreement.** Agreement ends → his access turns view-only by itself.
+- [x] ✅ (07-12 – access card: "What you tick or open now is given for good / 1 / 3 / 7 / 14 / 30 days", ⏳ chips with the last day; hourly AccessCards::expire removes them, history + bell to him and the Owner; TimeLimitedRightsTest) **11.8 Time-limited rights.** "Money for 3 days" – it goes back by itself.
+- [x] ✅ (07-12 – Duties::PAIRS: pay+approve, buy+pay, stock change+count approve, refund mark+decide, sales in+VA statement approve, delete+audit sales, logins+money; ⚖️ bar on the access card, list on Risk activity, Owner's bell once per new pair; self-approval was already blocked in Approvals; AccessGuardsTest) **11.9 Separation of duties.** The one who makes a payment cannot approve it (and other pairs).
+- [x] ✅ (07-12 – every screen opened counts once a day as use of its area (sys_area_use, migration 000276); after 30 days of collecting, Risk activity lists rights not used in 30 days with "Only look" / "Remove"; bell on the 1st; AccessGuardsTest) **11.10 Monthly access review.** "Jameela has Money and never used it in 30 days – remove?" – one press.
+- [x] ✅ (07-12 – PartnerAccess::sweep hourly: last agreement ended → login view only by itself, history + both told; never switches back by itself; AccessGuardsTest) **11.11 Partner access follows his agreement.** Agreement ends → his access turns view-only by itself.
 
 ## Waiting for the owner (06-12 21:00)
 - Admin 3: Settings › Users → Admin 3 → Invite & create link → "💬 MoreOrderz WhatsApp" or "Send from my WhatsApp" (e-mail already goes).
