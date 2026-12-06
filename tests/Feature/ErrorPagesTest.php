@@ -56,7 +56,9 @@ class ErrorPagesTest extends TestCase
         $this->assertSame(['eBay, Amazon', 'P-045 – Sana Malik'], [$row['scope'], $row['person']]); $this->assertArrayHasKey('last_login_at', $row); $this->assertArrayHasKey('two_step', $row);
         foreach (array_keys($row) as $k) $this->assertDoesNotMatchRegularExpression('/^pass|password_hash|totp_secret$/', $k, 'never a password column');
         // Reset password: a one-time link to the person's own e-mail; nothing secret comes back
-        $this->postJson("/api/users/{$u->id}/reset-password")->assertStatus(422)->assertJsonPath('message', 'This person has no e-mail on record – add one to the person first.');
+        $inv = $this->postJson("/api/users/{$u->id}/reset-password")->assertOk()->json();      // owner 06-12: no e-mail – the real Owner gets the invitation to send by his own WhatsApp
+        $this->assertFalse($inv['sent']); $this->assertStringContainsString('You have been invited to MoreOrderz', $inv['text']); $this->assertStringContainsString($inv['invite_link'], $inv['text']); $this->assertSame('48 hours', $inv['valid']);
+        $this->assertNotNull(\App\Services\PasswordReset::valid(substr($inv['invite_link'], -48)));
         $f('t_account_emails', ['fk_id_account' => $acc, 'email' => 'sana@example.test', 'f_active' => 1]); $n = DB::table('sys_password_resets')->where('user_id', $u->id)->count();
         \Illuminate\Support\Facades\Mail::fake();      // e-mail set up: the link goes by e-mail and nothing secret comes back (owner 05-12 14:53: without e-mail the real Owner gets the link – InvitationEmailTest)
         $r = $this->postJson("/api/users/{$u->id}/reset-password")->assertOk()->json(); $this->assertSame(['message', 'sent'], array_keys($r)); $this->assertTrue($r['sent']); $this->assertStringContainsString('s•••@example.test', $r['message']);

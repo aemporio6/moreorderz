@@ -6706,15 +6706,16 @@
   }
   /* R-C-44 the login lives on the person: login id, Can log in, role, 2-step, devices, Reset password (one-time link), last login – no password field anywhere */
   /* owner 05-12 14:53: no e-mail is set up yet → the invitation could not go; the real Owner gets the one-time link to send himself (WhatsApp) */
-  function inviteShow(r) { if (!r || !r.invite_link) return;
-    const text = `Hello ${r.to || ''}, here is your MoreOrderz sign-in. Open this link and choose your own password (it works once, for ${r.minutes || 30} minutes): ${r.invite_link}`;
-    const m = modal('Send the invitation yourself', 'The e-mail could not go out – no e-mail is set up yet. This link lets ' + (r.to || 'him') + ' choose his own password; it works once, for ' + (r.minutes || 30) + ' minutes. Nobody sees a password.',
-      `<div class="form" style="display:grid;gap:10px"><label>The link<input id="ivL" readonly value="${esc(r.invite_link)}"></label>
-        <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" id="ivCopy" type="button">Copy the message</button><a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text)}">Send by WhatsApp</a></div>
-        <div class="small muted">So that it goes by e-mail by itself next time: <a href="#/connections" id="ivSet">System › API connections › E-mail</a> – your mail account (Gmail: an app password).</div></div>`,
+  function inviteShow(r) { if (!r || !r.invite_link) return;      // owner 06-12 14:06: one short professional invitation; sent from the Owner's own WhatsApp straight to the person's number
+    const text = r.text || `Hello ${r.to || ''}, you have been invited to MoreOrderz. Set your password here (one-time link): ${r.invite_link}`, valid = r.valid || ((r.minutes || 30) + ' minutes');
+    const wa = 'https://wa.me/' + (r.phone ? String(r.phone).replace(/\D/g, '') : '') + '?text=' + encodeURIComponent(text);
+    const m = modal('Send the invitation', (r.to || 'This person') + (r.phone ? ' gets it on WhatsApp – press the green button, then Send in your WhatsApp.' : ' has no WhatsApp number on record – copy the message and send it the way you like.') + ' The link lets him choose his own password; it works once, for ' + valid + '. Nobody sees a password.',
+      `<div class="form" style="display:grid;gap:10px"><label>The message<textarea id="ivT" rows="11" readonly style="font-size:13px">${esc(text)}</textarea></label>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">${r.phone ? `<a class="btn primary" id="ivWa" target="_blank" rel="noopener" href="${esc(wa)}">Send by WhatsApp</a>` : ''}<button class="btn${r.phone ? '' : ' primary'}" id="ivCopy" type="button">Copy the message</button>${r.phone ? '' : `<a class="btn" target="_blank" rel="noopener" href="${esc(wa)}">WhatsApp…</a>`}</div>
+        <div class="small muted">To have invitations go by e-mail by themselves, add the person's e-mail on his record.</div></div>`,
       '<button class="btn" id="ivX">Close</button>', false);
-    $('#ivX', m.ov).onclick = m.close; $('#ivSet', m.ov).onclick = () => m.close();
-    $('#ivCopy', m.ov).onclick = async () => { try { await navigator.clipboard.writeText(text); toast('Copied – paste it in WhatsApp'); } catch (e) { const i = $('#ivL', m.ov); i.focus(); i.select(); toast('Press Ctrl+C to copy'); } };
+    $('#ivX', m.ov).onclick = m.close;
+    $('#ivCopy', m.ov).onclick = async () => { try { await navigator.clipboard.writeText(text); toast('Copied – paste it in WhatsApp'); } catch (e) { const i = $('#ivT', m.ov); i.focus(); i.select(); toast('Press Ctrl+C to copy'); } };
   }
   const acOpen = {};      // Phase 9.6c which person pages have the card open (this visit)
   async function accessCard(pid) {

@@ -66,6 +66,6 @@ class PersonAccess
         $msg = 'Login made.';
         $inv = [];
         if ($can) { try { $inv = PasswordReset::byAdmin($id, $me, $ip); $msg .= ' ' . $inv['message']; } catch (\InvalidArgumentException $e) { $msg .= ' No password yet: ' . $e->getMessage() . ' Then press "Reset password".'; } }
-        return ['id' => $id, 'message' => $msg] + array_intersect_key($inv, array_flip(['invite_link', 'minutes', 'to']));      // owner 05-12 14:53
+        return ['id' => $id, 'message' => $msg] + array_intersect_key($inv, array_flip(['invite_link', 'minutes', 'to', 'text', 'phone', 'login', 'valid']));      // owner 05-12 14:53
     }
 }

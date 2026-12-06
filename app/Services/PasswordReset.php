@@ -16,6 +16,35 @@ class PasswordReset
 
     public static function minutes(?int $ent): int { return max(5, (int) (Choices::get('RESET_LINK_MINUTES', $ent) ?: 30)); }
 
+    /** Owner 06-12 14:06: ONE short, professional English invitation – the same text by e-mail, by the business WhatsApp and for the Owner to send himself. */
+    public static function inviteText(string $name, string $login, string $link, string $valid, ?int $ent = null): string
+    {
+        $wa = trim((string) Settings::get('WA_BUSINESS_NUMBER', $ent, ''));
+        return "Hello " . (trim($name) !== '' ? trim(strtok(trim($name), ' ')) : 'there') . ",\n\nYou have been invited to MoreOrderz, the platform our team uses to manage our daily work.\n\n"
+            . "Login ID: $login\nSet your password (one-time link, valid for $valid):\n$link\n\nAfterwards you can sign in at " . rtrim((string) config('app.url'), '/') . "\n\n"
+            . ($wa !== '' ? "To receive updates on WhatsApp, please save $wa and send it a short \"Hi\".\n\n" : '') . "Kind regards,\nMoreOrderz";
+    }
+
+    /** Hours an invitation (a login that never had a password, or one without an e-mail) stays open – long enough to be sent by WhatsApp. */
+    public static function inviteHours(?int $ent): int { return max(1, (int) (Settings::get('INVITE_LINK_HOURS', $ent, 48) ?: 48)); }
+
+    /** Owner 06-12 14:06: a person with no e-mail still gets his invitation – the real Owner receives the one-time link and the message, to send by his own WhatsApp. */
+    public static function invite(int $userId, object $admin, ?string $ip, ?string &$token = null): array
+    {
+        if (! SecretLock::realOwner($admin)) throw new \InvalidArgumentException('This person has no e-mail on record – add one to the person first (or ask the Owner to send the invitation).');
+        $u = DB::table('t_users')->where('id', $userId)->first() ?? throw new \InvalidArgumentException('User not found.');
+        if (! (int) $u->f_active) throw new \InvalidArgumentException('This person cannot sign in – switch "Can sign in" on first.');
+        $ent = (int) ($u->fk_id_ent ?? 0) ?: null; $h = self::inviteHours($ent); $token = bin2hex(random_bytes(24));
+        DB::table('sys_password_resets')->where('user_id', $u->id)->whereNull('used_at')->update(['used_at' => now()]);
+        DB::table('sys_password_resets')->insert(['user_id' => $u->id, 'token_hash' => hash('sha256', $token), 'created_at' => now(), 'expires_at' => now()->addHours($h), 'ip' => $ip]);
+        Audit::log('t_users', (int) $u->id, 'RESET_REQUEST', ['result' => 'invitation handed to the Owner (no e-mail on record)', 'by' => (int) $admin->id, 'hours' => $h], null, (int) ($u->fk_id_ent ?? 0));
+        $link = rtrim((string) config('app.url'), '/') . '/reset/' . $token; $name = (string) ($u->display_name ?: $u->login_id);
+        $phone = $u->fk_id_account ? preg_replace('/\D/', '', (string) Connect\Messenger::whatsappOf((int) $u->fk_id_account)) : '';
+        return ['sent' => false, 'invite_link' => $link, 'minutes' => $h * 60, 'valid' => $h . ' hours', 'to' => $name, 'login' => $u->login_id, 'phone' => $phone ?: null,
+            'text' => self::inviteText($name, (string) $u->login_id, $link, $h . ' hours', $ent),
+            'message' => 'No e-mail on record – send the invitation yourself: it opens in your WhatsApp' . ($phone ? ' with his number' : '') . '. The link works once, for ' . $h . ' hours.'];
+    }
+
     /** R-C-45 / R-C-44 "Reset password" by an administrator: the same one-time link, sent to the person's own e-mail on record. Nothing secret is returned. */
     public static function byAdmin(int $userId, object $admin, ?string $ip, ?string &$token = null): array
     {
@@ -23,7 +52,7 @@ class PasswordReset
         if (! (int) $u->f_active) throw new \InvalidArgumentException('This person cannot sign in – switch "Can sign in" on first.');
         if ($u->role_code === 'OWNER' && ($admin->role_code ?? '') !== 'OWNER') throw new \InvalidArgumentException('Only the Owner resets the Owner\'s password.');
         $emails = array_values(array_filter(array_merge($u->fk_id_account ? DB::table('t_account_emails')->where('fk_id_account', $u->fk_id_account)->where('f_active', 1)->pluck('email')->all() : [], filter_var($u->login_id, FILTER_VALIDATE_EMAIL) ? [$u->login_id] : [])));
-        if (! $emails) throw new \InvalidArgumentException('This person has no e-mail on record – add one to the person first.');
+        if (! $emails) return self::invite($userId, $admin, $ip, $token);      // owner 06-12: no e-mail – the Owner sends it by WhatsApp
         $before = (int) DB::table('sys_password_resets')->where('user_id', $u->id)->max('id');
         self::request((string) $u->login_id, (string) $emails[0], $ip, $token);
         if ((int) DB::table('sys_password_resets')->where('user_id', $u->id)->max('id') === $before) throw new \InvalidArgumentException('The link could not be made – try again.');
@@ -36,7 +65,8 @@ class PasswordReset
            gets the link to pass on himself (by his own WhatsApp) – it only lets that person choose his own password, works once, for $min minutes; logged. */
         $out = ['sent' => (bool) $wa, 'email_ready' => false, 'message' => ($wa ? 'Sent by WhatsApp. ' : '') . 'The e-mail to ' . $shown . ' could NOT go out – no e-mail is set up yet (System › API connections › E-mail, your own mail account, e.g. Gmail).'];
         if (\App\Services\SecretLock::realOwner($admin) && $token) {
-            $out['invite_link'] = rtrim((string) config('app.url'), '/') . '/reset/' . $token; $out['minutes'] = $min; $out['to'] = $u->display_name ?: $u->login_id;
+            $out['invite_link'] = rtrim((string) config('app.url'), '/') . '/reset/' . $token; $out['minutes'] = $min; $out['to'] = $u->display_name ?: $u->login_id; $out['login'] = $u->login_id;
+            $out['phone'] = $u->fk_id_account ? (preg_replace('/\D/', '', (string) Connect\Messenger::whatsappOf((int) $u->fk_id_account)) ?: null) : null; $out['text'] = self::inviteText((string) $out['to'], (string) $u->login_id, $out['invite_link'], "$min minutes", $ent);
             $out['message'] .= ' Send him the link yourself – it works once, for ' . $min . ' minutes.';
             Audit::log('t_users', (int) $u->id, 'RESET_REQUEST', ['result' => 'link handed to the Owner – no e-mail set up', 'by' => (int) $admin->id], null, (int) ($u->fk_id_ent ?? 0));
         } else $out['message'] .= ' Ask the Owner to set up e-mail, then press "Reset password" again.';
@@ -58,8 +88,10 @@ class PasswordReset
         DB::table('sys_password_resets')->where('user_id', $u->id)->whereNull('used_at')->update(['used_at' => now()]);      // older links stop working
         DB::table('sys_password_resets')->insert(['user_id' => $u->id, 'token_hash' => hash('sha256', $token), 'created_at' => now(), 'expires_at' => now()->addMinutes(self::minutes($ent)), 'ip' => $ip]);
         $link = rtrim((string) config('app.url'), '/') . '/reset/' . $token; $min = self::minutes($ent);
-        $body = "Hello, a new password was asked for your login {$u->login_id}. Open this link within $min minutes to choose it (it works once): $link — If you did not ask for this, do nothing; your password stays as it is.";
-        Connect\Messenger::queueEmail((int) ($u->fk_id_ent ?? 0), $u->fk_id_account ? (int) $u->fk_id_account : null, $email, 'Your new password', $body, null, 'PASSWORD_RESET', 't_users', (int) $u->id);
+        $first = empty($u->password_hash);      // owner 06-12: a login that never had a password gets the invitation, not "a new password was asked"
+        $body = $first ? self::inviteText((string) ($u->display_name ?: $u->login_id), (string) $u->login_id, $link, "$min minutes", $ent)
+            : "Hello, a new password was asked for your login {$u->login_id}. Open this link within $min minutes to choose it (it works once): $link — If you did not ask for this, do nothing; your password stays as it is.";
+        Connect\Messenger::queueEmail((int) ($u->fk_id_ent ?? 0), $u->fk_id_account ? (int) $u->fk_id_account : null, $email, $first ? 'Your invitation to MoreOrderz' : 'Your new password', $body, null, 'PASSWORD_RESET', 't_users', (int) $u->id);
         if ($u->fk_id_account && ($wa = Connect\Messenger::whatsappOf((int) $u->fk_id_account))) Connect\Messenger::queueText((int) ($u->fk_id_ent ?? 0), (int) $u->fk_id_account, $wa, $body, 't_users', (int) $u->id);
         Audit::log('t_users', (int) $u->id, 'RESET_REQUEST', ['result' => 'link sent', 'ip' => $ip], null, (int) ($u->fk_id_ent ?? 0));
         return self::ANSWER;
