@@ -336,3 +336,9 @@ table.t.stk-on thead th.stk { z-index: 3; background: var(--surface-2, var(--sur
 table.t.stk-on tr:hover td.stk { background: color-mix(in srgb, var(--accent, #125e52) 6%, var(--surface, #fff)); }
 table.t.stk-on .stk-edge { box-shadow: 6px 0 8px -6px rgba(0,0,0,.25); }
 table.t.stk-on tr:hover td { background-color: color-mix(in srgb, var(--accent, #125e52) 5%, transparent); }
+
+/* owner 06-12 21:36: Users – everything in sight, no sideways scroll */
+td.u-who { min-width: 170px; }
+td.u-who b { font-size: 14px; }
+.u-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 3px; }
+td.u-act { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; align-items: center; min-width: 220px; }
