@@ -154,3 +154,13 @@
 - First real login-approval request (e.g. Mahjabeen signs in) → approve on WhatsApp.
 - Phase 7 keys (Amazon, eBay, TikTok, OnBuy, Temu, Royal Mail, PrintNode) – last stage, with the owner.
 - Optional: paid WhatsApp "chat request" template (Meta card) – only if the owner wants.
+
+## Phase 12 – Shop month file (owner 06-12 22:26 / 22:29 – "ise karo, mukammal karo; jahan rukein wahin se shuru")
+
+**What exists (reuse, never copy):** money files (TikTok / Amazon V2 / eBay transaction / mapped OnBuy-Temu → fin_settlement_lines with buckets), sales imports (t_sale_imports, t_sales per shop × month), refund proposals (t_sale_refund_proposals: Full / Half / Partial / Outside / unknown SKU), Dropshipping (DsUpload / DsMatch), Profit split rules (t_inv_profit_splits: investor / owner / VA / handler %, fixed modes, VA salary), VA statements (va_statements), Profit views (ProfitService), Month close (#/audit/{shop}/{month}), expenses (fin_expenses with fk_id_branch), stock moves (t_stock_movements).
+
+- [ ] **12.1 ShopMonth service + page #/shop-month/{shop}/{YYYY-MM}.** One page per shop × month: checklist of documents (transaction / money report, sales + order report, store screenshot, VA statement) – each ✓ / missing with Upload / Capture right there (files kept on the shop record, Drive folder); the waterfall from the tool's own data: sales → marketplace fees → shipping → refunds → cost of goods → rent → handling → expenses → profit → VA % / owner % / investor % / handler (from the split rules, never typed) → what is left; link to Month close and Profit views.
+- [ ] **12.2 Shop rent + handling as fixed monthly lines** (t_branches.monthly_rent, handling per order / fixed) – used when no expense of that kind is booked that month.
+- [ ] **12.3 Watch checks ("1 number / 2 number", owner 06-12 22:29):** (a) eBay hidden refunds – a refund in the money report not shown on the order / sale line; (b) refund proposals open or with an unknown SKU; (c) refunded but the item never came back to stock; (d) stock gone out of the shop's stock without a sale (negative moves, adjustments by a VA); (e) a confirmed sale with no stock taken off; (f) an order in the money report that is not in the sales file (sold outside the books); (g) sales under cost. Each with count, money, the lines, who did it, and a task / alarm for the Owner.
+- [ ] **12.4 The month pack:** one PDF / Excel of the shop month (checklist, waterfall, shares, checks) with the MoreOrderz mark; kept on the shop record month by month.
+- [ ] **12.5 Shop history:** every month of the shop in one list (profit, shares, checks red / green, locked) – the shop's own record.
