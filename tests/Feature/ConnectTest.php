@@ -325,6 +325,6 @@ class ConnectTest extends TestCase
         DriveFolders::make('SHOP', $this->shop);
         $last = end($made); $shops = collect($made)->firstWhere('name', 'Shops');
         $this->assertSame(['Shop A', $shops['id']], [$last['name'], $last['parent']]);
-        $this->assertSame(10, count(collect($this->getJson('/api/drive')->assertOk()->json('structure'))));
+        $this->assertSame(12, count(collect($this->getJson('/api/drive')->assertOk()->json('structure'))));
     }
 }
