@@ -644,6 +644,16 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::post('opening/unlock', [CloseController::class, 'openingUnlock']);
         Route::match(['get', 'post'], 'opening/rows', [CloseController::class, 'openingRows']);      // R-FIN-20 the cut-over wizard rows
         Route::get('close/month', [CloseController::class, 'page']);
+        // Phase 12: the shop month file
+        Route::get('shop-month', [\App\Http\Controllers\ShopMonthController::class, 'overview']);
+        Route::get('shop-month/history/{shop}', [\App\Http\Controllers\ShopMonthController::class, 'history'])->whereNumber('shop');
+        Route::get('shop-month/doc/{id}', [\App\Http\Controllers\ShopMonthController::class, 'doc'])->whereNumber('id');
+        Route::post('shop-month/doc/{id}/remove', [\App\Http\Controllers\ShopMonthController::class, 'removeDoc'])->whereNumber('id');
+        Route::post('shop-month/fixed/{shop}', [\App\Http\Controllers\ShopMonthController::class, 'fixed'])->whereNumber('shop');
+        Route::get('shop-month/{shop}/{month}', [\App\Http\Controllers\ShopMonthController::class, 'page'])->whereNumber('shop');
+        Route::get('shop-month/{shop}/{month}/pdf', [\App\Http\Controllers\ShopMonthController::class, 'pdf'])->whereNumber('shop');
+        Route::post('shop-month/{shop}/{month}/upload', [\App\Http\Controllers\ShopMonthController::class, 'upload'])->whereNumber('shop');
+        Route::post('shop-month/{shop}/{month}/book', [\App\Http\Controllers\ShopMonthController::class, 'book'])->whereNumber('shop');
         Route::post('close/check', [CloseController::class, 'check']);
         Route::post('close/waive', [CloseController::class, 'waive']);
         Route::post('close/lock', [CloseController::class, 'lock']);

@@ -57,6 +57,7 @@ class MoNightly extends Command
             if (\App\Services\Features::on('FEE_CHECK', (int) $ent)) \App\Services\FeeCheck::tasks((int) $ent);      /* MR-1536 last month's money files */
             if (\App\Services\Features::on('RETURN_ABUSE', (int) $ent)) \App\Services\ReturnAbuse::tasks((int) $ent);      /* MR-1544 */
             $step('SalesWatch::nightly', fn () => \App\Services\SalesWatch::nightly((int) $ent));      // SAL_NO_COST, LST_STATUS, IMP_WAITING
+            $step('ShopMonth::nightly', fn () => \App\Services\ShopMonth::nightly((int) $ent));      // Phase 12 watch checks of this and last month
             $this->line("Company $ent: stock mismatches {$r['mismatch']}, negative balances {$r['negative_balances']}, value = ledger: " . ($r['value_matches_ledger'] ? 'yes' : 'NO') . ", low stock tasks open {$low['open']}");
         }
         if ($miss = \App\Services\SchemaCheck::missing()) \App\Services\EventBus::sysError(['schema', date('Y-m-d')], 'Database not up to date – ' . count($miss, COUNT_RECURSIVE) . ' item(s)', 'Run php artisan mo:install (migrations that did not run: see System › Health).');      /* MR-0941 nightly schema self-check */

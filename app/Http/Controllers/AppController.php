@@ -198,6 +198,14 @@ class AppController extends Controller
     /** A menu name that makes something. */
     public const MAKES = '/^(new|add|create|import|record|book|file|move|transfer|upload|load|request|make|start|receive|raise|send|quick|enter|count|bulk|direct|old purchase|back-?dated)\b/i';
 
+    /** owner 06-12 22:39: what a screen makes goes into + Add / Create too, even when the screen's menu name does not start with "Add": [menu route => [[title, where it opens], …]]. A new screen that makes something adds its line here. */
+    public const SCREEN_MAKES = [
+        '#/logos' => [['Add a logo (small picture for the text, like an emoji)', '#/logos?add=1'], ['Upload your stamp, logo or signature for every file', '#/logos']],
+        '#/shop-month' => [['Add a paper to a shop month file (screenshot, report, bank proof)', '#/shop-month'], ['Set a shop\'s monthly rent and handling', '#/shop-month']],
+        '#/google' => [['Make a Google Sheet, Doc or Meet meeting', '#/google']],
+        '#/risk-map' => [['Set the risk level of a screen', '#/risk-map']],
+    ];
+
     public static function createCatalogue(string $role): array
     {
         $out = \App\Services\FormStandard::createCatalogue($role);      // owner's form standard (f): built from the registry, every main form appears by itself
@@ -207,6 +215,8 @@ class AppController extends Controller
             if ($it['soon'] || ! preg_match(self::MAKES, (string) $it['name']) || preg_match('/\b(history|progress|list|report|log)\b/i', (string) $it['name']) || preg_match('~^#/(list|create|new)/~', (string) $it['route']) || ! empty($it['new_form']) || in_array(mb_strtolower((string) $it['name']), $have, true)) continue;
             $out[] = ['key' => 'screen:' . $it['route'], 'title' => (string) $it['name'], 'dept' => (string) $sec['name'], 'quick' => false, 'screen' => (string) $it['route']]; $have[] = mb_strtolower((string) $it['name']);
         }
+        if (Auth::user()) { $routes = []; foreach (self::menu($role) as $sec) foreach ($sec['items'] as $it) if (empty($it['soon'])) $routes[(string) $it['route']] = (string) $sec['name'];
+            foreach (self::SCREEN_MAKES as $route => $makes) if (isset($routes[$route])) foreach ($makes as [$title, $go]) if (! in_array(mb_strtolower($title), $have, true)) { $out[] = ['key' => 'screen:' . $go . '#' . count($out), 'title' => $title, 'dept' => $routes[$route], 'quick' => false, 'screen' => $go]; $have[] = mb_strtolower($title); } }
         return $out;
     }
 
