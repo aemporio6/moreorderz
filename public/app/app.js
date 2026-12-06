@@ -813,7 +813,7 @@
       const e = err; if (S.route !== want || (e.shown && e.status !== 403 && e.status !== 404)) return afterRender(S.route); const mm = $('#main'); if (!mm) return; busy(false);
       mm.innerHTML = `<div class="page-head"><div><h1>${e.status === 403 ? 'Not on your access card' : e.status === 404 ? 'Not found' : 'This page could not open'}</h1><div class="sub">${esc(e.message || '')}</div></div></div>
         <div class="card"><div class="empty">${e.status === 403 ? 'Your access card does not include this page – Ask the Owner if you need it.' : 'Nothing here for you.'} <a href="#/today">Open Today</a></div></div>`; }
-    afterRender(S.route); try { pathBar(); } catch (e) {} try { phoneFirst(); } catch (e) {} try { figureHelp(); if (S.tourAfter) { S.tourAfter = 0; setTimeout(screenTour, 900); } } catch (e) {} try { logoDecorate($('#main')); } catch (e) {} try { emoDecorate($('#main')); } catch (e) {} try { linkDecorate($('#main')); } catch (e) {} try { trackDecorate($('#main')); if (!trkObs.on && $('#main')) { trkObs.observe($('#main'), { childList: true, subtree: true }); trkObs.on = 1; } } catch (e) {} try { layApply(S.route); } catch (e) {} try { recordMessages(S.route); } catch (e) {} try { personStory(S.route); } catch (e) {} try { brandRec(S.route); } catch (e) {} }
+    afterRender(S.route); try { setTimeout(() => crHarvest(want), 1200); } catch (e) {} try { pathBar(); } catch (e) {} try { phoneFirst(); } catch (e) {} try { figureHelp(); if (S.tourAfter) { S.tourAfter = 0; setTimeout(screenTour, 900); } } catch (e) {} try { logoDecorate($('#main')); } catch (e) {} try { emoDecorate($('#main')); } catch (e) {} try { linkDecorate($('#main')); } catch (e) {} try { trackDecorate($('#main')); if (!trkObs.on && $('#main')) { trkObs.observe($('#main'), { childList: true, subtree: true }); trkObs.on = 1; } } catch (e) {} try { layApply(S.route); } catch (e) {} try { recordMessages(S.route); } catch (e) {} try { personStory(S.route); } catch (e) {} try { brandRec(S.route); } catch (e) {} }
   async function renderPage() {
     if (S.boot && S.boot.partner_only && !/^#\/(my-account|my-invoices|my-portal|my-sales|me)\b/.test(S.route || '')) { setTimeout(() => go('#/my-account', false), 0); return; }      // R-FIN-2 a partner account sees only its own pages
     if (!S.landed) { let want = null; try { want = sessionStorage.getItem('mo_after_login'); sessionStorage.removeItem('mo_after_login'); } catch (e) {} if (want && /^#\/[\w-]/.test(want) && want !== S.route) { S.landed = true; setTimeout(() => go(want, false), 0); return; } }      // THE BIG PLAN 2.0: the page asked for before signing in
@@ -8626,7 +8626,22 @@
   const CRH = { hist: [], pos: -1 }; let crRecent = []; try { crRecent = JSON.parse(localStorage.getItem('mo_cr_recent') || '[]') || []; } catch (e) {}
   function crList() { const seen = new Set(); return (S.boot.create || []).filter(c => { const k = c.dept + '|' + c.title.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; }); }
   function crUse(c) { crRecent = [c.key, ...crRecent.filter(k => k !== c.key)].slice(0, 8); try { localStorage.setItem('mo_cr_recent', JSON.stringify(crRecent)); } catch (e) {} }
-  async function crOpen(c, preset = {}) { crUse(c); if (c.screen) return go(c.screen); openForm(c.key, null, { fromCreate: true, preset }); }
+  async function crOpen(c, preset = {}) { crUse(c);
+    if (c.screen && c.click) { go(c.screen); for (let i = 0; i < 40; i++) { await new Promise(r => setTimeout(r, 150)); const b = crFind(c.click); if (b) { b.click(); return; } } return; }      // a harvested button: open its screen and press it
+    if (c.screen) return go(c.screen); openForm(c.key, null, { fromCreate: true, preset }); }
+  // owner 07-12 00:33: every button that makes something is pulled into + Add by itself – each screen reports its own "Add / New / Upload / Book / Import …" buttons when it opens
+  const CR_MAKE = /^(new|add|create|import|record|book|upload|load|request|make|start|receive|raise|send|enter|invite|count|bulk|move|transfer)\b/i;
+  const crBtns = () => [...document.querySelectorAll('#main button, #main a.btn, #main label.btn')].filter(b => !b.closest('.modal, .emo-panel, #pfAddMenu, .pf-add, nav, .ap-wrap') && !['pfAdd', 'pfAddMore', 'pfNew', 'pfFresh', 'pfFile', 'pfShort'].includes(b.id) && b.offsetParent !== null);
+  const crText = b => (b.textContent || '').replace(/\s+/g, ' ').replace(/^[+\s]+/, '').trim();
+  function crFind(k) { return document.getElementById(k) || crBtns().find(b => crText(b) === k) || crBtns().find(b => crText(b).startsWith(k + ' ')) || null; }
+  let crSent = {}; try { crSent = JSON.parse(localStorage.getItem('mo_cr_sent') || '{}'); } catch (e) {}
+  function crHarvest(route) {
+    if (!route || !S.boot || S.boot.partner_only) return; const items = [], seen = new Set();
+    for (const b of crBtns()) { const t = crText(b); if (t.length < 4 || t.length > 80 || !CR_MAKE.test(t) || seen.has(t)) continue; seen.add(t); const inp = b.matches('label') ? b.querySelector('input[id]') : null; items.push({ label: t, id: b.id || (inp && inp.id) || '' }); }
+    const r = route.replace(/\/\d+(?=\/|$|\?)/g, ''), sig = items.map(i => i.label).sort().join('|'); if (!items.length || crSent[r] === sig) return; crSent[r] = sig;
+    try { localStorage.setItem('mo_cr_sent', JSON.stringify(crSent)); } catch (e) {}
+    const h = $('#main .page-head h1'); api('create-harvest', { method: 'POST', body: { route, screen: h ? h.textContent.trim().slice(0, 100) : '', items } }).catch(() => {});
+  }
   function openCreate(q = '') {
     let list = crList(); const depts = () => [...new Set(list.map(c => c.dept))];
     const { ov, close } = modal('Create', `Everything you can create, from anywhere – ${list.length} entries. Each one opens its form and is saved in its own module.`,

@@ -206,6 +206,23 @@ class AppController extends Controller
         '#/risk-map' => [['Set the risk level of a screen', '#/risk-map']],
     ];
 
+    /** A screen tells which of its buttons make something (owner 07-12 00:33). Only real "make" words, only screens on the person's own menu, kept once per route + label. */
+    public function createHarvest(\Illuminate\Http\Request $r)
+    {
+        $route = mb_substr(trim((string) $r->input('route')), 0, 190); if (! preg_match('~^#/[\w\-/?=&.%]+$~', $route) || preg_match('~[?&](id|q|search)=~', $route)) return ['kept' => 0];
+        $route = preg_replace('~/\d+(?=/|$|\?)~', '', $route) ?: $route;      // the screen, not one record of it
+        $n = 0; $now = now();
+        foreach (array_slice((array) $r->input('items', []), 0, 40) as $i) {
+            $label = trim(preg_replace('/\s+/', ' ', (string) ($i['label'] ?? ''))); $label = mb_substr(preg_replace('/^[+\s]+/', '', $label), 0, 120); $label = trim(preg_replace('/\s*[£$€]?\s?-?\d[\d,.]*\s*$/u', '', $label));      // "Book 50.00" is the Book button whatever the amount
+            if ($label === '' || mb_strlen($label) < 4 || ! preg_match(self::MAKES, $label) || preg_match('/\b(list|history|report|log)\b/i', $label)) continue;
+            $id = preg_match('/^[\w\-]{1,80}$/', (string) ($i['id'] ?? '')) && ! in_array($i['id'], ['pfAdd', 'pfAddMore', 'pfNew', 'pfFresh'], true) ? (string) $i['id'] : null;
+            $ex = \Illuminate\Support\Facades\DB::table('sys_create_harvest')->where('route', $route)->where('label', $label)->first(['id']);
+            if ($ex) { \Illuminate\Support\Facades\DB::table('sys_create_harvest')->where('id', $ex->id)->update(['last_seen' => $now, 'seen' => \Illuminate\Support\Facades\DB::raw('seen + 1')] + ($id ? ['btn_id' => $id] : [])); continue; }
+            \Illuminate\Support\Facades\DB::table('sys_create_harvest')->insert(['route' => $route, 'label' => $label, 'btn_id' => $id, 'screen_name' => mb_substr((string) $r->input('screen', ''), 0, 120) ?: null, 'first_seen' => $now, 'last_seen' => $now]); $n++;
+        }
+        return ['kept' => $n];
+    }
+
     public static function createCatalogue(string $role): array
     {
         $out = \App\Services\FormStandard::createCatalogue($role);      // owner's form standard (f): built from the registry, every main form appears by itself
@@ -217,6 +234,12 @@ class AppController extends Controller
         }
         if (Auth::user()) { $routes = []; foreach (self::menu($role) as $sec) foreach ($sec['items'] as $it) if (empty($it['soon'])) $routes[(string) $it['route']] = (string) $sec['name'];
             foreach (self::SCREEN_MAKES as $route => $makes) if (isset($routes[$route])) foreach ($makes as [$title, $go]) if (! in_array(mb_strtolower($title), $have, true)) { $out[] = ['key' => 'screen:' . $go . '#' . count($out), 'title' => $title, 'dept' => $routes[$route], 'quick' => false, 'screen' => $go]; $have[] = mb_strtolower($title); } }
+        // owner 07-12 00:33: and every "Add / New / Upload / Book / Import …" button any screen showed – reported by the screen itself the first time it opens (sys_create_harvest). Nothing to remember.
+        if (Auth::user() && \Illuminate\Support\Facades\Schema::hasTable('sys_create_harvest')) { $routes = []; foreach (self::menu($role) as $sec) foreach ($sec['items'] as $it) if (empty($it['soon'])) $routes[strtok((string) $it['route'], '?')] = [(string) $sec['name'], (string) $it['name']];
+            foreach (\Illuminate\Support\Facades\DB::table('sys_create_harvest')->where('f_active', 1)->orderBy('route')->get() as $h) { $base = strtok($h->route, '?'); $m = $routes[$base] ?? null;
+                if (! $m) { foreach ($routes as $rt => $x) if ($rt !== '#/' && str_starts_with($base, $rt . '/')) { $m = $x; break; } } if (! $m) continue;      // only screens on this person's menu
+                $title = $h->label . ' – ' . $m[1]; if (in_array(mb_strtolower($title), $have, true)) continue;
+                $out[] = ['key' => 'harvest:' . $h->id, 'title' => $title, 'dept' => $m[0], 'quick' => false, 'screen' => $h->route, 'click' => $h->btn_id ?: $h->label]; $have[] = mb_strtolower($title); } }
         return $out;
     }
 
