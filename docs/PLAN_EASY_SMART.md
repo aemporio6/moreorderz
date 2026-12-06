@@ -127,3 +127,30 @@
 
 - [x] ✅ (06-12) **Owner 02:31 – WhatsApp inside the team, never charged unless he says so; one message log in the standard shape.**
   - DONE: choice WA_PAID_MESSAGES (Only free – default / at most 200 paid a month / no limit). A message to somebody who has not written in 24 hours waits ("Waiting free"), he gets one e-mail a day "send hi", and when he writes everything waiting goes free; after 7 days it is given up. Meta's own word on each message (charged or not, category) is kept. Messages & WhatsApp (#/messages) is now one log: tiles (sent, delivered, read, received today, in the line, waiting free, not sent, paid this month) that filter, WhatsApp / E-mail and sent / received switches, person, state, search, CSV; each line has the channel's logo, who → whom, ✓ / ✓✓ / blue ✓✓ ticks, late and cost marks; a press shows the whole story (queued → sent → delivered → read, from, to, cost, tries, why it failed, Try again). The same list is the Log tab of Alerts & messages and the Messages tab of a task. Not possible: e-mail has no delivery / read receipt and incoming e-mail is not read (only WhatsApp replies come in).
+
+- [x] ✅ (06-12, live) **Owner 06-12 – Google, file marks, logo emoji, login approval, WhatsApp chat.** Google (one emporio sign-in: Drive, Sheets, Docs, Calendar, Meet, Gmail – System › Google, app published); MoreOrderz mark on every file (logo, watermark, foot line + reference, company stamp, Owner signature only on POs); logos as emoji + icon pack; login approval (every non-Owner login once, WhatsApp buttons / YES-NO, 48 h, Stop); Invite & create link (e-mail + MoreOrderz WhatsApp + own WhatsApp); WhatsApp chat window per person (24-hour rule, "Ask him to chat" free knock), WhatsApp card on Today / Messages; view-only logins never get other people's alerts; plain chat gets no robot answer. Details: docs/RESUME_CODE.md 06-12 lines.
+
+## Phase 11 – Permissions at world level (owner 06-12 20:53, "theek hai – jitna ho sake karo, sab mehfooz karo")
+
+**Today:** one main role + extra roles per person, any person can move to any role (never Owner); access card = 7 areas (Edit / View only / Hidden) + 10 ticks + shops / companies + approve-up-to £ + access-until + view-only; role dashboards and menus; sensitive door (bank / personal, 15 min); two-step; four eyes on money; exports watched; security page; audit + undo; login approval.
+**Order:** 11.1 → 11.2 → 11.3 → 11.5 → 11.7 first (most needed), then 11.4, 11.6, 11.8–11.11. Each line: build + tests + full suite + commit/push + deploy + live check + docs + Roman Urdu report.
+
+- [ ] **11.1 Risk map.** Every module, screen and button gets 🟢 Low / 🟠 Medium / 🔴 High (Money, bank, Partners, Setup, export, delete = High; buying / stock edits = Medium; looking = Low). A coloured dot in the menu and on each screen. One table the Owner can change.
+- [ ] **11.2 Danger-zone banner + visit log.** On a 🔴 screen a red bar: "High-risk area – your visit and every change is recorded and shown to the Owner". Every visit kept: who, when, how long, what was opened (never for the real Owner himself).
+- [ ] **11.3 Evidence on change.** On a 🔴 screen, pressing Save takes a picture of the screen at that moment (in the browser) and keeps it with before / after values and the time in the person's history (evidence).
+- [ ] **11.4 Owner's "Risk activity" page.** Today: who went into 🔴, what changed, the pictures; alerts for odd things (night hours, big exports, many deletes).
+- [ ] **11.5 Giving a high-risk right asks twice.** First a plain sentence of what is given and the risk, then a second confirmation (or fingerprint / code). A mis-press changes nothing.
+- [ ] **11.6 Module → lines tree on the access card.** Open a module, tick its lines (screens / forms / buttons); the role fills the defaults (Finance → Money + Bank).
+- [ ] **11.7 Role-change wizard.** VA → Finance shows "gets: … / loses: … / keep his shops?" and applies in one press, with history.
+- [ ] **11.8 Time-limited rights.** "Money for 3 days" – it goes back by itself.
+- [ ] **11.9 Separation of duties.** The one who makes a payment cannot approve it (and other pairs).
+- [ ] **11.10 Monthly access review.** "Jameela has Money and never used it in 30 days – remove?" – one press.
+- [ ] **11.11 Partner access follows his agreement.** Agreement ends → his access turns view-only by itself.
+
+## Waiting for the owner (06-12 21:00)
+- Admin 3: Settings › Users → Admin 3 → Invite & create link → "💬 MoreOrderz WhatsApp" or "Send from my WhatsApp" (e-mail already goes).
+- Zone 1: same (e-mail went to teamzoneight@gmail.com 06-12 05:21 – check spam).
+- Upload company stamp + Owner signature: Setup › Logos › "Your stamp & signature"; choice SIGN_FORMAL_DOCS.
+- First real login-approval request (e.g. Mahjabeen signs in) → approve on WhatsApp.
+- Phase 7 keys (Amazon, eBay, TikTok, OnBuy, Temu, Royal Mail, PrintNode) – last stage, with the owner.
+- Optional: paid WhatsApp "chat request" template (Meta card) – only if the owner wants.

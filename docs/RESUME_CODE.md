@@ -1,4 +1,6 @@
-# How to resume MoreOrderz – exactly as it runs now (updated 27-11 09:30)
+# How to resume MoreOrderz – exactly as it runs now (updated 06-12 21:05)
+
+> **START HERE (06-12 21:05):** when the owner says "start": open docs/PLAN_EASY_SMART.md (project copy claude/PLAN_EASY_SMART.md) → **Phase 11 – Permissions at world level**, continue at the first line without ✅ in the order written there (11.1, 11.2, 11.3, 11.5, 11.7, then the rest). Live = the last commit on main (deploy: cPanel Terminal, `cd ~/moreorderz_app && P=/opt/alt/php83/usr/bin/php`, then the standard deploy line below). Waiting-for-owner list is at the end of the plan. Local DB may stop after a pause: `service mariadb start`. Next migration 000271.
 
 > **FIRST, ALWAYS (since 04-12-2026 05:46):** the owner approved THE BIG PLAN – docs/PLAN_EASY_SMART.md (project copy claude/PLAN_EASY_SMART.md). Open it, continue at the first line without ✅, finish each line completely (tests, full suite, commit, push, deploy, live check, docs, Roman Urdu report), then send_later 1 minute for the next line. Never leave a line partial. Never stop until all lines are ✅ (only Phase 7 waits for the owner's keys).
 
