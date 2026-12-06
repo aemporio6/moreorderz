@@ -167,3 +167,13 @@
 - [x] **12.5 Shop history:** every month of the shop in one list (profit, shares, checks red / green, locked) – the shop's own record.
 
 _Phase 12 ✅ LIVE 06-12 23:15 (checked: #/shop-month list, Vzopeseller Nov 2026 page with 4 sections, + Add has the new lines). Built: (ShopMonth service, ShopMonthController, migration 000273, ShopMonthTest; menu Audit › Shop month file #/shop-month; nightly via MoNightly). Standard used: three-way match (orders ↔ money ↔ stock), contribution waterfall, ratios against benchmarks (fee ≤15 %, refunds ≤5 %, gross ≥25 %, net ≥10 % – settings SHOP_BENCH_*), exception report with lines and who._
+
+## Phase 13 – Owner 07-12 02:49: proper tabs, filters everywhere, each person his own access (do in this order; resume from the first open line)
+
+**REMIND THE OWNER (07-12 01:49):** the tool was slow because his OTHER website moreorderz.com (WordPress shop, same hosting account) gets ~31 bot requests a second (Baidu + disguised scrapers on /shop/ and product-category pages) – 18,698 in 10 minutes vs 158 on MoreOrderz. Waiting for his "haan, bots rok do": then ONLY moreorderz.com/.htaccess gets bot blocks + per-IP limit (or Cloudflare free). Also then: chat watcher stops polling in hidden tabs.
+
+- [ ] **13.1 Roles & rights = each person his own access, all in ONE proper page.** The role is only the starting template; every VA / manager / investor gets his own: which companies, accounts (shops), marketplaces, bank accounts (which bank, all or some), money limits, areas and lines (see / change), what to hide, time limits. Opened from People / Users / "new login" – one full tab per person, sections one under the other, not small boxes. Two VAs can differ (VA on 1 account vs VA on 2 accounts).
+- [ ] **13.2 People list in Roles & rights with filters on top:** role, company, shop, marketplace, status (active / view only / stopped), search – no scrolling down a long list. Same filter bar on Users.
+- [ ] **13.3 Marketplace operations = one big tab per marketplace** (Amazon, eBay, TikTok, OnBuy, Temu …): filters + dropdowns on top (company, shop, month, status), and everything of that marketplace on it – shops / accounts, health, orders, money files, payouts, refunds, fees, listings, tasks, shop month file. No small boxes on one screen.
+- [ ] **13.4 Marketplace filter everywhere** (like Account health has): one shared filter bar (marketplace, shop, company, period) on every list / report / dashboard that lacks it.
+- [ ] **13.5 Bigger fonts** on these screens (Roles & rights, Marketplace operations) – then check the rest.
