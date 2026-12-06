@@ -37,7 +37,7 @@ class Duties
     /** Everybody active who holds a pair. */
     public static function matrix(): array
     {
-        return DB::table('t_users')->where('f_active', 1)->get()->map(fn ($u) => ['user_id' => (int) $u->id, 'who' => (string) $u->display_name, 'role' => (string) ($u->custom_role ?: $u->role_code), 'pairs' => self::conflicts($u)])
+        return DB::table('t_users')->where('f_active', 1)->get()->map(fn ($u) => ['user_id' => (int) $u->id, 'who' => (string) ($u->display_name ?: $u->login_id), 'role' => (string) ($u->custom_role ?: $u->role_code), 'pairs' => self::conflicts($u)])
             ->filter(fn ($r) => $r['pairs'])->values()->all();
     }
 

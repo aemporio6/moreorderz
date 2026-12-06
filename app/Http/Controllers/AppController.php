@@ -213,7 +213,8 @@ class AppController extends Controller
         $route = preg_replace('~/\d+(?=/|$|\?)~', '', $route) ?: $route;      // the screen, not one record of it
         $n = 0; $now = now();
         foreach (array_slice((array) $r->input('items', []), 0, 40) as $i) {
-            $label = trim(preg_replace('/\s+/', ' ', (string) ($i['label'] ?? ''))); $label = mb_substr(preg_replace('/^[+\s]+/', '', $label), 0, 120); $label = trim(preg_replace('/\s*[£$€]?\s?-?\d[\d,.]*\s*$/u', '', $label));      // "Book 50.00" is the Book button whatever the amount
+            $label = trim(preg_replace('/\s+/', ' ', (string) ($i['label'] ?? ''))); $label = mb_substr(preg_replace('/^[+\s]+/', '', $label), 0, 120); $label = trim(preg_replace('/\s*[£$€]?\s?-?\d[\d,.]*\s*$/u', '', $label)); $label = preg_replace('/^add the first one$/i', 'Add new', $label);
+            if (preg_match('/[?›»▾…]|\bguide\b|\d+\s*\w+\(s\)/iu', $label) || mb_strlen($label) > 40) continue;      // a button holding other words (menus, counters) is not one clean action      // "Book 50.00" is the Book button whatever the amount
             if ($label === '' || mb_strlen($label) < 4 || ! preg_match(self::MAKES, $label) || preg_match('/\b(list|history|report|log)\b/i', $label)) continue;
             $id = preg_match('/^[\w\-]{1,80}$/', (string) ($i['id'] ?? '')) && ! in_array($i['id'], ['pfAdd', 'pfAddMore', 'pfNew', 'pfFresh'], true) ? (string) $i['id'] : null;
             $ex = \Illuminate\Support\Facades\DB::table('sys_create_harvest')->where('route', $route)->where('label', $label)->first(['id']);
@@ -236,7 +237,7 @@ class AppController extends Controller
             foreach (self::SCREEN_MAKES as $route => $makes) if (isset($routes[$route])) foreach ($makes as [$title, $go]) if (! in_array(mb_strtolower($title), $have, true)) { $out[] = ['key' => 'screen:' . $go . '#' . count($out), 'title' => $title, 'dept' => $routes[$route], 'quick' => false, 'screen' => $go]; $have[] = mb_strtolower($title); } }
         // owner 07-12 00:33: and every "Add / New / Upload / Book / Import …" button any screen showed – reported by the screen itself the first time it opens (sys_create_harvest). Nothing to remember.
         if (Auth::user() && \Illuminate\Support\Facades\Schema::hasTable('sys_create_harvest')) { $routes = []; foreach (self::menu($role) as $sec) foreach ($sec['items'] as $it) if (empty($it['soon'])) $routes[strtok((string) $it['route'], '?')] = [(string) $sec['name'], (string) $it['name']];
-            foreach (\Illuminate\Support\Facades\DB::table('sys_create_harvest')->where('f_active', 1)->orderBy('route')->get() as $h) { $base = strtok($h->route, '?'); $m = $routes[$base] ?? null;
+            foreach (\Illuminate\Support\Facades\DB::table('sys_create_harvest')->where('f_active', 1)->orderBy('route')->get() as $h) { if (preg_match('/[?›»▾…]|\bguide\b/iu', $h->label) || mb_strlen($h->label) > 40) continue; $base = strtok($h->route, '?'); $m = $routes[$base] ?? null;
                 if (! $m) { foreach ($routes as $rt => $x) if ($rt !== '#/' && str_starts_with($base, $rt . '/')) { $m = $x; break; } } if (! $m) continue;      // only screens on this person's menu
                 $title = $h->label . ' – ' . $m[1]; if (in_array(mb_strtolower($title), $have, true)) continue;
                 $out[] = ['key' => 'harvest:' . $h->id, 'title' => $title, 'dept' => $m[0], 'quick' => false, 'screen' => $h->route, 'click' => $h->btn_id ?: $h->label]; $have[] = mb_strtolower($title); } }
