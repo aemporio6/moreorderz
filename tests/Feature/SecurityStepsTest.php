@@ -33,7 +33,7 @@ class SecurityStepsTest extends TestCase
         DB::table('sys_user_sessions')->insert(['user_id' => $u->id, 'fk_id_ent' => 1, 'session_hash' => str_repeat('a', 64), 'started_at' => now(), 'last_seen_at' => now()]);
         $this->get("/reset/$t")->assertOk()->assertSee('Choose a new password');
         $this->post("/reset/$t", ['password' => 'short', 'password_again' => 'short'])->assertSessionHasErrors('password');
-        $this->post("/reset/$t", ['password' => 'a-new-long-pass', 'password_again' => 'a-new-long-pass'])->assertRedirect('/login');
+        $this->post("/reset/$t", ['password' => 'a-new-long-pass', 'password_again' => 'a-new-long-pass'])->assertRedirectContains('/login?fresh=1');      // owner 06-12: the login page comes with this login filled in
         $this->assertTrue(Hash::check('a-new-long-pass', (string) DB::table('t_users')->where('id', $u->id)->value('password_hash')));
         $this->assertSame('PWD_RESET', DB::table('sys_user_sessions')->where('user_id', $u->id)->value('end_reason'), 'other sessions end');
         $this->get("/reset/$t")->assertOk()->assertSee('This link has expired or was used already');
