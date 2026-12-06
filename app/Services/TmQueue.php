@@ -83,7 +83,7 @@ class TmQueue
                         DB::table('tm_messages')->where('id', $m->id)->update(['status' => 'QUEUED', 'held' => 1, 'note' => self::HOLD_NOTE, 'error' => null, 'send_after' => $now->modify('+1 day')->format('Y-m-d H:i:s')]);
                         self::askToWrite($ent, $acc ?: null, $m->user_id ? (int) $m->user_id : null, $now); $done['waiting']++; continue;
                     }
-                    if ($free) $id = $ad->sendText((string) $m->to_address, (string) $m->text);
+                    if ($free) $id = $ad->sendText((string) $m->to_address, Logos::plain((string) $m->text, $ent ?: 1));      // :whatsapp: → WhatsApp outside the tool
                     elseif ($m->template_key === 'FREE_TEXT') throw new \DomainException('Outside the 24-hour window – template needed');
                     else {
                         $tpl = DB::table('wa_templates')->where('code', $m->template_key)->where('f_active', 1)->where('approval_status', 'APPROVED')->first();
@@ -105,7 +105,7 @@ class TmQueue
                     else {
                     if (! Messenger::emailReady($ent ?: null)) { self::wait($m, 'No e-mail is set up yet (System › API connections › E-mail). It goes out as soon as it is.'); $done['waiting']++; continue; }
                     $send = str_starts_with(ltrim((string) $m->text), '<') ? 'html' : 'raw';      // an HTML report (N14) goes as HTML
-                    Mail::$send((string) $m->text, function ($msg) use ($m) {
+                    Mail::$send(Logos::plain((string) $m->text, $ent ?: 1), function ($msg) use ($m) {
                         $msg->to((string) $m->to_address)->subject((string) ($m->subject ?: 'MoreOrderz'));
                         $from = trim((string) Settings::get('EMAIL_SENDER_ADDRESS', (int) ($m->fk_id_ent ?? 0) ?: null, ''));      /* R-ACC-22: the sender comes from the settings, never from code */
                         if ($from !== '' && filter_var($from, FILTER_VALIDATE_EMAIL)) $msg->from($from, (string) Settings::get('EMAIL_SENDER_NAME', (int) ($m->fk_id_ent ?? 0) ?: null, '') ?: null);

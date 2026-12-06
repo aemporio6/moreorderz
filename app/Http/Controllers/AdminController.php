@@ -276,6 +276,11 @@ class AdminController extends Controller
         return $x ?: response()->json(['message' => 'No ' . strtolower(\App\Services\RecordLink::KINDS[$d['k']]) . ' called “' . $d['v'] . '” that you may open.'], 404); }
 
     /** Owner 27-11 09:26 / 09:30: logos everywhere and My brands. Seeing is for everybody signed in; changing is for the owner. */
+    public function logoPack(Request $r)
+    {
+        if (! $r->user()) abort(401);
+        return response(\App\Services\Logos::pack((int) Context::ent()), 200, ['Content-Type' => 'application/zip', 'Content-Disposition' => 'attachment; filename="MoreOrderz_icons_' . date('Ymd') . '.zip"']);
+    }
     public function brand(Request $r) { $this->owner($r); return \App\Services\Brand::state((int) Context::ent()); }
     public function brandUpload(Request $r, string $kind)
     {

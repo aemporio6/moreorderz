@@ -315,6 +315,7 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::post('logos/{id}', [AdminController::class, 'logoSave'])->whereNumber('id')->middleware('throttle:60,1');
         Route::post('logos/{id}/fetch', [AdminController::class, 'logoFetch'])->whereNumber('id')->middleware('throttle:30,1');
         Route::get('logo/{id}', [AdminController::class, 'logoPicture'])->whereNumber('id');
+        Route::get('logos/pack', [AdminController::class, 'logoPack'])->middleware('throttle:10,1');      // owner 06-12 every logo as an icon, one zip
         Route::get('my-brands', [AdminController::class, 'myBrands']);      // owner 27-11 09:30
         Route::get('my-brands/{id}', [AdminController::class, 'myBrand'])->whereNumber('id');
         Route::post('my-brands/{id}/own', [AdminController::class, 'myBrandOwn'])->whereNumber('id');

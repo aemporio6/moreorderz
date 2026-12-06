@@ -193,4 +193,49 @@ class Logos
         if ($dark && $r->image_dark) return [$r->image_dark, @getimagesizefromstring($r->image_dark)['mime'] ?? 'image/png'];
         return [$r->image, $r->mime ?: 'image/png'];
     }
+
+    // ---------- owner 06-12 14:22: the logos as emoji ----------
+    public static function slug(string $name): string
+    {
+        $s = strtolower(trim((string) preg_replace('/[^\p{L}\p{N}]+/u', '-', (class_exists(\Normalizer::class) ? \Normalizer::normalize($name, \Normalizer::FORM_KD) : $name) ?: $name), '-'));
+        return mb_substr($s, 0, 40);
+    }
+
+    /** :slug: → the plain name, for text that leaves the tool (WhatsApp, e-mail). */
+    public static function plain(string $text, int $ent = 1): string
+    {
+        if (! str_contains($text, ':')) return $text;
+        $map = ['moreorderz' => 'MoreOrderz'];
+        foreach (DB::table('sys_logos')->whereIn('fk_id_ent', [0, $ent])->where('f_active', 1)->pluck('name') as $n) $map[self::slug((string) $n)] ??= (string) $n;
+        return (string) preg_replace_callback('/:([a-z0-9-]{2,40}):/', fn ($m) => $map[$m[1]] ?? $m[0], $text);
+    }
+
+    /** One zip: every logo as a small square icon (72 and 128 px, PNG – the size emoji and custom-emoji places take), plus how to use them. */
+    public static function pack(int $ent): string
+    {
+        $sq = function (string $bytes, int $px): string {
+            $im = @imagecreatefromstring($bytes); if (! $im) return $bytes;
+            $w = imagesx($im); $h = imagesy($im); $out = imagecreatetruecolor($px, $px); imagesavealpha($out, true); imagefill($out, 0, 0, imagecolorallocatealpha($out, 0, 0, 0, 127));
+            $k = min($px / max(1, $w), $px / max(1, $h)); $nw = max(1, (int) round($w * $k)); $nh = max(1, (int) round($h * $k));
+            imagecopyresampled($out, $im, intdiv($px - $nw, 2), intdiv($px - $nh, 2), 0, 0, $nw, $nh, $w, $h);
+            ob_start(); imagepng($out); $png = (string) ob_get_clean(); imagedestroy($im); imagedestroy($out); return $png;
+        };
+        $files = []; $names = [];
+        $seal = (string) file_get_contents(base_path(Brand::SEAL));
+        foreach ([72, 128] as $px) $files["MoreOrderz icons/$px px/moreorderz.png"] = $sq($seal, $px);
+        $names[] = ':moreorderz:  MoreOrderz';
+        foreach (DB::table('sys_logos')->whereIn('fk_id_ent', [0, $ent])->where('f_active', 1)->whereNotNull('image')->orderBy('kind')->orderBy('name')->get(['name', 'kind', 'image']) as $r) {
+            $slug = self::slug((string) $r->name); if ($slug === '' || isset($files["MoreOrderz icons/72 px/$slug.png"])) continue;
+            foreach ([72, 128] as $px) $files["MoreOrderz icons/$px px/$slug.png"] = $sq((string) $r->image, $px);
+            $names[] = ":$slug:  " . $r->name . '  (' . strtolower((string) $r->kind) . ')';
+        }
+        $files['MoreOrderz icons/HOW TO USE.txt'] = "MoreOrderz – the logos as small icons\r\n\r\n"
+            . "Inside MoreOrderz: in any text box press the small round MoreOrderz button (or type the code) – e.g. :whatsapp: – and it shows as the logo.\r\n\r\n"
+            . "Elsewhere (a picture cannot become a real phone emoji – only the apps below allow their own):\r\n"
+            . " - Google Docs / Sheets / Word / e-mail signature: Insert > Image > choose the icon (72 px).\r\n"
+            . " - Slack: Add emoji > upload the 128 px icon, give it the code name below.\r\n"
+            . " - Discord, Microsoft Teams, Telegram (Premium): their own custom emoji upload – the 128 px icon.\r\n"
+            . " - WhatsApp keeps pictures only as stickers.\r\n\r\nThe codes:\r\n" . implode("\r\n", $names) . "\r\n\r\nMade with MoreOrderz · app.moreorderz.com · " . date('j M Y') . "\r\n";
+        return DocxWriter::zip($files);
+    }
 }

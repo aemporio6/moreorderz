@@ -431,6 +431,40 @@
       paint(); sel.addEventListener('change', paint); });
     root.querySelectorAll('[data-logo]').forEach(el => { if (el.dataset.lgo) return; el.dataset.lgo = '1'; const l = logoFor(el.dataset.logo || el.textContent, 1); if (l) el.insertAdjacentHTML('afterbegin', logoImg(l)); });
   }
+  // owner 06-12 14:22: logos as emoji inside writing – :whatsapp:, :amazon:, :moreorderz: … – picked from a small panel in any text box, shown as the small logo wherever the text shows
+  const emoSlug = n => String(n || '').toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+  function emoList() { const L = (S.boot && S.boot.logos) || []; if (S._emo && S._emo.src === L) return S._emo.list;
+    const list = [{ slug: 'moreorderz', name: 'MoreOrderz', src: '/brand/moreorderz-seal.png', k: 'OWN' }], seen = new Set(['moreorderz']);
+    L.forEach(l => { const slug = emoSlug(l.n); if (slug.length > 1 && !seen.has(slug)) { seen.add(slug); list.push({ slug, name: l.n, src: `/api/logo/${l.id}?v=${l.v}`, k: l.k }); } });
+    S._emo = { src: L, list, map: Object.fromEntries(list.map(e => [e.slug, e])) }; return list; }
+  function emoDecorate(root) {
+    if (!root || !S.boot) return; emoList(); const map = S._emo.map, re = /:([a-z0-9-]{2,40}):/g;
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: n => n.nodeValue.indexOf(':') < 0 || n.parentElement.closest('input, textarea, script, style, code, pre, [contenteditable], .emo-panel') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
+    const hits = []; let n; while ((n = w.nextNode())) { re.lastIndex = 0; let m, ok = false; while ((m = re.exec(n.nodeValue))) if (map[m[1]]) { ok = true; break; } if (ok) hits.push(n); }
+    hits.forEach(t => { const f = document.createDocumentFragment(); let last = 0; t.nodeValue.replace(re, (all, slug, at) => { const e = map[slug]; if (!e) return all;
+      f.append(t.nodeValue.slice(last, at)); const img = document.createElement('img'); img.className = 'emo'; img.src = e.src; img.alt = ':' + slug + ':'; img.title = e.name; img.loading = 'lazy'; f.append(img); last = at + all.length; return all; });
+      f.append(t.nodeValue.slice(last)); t.replaceWith(f); });
+  }
+  const EMO_FIELD = el => el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && (el.type === 'text' || !el.type) && /text|note|comment|message|reply|body|title|reason|caption|evidence|subject|answer|desc/i.test((el.id || '') + ' ' + (el.name || '') + ' ' + (el.dataset.f || '') + ' ' + (el.placeholder || ''))));
+  let emoBtn = null, emoFor = null;
+  function emoInsert(el, code) { const a = el.selectionStart ?? el.value.length, b = el.selectionEnd ?? a, pre = el.value.slice(0, a), ins = (pre && !/\s$/.test(pre) ? ' ' : '') + code + ' ';
+    el.value = pre + ins + el.value.slice(b); const at = a + ins.length; el.focus(); try { el.setSelectionRange(at, at); } catch (e) { } el.dispatchEvent(new Event('input', { bubbles: true })); }
+  function emoPanel(el) {
+    document.querySelectorAll('.emo-panel').forEach(p => p.remove()); const list = emoList(), r = el.getBoundingClientRect();
+    const p = document.createElement('div'); p.className = 'emo-panel'; p.innerHTML = `<input class="q" placeholder="Find a logo… (whatsapp, amazon, ebay)" data-emoq><div class="emo-grid">${list.map(e => `<button type="button" data-emo="${esc(e.slug)}" title="${esc(e.name)} · :${esc(e.slug)}:"><img src="${esc(e.src)}" alt="" loading="lazy"><span>${esc(e.name)}</span></button>`).join('')}</div><div class="small muted" style="padding:4px 8px">Goes in as <code>:name:</code> and shows as the logo everywhere in the tool. <a href="/api/logos/pack">Download all as icons</a></div>`;
+    document.body.append(p); const top = Math.min(innerHeight - p.offsetHeight - 8, r.bottom + 4); p.style.top = Math.max(8, top) + 'px'; p.style.left = Math.max(8, Math.min(innerWidth - p.offsetWidth - 8, r.right - p.offsetWidth)) + 'px';
+    const q = $('[data-emoq]', p); q.focus(); q.oninput = () => { const t = q.value.trim().toLowerCase(); $$('[data-emo]', p).forEach(b => { b.hidden = !!t && !b.title.toLowerCase().includes(t); }); };
+    q.onkeydown = e => { if (e.key === 'Enter') { const b = $$('[data-emo]', p).find(x => !x.hidden); if (b) b.click(); e.preventDefault(); } if (e.key === 'Escape') { p.remove(); el.focus(); } };
+    $$('[data-emo]', p).forEach(b => b.onmousedown = e => { e.preventDefault(); emoInsert(el, ':' + b.dataset.emo + ':'); p.remove(); });
+    setTimeout(() => document.addEventListener('mousedown', function off(e) { if (!p.contains(e.target)) { p.remove(); document.removeEventListener('mousedown', off); } }), 0);
+  }
+  document.addEventListener('focusin', e => { const el = e.target; if (!EMO_FIELD(el) || el.disabled || el.readOnly || !S.boot) return; emoFor = el;
+    if (!emoBtn) { emoBtn = document.createElement('button'); emoBtn.type = 'button'; emoBtn.className = 'emo-btn'; emoBtn.title = 'Put a logo in the text (WhatsApp, Amazon, MoreOrderz …)'; emoBtn.innerHTML = '<img src="/brand/moreorderz-seal.png" alt="">';
+      emoBtn.onmousedown = ev => { ev.preventDefault(); if (emoFor) emoPanel(emoFor); }; document.body.append(emoBtn); }
+    const r = el.getBoundingClientRect(); emoBtn.style.top = (r.top + (el.tagName === 'TEXTAREA' ? 4 : (r.height - 24) / 2)) + 'px'; emoBtn.style.left = (r.right - 28) + 'px'; emoBtn.hidden = false; });
+  document.addEventListener('focusout', e => { if (e.target === emoFor) setTimeout(() => { if (emoBtn && document.activeElement !== emoFor && !document.querySelector('.emo-panel')) emoBtn.hidden = true; }, 150); });
+  addEventListener('scroll', () => { if (emoBtn) emoBtn.hidden = true; }, true);
+
   // owner 27-11 11:55 "is the system connected?": a SKU, PO, order, supplier, partner, lot, shop, cycle or task written in any table or record box
   // opens its own record (asked only when pressed). Cells that already link somewhere are left as they are.
   const RL_HEAD = [[/^(sku|product sku|seller sku|item sku|product|item)\b/i, 'sku'], [/^(po|po no|po number|po code|purchase order)\b/i, 'po'], [/^(order|order no|order number|order id)\b/i, 'order'],
@@ -477,7 +511,7 @@
         async v => { const r = await api('tracking-carriers', { method: 'POST', body: v }); S.boot.tracking = r.tracking; setTimeout(render, 50); return r; }); });
   }
   MO.trackUrl = trackUrl;
-  const trkObs = new MutationObserver(() => { clearTimeout(trkObs.t); trkObs.t = setTimeout(() => { try { trackDecorate(document.getElementById('main')); } catch (e) { } try { logoDecorate(document.getElementById('main')); } catch (e) { } try { linkDecorate(document.getElementById('main')); } catch (e) { } }, 200); });
+  const trkObs = new MutationObserver(() => { clearTimeout(trkObs.t); trkObs.t = setTimeout(() => { try { trackDecorate(document.getElementById('main')); } catch (e) { } try { logoDecorate(document.getElementById('main')); } catch (e) { } try { emoDecorate(document.getElementById('main')); } catch (e) { } try { linkDecorate(document.getElementById('main')); } catch (e) { } }, 200); });
   let navTimer; function afterRender(route) { try { $$('#main .kpi').forEach(k => { if (!k.dataset.go && !k.onclick && k.tagName !== 'A' && !k.closest('a') && !k.hasAttribute('data-click')) k.style.cursor = 'default'; }); } catch (e) {}      /* owner 27-11: a hand only where a press does something */
     try { ensureHead(route); } catch (e) {} try { pageFrame(route); } catch (e) {} try { takeHandoff(); } catch (e) {} taskHead(route); paintFav(); playbookBar(route); stepPager(route); guideNow(route); clearTimeout(navTimer);
     navTimer = setTimeout(async () => { if (S.route !== route || route === '#/home') return; const h = $('#main h1'); if (!h) return; try { NAV = await api('nav', { method: 'POST', body: { title: h.textContent.trim().slice(0, 150), url: route } }); paintFav(); } catch (e) {} }, 1500); }
@@ -706,7 +740,7 @@
       const e = err; if (S.route !== want || (e.shown && e.status !== 403 && e.status !== 404)) return afterRender(S.route); const mm = $('#main'); if (!mm) return; busy(false);
       mm.innerHTML = `<div class="page-head"><div><h1>${e.status === 403 ? 'Not on your access card' : e.status === 404 ? 'Not found' : 'This page could not open'}</h1><div class="sub">${esc(e.message || '')}</div></div></div>
         <div class="card"><div class="empty">${e.status === 403 ? 'Your access card does not include this page – Ask the Owner if you need it.' : 'Nothing here for you.'} <a href="#/today">Open Today</a></div></div>`; }
-    afterRender(S.route); try { pathBar(); } catch (e) {} try { phoneFirst(); } catch (e) {} try { figureHelp(); if (S.tourAfter) { S.tourAfter = 0; setTimeout(screenTour, 900); } } catch (e) {} try { logoDecorate($('#main')); } catch (e) {} try { linkDecorate($('#main')); } catch (e) {} try { trackDecorate($('#main')); if (!trkObs.on && $('#main')) { trkObs.observe($('#main'), { childList: true, subtree: true }); trkObs.on = 1; } } catch (e) {} try { layApply(S.route); } catch (e) {} try { recordMessages(S.route); } catch (e) {} try { personStory(S.route); } catch (e) {} try { brandRec(S.route); } catch (e) {} }
+    afterRender(S.route); try { pathBar(); } catch (e) {} try { phoneFirst(); } catch (e) {} try { figureHelp(); if (S.tourAfter) { S.tourAfter = 0; setTimeout(screenTour, 900); } } catch (e) {} try { logoDecorate($('#main')); } catch (e) {} try { emoDecorate($('#main')); } catch (e) {} try { linkDecorate($('#main')); } catch (e) {} try { trackDecorate($('#main')); if (!trkObs.on && $('#main')) { trkObs.observe($('#main'), { childList: true, subtree: true }); trkObs.on = 1; } } catch (e) {} try { layApply(S.route); } catch (e) {} try { recordMessages(S.route); } catch (e) {} try { personStory(S.route); } catch (e) {} try { brandRec(S.route); } catch (e) {} }
   async function renderPage() {
     if (S.boot && S.boot.partner_only && !/^#\/(my-account|my-invoices|my-portal|my-sales|me)\b/.test(S.route || '')) { setTimeout(() => go('#/my-account', false), 0); return; }      // R-FIN-2 a partner account sees only its own pages
     if (!S.landed) { let want = null; try { want = sessionStorage.getItem('mo_after_login'); sessionStorage.removeItem('mo_after_login'); } catch (e) {} if (want && /^#\/[\w-]/.test(want) && want !== S.route) { S.landed = true; setTimeout(() => go(want, false), 0); return; } }      // THE BIG PLAN 2.0: the page asked for before signing in
@@ -1140,7 +1174,7 @@
     const again = () => pageLogos(k), rows = d.rows.filter(r => !k || r.kind === k);
     const ini = n => `<span class="lgo-ini">${esc(String(n).replace(/[^\p{L}\p{N}]/gu, '').slice(0, 2).toUpperCase())}</span>`;
     $('#main').innerHTML = `<div class="page-head"><div><h1>Logos</h1><div class="sub">The small picture beside each name everywhere in the tool – marketplaces, banks, carriers, apps, printers and your own brands. A service's logo is its own current website icon, brought by itself and refreshed every month; your own picture always wins.</div></div>
-      <div class="actions"><button class="btn" id="lgFetch" title="Bring the logos that are still missing from their websites">⟳ Bring missing logos</button><button class="btn primary" id="lgAdd">${ic('plus')} Add</button></div></div>
+      <div class="actions"><a class="btn" href="/api/logos/pack" title="Every logo as a small square icon (72 and 128 px) in one zip – for Docs, Sheets, e-mail signatures, Slack / Teams emoji">⤓ Download as icons</a><button class="btn" id="lgFetch" title="Bring the logos that are still missing from their websites">⟳ Bring missing logos</button><button class="btn primary" id="lgAdd">${ic('plus')} Add</button></div></div>
       <div class="list-bar"><button class="btn sm ${k ? '' : 'primary'}" data-k="">All · ${d.rows.length}</button>${Object.entries(d.kinds).map(([c, l]) => `<button class="btn sm ${k === c ? 'primary' : ''}" data-k="${c}">${esc(l)} · ${d.rows.filter(r => r.kind === c).length}</button>`).join('')}<span class="small muted" style="margin-left:auto">${d.missing ? d.missing + ' without a picture yet' : 'every one has its picture'}</span></div>
       <div class="card" style="margin-bottom:12px" id="brStamp"><div class="small muted" style="padding:12px">Loading your stamp &amp; signature…</div></div>
       <div class="card"><div class="tbl-wrap"><table class="t"><thead><tr><th style="width:90px">Logo</th><th>Name</th><th>Kind</th><th>Web address</th><th>Also found by</th><th>Picture from</th><th></th></tr></thead><tbody>${rows.map(r => `<tr style="${r.f_active ? '' : 'opacity:.45'}">
