@@ -112,7 +112,9 @@ body{display:grid;place-items:center;min-height:100vh;padding:20px}
 <form class="login" method="post" action="/reset/{{ $token }}">
   @csrf
   <h1>{{ config('app.name') }}</h1>
-  <p>Choose a new password (at least 10 characters). Every other sign-in of your login ends.</p>
+  <p>@if (!empty($first))Welcome, <b>{{ $for_name }}</b> – choose your password (at least 10 characters).@else Choose a new password for <b>{{ $for_name }}</b> (at least 10 characters). Every other sign-in of this login ends.@endif</p>
+  <div style="font-size:12.5px;padding:8px 10px;border:1px solid var(--line);border-radius:7px;background:var(--surface-2);margin-bottom:6px">This link is only for the login <b>{{ $for_login }}</b>.</div>
+  @if (!empty($other))<div class="errbox">You are signed in on this browser as <b>{{ $other }}</b>. This link is NOT for you – saving here signs you out of this browser and sets the password of <b>{{ $for_login }}</b>.</div>@endif
   @if ($errors->any())<div class="errbox">{{ $errors->first() }}</div>@endif
   <label for="password">New password</label>
   <input id="password" name="password" type="password" autocomplete="new-password" minlength="10" autofocus required>
@@ -128,7 +130,7 @@ body{display:grid;place-items:center;min-height:100vh;padding:20px}
   @if (session('status'))<div class="errbox" style="background:var(--done-bg, #e7f6ee);color:var(--done, #1d6b46);border-color:var(--done-line, #b7e0c8)">{{ session('status') }}</div>@endif
   @if ($errors->any())<div class="errbox">{{ $errors->first() }}</div>@endif
   <label for="login">Login</label>
-  <input id="login" name="login" type="text" value="{{ old('login') }}" autocomplete="username" autofocus required>
+  <input id="login" name="login" type="text" value="{{ old('login', request('login')) }}" autocomplete="username" autofocus required>
   <label for="password">Password</label>
   <input id="password" name="password" type="password" autocomplete="current-password" required>
   <label style="font-weight:400;display:flex;gap:8px;align-items:center"><input type="checkbox" name="remember" value="1" checked> Keep me signed in on this device (30 days – untick on a computer that is not yours)</label>
@@ -139,7 +141,7 @@ body{display:grid;place-items:center;min-height:100vh;padding:20px}
 <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});</script>
 <script>/* THE BIG PLAN 2.0: the page asked for keeps waiting through the sign-in; a phone linked once (My devices) opens without the password */
 (function () { try { if (location.hash && location.hash.length > 2) sessionStorage.setItem('mo_after_login', location.hash); } catch (e) {}
-  var t = ''; try { t = localStorage.getItem('mo_device') || ''; if (sessionStorage.getItem('mo_signed_out')) t = ''; } catch (e) {}
+  var t = ''; try { t = localStorage.getItem('mo_device') || ''; if (sessionStorage.getItem('mo_signed_out') || /[?&]fresh=1/.test(location.search)) t = ''; } catch (e) {}      /* owner 06-12: after an invitation link this browser's linked phone never signs somebody else in */
   if (!t || document.querySelector('.errbox')) return;
   fetch('/device/session', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }, body: JSON.stringify({ token: t }) })
     .then(function (r) { if (r.ok) location.replace('/'); else if (r.status === 401) { try { localStorage.removeItem('mo_device'); } catch (e) {} } }).catch(function () {});

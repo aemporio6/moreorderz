@@ -329,3 +329,10 @@ img.emo { height: 1.15em; width: auto; max-width: 2.4em; vertical-align: -0.2em;
 .rk-ev { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; padding: 12px 14px; }
 .rk-evi { display: grid; gap: 6px; color: inherit; text-decoration: none; border: 1px solid var(--line); border-radius: 10px; padding: 6px; min-width: 0; }
 .rk-evi img { width: 100%; height: 110px; object-fit: cover; object-position: top; border-radius: 6px; }
+
+/* owner 06-12 21:28: the name stays while a wide table scrolls sideways */
+table.t.stk-on td.stk, table.t.stk-on th.stk { position: sticky; z-index: 2; background: var(--surface, #fff); }
+table.t.stk-on thead th.stk { z-index: 3; background: var(--surface-2, var(--surface, #fff)); }
+table.t.stk-on tr:hover td.stk { background: color-mix(in srgb, var(--accent, #125e52) 6%, var(--surface, #fff)); }
+table.t.stk-on .stk-edge { box-shadow: 6px 0 8px -6px rgba(0,0,0,.25); }
+table.t.stk-on tr:hover td { background-color: color-mix(in srgb, var(--accent, #125e52) 5%, transparent); }

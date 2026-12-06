@@ -116,12 +116,22 @@ class AuthController extends Controller
         $msg = \App\Services\PasswordReset::request((string) $r->input('login'), (string) $r->input('email'), $r->ip());
         return view('login', ['step' => 'sent', 'message' => $msg]);
     }
-    public function resetForm(string $token) { return \App\Services\PasswordReset::valid($token) ? view('login', ['step' => 'reset', 'token' => $token]) : view('login', ['step' => 'sent', 'message' => 'This link has expired or was used already. Ask for a new one.']); }
+    /** owner 06-12 21:28: the link always opens for ITS OWN login – it says whose it is, and warns when somebody else is signed in on this browser. */
+    public function resetForm(string $token)
+    {
+        $row = \App\Services\PasswordReset::valid($token);
+        if (! $row) return view('login', ['step' => 'sent', 'message' => 'This link has expired or was used already. Ask for a new one.']);
+        $for = User::find($row->user_id); $me = Auth::user();
+        return view('login', ['step' => 'reset', 'token' => $token, 'for_name' => $for?->display_name ?: $for?->login_id, 'for_login' => $for?->login_id, 'first' => ! $for?->password_hash,
+            'other' => $me && (int) $me->id !== (int) $row->user_id ? ($me->display_name ?: $me->login_id) : null]);
+    }
     public function reset(Request $r, string $token)
     {
+        $row = \App\Services\PasswordReset::valid($token); $login = $row ? (string) DB::table('t_users')->where('id', $row->user_id)->value('login_id') : '';
         try { $m = \App\Services\PasswordReset::reset($token, (string) $r->input('password'), (string) $r->input('password_again')); }
         catch (\InvalidArgumentException $e) { return back()->withErrors(['password' => $e->getMessage()]); }
-        return redirect('/login')->with('status', $m);
+        if (($me = Auth::user()) && $row && (int) $me->id !== (int) $row->user_id) { \App\Services\Access::end($r); \App\Services\TrustedDevices::signedOut($r); Auth::logout(); $r->session()->invalidate(); $r->session()->regenerateToken(); }      // somebody else was signed in on this browser – he is signed out, the new login signs in itself
+        return redirect('/login?fresh=1' . ($login !== '' ? '&login=' . rawurlencode($login) : ''))->with('status', $m);
     }
 
     public function codeForm(Request $r)

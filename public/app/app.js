@@ -513,7 +513,7 @@
         async v => { const r = await api('tracking-carriers', { method: 'POST', body: v }); S.boot.tracking = r.tracking; setTimeout(render, 50); return r; }); });
   }
   MO.trackUrl = trackUrl;
-  const trkObs = new MutationObserver(() => { clearTimeout(trkObs.t); trkObs.t = setTimeout(() => { try { trackDecorate(document.getElementById('main')); } catch (e) { } try { logoDecorate(document.getElementById('main')); } catch (e) { } try { emoDecorate(document.getElementById('main')); } catch (e) { } try { linkDecorate(document.getElementById('main')); } catch (e) { } }, 200); });
+  const trkObs = new MutationObserver(() => { clearTimeout(trkObs.t); trkObs.t = setTimeout(() => { try { trackDecorate(document.getElementById('main')); } catch (e) { } try { logoDecorate(document.getElementById('main')); } catch (e) { } try { emoDecorate(document.getElementById('main')); } catch (e) { } try { stickyCols(document.getElementById('main')); } catch (e) { } try { linkDecorate(document.getElementById('main')); } catch (e) { } }, 200); });
   // ---------- Phase 11.1 / 11.2 (owner 06-12 20:53): 🟢 / 🟠 / 🔴 risk level of every screen; a red bar + a kept visit on 🔴 ----------
   const RK = { id: null, at: 0, route: null };
   const RK_IC = { LOW: ['🟢', 'Low risk', 'rk-low'], MEDIUM: ['🟠', 'Medium risk', 'rk-med'], HIGH: ['🔴', 'High risk', 'rk-high'] };
@@ -548,6 +548,19 @@
   async function rkSend(shot, path, j) {
     try { const image = await shot.pic; if (!image) return; await api('risk/evidence', { method: 'POST', body: { route: shot.route, key: shot.key, id: shot.id || (j && (j.id || (j.record && j.record.id))) || null, image } }); } catch (e) {}
   }
+  // owner 06-12 21:28: a wide table scrolled sideways keeps WHO the row is – the name column (and the tick column before it) stays in place
+  function stickyCols(root) {
+    (root || document).querySelectorAll('.tbl-wrap > table.t, .tbl-wrap table.t').forEach(t => {
+      const w = t.closest('.tbl-wrap'); if (!w || !t.tHead || !t.tHead.rows[0]) return;
+      const wide = t.scrollWidth > w.clientWidth + 4; t.classList.toggle('stk-on', wide); if (!wide) return;
+      const hr = t.tHead.rows[0], c0 = hr.cells[0]; if (!c0) return;
+      const tick = !c0.textContent.trim() && (c0.querySelector('input[type=checkbox]') || c0.offsetWidth < 48);
+      const n = tick && hr.cells[1] ? 2 : 1; let left = 0; const lefts = [];
+      for (let i = 0; i < n; i++) { lefts.push(left); left += hr.cells[i].offsetWidth; }
+      [...t.rows].forEach(tr => { for (let i = 0; i < n; i++) { const c = tr.cells[i]; if (!c || c.colSpan > 1) continue; c.classList.add('stk'); c.style.left = lefts[i] + 'px'; c.classList.toggle('stk-edge', i === n - 1); } });
+    });
+  }
+  addEventListener('resize', () => { clearTimeout(stickyCols.t); stickyCols.t = setTimeout(() => stickyCols($('#main')), 200); });
   function riskMenu() { $$('#side a[href^="#/"]').forEach(a => { if (a.dataset.rk) return; a.dataset.rk = 1; const lv = riskOf(a.getAttribute('href')); if (lv !== 'LOW') a.insertAdjacentHTML('beforeend', `<span class="rk-dot ${RK_IC[lv][2]}" title="${RK_IC[lv][1]}"></span>`); }); }
   addEventListener('beforeunload', () => { if (RK.id) try { navigator.sendBeacon && fetch('/api/risk/visit', { method: 'POST', keepalive: true, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': (document.querySelector('meta[name=csrf-token]') || {}).content || '' }, body: JSON.stringify({ route: RK.route, id: RK.id, seconds: Math.round((Date.now() - RK.at) / 1000) }) }); } catch (e) {} });
 
@@ -563,7 +576,7 @@
     $$('[data-rkset]').forEach(sel => sel.onchange = async () => { try { await api('risk-map', { method: 'POST', body: { key: sel.dataset.rkset, level: sel.value } }); toast('Saved – ' + RK_IC[sel.value][1]); try { S.boot.risk = (await api('boot')).risk; } catch (e) {} } catch (e) { toast(e.message, 'err'); } });
   }
 
-  let navTimer; function afterRender(route) { try { riskMark(route); riskMenu(); } catch (e) {} try { if (route === '#/messages' || route === '#/today' || route.startsWith('#/today?')) { const h = $('#main .page-head'); if (h) { const box = document.createElement('div'); h.after(box); waConvCard(box); } } } catch (e) {} try { $$('#main .kpi').forEach(k => { if (!k.dataset.go && !k.onclick && k.tagName !== 'A' && !k.closest('a') && !k.hasAttribute('data-click')) k.style.cursor = 'default'; }); } catch (e) {}      /* owner 27-11: a hand only where a press does something */
+  let navTimer; function afterRender(route) { try { riskMark(route); riskMenu(); } catch (e) {} try { stickyCols($('#main')); } catch (e) {} try { if (route === '#/messages' || route === '#/today' || route.startsWith('#/today?')) { const h = $('#main .page-head'); if (h) { const box = document.createElement('div'); h.after(box); waConvCard(box); } } } catch (e) {} try { $$('#main .kpi').forEach(k => { if (!k.dataset.go && !k.onclick && k.tagName !== 'A' && !k.closest('a') && !k.hasAttribute('data-click')) k.style.cursor = 'default'; }); } catch (e) {}      /* owner 27-11: a hand only where a press does something */
     try { ensureHead(route); } catch (e) {} try { pageFrame(route); } catch (e) {} try { takeHandoff(); } catch (e) {} taskHead(route); paintFav(); playbookBar(route); stepPager(route); guideNow(route); clearTimeout(navTimer);
     navTimer = setTimeout(async () => { if (S.route !== route || route === '#/home') return; const h = $('#main h1'); if (!h) return; try { NAV = await api('nav', { method: 'POST', body: { title: h.textContent.trim().slice(0, 150), url: route } }); paintFav(); } catch (e) {} }, 1500); }
   // R-B_SOURCING-20: floating Previous / Next on every step place of a cycle record (cycle page sections, Samples · QC · Customs, the step lists of the cycle); skipped steps are jumped
