@@ -151,6 +151,46 @@ class AuthController extends Controller
 
     private function finish(Request $r, User $u, bool $remember)
     {
+        if (\App\Services\LoginApproval::needed($u)) {      // owner 06-12: the Owner approves every login once – wait here, the page goes on by itself
+            $req = \App\Services\LoginApproval::request($r, $u);
+            $r->session()->put('login_wait', ['id' => $u->id, 'req' => (int) $req->id, 'remember' => $remember, 'at' => time()]);
+            return $r->expectsJson() ? response()->json(['go' => '/login/wait']) : redirect('/login/wait');
+        }
+        return $this->enter($r, $u, $remember);
+    }
+
+    /** owner 06-12: the waiting page and its question every few seconds. */
+    public function waitForm(Request $r)
+    {
+        $w = $r->session()->get('login_wait'); if (! $w) return redirect('/login');
+        $u = User::find($w['id']); $st = \App\Services\LoginApproval::state((int) $w['req'], (int) $w['id']);
+        return view('login', ['step' => 'wait', 'name' => $u?->display_name ?: $u?->login_id, 'status' => $st['status'], 'hours' => $st['hours'] ?? 0]);
+    }
+
+    public function waitState(Request $r)
+    {
+        $w = $r->session()->get('login_wait'); if (! $w) return response()->json(['status' => 'GONE', 'go' => '/login']);
+        $st = \App\Services\LoginApproval::state((int) $w['req'], (int) $w['id']);
+        if ($st['status'] === 'APPROVED') {
+            $u = User::where('id', $w['id'])->where('f_active', 1)->first(); $r->session()->forget('login_wait');
+            if (! $u || \App\Services\LoginApproval::needed($u)) return response()->json(['status' => 'GONE', 'go' => '/login']);
+            $this->enter($r, $u, (bool) $w['remember']);
+            return response()->json(['status' => 'APPROVED', 'go' => '/'])->withCookie((bool) $w['remember'] ? \App\Services\TrustedDevices::trust($r, $u) : cookie('mo_none', '', -1));
+        }
+        return response()->json($st);
+    }
+
+    /** Refused or ran out: ask once more (only shortly after the right password on this same page). */
+    public function waitAgain(Request $r)
+    {
+        $w = $r->session()->get('login_wait'); if (! $w || time() - (int) $w['at'] > 6 * 3600) { $r->session()->forget('login_wait'); return redirect('/login')->withErrors(['login' => 'Sign in again to ask for approval.']); }
+        $u = User::where('id', $w['id'])->where('f_active', 1)->first(); if (! $u) return redirect('/login');
+        $req = \App\Services\LoginApproval::request($r, $u); $w['req'] = (int) $req->id; $w['at'] = time(); $r->session()->put('login_wait', $w);
+        return redirect('/login/wait');
+    }
+
+    private function enter(Request $r, User $u, bool $remember)
+    {
         Auth::login($u);      // Phase 9.5: staying signed in is the trusted device (30 days, renewed by use) – not Laravel's year-long remember cookie
         $r->session()->regenerate();
         $r->session()->put('ent', $u->fk_id_ent);

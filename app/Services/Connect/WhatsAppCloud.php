@@ -42,6 +42,15 @@ class WhatsAppCloud extends Adapter
         return (string) ($j['messages'][0]['id'] ?? throw new ApiError('WhatsApp took the message but gave no id.'));
     }
 
+    /** Owner 06-12: a message with up to 3 reply buttons ([id, title]) – free form, so only inside the 24-hour window. */
+    public function sendButtons(string $phone, string $text, array $buttons): string
+    {
+        $body = ['messaging_product' => 'whatsapp', 'to' => preg_replace('/\D/', '', $phone), 'type' => 'interactive', 'interactive' => ['type' => 'button', 'body' => ['text' => mb_substr($text, 0, 1020)],
+            'action' => ['buttons' => array_map(fn ($b) => ['type' => 'reply', 'reply' => ['id' => mb_substr($b[0], 0, 250), 'title' => mb_substr($b[1], 0, 20)]], array_slice($buttons, 0, 3))]]];
+        $j = Api::ok($this->call('POST', $this->url('/messages'), ['timeout' => 15, 'headers' => ['Authorization' => 'Bearer ' . $this->s['access_token']], 'json' => $body]), 'WhatsApp buttons');
+        return (string) ($j['messages'][0]['id'] ?? throw new ApiError('WhatsApp took the message but gave no id.'));
+    }
+
     /** R-G_CORE-44 a document (the weekly report PDF): POST /{phone_number_id}/media (multipart) → media id, then a document message. Free form = inside the 24-hour window only. */
     public function sendDocument(string $phone, string $bytes, string $fileName, string $caption = ''): string
     {

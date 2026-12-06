@@ -81,6 +81,27 @@ body{display:grid;place-items:center;min-height:100vh;padding:20px}
   <button class="btn primary" type="submit">Send the link</button>
   <p style="margin-top:14px"><a href="/login">Back to sign in</a></p>
 </form>
+@elseif (($step ?? '') === 'wait')
+<div class="login" id="waitBox">
+  <h1>{{ config('app.name') }}</h1>
+  @if (in_array($status ?? '', ['REFUSED', 'EXPIRED', 'GONE'], true))
+  <p>{{ ($status ?? '') === 'REFUSED' ? 'Your sign-in was not approved.' : 'Your request ran out before it was approved.' }}</p>
+  <form method="post" action="/login/wait/again">@csrf<button class="btn primary" type="submit">Ask again</button></form>
+  @else
+  <p>Hello {{ $name }} – your sign-in is waiting for the Owner's approval. You only need it once.</p>
+  <div style="display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2);font-size:13px"><span class="spin" style="width:14px;height:14px;border:2px solid var(--line);border-top-color:var(--accent, #125e52);border-radius:50%;display:inline-block;animation:sp 1s linear infinite"></span><span id="waitTxt">Waiting for approval… this page goes on by itself.</span></div>
+  <p style="margin-top:12px;font-size:12.5px">The request stays open for {{ $hours }} more hour(s). You can close this page – sign in again later.</p>
+  @endif
+  <p style="margin-top:14px"><a href="/login">Back to sign in</a></p>
+</div>
+<style>@keyframes sp{to{transform:rotate(360deg)}}</style>
+<script>
+(() => { if (!document.getElementById('waitTxt')) return; const t = document.getElementById('waitTxt');
+  const ask = () => fetch('/login/wait/state', { credentials: 'same-origin', headers: { Accept: 'application/json' } }).then(r => r.json()).then(j => {
+    if (j.status === 'APPROVED') { t.textContent = 'Approved – opening…'; let to = '/'; try { to = sessionStorage.getItem('mo_after_login') ? '/' + sessionStorage.getItem('mo_after_login') : '/'; sessionStorage.removeItem('mo_after_login'); } catch (e) {} location.replace(to); return; }
+    if (j.status !== 'PENDING') { location.reload(); return; } setTimeout(ask, 5000); }).catch(() => setTimeout(ask, 10000));
+  setTimeout(ask, 3000); })();
+</script>
 @elseif (($step ?? '') === 'sent')
 <div class="login">
   <h1>{{ config('app.name') }}</h1>

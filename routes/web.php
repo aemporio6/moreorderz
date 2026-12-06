@@ -18,6 +18,9 @@ use Illuminate\Support\Facades\Route;
 
 Route::get('/login', [AuthController::class, 'form'])->name('login');
 Route::post('/login', [AuthController::class, 'login']);
+Route::get('/login/wait', [AuthController::class, 'waitForm']);      // owner 06-12 login approval
+Route::get('/login/wait/state', [AuthController::class, 'waitState'])->middleware('throttle:60,1');
+Route::post('/login/wait/again', [AuthController::class, 'waitAgain'])->middleware('throttle:6,1');
 Route::get('/login/code', [AuthController::class, 'codeForm']);
 Route::post('/login/code', [AuthController::class, 'code']);
 Route::get('/login/setup', [AuthController::class, 'setupForm']);      // Phase 9.6 two-step set up once
@@ -294,6 +297,9 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::get('contacts', [\App\Http\Controllers\ContactsController::class, 'index']);      // owner 27-11 communication hub
         Route::get('contacts/file/{line}', [\App\Http\Controllers\ContactsController::class, 'file'])->whereNumber('line');
         Route::get('people/{id}/story', [\App\Http\Controllers\ContactsController::class, 'story'])->whereNumber('id');
+        Route::get('login-approvals', [\App\Http\Controllers\LoginApprovalController::class, 'page']);      // owner 06-12 login approval
+        Route::post('login-approvals/{id}/{what}', [\App\Http\Controllers\LoginApprovalController::class, 'decide'])->whereNumber('id')->whereIn('what', ['approve', 'refuse']);
+        Route::post('users/{id}/stop-access', [\App\Http\Controllers\LoginApprovalController::class, 'stop'])->whereNumber('id');
         Route::get('google', [\App\Http\Controllers\GoogleController::class, 'state']);      // owner 06-12: every Google product joined
         Route::post('google/doc', [\App\Http\Controllers\GoogleController::class, 'doc']);
         Route::post('people/{id}/meeting', [\App\Http\Controllers\GoogleController::class, 'meeting'])->whereNumber('id');

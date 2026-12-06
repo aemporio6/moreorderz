@@ -953,6 +953,7 @@
       if (r === '#/settings') return await pageSettings();
       if (r.startsWith('#/audit')) { const u = new URLSearchParams(r.split('?')[1] || ''); const st = Object.fromEntries(['user_id', 'from', 'to', 'preset'].filter(k => u.get(k)).map(k => [k, u.get(k)])); if (st.preset && st.preset !== 'custom' && !st.from) [st.from, st.to] = auditRange(st.preset); return await pageAudit(st); }
       if (r === '#/health') return await pageHealth();
+      if (r === '#/login-approvals' || r.startsWith('#/login-approvals?')) return await pageLoginApprovals(new URLSearchParams(r.split('?')[1] || '').get('r') || '');      // owner 06-12
       if (r === '#/google' || r.startsWith('#/google?')) return await pageGoogle(new URLSearchParams(r.split('?')[1] || '').get('drive') || '');      // owner 06-12 every Google product
       if (r === '#/security' || r.startsWith('#/security?')) return await pageSecurity(new URLSearchParams(r.split('?')[1] || '').get('show') || '');      // Phase 9.9
       if (r === '#/exports' || r.startsWith('#/exports?')) return await pageExports(Object.fromEntries(new URLSearchParams(r.split('?')[1] || '')));      // Phase 9.8
@@ -6016,6 +6017,7 @@
       { name: 'f_active', label: 'Can sign in', type: 'check', value: u ? +u.f_active : 1 }],      /* R-C-44 no password field anywhere: a new login gets a one-time link, "Reset password" sends a new one */
       async v => { const r = await api('users' + (u ? '/' + u.id : ''), { method: 'POST', body: v }); pageUsers(); if (!u && r.id && S.boot.user.role === 'OWNER') setTimeout(() => { if (r.invite_link) inviteShow(r); else acModal(r.id, pageUsers); }, 300); return r; });      // Phase 9.6c the new login's card opens at once
     $$('[data-ucard]').forEach(b => b.onclick = e => { e.stopPropagation(); acModal(+b.dataset.ucard, pageUsers); });
+    if (owner) laMarkUsers();      // owner 06-12: each login's approval state + Stop access
     if (owner) { $('#uNew').onclick = () => edit(null); $$('#main tr[data-id]').forEach(tr => tr.onclick = e => { if (e.target.closest('input[type=checkbox]')) return; edit(d.users.find(u => u.id == tr.dataset.id)); });
       $('#uAll').onchange = e => $$('[data-utick]').forEach(c => c.checked = e.target.checked);
       $('#uRole').onclick = () => { const ids = $$('[data-utick]:checked').map(c => +c.dataset.utick); if (!ids.length) return toast('Please select at least one checkbox', 'err');      // R-G_CORE-69
@@ -6028,6 +6030,43 @@
           return { message: '' }; }, 'Preview'); }; }
   }
 
+
+  // ---------- owner 06-12: login approval – every login except the Owner's needs his approval once; Stop any time ----------
+  const LA_STATE = { OWNER: ['ok plain', 'Owner – no approval'], APPROVED: ['done', 'Approved'], NOT_YET: ['warn', 'Needs approval'], STOPPED: ['lock', 'Stopped'] };
+  const laWhen = t => t ? new Date(String(t).replace(' ', 'T') + 'Z').toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+  async function laStop(id, name, after) {
+    const m = modal('Stop access · ' + name, `${esc(name)} is signed out everywhere at once and cannot sign in until you approve a new request.`, '', '<button class="btn" id="laNo">Cancel</button><button class="btn danger" id="laYes">⛔ Stop access</button>', false);
+    $('#laNo', m.ov).onclick = m.close; $('#laYes', m.ov).onclick = async () => { try { const r = await api('users/' + id + '/stop-access', { method: 'POST' }); m.close(); toast(r.message); if (after) after(); } catch (e) { toast(e.message, 'err'); } };
+  }
+  async function laMarkUsers() {
+    let d; try { d = await api('login-approvals'); } catch (e) { return; }
+    const by = Object.fromEntries(d.logins.map(l => [l.id, l]));
+    $$('#main tr[data-id]').forEach(tr => { const l = by[tr.dataset.id]; if (!l) return; const td = tr.cells[tr.cells.length - 1]; if (!td || td.querySelector('[data-lastop]')) return; const st = LA_STATE[l.state] || LA_STATE.NOT_YET;
+      td.insertAdjacentHTML('afterbegin', `<span class="chip ${st[0]}" title="${l.approved_at ? 'Approved ' + esc(laWhen(l.approved_at)) + (l.approved_by ? ' by ' + esc(l.approved_by) : '') : ''}">${st[1]}</span> ${l.state === 'APPROVED' ? `<button class="btn sm" data-lastop="${l.id}" data-name="${esc(l.name)}">⛔ Stop</button> ` : '<span data-lastop></span>'}`); });
+    $$('#main button[data-lastop]').forEach(b => b.onclick = e => { e.stopPropagation(); laStop(+b.dataset.lastop, b.dataset.name, pageUsers); });
+  }
+  async function pageLoginApprovals(focus) {
+    busy(true); let d; try { d = await api('login-approvals'); } catch (e) { busy(false); $('#main').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; } busy(false);
+    const open = d.requests.filter(r => r.status === 'PENDING'), done = d.requests.filter(r => r.status !== 'PENDING');
+    const note = n => `<div class="small">${{ ok: '🟢', warn: '⚠️', bad: '🔴' }[n[0]] || '•'} ${esc(n[1])}</div>`;
+    const card = r => `<div class="card la-req ${+focus === r.id ? 'la-focus' : ''}" data-r="${r.id}"><div class="card-b" style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start">
+        <div style="flex:1;min-width:220px"><b>${esc(r.name)}</b> <span class="muted small">(${esc(r.login)})</span><div class="small muted">${esc(r.device || '')} · IP ${esc(r.ip || '')} · asked ${esc(laWhen(r.at))}${r.tries > 1 ? ' · tried ' + r.tries + ' times' : ''}</div>
+          <div style="margin-top:6px">${r.notes.map(note).join('')}</div><div class="small muted" style="margin-top:6px">Number <b>${esc(r.code)}</b> – on WhatsApp reply YES ${esc(r.code)} / NO ${esc(r.code)} · ends ${esc(laWhen(r.expires_at))}</div></div>
+        <div style="display:flex;gap:8px"><button class="btn primary" data-laok="${r.id}">✅ Approve</button><button class="btn" data-lano="${r.id}">❌ Refuse</button></div></div></div>`;
+    $('#main').innerHTML = `<div class="page-head"><div><h1>Login approvals</h1><div class="sub">Every login except the Owner's needs your approval once. After that it comes and goes freely – until you press Stop. A request lasts ${d.hours} hours (reminder after ${d.remind}).</div></div>
+        <div class="actions"><a class="btn" href="#/settings">Choices</a></div></div>
+      ${d.on ? '' : '<div class="card" style="margin-bottom:12px"><div class="card-b"><span class="chip warn">Switched off – the password is enough (choice "Every login needs your approval once?")</span></div></div>'}
+      <h3 style="margin:6px 0 8px">Waiting for you (${open.length})</h3>${open.length ? open.map(card).join('') : '<div class="card"><div class="card-b muted">No request is waiting.</div></div>'}
+      <div class="card" style="margin-top:14px"><div class="card-h"><h3>Every login</h3></div><div class="tbl-wrap"><table class="t"><thead><tr><th>Name</th><th>Login</th><th>Role</th><th>Access</th><th>Last in</th><th></th></tr></thead><tbody>
+        ${d.logins.map(l => { const st = LA_STATE[l.state] || LA_STATE.NOT_YET; return `<tr><td>${esc(l.name)}</td><td>${esc(l.login)}</td><td>${esc(l.role)}${l.view_only ? ' · view only' : ''}</td><td><span class="chip ${st[0]}">${st[1]}</span>${l.approved_at ? `<div class="small muted">${esc(laWhen(l.approved_at))}${l.approved_by ? ' · ' + esc(l.approved_by) : ''}</div>` : l.stopped_at ? `<div class="small muted">stopped ${esc(laWhen(l.stopped_at))}</div>` : ''}</td><td class="small">${esc(laWhen(l.last_login_at) || '—')}</td>
+          <td>${l.state === 'APPROVED' ? `<button class="btn sm" data-lastop="${l.id}" data-name="${esc(l.name)}">⛔ Stop access</button>` : ''}</td></tr>`; }).join('')}</tbody></table></div></div>
+      <div class="card" style="margin-top:14px"><div class="card-h"><h3>History</h3></div><div class="tbl-wrap"><table class="t"><thead><tr><th>When</th><th>Who</th><th>Device</th><th>Answer</th><th>By</th></tr></thead><tbody>
+        ${done.length ? done.map(r => `<tr><td class="small">${esc(laWhen(r.at))}</td><td>${esc(r.name)}</td><td class="small">${esc(r.device || '')} · ${esc(r.ip || '')}</td><td><span class="chip ${r.status === 'APPROVED' ? 'done' : r.status === 'REFUSED' ? 'lock' : 'plain'}">${esc(r.status.toLowerCase())}</span></td><td class="small">${esc(r.decided_by || '')}${r.via ? ' · ' + esc(r.via.toLowerCase()) : ''}</td></tr>`).join('') : '<tr><td colspan="5" class="muted">Nothing yet.</td></tr>'}</tbody></table></div></div>`;
+    const go = async (id, yes) => { busy(true); try { const r = await api(`login-approvals/${id}/${yes ? 'approve' : 'refuse'}`, { method: 'POST' }); toast(r.message, r.ok ? '' : 'err'); } catch (e) { toast(e.message, 'err'); } busy(false); pageLoginApprovals(); };
+    $$('[data-laok]').forEach(b => b.onclick = () => go(+b.dataset.laok, true)); $$('[data-lano]').forEach(b => b.onclick = () => go(+b.dataset.lano, false));
+    $$('#main button[data-lastop]').forEach(b => b.onclick = () => laStop(+b.dataset.lastop, b.dataset.name, () => pageLoginApprovals()));
+    if (focus) { const el = $(`.la-req[data-r="${focus}"]`); if (el) el.scrollIntoView({ block: 'center' }); }
+  }
 
   // ---------- roles and rights (permission engine) ----------
   const PM = { tab: 'cards', q: '', group: '', role: '', only: '', forms: '' };

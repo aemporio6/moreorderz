@@ -19,6 +19,7 @@ class MoFinanceHourly extends Command
             Context::set((int) $ent, null);
             $r = JobLog::run('FIN_HOURLY', (int) $ent, fn () => JobLog::financeHourly((int) $ent));
             try { \App\Services\Alarms::scan((int) $ent); } catch (\Throwable $e) { report($e); }      // THE BIG PLAN 3.3: alarms every hour
+            try { \App\Services\LoginApproval::sweep(); } catch (\Throwable $e) { report($e); }      // owner 06-12: sign-in requests run out after 48 h, one reminder after 12 h
             try { \App\Services\Google::syncTasks((int) $ent); } catch (\Throwable $e) { report($e); }      // owner 06-12: tasks into Google Calendar (choice GOOGLE_TASKS_CALENDAR)
             $this->line("Company $ent: {$r['status']}" . (isset($r['items']) ? " ({$r['items']} matched / closed)" : ''));
         }

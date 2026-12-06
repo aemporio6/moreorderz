@@ -81,6 +81,7 @@ class TrustedDevices
         if (Auth::check() || ! $r->hasSession()) return false;
         $d = self::current($r); if (! $d || ! (int) $d->signed_in) return false;
         $u = \App\Models\User::where('id', $d->user_id)->where('f_active', 1)->first(); if (! $u) return false;
+        if (LoginApproval::needed($u)) return false;      // owner 06-12: not approved / stopped – the password page asks for approval
         Auth::login($u); $r->session()->regenerate(); $r->session()->put('ent', $u->fk_id_ent);
         Access::start($r, $u);
         DB::table('sys_trusted_devices')->where('id', $d->id)->update(['session_hash' => Access::hash($r), 'last_used_at' => now(), 'expires_at' => now()->addDays(self::days($u)), 'ip' => $r->ip(), 'updated_at' => now()]);

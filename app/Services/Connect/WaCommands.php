@@ -47,6 +47,9 @@ class WaCommands
         $text = trim((string) ($msg['text']['body'] ?? $msg['button']['text'] ?? $msg['interactive']['button_reply']['title'] ?? ($media['caption'] ?? '')));
         $ctx = (string) ($msg['context']['id'] ?? ''); $out = $ctx !== '' ? self::outOf($ctx) : null;
 
+        // owner 06-12: an Owner answering a sign-in request (button, "YES 1234" / "NO 1234") or stopping a login ("STOP jameela")
+        if ($media === null && ($la = \App\Services\LoginApproval::whatsapp($u, $msg, $text)) !== null) return ['LOGIN_APPROVAL', 'ACTED', mb_substr($la, 0, 250), $la, null, null];
+
         // a number answering our numbered question
         if ($media === null && preg_match('/^\d{1,2}$/', $text) && ($q = DB::table('wa_inbound')->where('fk_id_account', $acc)->where('action', 'CHOOSE')->whereNotNull('pending_json')->where('received_at', '>=', now()->subDay())->orderByDesc('id')->first())) {
             $opts = json_decode((string) $q->pending_json, true) ?: []; $pick = $opts[(int) $text - 1] ?? null;

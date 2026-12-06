@@ -100,6 +100,9 @@ class Choices
         'TASK_DIGEST' => ['Morning WhatsApp of late and urgent tasks?', 'One message a day per person who has late or urgent tasks, to the WhatsApp number of the person.', 'WHATSAPP', [
             'WHATSAPP' => ['Yes, by WhatsApp', 'Each morning, only to people with something late or urgent.'],
             'OFF' => ['No', 'People see their tasks only in the tool.']]],
+        'LOGIN_APPROVAL' => ['Every login needs your approval once?', 'Everyone except the Owner: the first sign-in waits until you approve it (WhatsApp buttons, e-mail, bell – Setup › Login approvals). After that he comes and goes freely until you press Stop. A request lasts 48 hours.', 'ON', [
+            'ON' => ['Yes – approve each login once (suggested)', 'Stop a login any time; it needs a new approval.'],
+            'OFF' => ['No – the password is enough', 'Anyone with a login and password gets in.']]],
         'SIGN_FORMAL_DOCS' => ['Put your signature on formal documents?', 'Your uploaded signature (Setup › Logos › Your stamp & signature) goes on the documents you issue – purchase orders. Lists and reports never carry it; they carry the company stamp only.', 'OFF', [
             'OFF' => ['No – I sign by hand', 'The signature line stays empty.'],
             'ON' => ['Yes, on purchase orders', 'Your signature picture sits on the buyer signature line.']]],

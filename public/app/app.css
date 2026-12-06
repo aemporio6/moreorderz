@@ -285,3 +285,7 @@ img.emo { height: 1.15em; width: auto; max-width: 2.4em; vertical-align: -0.2em;
 .emo-grid button:hover { border-color: var(--line); background: color-mix(in srgb, var(--line) 30%, transparent); }
 .emo-grid img { width: 26px; height: 26px; object-fit: contain; }
 .emo-grid span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* owner 06-12: login approval */
+.la-req { margin-bottom: 10px; }
+.la-req.la-focus { outline: 2px solid var(--accent, #125e52); outline-offset: 2px; }

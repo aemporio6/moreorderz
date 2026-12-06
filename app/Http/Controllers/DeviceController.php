@@ -36,6 +36,7 @@ class DeviceController extends Controller
         $a = Devices::auth((string) $r->input('token'), $r->ip());
         if (! $a || $a['device']->kind !== 'PHONE') return response()->json(['message' => 'This phone is not linked any more – sign in once and press "Keep this phone connected".'], 401);
         if ($why = \App\Services\PartnerOnboarding::blocked($a['user'])) return response()->json(['message' => $why], 403);
+        if (\App\Services\LoginApproval::needed($a['user'])) return response()->json(['message' => 'Your access needs the Owner\'s approval – sign in with your password to ask for it.'], 403);
         Auth::login($a['user']); $r->session()->regenerate(); $r->session()->put('ent', (int) $a['device']->fk_id_ent);
         \App\Services\Access::start($r, $a['user']); \DB::table('t_users')->where('id', $a['user']->id)->update(['last_login_at' => now()]);
         Audit::log('t_users', $a['user']->id, 'LOGIN', ['device' => $a['device']->name], 'Linked phone', (int) $a['device']->fk_id_ent);

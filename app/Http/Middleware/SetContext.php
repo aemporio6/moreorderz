@@ -14,6 +14,7 @@ class SetContext
     {
         if ($u = Auth::user()) {
             if (! $u->f_active) { Auth::logout(); abort(401, 'This login is switched off.'); }
+            if (\App\Services\LoginApproval::needed($u)) { Auth::logout(); if ($request->hasSession()) $request->session()->invalidate(); if (! $request->is('api/*') && ! $request->expectsJson()) return redirect('/login')->withErrors(['login' => 'Your access needs the Owner\'s approval – sign in to ask for it.']); abort(401, 'Your access needs the Owner\'s approval – sign in to ask for it.'); }      // owner 06-12: not approved or stopped = out at once
             if ($request->hasSession() && ! app()->runningUnitTests() && ! \App\Services\Access::touch($request, $u)) { Auth::logout(); $request->session()->invalidate(); if (! $request->is('api/*') && ! $request->expectsJson()) return redirect('/login')->withErrors(['login' => 'This sign-in was ended. Sign in again.']); abort(401, 'This sign-in was ended. Sign in again.'); }      // Phase 9.5: a page opens the sign-in, not a bare 401
             $ent = (int) ($request->session()->get('ent') ?: $u->fk_id_ent);
             Context::set($ent ?: null, $u->id); Context::setAll(false);
