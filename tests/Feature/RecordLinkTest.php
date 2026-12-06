@@ -32,7 +32,7 @@ class RecordLinkTest extends TestCase
         $c = collect($this->getJson('/api/connections')->assertOk()->json('connectors'))->keyBy('code');
         foreach (['gdrive', 'gsheets', 'gmail', 'amazon', 'ebay', 'wise', 'whatsapp', 'ecb'] as $k) $this->assertTrue($c->has($k), $k);
         $this->assertSame('READY', $c['amazon']['state']); $this->assertSame(['AMAZON_SPAPI'], $c['amazon']['adapters']);
-        $this->assertSame('CONNECTED', $c['ecb']['state']); $this->assertSame('BY_FILE', $c['wise']['state']); $this->assertSame('TO_BUILD', $c['gcal']['state']);
+        $this->assertSame('CONNECTED', $c['ecb']['state']); $this->assertSame('BY_FILE', $c['wise']['state']); $this->assertSame(['GOOGLE_DRIVE'], $c['gcal']['adapters']);
     }
 
     public function test_audit_record_and_ledger_lines_open_where_they_came_from(): void

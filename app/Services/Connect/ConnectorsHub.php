@@ -17,10 +17,13 @@ class ConnectorsHub
 {
     /** code => [name, group, adapters that serve it, how it connects, what it does here, by-file screen] */
     public const CATALOGUE = [
-        'gdrive' => ['Google Drive', 'Google', ['GOOGLE_DRIVE'], 'Service account key (owner pastes it once)', 'Watched folders: reports dropped in a folder are read by themselves; files filed to records', '#/drive'],
-        'gsheets' => ['Google Sheets', 'Google', [], 'Google sign-in (Allow)', 'Read a sheet as an import, keep a sheet up to date from a report', '#/import'],
-        'gmail' => ['Gmail', 'Google', [], 'Google sign-in (Allow)', 'Invoices and files sent to a mailbox go to Import anything / "to place"', '#/import'],
-        'gcal' => ['Google Calendar', 'Google', [], 'Google sign-in (Allow)', 'Due dates, shipments and tasks on your calendar', null],
+        // owner 06-12: one Google sign-in (emporio) serves Drive, Sheets, Docs, Calendar, Meet and Gmail – System › Google (#/google)
+        'gdrive' => ['Google Drive', 'Google', ['GOOGLE_DRIVE'], 'One Google sign-in (System › Google)', 'Folders per company, shop, supplier, order and product; watched report folders read by themselves; the backups', '#/google'],
+        'gsheets' => ['Google Sheets', 'Google', ['GOOGLE_DRIVE'], 'The same Google sign-in', 'Every list: Export › Google Sheet (with the MoreOrderz logo and reference)', '#/google'],
+        'gdocs' => ['Google Docs', 'Google', ['GOOGLE_DRIVE'], 'The same Google sign-in', 'Every record page: "Google Doc" makes the record a Google Doc', '#/google'],
+        'gcal' => ['Google Calendar', 'Google', ['GOOGLE_DRIVE'], 'The same Google sign-in', 'Tasks with a due date go into the calendar (button on the task, or all by themselves – choice)', '#/google'],
+        'gmeet' => ['Google Meet', 'Google', ['GOOGLE_DRIVE'], 'The same Google sign-in', 'A person\'s page: "Meeting" – Meet link, invitation by e-mail, link on WhatsApp', '#/google'],
+        'gmail' => ['Gmail', 'Google', ['GOOGLE_DRIVE'], 'The same Google sign-in', 'The tool\'s e-mails can go from Gmail (choice "E-mails go from"); files sent to a mailbox go to Import anything', '#/google'],
         'onedrive' => ['OneDrive', 'Microsoft', [], 'Microsoft sign-in (Allow)', 'Same as Google Drive, for OneDrive folders', '#/import'],
         'excel' => ['Excel', 'Microsoft', [], 'Microsoft sign-in (Allow)', 'Excel files open and save straight from OneDrive', '#/import'],
         'outlook' => ['Outlook', 'Microsoft', [], 'Microsoft sign-in (Allow)', 'Mail attachments to Import anything', '#/import'],
