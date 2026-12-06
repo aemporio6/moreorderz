@@ -40,6 +40,15 @@ class WaCommands
         finally { if ($prevUser) Auth::setUser($prevUser); else Auth::forgetUser(); }
     }
 
+    /** A greeting, thanks or a few friendly words – not a command. */
+    public static function chat(string $text): bool
+    {
+        $t = mb_strtolower(trim($text));
+        if ($t === '' || ! preg_match('/[\p{L}\p{N}]/u', $t)) return true;      // only emoji / punctuation
+        if (mb_strlen($t) > 60 || preg_match('/\b(done|start|stuck|help|status|late|tasks?|ok|yes|no)\b/u', $t)) return false;
+        return (bool) preg_match('/^(hi+|hello|hey|salaa?m|assalam|aoa|asalam|walaikum|wa ?alaikum|good (morning|evening|night|afternoon)|thanks?|thank you|shukriya|jazak|love|i love|mashallah|masha ?allah|alhamdulillah|bless|great|nice|wow|welcome|sir|ji|g)\b/u', $t);
+    }
+
     private static function run(object $conn, array $msg, string $phone, int $acc, User $u, int $ent): array
     {
         $type = (string) ($msg['type'] ?? 'text');
@@ -77,6 +86,8 @@ class WaCommands
                 return ['CHOOSE', 'RECEIVED', 'Asked which item', $q, null, json_encode($items)];
             }
         }
+        // owner 06-12: plain chat ("Hi", "Salaam", "thanks", "love you", only emoji) is kept quietly – no robot answer
+        if (! $taskId && $media === null && self::chat($text)) return ['CHAT', 'RECEIVED', 'Chat – kept, no answer', null, null, null];
         if (! $taskId) return ['NO_TASK', 'RECEIVED', 'No task named', 'Which task? Reply to the task message (swipe right on it), or start with its number, e.g. "T-0012 DONE".', null, null];
         $t = DB::table('tasks')->where('id', $taskId)->where(fn ($w) => $w->where('fk_id_ent', $ent)->orWhereNull('fk_id_ent'))->first();
         if (! $t || ! TaskFlow::canSee($t, $u)) return ['NOT_FOUND', 'RECEIVED', "Task $ref not found", "Task $ref not found for you.", null, null];
