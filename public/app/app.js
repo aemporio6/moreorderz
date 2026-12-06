@@ -6411,7 +6411,7 @@
     b.onclick = () => fbOpen(); document.body.append(b);
   }
   async function fbOpen() {
-    const h1 = $('#main .page-head h1'), screen = h1 ? h1.textContent.replace(/\s+/g, ' ').trim().slice(0, 150) : document.title, route = S.route || location.hash, rec = (route.match(/\/(\d+)(?:\/|$|\?)/) || [])[1];
+    const h1 = $('#main .page-head h1'), h1c = h1 ? h1.cloneNode(true) : null; if (h1c) h1c.querySelectorAll('.rk-chip, .chip').forEach(x => x.remove()); const screen = h1c ? h1c.textContent.replace(/\s+/g, ' ').trim().slice(0, 150) : document.title, route = S.route || location.hash, rec = (route.match(/\/(\d+)(?:\/|$|\?)/) || [])[1];
     const m = modal('💬 Feedback – ' + screen, 'Write what is missing, wrong or wanted. The tool adds this page, the record that is open and the time by itself.',
       `<div style="display:grid;gap:10px;font-size:15px">
         <div class="seg" id="fbK">${Object.entries({ BUG: 'Kami / ghalti', IDEA: 'Suggestion', NEED: 'Zaroorat', QUESTION: 'Sawal' }).map(([k, l], i) => `<button type="button" data-k="${k}" class="${i ? '' : 'on'}">${l}</button>`).join('')}</div>

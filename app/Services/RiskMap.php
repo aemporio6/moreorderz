@@ -18,7 +18,7 @@ class RiskMap
         'Buying' => 'MEDIUM', 'Research' => 'MEDIUM', 'Inventory' => 'MEDIUM', 'Receiving & Warehouse' => 'MEDIUM', 'Products & Listings' => 'MEDIUM', 'Selling' => 'MEDIUM', 'Dispatch' => 'MEDIUM',
         'Returns & Customers' => 'MEDIUM', 'Documents' => 'MEDIUM', 'Import Center' => 'MEDIUM', 'Reports' => 'MEDIUM', 'Home' => 'LOW', 'Tasks' => 'LOW'];
     /** screens named one by one (prefix of the address) */
-    public const SCREENS = ['#/security' => 'HIGH', '#/backups' => 'HIGH', '#/users' => 'HIGH', '#/permissions' => 'HIGH', '#/login-approvals' => 'HIGH', '#/exports' => 'HIGH', '#/google' => 'HIGH',
+    public const SCREENS = ['#/feedback' => 'LOW', '#/security' => 'HIGH', '#/backups' => 'HIGH', '#/users' => 'HIGH', '#/permissions' => 'HIGH', '#/login-approvals' => 'HIGH', '#/exports' => 'HIGH', '#/google' => 'HIGH',
         '#/connections' => 'HIGH', '#/person-codes' => 'HIGH', '#/today' => 'LOW', '#/capture' => 'LOW', '#/ask' => 'LOW', '#/paths' => 'LOW', '#/messages' => 'MEDIUM', '#/forecasts' => 'HIGH'];
     /** records / lists by their table */
     public const TABLES = [['/^(fin_|acc_|tax_|bank|vat_|close_|inv_|gl_|money_|t_account_bank|t_account_cards|t_account_paypal|t_account_docs|t_account_id|t_users|sys_)/', 'HIGH'],
