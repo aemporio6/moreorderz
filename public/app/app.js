@@ -512,7 +512,41 @@
   }
   MO.trackUrl = trackUrl;
   const trkObs = new MutationObserver(() => { clearTimeout(trkObs.t); trkObs.t = setTimeout(() => { try { trackDecorate(document.getElementById('main')); } catch (e) { } try { logoDecorate(document.getElementById('main')); } catch (e) { } try { emoDecorate(document.getElementById('main')); } catch (e) { } try { linkDecorate(document.getElementById('main')); } catch (e) { } }, 200); });
-  let navTimer; function afterRender(route) { try { if (route === '#/messages' || route === '#/today' || route.startsWith('#/today?')) { const h = $('#main .page-head'); if (h) { const box = document.createElement('div'); h.after(box); waConvCard(box); } } } catch (e) {} try { $$('#main .kpi').forEach(k => { if (!k.dataset.go && !k.onclick && k.tagName !== 'A' && !k.closest('a') && !k.hasAttribute('data-click')) k.style.cursor = 'default'; }); } catch (e) {}      /* owner 27-11: a hand only where a press does something */
+  // ---------- Phase 11.1 / 11.2 (owner 06-12 20:53): 🟢 / 🟠 / 🔴 risk level of every screen; a red bar + a kept visit on 🔴 ----------
+  const RK = { id: null, at: 0, route: null };
+  const RK_IC = { LOW: ['🟢', 'Low risk', 'rk-low'], MEDIUM: ['🟠', 'Medium risk', 'rk-med'], HIGH: ['🔴', 'High risk', 'rk-high'] };
+  const rkOwner = () => S.boot && S.boot.user && S.boot.user.role === 'OWNER';
+  function riskOf(route) {
+    const m = S.boot && S.boot.risk; if (!m) return 'LOW'; const r = String(route || '').split('?')[0];
+    const x = r.match(/^#\/(?:rec|list|form|create)\/([a-z0-9_]+)/);
+    if (x) { for (const k of ['#/list/' + x[1], '#/rec/' + x[1]]) if (m.urls[k]) return m.urls[k]; for (const [re, lv] of m.tables) if (new RegExp(re).test(x[1])) return lv; return 'MEDIUM'; }
+    let best = null, len = 0; for (const [u, lv] of Object.entries(m.urls)) if ((r === u || r.startsWith(u.replace(/\/$/, '') + '/')) && u.length > len) { best = lv; len = u.length; }
+    return best || 'LOW';
+  }
+  function riskMark(route) {
+    const lv = riskOf(route), ic = RK_IC[lv], main = $('#main'); if (!main) return;
+    if (RK.id) { const id = RK.id, sec = Math.round((Date.now() - RK.at) / 1000); RK.id = null; api('risk/visit', { method: 'POST', body: { route: RK.route, id, seconds: sec } }).catch(() => {}); }
+    const h1 = $('#main .page-head h1'); if (h1 && !h1.querySelector('.rk-chip')) h1.insertAdjacentHTML('beforeend', ` <span class="rk-chip ${ic[2]}" title="${ic[1]} screen${lv === 'HIGH' && !rkOwner() ? ' – your visit and changes are recorded' : ''}">${ic[0]} ${ic[1]}</span>`);
+    if (lv === 'HIGH' && !rkOwner()) {
+      if (!main.querySelector('.rk-bar')) main.insertAdjacentHTML('afterbegin', '<div class="rk-bar">🔴 <b>High-risk area.</b> Your visit and every change here are recorded and shown to the Owner.</div>');
+      RK.route = route; RK.at = Date.now(); api('risk/visit', { method: 'POST', body: { route, title: (h1 && h1.childNodes[0] ? h1.childNodes[0].textContent : document.title).trim() } }).then(r => { RK.id = r.id; }).catch(() => {});
+    }
+  }
+  function riskMenu() { $$('#side a[href^="#/"]').forEach(a => { if (a.dataset.rk) return; a.dataset.rk = 1; const lv = riskOf(a.getAttribute('href')); if (lv !== 'LOW') a.insertAdjacentHTML('beforeend', `<span class="rk-dot ${RK_IC[lv][2]}" title="${RK_IC[lv][1]}"></span>`); }); }
+  addEventListener('beforeunload', () => { if (RK.id) try { navigator.sendBeacon && fetch('/api/risk/visit', { method: 'POST', keepalive: true, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': (document.querySelector('meta[name=csrf-token]') || {}).content || '' }, body: JSON.stringify({ route: RK.route, id: RK.id, seconds: Math.round((Date.now() - RK.at) / 1000) }) }); } catch (e) {} });
+
+  async function pageRiskMap() {
+    busy(true); let d; try { d = await api('risk-map'); } catch (e) { busy(false); $('#main').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; } busy(false);
+    const groups = [...new Set(d.lines.map(l => l.group))];
+    $('#main').innerHTML = `<div class="page-head"><div><h1>Risk map</h1><div class="sub">Every screen is 🟢 low, 🟠 medium or 🔴 high risk. On a 🔴 screen everybody but you sees a red bar, and each visit is kept here (who, when, how long).</div></div></div>
+      <div class="card" style="margin-bottom:12px"><div class="card-h"><h3>Visits to 🔴 screens – last 7 days (${d.visits.length})</h3></div><div class="tbl-wrap"><table class="t"><thead><tr><th>When</th><th>Who</th><th>Screen</th><th>How long</th><th>From</th></tr></thead><tbody>
+        ${d.visits.length ? d.visits.map(v => `<tr><td class="small">${esc(laWhen(v.at))}</td><td>${esc(v.who)}</td><td><a href="${esc(v.route)}">${esc(v.title || v.route)}</a></td><td class="small">${v.seconds >= 60 ? Math.floor(v.seconds / 60) + ' min ' : ''}${v.seconds % 60} s</td><td class="small">${esc(v.ip || '')}</td></tr>`).join('') : '<tr><td colspan="5" class="muted">Nobody went into a high-risk screen.</td></tr>'}</tbody></table></div></div>
+      ${groups.map(g => `<div class="card" style="margin-bottom:10px"><div class="card-h"><h3>${esc(g)}</h3></div><div class="tbl-wrap"><table class="t"><tbody>${d.lines.filter(l => l.group === g).map(l => `<tr><td>${esc(l.name)}</td><td class="small muted">${esc(l.url)}</td>
+        <td style="width:190px"><select class="q" data-rkset="${esc(l.url)}">${Object.entries(d.levels).map(([k, v]) => `<option value="${k}" ${k === l.level ? 'selected' : ''}>${RK_IC[k][0]} ${esc(v)}${k === l.default ? ' (default)' : ''}</option>`).join('')}</select></td><td class="small">${l.changed ? '<span class="chip warn">changed</span>' : ''}</td></tr>`).join('')}</tbody></table></div></div>`).join('')}`;
+    $$('[data-rkset]').forEach(sel => sel.onchange = async () => { try { await api('risk-map', { method: 'POST', body: { key: sel.dataset.rkset, level: sel.value } }); toast('Saved – ' + RK_IC[sel.value][1]); try { S.boot.risk = (await api('boot')).risk; } catch (e) {} } catch (e) { toast(e.message, 'err'); } });
+  }
+
+  let navTimer; function afterRender(route) { try { riskMark(route); riskMenu(); } catch (e) {} try { if (route === '#/messages' || route === '#/today' || route.startsWith('#/today?')) { const h = $('#main .page-head'); if (h) { const box = document.createElement('div'); h.after(box); waConvCard(box); } } } catch (e) {} try { $$('#main .kpi').forEach(k => { if (!k.dataset.go && !k.onclick && k.tagName !== 'A' && !k.closest('a') && !k.hasAttribute('data-click')) k.style.cursor = 'default'; }); } catch (e) {}      /* owner 27-11: a hand only where a press does something */
     try { ensureHead(route); } catch (e) {} try { pageFrame(route); } catch (e) {} try { takeHandoff(); } catch (e) {} taskHead(route); paintFav(); playbookBar(route); stepPager(route); guideNow(route); clearTimeout(navTimer);
     navTimer = setTimeout(async () => { if (S.route !== route || route === '#/home') return; const h = $('#main h1'); if (!h) return; try { NAV = await api('nav', { method: 'POST', body: { title: h.textContent.trim().slice(0, 150), url: route } }); paintFav(); } catch (e) {} }, 1500); }
   // R-B_SOURCING-20: floating Previous / Next on every step place of a cycle record (cycle page sections, Samples · QC · Customs, the step lists of the cycle); skipped steps are jumped
@@ -953,6 +987,7 @@
       if (r === '#/settings') return await pageSettings();
       if (r.startsWith('#/audit')) { const u = new URLSearchParams(r.split('?')[1] || ''); const st = Object.fromEntries(['user_id', 'from', 'to', 'preset'].filter(k => u.get(k)).map(k => [k, u.get(k)])); if (st.preset && st.preset !== 'custom' && !st.from) [st.from, st.to] = auditRange(st.preset); return await pageAudit(st); }
       if (r === '#/health') return await pageHealth();
+      if (r === '#/risk-map') return await pageRiskMap();      // Phase 11.1
       if (r === '#/login-approvals' || r.startsWith('#/login-approvals?')) return await pageLoginApprovals(new URLSearchParams(r.split('?')[1] || '').get('r') || '');      // owner 06-12
       if (r === '#/google' || r.startsWith('#/google?')) return await pageGoogle(new URLSearchParams(r.split('?')[1] || '').get('drive') || '');      // owner 06-12 every Google product
       if (r === '#/security' || r.startsWith('#/security?')) return await pageSecurity(new URLSearchParams(r.split('?')[1] || '').get('show') || '');      // Phase 9.9

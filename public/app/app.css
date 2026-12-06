@@ -317,3 +317,12 @@ img.emo { height: 1.15em; width: auto; max-width: 2.4em; vertical-align: -0.2em;
 .wcv-row { display: flex; gap: 10px; align-items: center; padding: 9px 14px; border-top: 1px solid var(--line); cursor: pointer; }
 .wcv-row:hover { background: color-mix(in srgb, var(--line) 25%, transparent); }
 .wcv-msg { color: var(--text); margin-top: 2px; overflow-wrap: anywhere; }
+
+/* Phase 11.1 / 11.2 risk levels */
+.rk-chip { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 99px; vertical-align: middle; white-space: nowrap; }
+.rk-low { background: color-mix(in srgb, #16a34a 14%, transparent); color: #15803d; }
+.rk-med { background: color-mix(in srgb, #f59e0b 18%, transparent); color: #b45309; }
+.rk-high { background: color-mix(in srgb, #dc2626 15%, transparent); color: #b91c1c; }
+.rk-bar { margin: 0 0 12px; padding: 9px 12px; border-radius: 10px; background: color-mix(in srgb, #dc2626 12%, var(--surface, #fff)); border: 1px solid color-mix(in srgb, #dc2626 40%, transparent); color: var(--text); font-size: 13px; }
+.rk-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-left: 6px; vertical-align: middle; }
+.rk-dot.rk-med { background: #f59e0b; } .rk-dot.rk-high { background: #dc2626; }

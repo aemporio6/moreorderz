@@ -302,6 +302,9 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::get('wa/chat-new', [\App\Http\Controllers\WaChatController::class, 'fresh']);
         Route::post('wa/chat/{id}/knock', [\App\Http\Controllers\WaChatController::class, 'knock'])->whereNumber('id')->middleware('throttle:20,1');
         Route::get('wa/conversations', [\App\Http\Controllers\WaChatController::class, 'summary']);
+        Route::post('risk/visit', [\App\Http\Controllers\RiskController::class, 'visit'])->middleware('throttle:120,1');      // Phase 11.1 / 11.2
+        Route::get('risk-map', [\App\Http\Controllers\RiskController::class, 'page']);
+        Route::post('risk-map', [\App\Http\Controllers\RiskController::class, 'set']);
         Route::get('login-approvals', [\App\Http\Controllers\LoginApprovalController::class, 'page']);      // owner 06-12 login approval
         Route::post('login-approvals/{id}/{what}', [\App\Http\Controllers\LoginApprovalController::class, 'decide'])->whereNumber('id')->whereIn('what', ['approve', 'refuse']);
         Route::post('users/{id}/stop-access', [\App\Http\Controllers\LoginApprovalController::class, 'stop'])->whereNumber('id');
