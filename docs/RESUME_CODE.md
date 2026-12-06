@@ -3,10 +3,10 @@
 ## ▶ START HERE (saved 07-12 04:05 – owner: "limit is ending, nothing may be missed")
 **Process for every item:** build + tests → ONE full suite (`MO_TEST_FRESH=1 $S/ser.sh > $S/serNNN.txt`, next = ser274) → commit (`git add -A`, Co-Authored-By + Claude-Session lines) → push → deploy in cPanel Terminal (command in the top of this file) → open it LIVE and check → update PLAN_EASY_SMART.md + this file + project copies → short Roman Urdu report.
 
-**State right now:** live = 6e6361f (+ feedback window v2 committed after suite ser273 – if ser273 was OK and not yet deployed: deploy, then open the 💬 Feedback window live and check the dropdowns + 🎤 Speak).
+**State right now:** live = feedback window v2 (checked live 07-12 04:35). Next item = 2 (13.3 marketplace tabs).
 
 **Open checklist, in this order:**
-1. Feedback window v2 (English, dropdowns: Type, Priority, Area, Part, Problem, Who is affected, How often; "How should it be"; 🎤 Speak with English / Urdu / Hindi) – deploy + live check if not done.
+1. ✅ Done and live 07-12: Feedback window v2.
 2. **13.3** Marketplace operations = one big tab per marketplace; dropdowns on top chained Company → Marketplace → Account; everything of that marketplace (shops, health, orders, money files, payouts, refunds, fees, listings, tasks, shop month file). Fix the broken menu line "Marketplace operations hubs" (#/ops/{profile} opens nothing). Later: its selling dashboard.
 3. **13.4** Marketplace / shop / company / period filter bar on every list, report and dashboard that lacks it (like Account health). Plus number column + Sort (A→Z, Z→A, newest, oldest) on every long list.
 4. **13.5** Bigger fonts on the remaining screens.

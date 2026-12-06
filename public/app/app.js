@@ -6429,7 +6429,7 @@
     const screen = h1c ? h1c.textContent.replace(/\s+/g, ' ').trim().slice(0, 150) : document.title, route = S.route || location.hash, rec = (route.match(/\/(\d+)(?:\/|$|\?)/) || [])[1];
     const areas = (S.boot.menu || []).map(x => x.name), here = (() => { const id = currentItem(); for (const x of S.boot.menu || []) if (x.items.some(i => i.id === id)) return x.name; return ''; })();
     const dd = (id, label, list, val, first) => `<label class="pa-f"><span>${esc(label)}</span><select class="q" id="${id}">${first ? `<option value="">${esc(first)}</option>` : ''}${list.map(([v, l]) => `<option value="${esc(v)}" ${v === val ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
-    const m = modal('💬 Feedback', `About: <b>${esc(screen)}</b>${rec ? ' · record #' + esc(rec) : ''} – the page, the record and the time are added by themselves.`,
+    const m = modal('💬 Feedback', `About: ${screen}${rec ? ' · record #' + rec : ''} – the page, the record and the time are added by themselves.`,
       `<div class="fb-form">
         <div class="pa-bar">${dd('fbKind', 'Type', Object.entries(M.kinds), 'BUG')}${dd('fbUrg', 'Priority', Object.entries(M.urgency), 'SOON')}${dd('fbArea', 'Area of the tool', areas.map(a => [a, a]), here, 'Choose…')}</div>
         <div class="pa-bar">${Object.entries(M.fields).map(([k, [label, opts]]) => dd('fbF_' + k, label, opts.map(o => [o, o]), '', 'Choose…')).join('')}</div>
