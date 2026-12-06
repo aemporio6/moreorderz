@@ -14,7 +14,7 @@ class Brand
     public static function file(?int $ent = null): string
     {
         $own = (string) (Settings::get('COMPANY_LOGO', $ent, '') ?? '');
-        if ($own !== '' && is_file($p = \Illuminate\Support\Facades\Storage::disk('local')->path(ltrim($own, '/'))) && in_array(strtolower(pathinfo($p, PATHINFO_EXTENSION)), ['png', 'jpg', 'jpeg'], true)) return $p;
+        if ($own !== '' && is_file($p = self::path($own)) && in_array(strtolower(pathinfo($p, PATHINFO_EXTENSION)), ['png', 'jpg', 'jpeg'], true)) return $p;
         return base_path(self::SEAL);
     }
 
@@ -79,7 +79,14 @@ class Brand
     {
         $ent ??= Context::ent() ? (int) Context::ent() : null;      // the signed-in company when none is named
         $rel = (string) (Settings::get(self::OWN[$kind] ?? '-', $ent, '') ?? '');
-        return $rel !== '' && is_file($p = \Illuminate\Support\Facades\Storage::disk('local')->path(ltrim($rel, '/'))) ? $p : null;
+        return $rel !== '' && is_file($p = self::path($rel)) ? $p : null;
+    }
+
+    /** A stored picture: on the files disk (uploads), else under storage/app (older settings). */
+    private static function path(string $rel): string
+    {
+        $d = \Illuminate\Support\Facades\Storage::disk('local')->path(ltrim($rel, '/'));
+        return is_file($d) ? $d : storage_path('app/' . ltrim($rel, '/'));
     }
 
     /** One reference per file: MO-261206-1450-3F2A. */
