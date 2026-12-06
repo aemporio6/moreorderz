@@ -51,7 +51,7 @@ class DocxWriter
         $ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"';
         $x = fn ($v) => htmlspecialchars((string) $v, ENT_XML1 | ENT_QUOTES, 'UTF-8'); $ref = Brand::ref(); $line = Brand::line($ref); $m = self::MARGIN;
         [$pw, $ph] = $landscape ? [self::PAGE_W, self::PAGE_H] : [self::PAGE_H, self::PAGE_W]; $wmMm = (int) round(min($pw, $ph) / 56.7 * 0.55);
-        $stamp = Brand::own('stamp');
+        $stamp = Brand::mark();      // the MoreOrderz seal, or the uploaded company stamp
         $doc = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ' . $ns . '><w:body>' . $body
             . '<w:sectPr><w:headerReference w:type="default" r:id="rId2"/><w:footerReference w:type="default" r:id="rId1"/><w:pgSz w:w="' . $pw . '" w:h="' . $ph . '"' . ($landscape ? ' w:orient="landscape"' : '') . "/><w:pgMar w:top=\"$m\" w:right=\"$m\" w:bottom=\"$m\" w:left=\"$m\" w:header=\"284\" w:footer=\"284\" w:gutter=\"0\"/></w:sectPr></w:body></w:document>";
         $header = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr ' . $ns . '><w:p><w:pPr><w:jc w:val="right"/><w:spacing w:after="0"/></w:pPr>' . self::pic('rIdL', 1, 'logo', 12, 12) . self::pic('rIdW', 2, 'watermark', $wmMm, (int) round($wmMm * 1.03), true) . '</w:p></w:hdr>';

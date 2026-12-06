@@ -38,7 +38,7 @@ class Brand
         $w = round(min($wMm, $hMm) * 0.55); $left = round(($wMm - $w) / 2); $top = round(($hMm - $w * 1.03) / 2);
         $wm = '<div data-wm="1" style="position:fixed;left:' . $left . 'mm;top:' . $top . 'mm;width:' . $w . 'mm;z-index:-1"><img src="data:image/png;base64,' . base64_encode((string) file_get_contents(base_path(self::WATERMARK))) . '" style="width:' . $w . 'mm"></div>';
         $logo = str_contains($html, 'alt="logo"') ? '' : '<div style="text-align:right;margin:0 0 2mm">' . self::img($ent, 12) . '</div>';
-        $st = self::own('stamp', $ent);      // owner 06-12: "Made with MoreOrderz" + the company stamp at the foot of every page
+        $st = self::mark($ent);      // owner 06-12: "Made with MoreOrderz" + the MoreOrderz seal (or the uploaded company stamp) at the foot of every page
         $foot = '<div data-mofoot="1" style="position:fixed;left:0;right:0;bottom:0;font-family:DejaVu Sans,sans-serif;font-size:6.5pt;color:#8a8f98">'
             . ($st ? '<img src="' . self::dataUri($ent, $st) . '" alt="stamp" style="float:right;height:16mm;opacity:.85">' : '') . htmlspecialchars(self::line()) . '</div>';
         if (preg_match('~<body[^>]*>~i', $html, $m, PREG_OFFSET_CAPTURE)) { $at = $m[0][1] + strlen($m[0][0]); return substr($html, 0, $at) . $wm . $foot . $logo . substr($html, $at); }
@@ -61,9 +61,9 @@ class Brand
             $sh->getHeaderFooter()->setOddHeader('&L&G&RVartleaves Limited');
             // owner 06-12: the light MoreOrderz watermark behind the cells, and "Made with MoreOrderz" + page + the company stamp in the printed foot
             $sh->setBackgroundImage((string) file_get_contents(base_path(self::WATERMARK)));
-            if ($st = self::own('stamp', $ent)) { $f = new \PhpOffice\PhpSpreadsheet\Worksheet\HeaderFooterDrawing(); $f->setName('stamp'); $f->setPath($st); $f->setHeight(40);
+            if ($st = self::mark($ent)) { $f = new \PhpOffice\PhpSpreadsheet\Worksheet\HeaderFooterDrawing(); $f->setName('stamp'); $f->setPath($st); $f->setHeight(40);
                 $sh->getHeaderFooter()->addImage($f, \PhpOffice\PhpSpreadsheet\Worksheet\HeaderFooter::IMAGE_FOOTER_RIGHT); }
-            $sh->getHeaderFooter()->setOddFooter('&L&8' . str_replace('&', '&&', $ref ?? ($ref = self::line())) . '&C&8Page &P of &N' . (self::own('stamp', $ent) ? '&R&G' : ''));
+            $sh->getHeaderFooter()->setOddFooter('&L&8' . str_replace('&', '&&', $ref ?? ($ref = self::line())) . '&C&8Page &P of &N' . (self::mark($ent) ? '&R&G' : ''));
         }
         $p = $book->getProperties(); $code = self::code($ref ?? self::line());      // the file says where it came from (seen again when it is imported)
         $p->setCreator('MoreOrderz')->setLastModifiedBy('MoreOrderz')->setCompany('MoreOrderz · app.moreorderz.com')->setKeywords('MoreOrderz ' . $code)->setDescription(self::line($code))
@@ -87,6 +87,12 @@ class Brand
     {
         $d = \Illuminate\Support\Facades\Storage::disk('local')->path(ltrim($rel, '/'));
         return is_file($d) ? $d : storage_path('app/' . ltrim($rel, '/'));
+    }
+
+    /** Owner 06-12 21:20: the tool's own signature at the foot of every file – the uploaded company stamp when there is one, else the MoreOrderz seal. */
+    public static function mark(?int $ent = null): string
+    {
+        return self::own('stamp', $ent) ?? base_path(self::SEAL);
     }
 
     /** One reference per file: MO-261206-1450-3F2A. */
