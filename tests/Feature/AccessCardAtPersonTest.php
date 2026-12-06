@@ -73,7 +73,7 @@ class AccessCardAtPersonTest extends TestCase
         $this->postJson('/api/access-cards/' . $this->owner->id, ['approve_limit' => 5])->assertStatus(422);      // the Owner's card never changes
         $js = (string) file_get_contents(public_path('app/app.js'));
         $this->assertSame(1, substr_count($js, 'function acCardHtml('), 'one card component');
-        foreach (["ac.cards.map(c => acCardHtml(c, ac.roles))", "box.innerHTML = acCardHtml(r.card, r.roles)", "acModal(+b.dataset.ucard"] as $use) $this->assertStringContainsString($use, $js);
+        foreach (["acCardHtml(c, cr.roles)", "box.innerHTML = acCardHtml(r.card, r.roles)", "acModal(+b.dataset.ucard"] as $use) $this->assertStringContainsString($use, $js);
         $this->assertSame(1, substr_count($js, "act('access-cards/' + id"), 'one save');
     }
 

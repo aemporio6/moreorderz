@@ -54,7 +54,7 @@ class AppController extends Controller
         $u = Auth::user();
         $role = $u->role_code; $va = \App\Services\Perm::viewing();
         $companies = DB::table('t_enterprise')->where('f_active', 1)->orderBy('id')->get(\Illuminate\Support\Facades\Schema::hasColumn('t_enterprise', 'f_sandbox') ? ['id', 'ent_name as name', 'ent_short as short', 'f_sandbox as practice'] : ['id', 'ent_name as name', 'ent_short as short']);
-        if ($role !== 'OWNER') $companies = $companies->where('id', $u->fk_id_ent)->values();
+        if ($role !== 'OWNER') { $mine = \App\Services\Perm::companies($u) ?? [(int) $u->fk_id_ent]; $companies = $companies->whereIn('id', $mine)->values(); }      // Phase 13.1: his own company + the ones ticked for him
         return [
             'fx' => (function () { try { return \App\Services\FxLive::strip(); } catch (\Throwable $e) { return null; } })(),      // owner 27-11 09:33: today's rates, thin strip on the top bar
             'risk' => (function () { try { return \App\Services\RiskMap::map(); } catch (\Throwable $e) { return null; } })(),      // Phase 11.1 risk levels
@@ -463,7 +463,7 @@ class AppController extends Controller
         }
         $r->session()->forget('ent_all');
         $id = (int) $r->input('ent');
-        abort_unless(\App\Services\Perm::has($u, 'app.company_owner') || $id === (int) $u->fk_id_ent, 403, 'You cannot work in that company.');
+        abort_unless(\App\Services\Perm::has($u, 'app.company_owner') || $id === (int) $u->fk_id_ent || in_array($id, \App\Services\Perm::companies($u) ?? [], true), 403, 'You cannot work in that company.');      // Phase 13.1: or a company ticked on his page
         abort_unless(DB::table('t_enterprise')->where('id', $id)->where('f_active', 1)->exists(), 404);
         $r->session()->put('ent', $id);
         return ['ent' => $id];

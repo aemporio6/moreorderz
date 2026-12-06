@@ -1048,6 +1048,7 @@
       if (r === '#/health') return await pageHealth();
       if (r === '#/risk-map') return await pageRiskMap();      // Phase 11.1
       if (r === '#/risk-activity') return await pageRiskActivity();      // Phase 11.4
+      { const m = r.match(/^#\/access\/(\d+)$/); if (m) return await pageAccessPerson(+m[1]); }      // Phase 13.1
       if (r === '#/shop-month') return await pageShopMonthList();      // Phase 12
       { const m = r.match(/^#\/shop-month\/(\d+)\/(history|\d{4}-\d{2})$/); if (m) return m[2] === 'history' ? await pageShopMonthHistory(+m[1]) : await pageShopMonth(+m[1], m[2]); }
       if (r === '#/login-approvals' || r.startsWith('#/login-approvals?')) return await pageLoginApprovals(new URLSearchParams(r.split('?')[1] || '').get('r') || '');      // owner 06-12
@@ -6331,11 +6332,65 @@
       const rb = card.querySelector('.ac-reset'); if (rb) rb.onclick = () => save({ reset: true }, 'Back to the role');
     card.querySelectorAll('[data-pt-go]').forEach(a => a.onclick = e => { e.preventDefault(); PM.tab = a.dataset.ptGo; if (location.hash === '#/permissions') pagePermissions(); else location.hash = '#/permissions'; });
   }
+  // Phase 13.1 / 13.2 (owner 07-12 02:49): the people list with filters on top, and each person's own full access page – the role is only the start
+  const PA = { role: '', company: '', shop: '', mp: '', status: '', q: '', sort: 'az' };
+  const PA_ST = { ACTIVE: ['done', 'Active'], VIEW_ONLY: ['warn', 'View only'], ENDED: ['err', 'Access ended'], OFF: ['lock', 'Switched off'] };
+  async function paListHtml() {
+    const d = await api('access/people'), f = d.filters, ql = PA.q.toLowerCase();
+    const rows = d.rows.filter(r => (!PA.role || r.role === PA.role) && (!PA.company || r.owner || r.companies.some(c => String(c.id) === PA.company)) && (!PA.shop || r.shops === null || r.shops.some(s => String(s.id) === PA.shop))
+      && (!PA.mp || r.marketplaces === null || r.marketplaces.includes(PA.mp)) && (!PA.status || r.status === PA.status) && (!ql || (r.name + ' ' + r.login + ' ' + r.role).toLowerCase().includes(ql)));
+    const so = { az: (a, b) => a.name.localeCompare(b.name), za: (a, b) => b.name.localeCompare(a.name), new: (a, b) => b.id - a.id, old: (a, b) => a.id - b.id, last: (a, b) => String(b.last_in || '').localeCompare(String(a.last_in || '')) }; rows.sort(so[PA.sort] || so.az);      // owner 07-12 02:53: A→Z by default, sort as he likes
+    const sel = (id, first, list, val) => `<label class="pa-f"><span>${first}</span><select class="q" id="${id}"><option value="">All</option>${list.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(val) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
+    return `<div class="card pa-big" style="margin-bottom:12px"><div class="card-b pa-bar">
+        <label class="pa-f" style="flex:2;min-width:220px"><span>Search</span><input class="q" id="paQ" placeholder="Name, login or role…" value="${esc(PA.q)}"></label>
+        ${sel('paRole', 'Role', f.roles.map(x => [x, x]), PA.role)}${sel('paCo', 'Company', f.companies.map(c => [c.id, c.name]), PA.company)}${sel('paMp', 'Marketplace', f.marketplaces.map(m => [m, m]), PA.mp)}
+        ${sel('paShop', 'Account (shop)', f.shops.filter(s => !PA.mp || s.marketplace === PA.mp).map(s => [s.id, s.name + (s.marketplace ? ' · ' + s.marketplace : '')]), PA.shop)}${sel('paSt', 'Status', Object.entries(PA_ST).map(([k, v]) => [k, v[1]]), PA.status)}
+        <label class="pa-f"><span>Sort</span><select class="q" id="paSort">${[['az', 'A → Z'], ['za', 'Z → A'], ['new', 'Newest first'], ['old', 'Oldest first'], ['last', 'Last signed in']].map(([v, l]) => `<option value="${v}" ${PA.sort === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        <button class="btn" id="paClear">Clear</button></div></div>
+      <div class="card pa-big"><div class="card-h"><h3>${rows.length} of ${d.rows.length} people</h3><span class="small muted">open a person to set everything of his access on one page</span></div><div class="tbl-wrap"><table class="t"><thead><tr><th class="num" style="width:44px">No.</th><th>Person</th><th>Role</th><th>Companies</th><th>Accounts (shops)</th><th>Status</th><th>Last in</th><th></th></tr></thead><tbody>
+      ${rows.map((r, i) => `<tr class="pa-row" data-pa="${r.id}" style="cursor:pointer"><td class="num"><b>${i + 1}</b></td><td><b>${esc(r.name)}</b><div class="small muted">${esc(r.login)}</div></td><td>${esc(r.role)}</td><td class="small">${r.owner ? 'all' : esc(r.companies.map(c => c.name).join(', '))}</td>
+        <td class="small">${r.shops === null ? '<span class="muted">all</span>' : r.shops.length ? esc(r.shops.slice(0, 4).map(s => s.name).join(', ')) + (r.shops.length > 4 ? ` +${r.shops.length - 4}` : '') : '<span class="chip warn plain">none</span>'}</td>
+        <td><span class="chip ${PA_ST[r.status][0]}">${PA_ST[r.status][1]}</span>${r.duties ? ' <span class="chip err plain" title="holds both sides of a pair">⚖️</span>' : ''}</td><td class="small muted">${esc(r.last_in ? laWhen(r.last_in) : '')}</td><td><a class="btn sm primary" href="#/access/${r.id}">Open</a></td></tr>`).join('') || '<tr><td colspan="8"><div class="empty">Nobody matches these filters.</div></td></tr>'}</tbody></table></div></div>`;
+  }
+  function paListBind(re) {
+    const on = (id, k) => { const x = $('#' + id); if (x) x.onchange = () => { PA[k] = x.value; re(); }; };
+    on('paRole', 'role'); on('paSort', 'sort'); on('paCo', 'company'); on('paMp', 'mp'); on('paShop', 'shop'); on('paSt', 'status');
+    const q = $('#paQ'); if (q) { let t; q.oninput = () => { clearTimeout(t); t = setTimeout(() => { PA.q = q.value; re().then(() => { const n = $('#paQ'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }); }, 350); }; }
+    const c = $('#paClear'); if (c) c.onclick = () => { Object.keys(PA).forEach(k => PA[k] = ''); PA.sort = 'az'; re(); };
+    $$('#main [data-pa]').forEach(tr => tr.onclick = e => { if (!e.target.closest('a')) go('#/access/' + tr.dataset.pa); });
+  }
+  async function pageAccessPerson(uid) {
+    busy(true); let d, cr; try { [d, cr] = await Promise.all([api('access/person/' + uid), api('access-cards/' + uid)]); } catch (e) { busy(false); $('#main').innerHTML = `<div class="card"><div class="empty">${esc(e.message)}</div></div>`; return; } busy(false);
+    const u = d.user, first = u.name.split(' ')[0], again = () => pageAccessPerson(uid);
+    const coName = id => (d.companies.find(c => c.id === id) || {}).name || '#' + id;
+    const byMp = {}; d.shops.forEach(s => (byMp[s.marketplace] = byMp[s.marketplace] || []).push(s));
+    const sec = (n, title, help, inner) => `<section class="card pa-big pa-sec" style="margin-bottom:14px"><div class="card-h"><h3>${n} · ${title}</h3><span class="small muted">${help}</span></div><div class="card-b">${inner}</div></section>`;
+    $('#main').innerHTML = `<div class="page-head"><div><div class="small muted"><a href="#/permissions">Roles and rights</a> ›</div><h1>${esc(u.name)} <span class="small muted" style="font-weight:400">${esc(u.login)}</span></h1>
+        <div class="sub">Everything ${esc(first)} may do and see, on one page. The role (${esc(u.role)}) only fills the start – change anything here for ${esc(first)} alone; other people with the same role stay as they are. Every change is written in his history.</div></div>
+        <div class="actions"><a class="btn" href="#/permissions">All people</a></div></div>
+      ${u.owner ? '<div class="card pa-big"><div class="card-b">An Owner can do and see everything, always – nothing to set here.</div></div>' : `
+      ${sec(1, 'Role, rights and limits', 'the role fills the ticks; change any tick for him only', '<div id="paCard"></div>')}
+      ${sec(2, 'Companies', 'his own company is always his; tick more to let him switch to them', `<div class="pa-ticks">${d.companies.map(c => `<label class="pa-tick"><input type="checkbox" data-co="${c.id}" ${c.on ? 'checked' : ''} ${c.own ? 'disabled' : ''}> ${esc(c.name)}${c.own ? ' <span class="small muted">(his own)</span>' : ''}</label>`).join('')}</div><button class="btn primary" id="paCoSave" style="margin-top:10px">Save companies</button>`)}
+      ${sec(3, 'Accounts (shops)', d.shops_all ? 'none ticked = he sees ALL shops of his companies' : 'he sees only the ticked shops', `<div style="margin-bottom:8px"><input class="q" id="paShopQ" placeholder="Find a shop…" style="max-width:320px"> <button class="btn sm" id="paShopNone">Untick all (= all shops)</button></div>
+        ${Object.entries(byMp).map(([mp, list]) => `<div class="pa-mp"><div class="pa-mp-h"><label><input type="checkbox" data-mpall="${esc(mp)}" ${list.every(s => s.on) && !d.shops_all ? 'checked' : ''}> <b>${esc(mp)}</b></label> <span class="small muted">${list.length} shop(s)</span></div><div class="pa-ticks">${list.map(s => `<label class="pa-tick" data-shopname="${esc(s.name.toLowerCase())}"><input type="checkbox" data-shop="${s.id}" data-mp="${esc(mp)}" ${s.on && !d.shops_all ? 'checked' : ''} ${s.assigned ? 'disabled title="From his shop assignment (People › his record)"' : ''}> ${esc(s.name)}${d.companies.filter(c => c.on).length > 1 ? ` <span class="small muted">${esc(coName(s.company))}</span>` : ''}${s.assigned ? ' <span class="small muted">assigned</span>' : ''}</label>`).join('')}</div></div>`).join('') || '<div class="muted">No shop in his companies.</div>'}
+        <button class="btn primary" id="paShopSave" style="margin-top:10px">Save accounts</button>`)}
+      ${sec(4, 'Bank accounts', d.banks_all ? 'none ticked = all bank accounts of his companies (if his rights reach Money)' : 'he sees and uses only the ticked bank accounts', `<div class="pa-ticks">${d.banks.map(b => `<label class="pa-tick"><input type="checkbox" data-bank="${b.id}" ${b.on && !d.banks_all ? 'checked' : ''}> ${esc(b.name)} <span class="small muted">${esc(b.bank)}${d.companies.filter(c => c.on).length > 1 ? ' · ' + esc(coName(b.company)) : ''}</span></label>`).join('') || '<div class="muted">No bank account yet.</div>'}</div><button class="btn primary" id="paBankSave" style="margin-top:10px">Save bank accounts</button>`)}
+      ${sec(5, 'History', 'the last 40 changes of his access', `<div class="tbl-wrap"><table class="t"><tbody>${d.history.map(h => `<tr><td class="small muted" style="white-space:nowrap">${esc(laWhen(h.at))}</td><td class="small">${esc(h.by)}</td><td class="small">${esc(h.what)}</td></tr>`).join('') || '<tr><td class="muted">Nothing yet.</td></tr>'}</tbody></table></div>`)}`}`;
+    if (u.owner) return;
+    const draw = c => { $('#paCard').innerHTML = acCardHtml(c, cr.roles); acBind($('#paCard [data-ac]'), x => draw(x && x.card ? x.card : c)); }; draw(cr.card);
+    const saveScope = async (kind, ids) => { try { const r = await api(`access/person/${uid}/scope`, { method: 'POST', body: { kind, ids } }); toast(r.message); again(); } catch (e) { toast(e.message, 'err'); } };
+    $('#paCoSave').onclick = () => saveScope('COMPANY', $$('[data-co]').filter(x => x.checked && !x.disabled).map(x => +x.dataset.co));
+    $('#paShopSave').onclick = () => saveScope('SHOP', $$('[data-shop]').filter(x => x.checked && !x.disabled).map(x => +x.dataset.shop));
+    $('#paBankSave').onclick = () => saveScope('BANK', $$('[data-bank]').filter(x => x.checked).map(x => +x.dataset.bank));
+    $('#paShopNone').onclick = () => $$('[data-shop]:not([disabled]), [data-mpall]').forEach(x => x.checked = false);
+    $$('[data-mpall]').forEach(x => x.onchange = () => $$(`[data-shop][data-mp="${CSS.escape(x.dataset.mpall)}"]:not([disabled])`).forEach(s => s.checked = x.checked));
+    $('#paShopQ').oninput = e => { const q = e.target.value.toLowerCase(); $$('[data-shopname]').forEach(l => l.style.display = !q || l.dataset.shopname.includes(q) ? '' : 'none'); };
+  }
   async function pagePermissions() {
     busy(true); let d; try { d = await api('permissions' + (PM.forms ? '?forms=1' : '')); } finally { busy(false); }
     const groups = [...new Set(d.rights.map(x => x.group))], roleOf = k => d.roles.find(r => r.code === k);
     const shown = d.roles.filter(r => r.active && (!PM.role || r.code === PM.role));
-    const tabs = [['cards', 'Access cards'], ['roles', 'Roles and rights'], ['people', 'People'], ['fields', 'Fields'], ['requests', `Requests${d.requests.filter(q => q.status === 'OPEN').length ? ' · ' + d.requests.filter(q => q.status === 'OPEN').length : ''}`], ['viewas', 'View as'], ['migration', 'Old rights check']];
+    const tabs = [['cards', 'People & access'], ['roles', 'Roles and rights'], ['people', 'People'], ['fields', 'Fields'], ['requests', `Requests${d.requests.filter(q => q.status === 'OPEN').length ? ' · ' + d.requests.filter(q => q.status === 'OPEN').length : ''}`], ['viewas', 'View as'], ['migration', 'Old rights check']];
     const opt = (list, val, first) => (first ? `<option value="">${first}</option>` : '') + list.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(val) ? 'selected' : ''}>${esc(l)}</option>`).join('');
     let body = '';
     if (PM.tab === 'roles') {
@@ -6350,16 +6405,16 @@
         <label class="chk small" title="See / Add / Change / Delete / Export for every form"><input type="checkbox" id="pmF" ${PM.forms ? 'checked' : ''}> With forms</label>
         <button class="btn primary" id="pmNew">${ic('plus')} New role</button></div>
         <div class="small muted" style="padding:0 16px 10px">Tick = the role may do it. A <span class="chip warn plain">changed</span> box differs from the built-in default; click “reset” on it to go back. The Owner always has every right. ${rows.length} of ${d.rights.length} rights shown.</div>
-        <div class="tbl-wrap" style="max-height:68vh;overflow:auto"><table class="t"><thead><tr><th style="position:sticky;left:0;top:0;z-index:3;background:var(--card,#fff)">Right</th>${shown.map(r => `<th style="position:sticky;top:0;text-align:center" title="${esc(r.system ? 'Built-in role' : 'Made role, works like ' + r.like)}">${esc(r.label)}${r.system ? '' : `<div class="small muted">like ${esc(r.like)}</div>`}</th>`).join('')}</tr></thead><tbody>
-        ${rows.slice(0, 400).map(x => { const head = x.group !== g ? `<tr><td colspan="${shown.length + 1}" style="font-weight:650;background:rgba(0,0,0,.04)">${esc(g = x.group)}</td></tr>` : '';
-          return head + `<tr><td style="position:sticky;left:0;background:var(--card,#fff)" title="${esc(x.code)}">${esc(x.label)}</td>${shown.map(r => { const [on, ch] = d.matrix[r.code][x.code];
+        <div class="tbl-wrap" style="max-height:68vh;overflow:auto"><table class="t"><thead><tr><th style="position:sticky;left:0;top:0;z-index:3;background:var(--card,#fff)">No. · Right</th>${shown.map(r => `<th style="position:sticky;top:0;text-align:center" title="${esc(r.system ? 'Built-in role' : 'Made role, works like ' + r.like)}">${esc(r.label)}${r.system ? '' : `<div class="small muted">like ${esc(r.like)}</div>`}</th>`).join('')}</tr></thead><tbody>
+        ${rows.slice(0, 400).map((x, ix) => { const head = x.group !== g ? `<tr><td colspan="${shown.length + 1}" style="font-weight:650;background:rgba(0,0,0,.04)">${esc(g = x.group)}</td></tr>` : '';
+          return head + `<tr><td style="position:sticky;left:0;background:var(--card,#fff)" title="${esc(x.code)}"><b class="muted" style="display:inline-block;min-width:34px">${ix + 1}</b>${esc(x.label)}</td>${shown.map(r => { const [on, ch] = d.matrix[r.code][x.code];
             return `<td style="text-align:center;${ch ? 'background:rgba(245,158,11,.14)' : ''}"><input type="checkbox" data-pm="${esc(r.code)}|${esc(x.code)}" ${on ? 'checked' : ''} ${r.code === 'OWNER' ? 'disabled' : ''}>${ch ? ` <a href="#" class="small" data-pmr="${esc(r.code)}|${esc(x.code)}">reset</a>` : ''}</td>`; }).join('')}</tr>`; }).join('')}
         </tbody></table></div>${rows.length > 400 ? '<div class="small muted" style="padding:8px 16px">Showing the first 400 – search or pick a group to narrow.</div>' : ''}</div>`;
     }
     if (PM.tab === 'people') {
       body = `<div class="card"><div class="small muted" style="padding:12px 16px">A person normally has exactly the rights of his role. Here you give one person something extra, or take something away, with a reason and (if you want) an end date. You also choose which shops he works on – empty means all shops.</div>
-        <div class="tbl-wrap"><table class="t"><thead><tr><th>Person</th><th>Role</th><th>Own rights</th><th>Shops</th><th></th></tr></thead><tbody>
-        ${d.users.map(u => `<tr><td>${esc(u.name)}${u.active ? '' : ' <span class="chip lock">Off</span>'}</td><td><span class="chip accent plain">${esc((roleOf(u.role) || {}).label || u.role)}</span></td>
+        <div class="tbl-wrap"><table class="t"><thead><tr><th class="num">No.</th><th>Person</th><th>Role</th><th>Own rights</th><th>Shops</th><th></th></tr></thead><tbody>
+        ${d.users.slice().sort((a, b) => String(a.name).localeCompare(String(b.name))).map((u, ix) => `<tr><td class="num"><b>${ix + 1}</b></td><td><a href="#/access/${u.id}">${esc(u.name)}</a>${u.active ? '' : ' <span class="chip lock">Off</span>'}</td><td><span class="chip accent plain">${esc((roleOf(u.role) || {}).label || u.role)}</span></td>
           <td>${u.own.length ? u.own.map(p => `<div class="small"><span class="chip ${p.effect === 'GRANTED' ? 'done' : 'lock'}">${p.effect === 'GRANTED' ? 'Extra' : 'Taken away'}</span> ${esc(p.label)}${p.until ? ' · until ' + esc(String(p.until).slice(0, 10)) : ''}${p.reason ? ' · ' + esc(p.reason) : ''} <a href="#" data-pud="${u.id}|${esc(p.perm_code)}">remove</a></div>`).join('') : '<span class="muted small">Same as the role</span>'}</td>
           <td>${u.shops.length ? u.shops.map(id => esc(((d.shops.find(s => s.id == id) || {}).name || id) + '')).join(', ') : '<span class="muted small">All shops</span>'}${u.extra_roles.length ? `<div class="small" title="Extra roles: the rights of all his roles add up">Also: ${u.extra_roles.map(esc).join(', ')}</div>` : ''}${u.vendors.length ? `<div class="small" title="This person sees only the sales of these vendors' products">Vendor inventory: ${u.vendors.map(id => esc(((d.vendors.find(s => s.id == id) || {}).name || id) + '')).join(', ')}</div>` : ''}</td>
           <td style="white-space:nowrap"><button class="btn sm" data-pua="${u.id}">Extra / take away</button> <button class="btn sm" data-pus="${u.id}">Shops</button> <button class="btn sm" data-puv="${u.id}" title="Limit this person to the inventory of some vendors">Vendors</button> <button class="btn sm" data-pur="${u.id}" title="More roles beside the main one: his rights are the union of all of them">Roles</button> <button class="btn sm ghost" data-puw="${u.id}">Why?</button></td></tr>`).join('')}</tbody></table></div></div>`;
@@ -6385,12 +6440,7 @@
         ${m.differences && S.boot.user.role === 'OWNER' ? '<button class="btn primary" id="pmApply">Apply – write the differences into the rights</button>' : ''}</div></div>`;
     }
     let ac = null;
-    if (PM.tab === 'cards') {      // owner 26-11 21:31 – MY TOOL style access cards, easier
-      ac = await api('access-cards');
-      const stOf = t => t.state === 'on' ? '✓' : t.state === 'part' ? '◐' : '';
-      body = `<div class="small muted" style="margin:0 0 12px">One card per person. Pick a role – the ticks fill by themselves. Change a tick for one person only; a <span class="chip warn plain">changed</span> tick differs from the role; a half tick = some of it. The Owner can always do everything.</div>
-        <div class="ac-grid">${ac.cards.map(c => acCardHtml(c, ac.roles)).join('')}</div>`;
-    }
+    if (PM.tab === 'cards') body = await paListHtml();      // Phase 13.2 (owner 07-12): the people list with filters; each person opens on his own full page
     if (PM.tab === 'viewas') {
       body = `<div class="card"><div class="card-b"><p style="margin-top:0">See the tool exactly as a role sees it – menu, screens and buttons. While you view as another role <b>nothing can be changed</b>, so it is safe to click around.</p>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><select class="q" id="pvR">${opt(d.roles.filter(r => r.active && r.code !== 'OWNER').map(r => [r.code, r.label]), d.view_as ? d.view_as[1] : '')}</select><button class="btn primary" id="pvGo">View as this role</button>${d.view_as ? `<button class="btn" id="pvBack">Back to myself</button>` : ''}</div></div></div>`;
@@ -6400,6 +6450,7 @@
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">${tabs.map(([k, l]) => `<button class="btn ${PM.tab === k ? 'primary' : ''}" data-pt="${k}">${esc(l)}</button>`).join('')}</div>${body}`;
     const re = () => pagePermissions(), post = (path, b, msg) => act('permissions/' + path, b, re, msg || 'Saved');
     $$('#main [data-pt]').forEach(b => b.onclick = () => { PM.tab = b.dataset.pt; re(); });
+    if (PM.tab === 'cards') paListBind(re);
     $$('#main [data-pt-go]').forEach(a => a.onclick = e => { e.preventDefault(); PM.tab = a.dataset.ptGo; re(); });
     if (PM.tab === 'cards') $$('#main [data-ac]').forEach(card => acBind(card, re));
     if (PM.tab === 'roles') {

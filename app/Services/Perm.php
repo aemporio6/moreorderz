@@ -438,9 +438,25 @@ class Perm
         return $ids ?: ($own ? [0] : null);
     }
 
+    /** Phase 13.1: the companies a person may work in – his own plus the ones ticked on his page. Owner: all (null). */
+    public static function companies(?object $u): ?array
+    {
+        if (! $u || ($u->role_code === 'OWNER' && ! ($u->custom_role ?? null) && ! self::$viewAs)) return null;
+        $ids = DB::table('mo_user_scopes')->where('user_id', $u->id)->where('kind', 'COMPANY')->pluck('ref_id')->map(fn ($x) => (int) $x)->all();
+        return array_values(array_unique(array_filter(array_merge([(int) ($u->fk_id_ent ?? 0)], $ids))));
+    }
+
+    /** Phase 13.1: the bank accounts a person may see and use; null = every bank account of his companies (as before). */
+    public static function banks(?object $u): ?array
+    {
+        if (! $u || ($u->role_code === 'OWNER' && ! ($u->custom_role ?? null) && ! self::$viewAs)) return null;
+        $ids = DB::table('mo_user_scopes')->where('user_id', $u->id)->where('kind', 'BANK')->pluck('ref_id')->map(fn ($x) => (int) $x)->all();
+        return $ids ?: null;
+    }
+
     public static function setScope(int $userId, string $kind, array $ids, int $by): void
     {
-        if (! in_array($kind, ['SHOP', 'LOCATION', 'VENDOR'], true)) throw new \InvalidArgumentException('Unknown kind.');
+        if (! in_array($kind, ['SHOP', 'LOCATION', 'VENDOR', 'COMPANY', 'BANK'], true)) throw new \InvalidArgumentException('Unknown kind.');
         $ids = array_values(array_unique(array_filter(array_map('intval', $ids))));
         DB::transaction(function () use ($userId, $kind, $ids, $by) {
             DB::table('mo_user_scopes')->where(['user_id' => $userId, 'kind' => $kind])->delete();
@@ -474,6 +490,8 @@ class Perm
 
     public static function scopeQuery($q, string $table, ?object $u, string $alias = ''): void
     {
+        $banks = self::banks($u);      // Phase 13.1: only his bank accounts
+        if ($banks !== null) { $bc = $table === 'fin_bank_accounts' ? 'id' : collect(['bank_account_id', 'fk_id_bank_account', 'fk_id_paid_from'])->first(fn ($c) => Registry::hasColumn($table, $c)); if ($bc) $q->whereIn(($alias ? "$alias." : '') . $bc, $banks); }
         $shops = self::shops($u); if ($shops === null) return;
         $col = $table === 't_branches' ? Registry::pk($table) : (Registry::hasColumn($table, 'fk_id_branch') ? 'fk_id_branch' : (Registry::hasColumn($table, 'fk_id_shop') ? 'fk_id_shop' : (Registry::hasColumn($table, 'branch_id') ? 'branch_id' : null)));
         if ($col) $q->whereIn(($alias ? "$alias." : '') . $col, $shops);

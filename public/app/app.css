@@ -344,3 +344,15 @@ td.u-who b { font-size: 14px; }
 td.u-act { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; align-items: center; min-width: 220px; }
 
 .wc-knock[hidden], .wc-box [hidden] { display: none !important; }
+
+/* Phase 13 (owner 07-12): bigger letters, filters on top, one full page per person */
+.pa-big { font-size: 15px; }
+.pa-big .small { font-size: 13px; }
+.pa-big .t td, .pa-big .t th { font-size: 14.5px; padding-top: 9px; padding-bottom: 9px; }
+.pa-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+.pa-f { display: flex; flex-direction: column; gap: 3px; min-width: 150px; flex: 1; font-size: 13px; color: var(--muted, #667); }
+.pa-f .q { font-size: 15px; width: 100%; }
+.pa-ticks { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px 14px; }
+.pa-tick { display: flex; gap: 8px; align-items: center; padding: 6px 8px; border: 1px solid var(--line, #e3e6ee); border-radius: 8px; cursor: pointer; }
+.pa-mp { margin-bottom: 12px; } .pa-mp-h { display: flex; gap: 10px; align-items: center; margin: 6px 0; font-size: 15px; }
+.pa-sec .ac-card { box-shadow: none; border: 0; padding: 0; max-width: none; }

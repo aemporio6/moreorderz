@@ -30,7 +30,9 @@ class MoneyService
 
     private static function bank(int $ent, int $id): object
     {
-        return DB::table('fin_bank_accounts')->where('id', $id)->where('company_id', $ent)->first() ?? throw new \InvalidArgumentException('Choose a bank account of this company.');
+        $b = DB::table('fin_bank_accounts')->where('id', $id)->where('company_id', $ent)->first() ?? throw new \InvalidArgumentException('Choose a bank account of this company.');
+        $mine = Perm::banks(\Illuminate\Support\Facades\Auth::user()); if ($mine !== null && ! in_array($id, $mine, true)) throw new \InvalidArgumentException('This bank account is not on your access.');      // Phase 13.1
+        return $b;
     }
 
     // ───────────── bank accounts ─────────────
@@ -52,7 +54,8 @@ class MoneyService
     /** One row per account: balance by the books, balance by the statement lines, and what is still unmatched. */
     public static function banks(int $ent): array
     {
-        return DB::table('fin_bank_accounts')->where('company_id', $ent)->orderBy('id')->get()->map(function ($b) use ($ent) {
+        $mine = Perm::banks(\Illuminate\Support\Facades\Auth::user());      // Phase 13.1: only his bank accounts
+        return DB::table('fin_bank_accounts')->where('company_id', $ent)->when($mine !== null, fn ($q) => $q->whereIn('id', $mine))->orderBy('id')->get()->map(function ($b) use ($ent) {
             // lines set aside are not counted: they are money that is already inside the opening balance
             $t = DB::table('fin_bank_transactions')->where('bank_account_id', $b->id)->where('match_status', '<>', 'IGNORED')->selectRaw("COALESCE(SUM(amount),0) s, COALESCE(SUM(amount_gbp),0) g, COUNT(*) n, COALESCE(SUM(match_status = 'UNMATCHED'),0) u, COALESCE(SUM(IF(match_status = 'UNMATCHED', amount_gbp, 0)),0) ug, MAX(txn_date) last")->first();
             $openBase = round((float) $b->opening_balance * ((float) $b->opening_balance != 0.0 ? Fx::rate($b->currency ?: Fx::base($ent), $b->opening_date ?: date('Y-m-d'), $ent) : 1), 2);
