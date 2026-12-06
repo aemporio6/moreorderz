@@ -37,4 +37,11 @@ class RiskController extends Controller
         $f = \Illuminate\Support\Facades\DB::table('sys_risk_evidence')->where('id', $id)->value('file'); if (! $f || ! \Illuminate\Support\Facades\Storage::disk('local')->exists($f)) abort(404);
         return response()->file(\Illuminate\Support\Facades\Storage::disk('local')->path($f), ['Cache-Control' => 'private, max-age=3600']);
     }
+
+    /** Phase 11.4: the Owner's Risk activity page (real Owner only). */
+    public function activity(\Illuminate\Http\Request $r)
+    {
+        if (! \App\Services\SecretLock::realOwner($r->user())) return response()->json(['message' => 'Only the Owner sees the risk activity.'], 403);
+        return \App\Services\RiskActivity::page((int) $r->query('days', 7));
+    }
 }

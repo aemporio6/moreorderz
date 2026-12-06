@@ -170,3 +170,4 @@ Live = 4b51d00 + this note. Suite 1000 tests OK. Done today: bank codes + merge/
 - 06-12 23:00 Phase 12 built (shop month file + watch checks + Add/Create SCREEN_MAKES), suite ser265 OK 1188. Next: verify live #/shop-month, then Phase 11 rest.
 - 06-12 23:15 Phase 12 LIVE (ba9eefa), checked on app.moreorderz.com. Live shops have no Oct/Nov sales yet, so the checks are green/empty until the files are loaded. NEXT: Phase 11.4, 11.6, 11.8–11.11.
 - 07-12 01:10 + Add now pulls every make-button by itself (migration 000274 sys_create_harvest, CreateHarvestTest). Suite ser266 OK 1189. NEXT: deploy, open every menu screen once live (seed), then Phase 11 rest.
+- 07-12 01:50 11.4 Risk activity built (migration 000275), suite ser267 OK 1190.
