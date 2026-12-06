@@ -172,3 +172,4 @@ Live = 4b51d00 + this note. Suite 1000 tests OK. Done today: bank codes + merge/
 - 07-12 01:10 + Add now pulls every make-button by itself (migration 000274 sys_create_harvest, CreateHarvestTest). Suite ser266 OK 1189. NEXT: deploy, open every menu screen once live (seed), then Phase 11 rest.
 - 07-12 01:50 11.4 Risk activity built (migration 000275), suite ser267 OK 1190.
 - 07-12 02:40 11.8, 11.9, 11.10, 11.11 built; suite ser268 OK 1194. Left in Phase 11: 11.6 (module → lines tree + FINANCE defaults – needs the owner's word).
+- 07-12 03:20 LIVE 691de88: 11.4, 11.8–11.11 checked on live (Risk activity page, duties list Shop 1 / Zone 1 / Admin 3, access card 'given for' select). + Add 334 entries. ONLY 11.6 left in Phase 11 (needs owner: FINANCE defaults).
