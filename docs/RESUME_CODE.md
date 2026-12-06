@@ -168,3 +168,4 @@ Live = 4b51d00 + this note. Suite 1000 tests OK. Done today: bank codes + merge/
 - NOTE 06-12: the FINANCE role's defaults give 'can change' on Buying, Inventory, Partners, Setup too (role preview VA→FINANCE) – look at it in 11.6 (module lines) with the owner's word.
 - 06-12 22:35 NEXT = Phase 12 (Shop month file) in docs/PLAN_EASY_SMART.md, then the rest of Phase 11 (11.4, 11.6, 11.8–11.11). Next migration 000273.
 - 06-12 23:00 Phase 12 built (shop month file + watch checks + Add/Create SCREEN_MAKES), suite ser265 OK 1188. Next: verify live #/shop-month, then Phase 11 rest.
+- 06-12 23:15 Phase 12 LIVE (ba9eefa), checked on app.moreorderz.com. Live shops have no Oct/Nov sales yet, so the checks are green/empty until the files are loaded. NEXT: Phase 11.4, 11.6, 11.8–11.11.
