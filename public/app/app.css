@@ -342,3 +342,5 @@ td.u-who { min-width: 170px; }
 td.u-who b { font-size: 14px; }
 .u-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 3px; }
 td.u-act { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; align-items: center; min-width: 220px; }
+
+.wc-knock[hidden], .wc-box [hidden] { display: none !important; }
