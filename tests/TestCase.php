@@ -39,7 +39,8 @@ abstract class TestCase extends BaseTestCase
         }
         \App\Services\BackupHealth::$quiet = true; \App\Services\EasyLogin::$off = false;      // Phase 10.6 is tested on its own (BackupAlarmTest)
         DB::table('sys_settings')->updateOrInsert(['setting_key' => 'TWO_STEP_FOR', 'fk_id_ent' => 0], ['setting_value' => 'OFF']); Settings::flush();
-        DB::table('sys_settings')->updateOrInsert(['setting_key' => 'LOGIN_APPROVAL', 'fk_id_ent' => 0], ['setting_value' => 'OFF']); Settings::flush();      // owner 06-12: the approval gate is tested on its own (LoginApprovalTest)      // Phase 9.6: the two-step gate is tested on its own (TwoStepTest / SensitiveZoneTest switch it on)
+        DB::table('sys_settings')->updateOrInsert(['setting_key' => 'LOGIN_APPROVAL', 'fk_id_ent' => 0], ['setting_value' => 'OFF']); Settings::flush();
+        DB::table('sys_settings')->updateOrInsert(['setting_key' => 'RISK_CONFIRM', 'fk_id_ent' => 0], ['setting_value' => 'OFF']); Settings::flush();      // Phase 11.5 tested on its own (RiskConfirmTest)      // owner 06-12: the approval gate is tested on its own (LoginApprovalTest)      // Phase 9.6: the two-step gate is tested on its own (TwoStepTest / SensitiveZoneTest switch it on)
         $this->owner = User::create(['login_id' => 'owner@test', 'password_hash' => bcrypt('secret-password'), 'role_code' => 'OWNER', 'display_name' => 'Owner', 'fk_id_ent' => 1, 'f_active' => 1]);
         Context::set(1, $this->owner->id);
     }

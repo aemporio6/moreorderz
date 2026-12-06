@@ -53,6 +53,15 @@
     if (res.status === 409 && data.choose_company && !opt._ent) { const e = await pickCompany(data.message, data.companies); return api(path, { ...opt, _ent: e }); }
     if (data && data.all_companies && opt.method !== 'POST') setTimeout(() => allBox(data.all_companies, path), 60);
     if (res.status === 428 && data.need === 'CODE' && !opt._secured && !opt._noSecure && path !== 'me/secure-code') { await secureCode(data.message); return api(path, { ...opt, _secured: 1 }); }
+    if (res.status === 428 && data.need === 'RISK_CONFIRM' && !opt._riskOk) {      // Phase 11.5: a high-risk power – asked twice
+      await new Promise((ok, no) => { const m = modal('🔴 High-risk access for ' + (data.who || ''), 'Check each line. Giving this lets the person into high-risk areas; every visit and change there is recorded.',
+        `<div style="display:grid;gap:8px"><div class="rk-bar" style="margin:0">${data.items.map(i => '• ' + esc(i)).join('<br>')}</div><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="rcOne"> I checked – I want to give this to ${esc(data.who || 'this person')}</label>
+          <label class="small">Type <b>YES</b> to confirm a second time <input class="q" id="rcTwo" autocomplete="off" style="margin-top:4px"></label></div>`, '<button class="btn" id="rcNo">Cancel – give nothing</button> <button class="btn danger" id="rcGo" disabled>Give it</button>', false);
+        const chk = () => { $('#rcGo', m.ov).disabled = !($('#rcOne', m.ov).checked && $('#rcTwo', m.ov).value.trim().toUpperCase() === 'YES'); };
+        $('#rcOne', m.ov).onchange = chk; $('#rcTwo', m.ov).oninput = chk;
+        $('#rcNo', m.ov).onclick = () => { m.close(); no(new Error('Nothing was given.')); }; $('#rcGo', m.ov).onclick = () => { m.close(); ok(); }; });
+      return api(path, { ...opt, _riskOk: 1, body: { ...(opt.body || {}), risk_confirm: data.token } });
+    }
     if (res.status === 428 && data.need === 'CONFIRM' && !opt._confirmed) {      // Phase 9.6b: the Owner's quick fingerprint before a can-break action
       await new Promise((ok, no) => { const m = modal('Confirm: ' + data.what, data.message, `<div class="small" id="ocMsg" style="color:var(--err)"></div>`, '<button class="btn" id="ocNo">Cancel</button> <button class="btn primary" id="ocGo">Use fingerprint / face</button>', false);
         $('#ocNo', m.ov).onclick = () => { m.close(); no(new Error('Not confirmed – nothing was done.')); };
@@ -6221,7 +6230,16 @@
   }
   function acBind(card, after) {
       const id = card.dataset.ac, save = (b, msg) => act('access-cards/' + id, b, after, msg || 'Saved');
-      const rs = card.querySelector('.ac-role'); if (rs) rs.onchange = () => save({ role: rs.value }, 'Role changed – the ticks now come from it');
+      const rs = card.querySelector('.ac-role'); if (rs) { const was = rs.value; rs.onchange = async () => {      // Phase 11.7: the role-change wizard – what he gets, what he loses, his shops
+        let p; try { p = await api(`access-cards/${id}/role-preview?role=${encodeURIComponent(rs.value)}`); } catch (e) { rs.value = was; return toast(e.message, 'err'); }
+        const row = l => `<div class="small">${l.risk ? '🔴 ' : ''}<b>${esc(l.area)}</b>: ${esc(l.before)} → <b>${esc(l.after)}</b></div>`;
+        const m = modal(`Change role: ${esc(p.from)} → ${esc(p.to)}`, 'Check what changes before it is applied. Everything is written in his history.',
+          `<div style="display:grid;gap:10px"><div><b>✅ Gets</b>${p.gets.length ? p.gets.map(row).join('') : '<div class="small muted">nothing new</div>'}</div><div><b>⛔ Loses</b>${p.loses.length ? p.loses.map(row).join('') : '<div class="small muted">nothing</div>'}</div>
+            ${p.own_ticks ? `<div class="small">His ${p.own_ticks} own tick(s) on this card go – the new role's ticks take their place.</div>` : ''}
+            ${p.shops.length ? `<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="rwShops" checked> Keep his shops (${esc(p.shops.join(', '))})</label>` : ''}${p.risky ? '<div class="rk-bar" style="margin:0">🔴 This role reaches high-risk areas – you will be asked a second time.</div>' : ''}</div>`,
+          '<button class="btn" id="rwNo">Cancel</button> <button class="btn primary" id="rwGo">Change the role</button>', false);
+        $('#rwNo', m.ov).onclick = () => { m.close(); rs.value = was; };
+        $('#rwGo', m.ov).onclick = () => { const keep = $('#rwShops', m.ov) ? $('#rwShops', m.ov).checked : true; m.close(); save({ role: rs.value, keep_shops: keep }, 'Role changed – the ticks now come from it'); }; }; }
       card.querySelectorAll('[data-tk]').forEach(x => { if (x.dataset.part) x.indeterminate = true; });
       card.querySelectorAll('[data-tk]').forEach(x => x.onchange = () => save({ ticks: { [x.dataset.tk]: x.checked } }));
       card.querySelectorAll('[data-tsreset]').forEach(a => a.onclick = async e => { e.preventDefault(); try { const r = await api(`users/${a.dataset.tsreset}/two-step-off`, { method: 'POST' }); toast(r.message); setTimeout(() => location.reload(), 800); } catch (er) { toast(er.message, 'err'); } });      // Phase 9.6 the Owner resets a lost phone

@@ -259,6 +259,7 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::get('access-cards', [AdminController::class, 'accessCards']);
         Route::get('access-cards/{id}', [AdminController::class, 'accessCard'])->whereNumber('id');      // Phase 9.6c
         Route::post('access-cards/{id}', [AdminController::class, 'accessSave'])->whereNumber('id');
+        Route::get('access-cards/{id}/role-preview', [AdminController::class, 'rolePreview'])->whereNumber('id');      // Phase 11.7
         Route::post('permissions/field', [AdminController::class, 'permField']);
         Route::post('permissions/request', [AdminController::class, 'permRequest']);
         Route::post('permissions/requests/{id}', [AdminController::class, 'permDecide'])->whereNumber('id');

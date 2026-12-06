@@ -787,12 +787,24 @@ class AdminController extends Controller
         return ['card' => $c, 'roles' => \App\Services\AccessCards::roles()];
     }
 
+    public function rolePreview(Request $r, int $id)
+    {
+        P::need($r->user(), 'admin.permissions');
+        try { return \App\Services\AccessCards::rolePreview($id, (string) $r->query('role', '')); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); }
+    }
+
     public function accessSave(Request $r, int $id)
     {
         P::need($r->user(), 'admin.permissions');
-        $d = $r->validate(['role' => 'nullable|string|max:40', 'until' => 'nullable|date', 'approve_limit' => 'nullable|numeric|min:0|max:100000000', 'reset' => 'nullable|boolean', 'ticks' => 'nullable|array', 'ticks.*' => 'boolean', 'areas' => 'nullable|array', 'areas.*' => 'in:edit,view,hidden', 'see' => 'nullable|array', 'see.*' => 'boolean', 'view_only' => 'nullable|boolean', 'may_reveal' => 'nullable|boolean']);
+        $d = $r->validate(['keep_shops' => 'nullable|boolean', 'role' => 'nullable|string|max:40', 'until' => 'nullable|date', 'approve_limit' => 'nullable|numeric|min:0|max:100000000', 'reset' => 'nullable|boolean', 'ticks' => 'nullable|array', 'ticks.*' => 'boolean', 'areas' => 'nullable|array', 'areas.*' => 'in:edit,view,hidden', 'see' => 'nullable|array', 'see.*' => 'boolean', 'view_only' => 'nullable|boolean', 'may_reveal' => 'nullable|boolean']);
         foreach (['until', 'approve_limit'] as $k) if ($r->has($k)) $d[$k] = $r->input($k);
         if (array_key_exists('may_reveal', $d) && $d['may_reveal'] !== null && ! \App\Services\SecretLock::realOwner($r->user())) return response()->json(['message' => 'Only the Owner himself decides who may open secrets.'], 403);      // Phase 9.3
+        if (\App\Services\Settings::get('RISK_CONFIRM', 0, 'ON') !== 'OFF' && ($items = \App\Services\AccessCards::risky($id, $d))) {      // Phase 11.5: a high-risk power is given only after a second, deliberate yes
+            $tok = \App\Services\AccessCards::riskToken($r->user(), $id, $items);
+            if (! hash_equals($tok, (string) $r->input('risk_confirm', ''))) return response()->json(['need' => 'RISK_CONFIRM', 'who' => (string) (DB::table('t_users')->where('id', $id)->value('display_name') ?: 'this person'), 'items' => $items, 'token' => $tok,
+                'message' => 'High-risk access – please check before giving it.'], 428);
+            \App\Services\Audit::log('t_users', $id, 'UPDATE', ['high_risk_given' => [null, implode('; ', $items)]], 'High-risk access confirmed twice', (int) ($r->user()->fk_id_ent ?? 0));
+        }
         return $this->guard(fn () => ['ok' => true, 'card' => \App\Services\AccessCards::save($id, $d, $r->user())]);
     }
 

@@ -136,6 +136,51 @@ class AccessCards
         return null;
     }
 
+    /** Phase 11.5 (owner 06-12 20:53): what in this change gives a HIGH-risk power – each as a plain sentence. Empty = nothing risky. */
+    public const RISKY_TICKS = ['bank' => 'see bank details and personal data', 'approve' => 'approve payments, counts and changes', 'setup' => 'change settings, lists and rights', 'delete' => 'delete records', 'export' => 'download / export data', 'money' => 'see money – costs, profit, landed price'];
+    public const RISKY_AREAS = ['money' => 'Money', 'partners' => 'Partners & investors', 'setup' => 'Setup'];
+    public const RISKY_ROLES = ['PARTNER', 'MANAGER', 'FINANCE', 'ACCOUNTANT'];
+
+    /** Phase 11.7 (owner 06-12 20:53): before a role changes – what the person gets, what he loses (by the role's defaults), his own ticks that go, his shops. */
+    public static function rolePreview(int $userId, string $role): array
+    {
+        $u = DB::table('t_users')->where('id', $userId)->first() ?? throw new \InvalidArgumentException('Person not found.');
+        if ($u->role_code === 'OWNER' && ! $u->custom_role) throw new \InvalidArgumentException('An Owner account keeps everything.');
+        $known = collect(Perm::roles())->map(fn ($r) => $r['code'] ?? $r->code ?? null)->filter()->all(); if (! in_array($role, $known, true)) throw new \InvalidArgumentException('Unknown role.');
+        $sys = in_array($role, ['OWNER', 'PARTNER', 'MANAGER', 'FINANCE', 'ACCOUNTANT', 'TL', 'VA', 'WAREHOUSE', 'SOURCING'], true);
+        $new = clone $u; $new->role_code = $sys ? $role : (string) (DB::table('mo_roles')->where('role_code', $role)->value('like_role') ?? 'VA'); $new->custom_role = $sys ? null : $role;
+        $rank = ['hidden' => 0, 'view' => 1, 'edit' => 2]; $word = ['hidden' => 'hidden', 'view' => 'view only', 'edit' => 'can change'];
+        $gets = []; $loses = []; $same = [];
+        foreach (self::AREAS as $k => $a) {
+            $before = self::areaLevel($u, $k)['level']; $after = self::areaLevel($new, $k, true)['level'];
+            $line = ['area' => $a[0], 'before' => $word[$before], 'after' => $word[$after], 'risk' => isset(self::RISKY_AREAS[$k]) && $after === 'edit'];
+            if ($rank[$after] > $rank[$before]) $gets[] = $line; elseif ($rank[$after] < $rank[$before]) $loses[] = $line; else $same[] = $line;
+        }
+        $own = DB::table('mo_user_perms')->where('user_id', $userId)->count();
+        $shops = DB::table('mo_user_scopes as s')->join('t_branches as b', 'b.id', '=', 's.ref_id')->where('s.user_id', $userId)->where('s.kind', 'SHOP')->pluck('b.shop_name')->all();
+        return ['from' => $u->custom_role ?: $u->role_code, 'to' => $role, 'gets' => $gets, 'loses' => $loses, 'same' => $same, 'own_ticks' => $own, 'shops' => $shops,
+            'risky' => in_array($role, self::RISKY_ROLES, true) || collect($gets)->contains('risk', true)];
+    }
+
+    public static function risky(int $userId, array $in): array
+    {
+        $c = self::card($userId); if (! $c || ($c['owner'] ?? false)) return [];
+        $out = []; $tick = collect($c['ticks'] ?? [])->keyBy('key'); $area = collect($c['areas'] ?? [])->keyBy('key');
+        if (! empty($in['role']) && $in['role'] !== $c['role'] && in_array($in['role'], self::RISKY_ROLES, true)) $out[] = 'Role becomes ' . $in['role'] . ' – with everything that role may do';
+        foreach ((array) ($in['ticks'] ?? []) as $k => $on) if ($on && isset(self::RISKY_TICKS[$k]) && ($tick[$k]['state'] ?? 'off') !== 'on') $out[] = 'May ' . self::RISKY_TICKS[$k];
+        foreach ((array) ($in['areas'] ?? []) as $k => $lvl) if ($lvl === 'edit' && isset(self::RISKY_AREAS[$k]) && ($area[$k]['level'] ?? 'hidden') !== 'edit') $out[] = self::RISKY_AREAS[$k] . ': may change everything there';
+        if (! empty($in['may_reveal']) && ! ($c['may_reveal'] ?? false)) $out[] = 'May open secrets – bank numbers, IDs, passwords';
+        if (array_key_exists('view_only', $in) && $in['view_only'] === false && ($c['view_only'] ?? false)) $out[] = 'No longer view only – may change things';
+        if (isset($in['approve_limit']) && $in['approve_limit'] !== '' && (float) $in['approve_limit'] > (float) ($c['approve_limit'] ?? 0) && (float) $in['approve_limit'] >= 1000) $out[] = 'May approve up to £' . number_format((float) $in['approve_limit']);
+        return $out;
+    }
+
+    /** The second "yes": a token bound to the giver, the person, exactly these powers and this hour. */
+    public static function riskToken(object $by, int $userId, array $items): string
+    {
+        return substr(hash_hmac('sha256', $by->id . '|' . $userId . '|' . json_encode($items) . '|' . date('YmdH'), (string) config('app.key')), 0, 32);
+    }
+
     public static function save(int $userId, array $in, object $by): array
     {
         $u = DB::table('t_users')->where('id', $userId)->first() ?? throw new \InvalidArgumentException('Person not found.');
@@ -148,6 +193,7 @@ class AccessCards
             $sys = in_array($in['role'], ['OWNER', 'PARTNER', 'MANAGER', 'FINANCE', 'ACCOUNTANT', 'TL', 'VA', 'WAREHOUSE', 'SOURCING'], true);
             $upd['role_code'] = $sys ? $in['role'] : (string) (DB::table('mo_roles')->where('role_code', $in['role'])->value('like_role') ?? 'VA'); $upd['custom_role'] = $sys ? null : $in['role'];
             self::roleChanged($userId);      // a new role: the ticks come from the role again
+            if (array_key_exists('keep_shops', $in) && ! $in['keep_shops']) { DB::table('mo_user_scopes')->where('user_id', $userId)->where('kind', 'SHOP')->delete(); Audit::log('t_users', $userId, 'UPDATE', ['shops' => ['kept', 'removed']], 'Role change: his shops removed'); }
         }
         if ($upd) { DB::table('t_users')->where('id', $userId)->update($upd); Audit::log('t_users', $userId, 'UPDATE', array_map(fn ($v) => [null, $v], $upd), 'Access card'); Perm::flush(); }
         if (! empty($in['reset'])) { DB::table('mo_user_perms')->where('user_id', $userId)->delete(); Perm::flush(); Audit::log('t_users', $userId, 'UPDATE', ['access' => [null, 'back to the role']], 'Access card'); }
