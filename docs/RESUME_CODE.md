@@ -1,5 +1,23 @@
 # How to resume MoreOrderz – exactly as it runs now (updated 06-12 21:05)
 
+## ▶ START HERE (saved 07-12 04:05 – owner: "limit is ending, nothing may be missed")
+**Process for every item:** build + tests → ONE full suite (`MO_TEST_FRESH=1 $S/ser.sh > $S/serNNN.txt`, next = ser274) → commit (`git add -A`, Co-Authored-By + Claude-Session lines) → push → deploy in cPanel Terminal (command in the top of this file) → open it LIVE and check → update PLAN_EASY_SMART.md + this file + project copies → short Roman Urdu report.
+
+**State right now:** live = 6e6361f (+ feedback window v2 committed after suite ser273 – if ser273 was OK and not yet deployed: deploy, then open the 💬 Feedback window live and check the dropdowns + 🎤 Speak).
+
+**Open checklist, in this order:**
+1. Feedback window v2 (English, dropdowns: Type, Priority, Area, Part, Problem, Who is affected, How often; "How should it be"; 🎤 Speak with English / Urdu / Hindi) – deploy + live check if not done.
+2. **13.3** Marketplace operations = one big tab per marketplace; dropdowns on top chained Company → Marketplace → Account; everything of that marketplace (shops, health, orders, money files, payouts, refunds, fees, listings, tasks, shop month file). Fix the broken menu line "Marketplace operations hubs" (#/ops/{profile} opens nothing). Later: its selling dashboard.
+3. **13.4** Marketplace / shop / company / period filter bar on every list, report and dashboard that lacks it (like Account health). Plus number column + Sort (A→Z, Z→A, newest, oldest) on every long list.
+4. **13.5** Bigger fonts on the remaining screens.
+5. **13.1c** Apply the new person limits (companies / banks / bank transactions / partners / stock owners) also inside the older special reports that read tables directly (today: generic lists, Bank page, bank list).
+6. **Team feedback:** on "start" or "feedback lo" → fetch('/api/feedback?status=OPEN') in the MoreOrderz tab; urgent first, then oldest; REOPENED first of all; open r.route, fix, deploy, check live, POST /api/feedback/{id}/move {to:'DONE', note, commit}.
+7. **Remind the owner:** bots on his other site moreorderz.com (WordPress, same hosting) ~31 requests / second make the tool slow. Needs his "haan, bots rok do" → then ONLY moreorderz.com/.htaccess (bot blocks + per-IP limit) or Cloudflare; also stop chat polling in hidden tabs.
+8. Waiting for the owner: Zone 1 invite; Admin 3 signs in on his own device then owner approves; shops' monthly order + transaction files and each shop's rent / handling (Shop month file); stamp upload (optional); Phase 7 marketplace keys; FINANCE role defaults (now settable per person on #/access/{id}).
+
+**Built 06-07 Dec (all live):** Phase 12 Shop month file (#/shop-month) · + Add pulls every make-button by itself (sys_create_harvest) · 11.4 Risk activity · 11.6 function tree (on person page) · 11.8 time-limited rights · 11.9 separation of duties · 11.10 monthly access review · 11.11 partner access follows agreement · 13.1a/b person page #/access/{id} (companies, shops, banks, bank options, partners, whose stock, every function, history) · 13.2 people list filters / No. / sort · 13.2b 💬 Feedback (#/feedback).
+
+
 > **START HERE (06-12 21:05):** when the owner says "start": open docs/PLAN_EASY_SMART.md (project copy claude/PLAN_EASY_SMART.md) → **Phase 11 – Permissions at world level**, continue at the first line without ✅ in the order written there (11.1, 11.2, 11.3, 11.5, 11.7, then the rest). Live = the last commit on main (deploy: cPanel Terminal, `cd ~/moreorderz_app && P=/opt/alt/php83/usr/bin/php`, then the standard deploy line below). Waiting-for-owner list is at the end of the plan. Local DB may stop after a pause: `service mariadb start`. Next migration 000271.
 
 > **FIRST, ALWAYS (since 04-12-2026 05:46):** the owner approved THE BIG PLAN – docs/PLAN_EASY_SMART.md (project copy claude/PLAN_EASY_SMART.md). Open it, continue at the first line without ✅, finish each line completely (tests, full suite, commit, push, deploy, live check, docs, Roman Urdu report), then send_later 1 minute for the next line. Never leave a line partial. Never stop until all lines are ✅ (only Phase 7 waits for the owner's keys).
