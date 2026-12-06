@@ -1122,6 +1122,19 @@
     $('#lnQ').oninput = e => { const v = e.target.value.trim().toLowerCase(); $$('#main tr[data-s]').forEach(tr => tr.hidden = !!v && !tr.dataset.s.includes(v)); };
     $$('#main [data-ln]').forEach(b => b.onclick = async () => { const [id, action] = b.dataset.ln.split('|'); try { const r = await api('learned/' + id, { method: 'POST', body: { action } }); toast(r.message); pageLearned(); } catch (e) { toast(e.message, 'err'); } });
   }
+  // owner 06-12: the MoreOrderz mark on every file – your logo, stamp and signature (signature only on formal documents)
+  async function brandCard(box) {
+    if (!box) return; let d; try { d = await api('brand'); } catch (e) { box.remove(); return; }
+    box.innerHTML = `<div class="card-h"><h3>Your stamp &amp; signature on every file</h3><span class="small muted">Excel, Word, PDF, Google Sheet / Doc</span></div><div class="card-b">
+      <div class="small muted" style="margin-bottom:10px">Every file the tool makes carries the MoreOrderz logo, a light watermark behind and this line at the foot: <b>${esc(d.line)}</b>. The reference stays inside the file, so the tool knows it again when the file comes back. CSV files stay plain (a picture cannot go in), their name starts with MoreOrderz_.</div>
+      <div class="br-grid">${d.pictures.map(p => `<div class="br-pic"><div class="br-img">${p.set ? `<img src="${esc(p.url)}" alt="">` : '<span class="muted small">none yet</span>'}</div><b>${esc(p.label)}</b>
+        <div class="small muted">${p.kind === 'logo' ? 'Empty = the MoreOrderz seal.' : p.kind === 'stamp' ? 'On every file, at the foot.' : 'Only on purchase orders, and only when you choose it below.'}</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap"><label class="btn sm primary">${p.set ? 'Change' : 'Upload'}<input type="file" accept="image/png,image/jpeg" hidden data-brup="${p.kind}"></label>${p.set ? `<button class="btn sm" data-brrm="${p.kind}">Remove</button>` : ''}</div></div>`).join('')}</div>
+      <div class="small" style="margin-top:10px">Signature on purchase orders: <b>${d.sign_formal === 'ON' ? 'Yes' : 'No – signed by hand'}</b> · <a href="#/settings">change in Choices</a></div></div>`;
+    $$('[data-brup]', box).forEach(i => i.onchange = async () => { if (!i.files[0]) return; busy(true); try { await upload('brand/' + i.dataset.brup, { file: i.files[0] }); toast('Saved – on every new file from now on'); } catch (e) { toast(e.message, 'err'); } busy(false); brandCard(box); });
+    $$('[data-brrm]', box).forEach(b => b.onclick = async () => { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Sure? Remove'; b.classList.add('primary'); return; } try { await api('brand/' + b.dataset.brrm + '/remove', { method: 'POST' }); } catch (e) { toast(e.message, 'err'); } brandCard(box); });
+  }
+
   async function pageLogos(k = '') {
     busy(true); let d; try { d = await api('logos'); } finally { busy(false); }
     const again = () => pageLogos(k), rows = d.rows.filter(r => !k || r.kind === k);
@@ -1129,12 +1142,14 @@
     $('#main').innerHTML = `<div class="page-head"><div><h1>Logos</h1><div class="sub">The small picture beside each name everywhere in the tool – marketplaces, banks, carriers, apps, printers and your own brands. A service's logo is its own current website icon, brought by itself and refreshed every month; your own picture always wins.</div></div>
       <div class="actions"><button class="btn" id="lgFetch" title="Bring the logos that are still missing from their websites">⟳ Bring missing logos</button><button class="btn primary" id="lgAdd">${ic('plus')} Add</button></div></div>
       <div class="list-bar"><button class="btn sm ${k ? '' : 'primary'}" data-k="">All · ${d.rows.length}</button>${Object.entries(d.kinds).map(([c, l]) => `<button class="btn sm ${k === c ? 'primary' : ''}" data-k="${c}">${esc(l)} · ${d.rows.filter(r => r.kind === c).length}</button>`).join('')}<span class="small muted" style="margin-left:auto">${d.missing ? d.missing + ' without a picture yet' : 'every one has its picture'}</span></div>
+      <div class="card" style="margin-bottom:12px" id="brStamp"><div class="small muted" style="padding:12px">Loading your stamp &amp; signature…</div></div>
       <div class="card"><div class="tbl-wrap"><table class="t"><thead><tr><th style="width:90px">Logo</th><th>Name</th><th>Kind</th><th>Web address</th><th>Also found by</th><th>Picture from</th><th></th></tr></thead><tbody>${rows.map(r => `<tr style="${r.f_active ? '' : 'opacity:.45'}">
         <td><span class="lgo-cell">${r.has_image ? `<img src="${logoSrc(r.id, r.v)}" alt="">` : ini(r.name)}</span></td><td><b>${esc(r.name)}</b></td><td class="small">${esc(d.kinds[r.kind] || r.kind)}</td>
         <td class="small">${r.domain ? `<a href="https://${esc(r.domain)}" target="_blank" rel="noopener">${esc(r.domain)}</a>` : '<span class="muted">–</span>'}</td><td class="small muted">${esc(r.aliases || '')}</td>
         <td class="small">${r.f_own ? '<span class="chip done">your picture</span>' : r.has_image ? 'its website' : `<span class="muted">${esc(r.fetch_note || 'not brought yet')}</span>`}</td>
         <td style="white-space:nowrap"><button class="btn sm" data-up="${r.id}">Upload own</button> ${r.domain && !r.f_own ? `<button class="btn sm" data-fe="${r.id}">From website</button> ` : ''}${r.f_own && r.domain ? `<button class="btn sm" data-si="${r.id}" title="Use the website's own logo again instead of your picture">Website logo</button> ` : ''}<button class="btn sm" data-ed="${r.id}">Edit</button> <button class="btn sm" data-on="${r.id}">${r.f_active ? 'Switch off' : 'Switch on'}</button></td></tr>`).join('') || '<tr><td colspan="7" class="muted">Nothing here.</td></tr>'}</tbody></table></div></div>`;
     $$('#main [data-k]').forEach(b => b.onclick = () => pageLogos(b.dataset.k));
+    brandCard($('#brStamp'));
     const save = async (id, body) => { const r = await api('logos' + (id ? '/' + id : ''), { method: 'POST', body }); bootLogos(r.logos); return r; };
     const edit = r => miniForm(r ? 'Change ' + r.name : 'Add a logo', 'Its logo is brought from its website by itself. The words help it to be found inside longer names (e.g. "amz, amazon uk").',
       [{ name: 'name', label: 'Name', required: true, value: r ? r.name : '' }, { name: 'kind', label: 'Kind', value: r ? r.kind : (k || 'OTHER'), options: Object.entries(d.kinds) },
@@ -6356,7 +6371,7 @@
     $('#gClose', ov).onclick = close; $('#gCopy', ov).onclick = async () => { try { await navigator.clipboard.writeText(url); toast('Link copied'); } catch (e) { toast('Copy is not allowed here', 'err'); } };
   }
   function gDocHtml() {      // the record as it shows: title + every card's heading and values, without buttons
-    const m = $('#main').cloneNode(true); $$('button, input, select, textarea, script, .actions, details summary, [data-vo-off]', m).forEach(x => x.remove());
+    const m = $('#main').cloneNode(true); $$('h1, button, input, select, textarea, script, .actions, details summary, [data-vo-off]', m).forEach(x => x.remove());
     $$('a', m).forEach(a => { if (!/^https?:/.test(a.getAttribute('href') || '')) a.replaceWith(document.createTextNode(a.textContent)); });
     $$('.card', m).forEach(c => { const h = $('h3', c); if (h) h.outerHTML = `<h2>${esc(h.textContent)}</h2>`; });
     $$('.grid > div', m).forEach(d => { const l = d.querySelector('.small.muted'); if (l) l.outerHTML = `<b>${esc(l.textContent)}:</b> `; d.outerHTML = `<p>${d.innerHTML}</p>`; });

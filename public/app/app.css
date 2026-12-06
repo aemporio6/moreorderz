@@ -267,3 +267,9 @@ img.g-ic { width: 18px; height: 18px; object-fit: contain; vertical-align: -4px;
 .g-step { border-left: 3px solid var(--line); padding: 6px 0 6px 12px; margin-bottom: 10px; }
 .g-step.now { border-left-color: var(--accent, #2563eb); }
 .g-step.done { border-left-color: var(--ok, #1a7f37); opacity: .8; }
+
+/* owner 06-12: stamp & signature */
+.br-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.br-pic { border: 1px solid var(--line); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.br-img { height: 90px; display: flex; align-items: center; justify-content: center; background: repeating-conic-gradient(color-mix(in srgb, var(--line) 50%, transparent) 0 25%, transparent 0 50%) 50% / 14px 14px; border-radius: 8px; }
+.br-img img { max-height: 84px; max-width: 100%; object-fit: contain; }

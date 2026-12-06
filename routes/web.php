@@ -307,6 +307,10 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::get('tracking-link', [AdminController::class, 'trackingLink']);
         Route::get('record-link', [AdminController::class, 'recordLink'])->middleware('throttle:120,1');      // owner 27-11 11:55 everything connected
         Route::get('logos', [AdminController::class, 'logos']);      // owner 27-11 09:26 logos everywhere
+        Route::get('brand', [AdminController::class, 'brand']);      // owner 06-12 stamp & signature on every file
+        Route::post('brand/{kind}', [AdminController::class, 'brandUpload'])->whereIn('kind', ['logo', 'stamp', 'signature'])->middleware('throttle:30,1');
+        Route::post('brand/{kind}/remove', [AdminController::class, 'brandRemove'])->whereIn('kind', ['logo', 'stamp', 'signature']);
+        Route::get('brand/{kind}', [AdminController::class, 'brandPicture'])->whereIn('kind', ['logo', 'stamp', 'signature']);
         Route::post('logos', [AdminController::class, 'logoSave'])->middleware('throttle:60,1');
         Route::post('logos/{id}', [AdminController::class, 'logoSave'])->whereNumber('id')->middleware('throttle:60,1');
         Route::post('logos/{id}/fetch', [AdminController::class, 'logoFetch'])->whereNumber('id')->middleware('throttle:30,1');

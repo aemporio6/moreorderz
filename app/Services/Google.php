@@ -74,10 +74,13 @@ class Google
     public static function sheet(string $title, array $head, array $rows): array
     {
         [$ad, $c] = self::ad('sheets');
-        try {
-            $o = fopen('php://temp', 'w+'); fputcsv($o, $head); foreach ($rows as $r) fputcsv($o, array_map(fn ($v) => is_string($v) && preg_match('/^[=+\-@]/', $v) ? "'" . $v : $v, $r));
-            rewind($o); $csv = stream_get_contents($o); fclose($o);
-            $f = $ad->upload(self::folder($c, $ad, 'SHEETS'), $title . ' ' . date('Y-m-d H:i'), $csv, 'text/csv', 'application/vnd.google-apps.spreadsheet');
+        try {      // owner 06-12: the Sheet is made from the branded Excel (logo, the foot line and the MoreOrderz reference in the file)
+            $book = new \PhpOffice\PhpSpreadsheet\Spreadsheet(); $sh = $book->getActiveSheet(); $sh->setTitle(mb_substr(preg_replace('/[\\\\\/\?\*\[\]:]/', ' ', $title), 0, 31) ?: 'List');
+            $sh->fromArray([$head], null, 'A1'); $n = 2;
+            foreach ($rows as $r) { $col = 1; foreach ($r as $v) $sh->getCell([$col++, $n])->setValueExplicit(is_string($v) && preg_match('/^[=+\-@]/', $v) ? "'" . $v : (string) $v, \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING); $n++; }
+            $sh->getStyle('1:1')->getFont()->setBold(true); $sh->freezePane('A2'); Brand::xlsx($book);
+            $tmp = tempnam(sys_get_temp_dir(), 'gsx'); (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($book))->save($tmp); $bytes = (string) file_get_contents($tmp); @unlink($tmp);
+            $f = $ad->upload(self::folder($c, $ad, 'SHEETS'), $title . ' ' . date('Y-m-d H:i'), $bytes, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.google-apps.spreadsheet');
         } finally { self::done($c, $ad); }
         return ['url' => $f['url'], 'rows' => count($rows)];
     }
@@ -86,7 +89,9 @@ class Google
     public static function doc(string $title, string $html): array
     {
         [$ad, $c] = self::ad('docs');
-        $html = '<html><head><meta charset="utf-8"><title>' . e($title) . '</title></head><body>' . strip_tags($html, '<h1><h2><h3><h4><p><div><br><b><strong><i><em><u><ul><ol><li><table><thead><tbody><tr><th><td><a><span><hr>') . '</body></html>';
+        $logo = rtrim((string) config('app.url'), '/') . '/brand/moreorderz-seal.png';      // owner 06-12: the MoreOrderz logo on top, "Made with MoreOrderz" + the reference at the foot
+        $html = '<html><head><meta charset="utf-8"><title>' . e($title) . '</title></head><body><table style="width:100%;border:0"><tr><td style="border:0"><h1>' . e($title) . '</h1></td><td style="border:0;text-align:right"><img src="' . e($logo) . '" width="56" height="56" alt="MoreOrderz"></td></tr></table>'
+            . strip_tags($html, '<h2><h3><h4><p><div><br><b><strong><i><em><u><ul><ol><li><table><thead><tbody><tr><th><td><a><span><hr>') . '<hr><p style="color:#8a8f98;font-size:8pt">' . e(Brand::line()) . '</p></body></html>';
         try { $f = $ad->upload(self::folder($c, $ad, 'DOCS'), $title, $html, 'text/html', 'application/vnd.google-apps.document'); } finally { self::done($c, $ad); }
         return ['url' => $f['url']];
     }

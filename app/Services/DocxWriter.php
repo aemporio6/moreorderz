@@ -28,16 +28,52 @@ class DocxWriter
         foreach (array_values($rows) as $ri => $r) $body .= '<w:tr><w:trPr><w:cantSplit/></w:trPr>' . implode('', array_map(fn ($v, $i) => $cell($v, false, in_array($i, $numeric, true), $fills[$ri] ?? null), array_values($r), array_keys(array_values($r)))) . '</w:tr>';
         if (! $rows) $body .= '<w:tr>' . "<w:tc><w:tcPr><w:tcW w:w=\"" . ($w * $n) . "\" w:type=\"dxa\"/><w:gridSpan w:val=\"$n\"/></w:tcPr>" . $p($empty, false, 12) . '</w:tc></w:tr>';
         $body .= '</w:tbl>';
-        $m = self::MARGIN;
-        $doc = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>' . $body
-            . '<w:sectPr><w:footerReference w:type="default" r:id="rId1"/><w:pgSz w:w="' . self::PAGE_W . '" w:h="' . self::PAGE_H . "\" w:orient=\"landscape\"/><w:pgMar w:top=\"$m\" w:right=\"$m\" w:bottom=\"$m\" w:left=\"$m\" w:header=\"284\" w:footer=\"284\" w:gutter=\"0\"/></w:sectPr></w:body></w:document>";
-        $footer = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' . $p("$title - $sub", false, 10, false, '666666') . '</w:ftr>';
-        return self::zip([
-            '[Content_Types].xml' => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/></Types>',
-            '_rels/.rels' => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
-            'word/_rels/document.xml.rels' => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/></Relationships>',
-            'word/document.xml' => $doc, 'word/footer1.xml' => $footer,
-        ]);
+        return self::package($body, "$title - $sub", $title, true);
+    }
+
+    private static function pic(string $rid, int $id, string $name, int $wMm, int $hMm, bool $behind = false): string
+    {
+        $cx = $wMm * 36000; $cy = $hMm * 36000;
+        $g = '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="' . $id . '" name="' . $name . '"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="' . $rid . '"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>'
+            . '<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="' . $cx . '" cy="' . $cy . '"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>';
+        if (! $behind) return '<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="' . $cx . '" cy="' . $cy . '"/><wp:docPr id="' . $id . '" name="' . $name . '"/><wp:cNvGraphicFramePr/>' . $g . '</wp:inline></w:drawing></w:r>';
+        return '<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="0" behindDoc="1" locked="1" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/>'
+            . '<wp:positionH relativeFrom="page"><wp:align>center</wp:align></wp:positionH><wp:positionV relativeFrom="page"><wp:align>center</wp:align></wp:positionV><wp:extent cx="' . $cx . '" cy="' . $cy . '"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/>'
+            . '<wp:docPr id="' . $id . '" name="' . $name . '"/><wp:cNvGraphicFramePr/>' . $g . '</wp:anchor></w:drawing></w:r>';
+    }
+
+    /**
+     * The .docx package around a body. Owner 06-12: the MoreOrderz logo at the top of every page, the light watermark behind the text, "Made with MoreOrderz"
+     * + the reference + the company stamp at the foot, and the reference in the file's properties (seen again when the file comes back).
+     */
+    public static function package(string $body, string $footText, string $title, bool $landscape = false): string
+    {
+        $ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"';
+        $x = fn ($v) => htmlspecialchars((string) $v, ENT_XML1 | ENT_QUOTES, 'UTF-8'); $ref = Brand::ref(); $line = Brand::line($ref); $m = self::MARGIN;
+        [$pw, $ph] = $landscape ? [self::PAGE_W, self::PAGE_H] : [self::PAGE_H, self::PAGE_W]; $wmMm = (int) round(min($pw, $ph) / 56.7 * 0.55);
+        $stamp = Brand::own('stamp');
+        $doc = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ' . $ns . '><w:body>' . $body
+            . '<w:sectPr><w:headerReference w:type="default" r:id="rId2"/><w:footerReference w:type="default" r:id="rId1"/><w:pgSz w:w="' . $pw . '" w:h="' . $ph . '"' . ($landscape ? ' w:orient="landscape"' : '') . "/><w:pgMar w:top=\"$m\" w:right=\"$m\" w:bottom=\"$m\" w:left=\"$m\" w:header=\"284\" w:footer=\"284\" w:gutter=\"0\"/></w:sectPr></w:body></w:document>";
+        $header = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr ' . $ns . '><w:p><w:pPr><w:jc w:val="right"/><w:spacing w:after="0"/></w:pPr>' . self::pic('rIdL', 1, 'logo', 12, 12) . self::pic('rIdW', 2, 'watermark', $wmMm, (int) round($wmMm * 1.03), true) . '</w:p></w:hdr>';
+        $grey = fn ($t) => '<w:r><w:rPr><w:color w:val="8A8F98"/><w:sz w:val="14"/></w:rPr><w:t xml:space="preserve">' . $x($t) . '</w:t></w:r>';
+        $footer = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr ' . $ns . '><w:p><w:pPr><w:spacing w:after="0"/></w:pPr>' . $grey($footText) . '</w:p><w:p><w:pPr><w:spacing w:after="0"/></w:pPr>' . $grey($line) . ($stamp ? self::pic('rIdS', 3, 'stamp', 16, 16) : '') . '</w:p></w:ftr>';
+        $rel = fn (array $r) => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' . implode('', array_map(fn ($id, $t) => '<Relationship Id="' . $id . '" Type="' . $t[0] . '" Target="' . $t[1] . '"/>', array_keys($r), $r)) . '</Relationships>';
+        $img = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/image';
+        $files = [
+            '[Content_Types].xml' => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpg" ContentType="image/jpeg"/>'
+                . '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/><Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>',
+            '_rels/.rels' => $rel(['rId1' => ['http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument', 'word/document.xml'], 'rId2' => ['http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties', 'docProps/core.xml']]),
+            'docProps/core.xml' => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">'
+                . '<dc:title>' . $x($title) . '</dc:title><dc:creator>MoreOrderz</dc:creator><cp:keywords>MoreOrderz ' . $ref . '</cp:keywords><dc:description>' . $x($line) . '</dc:description><dcterms:created xsi:type="dcterms:W3CDTF">' . gmdate('Y-m-d\TH:i:s\Z') . '</dcterms:created></cp:coreProperties>',
+            'word/_rels/document.xml.rels' => $rel(['rId1' => ['http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer', 'footer1.xml'], 'rId2' => ['http://schemas.openxmlformats.org/officeDocument/2006/relationships/header', 'header1.xml']]),
+            'word/_rels/header1.xml.rels' => $rel(['rIdL' => [$img, 'media/logo.' . (str_ends_with(Brand::file(), '.png') ? 'png' : 'jpg')], 'rIdW' => [$img, 'media/watermark.png']]),
+            'word/_rels/footer1.xml.rels' => $rel($stamp ? ['rIdS' => [$img, 'media/stamp.' . (str_ends_with($stamp, '.png') ? 'png' : 'jpg')]] : []),
+            'word/document.xml' => $doc, 'word/header1.xml' => $header, 'word/footer1.xml' => $footer,
+            'word/media/logo.' . (str_ends_with(Brand::file(), '.png') ? 'png' : 'jpg') => (string) file_get_contents(Brand::file()),
+            'word/media/watermark.png' => (string) file_get_contents(base_path(Brand::WATERMARK)),
+        ];
+        if ($stamp) $files['word/media/stamp.' . (str_ends_with($stamp, '.png') ? 'png' : 'jpg')] = (string) file_get_contents($stamp);
+        return self::zip($files);
     }
 
     /** A ZIP of stored (not compressed) entries, written by hand – no php-zip needed. */

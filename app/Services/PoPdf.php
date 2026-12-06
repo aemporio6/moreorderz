@@ -70,7 +70,7 @@ class PoPdf
             $o .= '</table>'; }
         if ($b = $d['bank']) $o .= '<div class="big" style="margin-top:4mm">Supplier bank (beneficiary)</div><div>' . self::e($b['bank']) . ' · ' . self::e($b['account_name']) . ' · ' . self::e($b['account']) . ($b['swift'] ? ' · SWIFT ' . self::e($b['swift']) : '') . '</div>';
         if ($d['notes']) $o .= '<div style="margin-top:4mm"><span class="mut">Notes:</span> ' . nl2br(self::e($d['notes'])) . '</div>';
-        $o .= '<table style="width:100%;margin-top:14mm"><tr><td style="width:50%"><div>Buyer Signature</div><div style="margin-top:8mm">Name: ____________________</div><div style="margin-top:3mm">Date: ____________________</div></td>'
+        $o .= '<table style="width:100%;margin-top:14mm"><tr><td style="width:50%"><div>Buyer Signature</div>' . (($sg = Brand::signature($ent ?? null)) ? '<div style="margin-top:2mm">' . $sg . '</div>' : '') . '<div style="margin-top:' . ($sg ? '2' : '8') . 'mm">Name: ____________________</div><div style="margin-top:3mm">Date: ____________________</div></td>'
             . '<td><div>Supplier Signature</div><div style="margin-top:8mm">Name: ____________________</div><div style="margin-top:3mm">Date: ____________________</div></td></tr></table>'
             . ($counted ? '<div class="mut pofoot" style="font-size:8pt">Generated ' . date('d-m-Y H:i') . ' · <span class="pgno"></span>' . ($version ? ' · Version ' . $version : '') . '</div>'
                 : '<div class="mut" style="margin-top:6mm;font-size:8pt">Generated ' . date('d-m-Y H:i') . ($version ? ' · Version ' . $version : '') . '</div>') . '</div>';

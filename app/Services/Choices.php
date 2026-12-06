@@ -100,6 +100,9 @@ class Choices
         'TASK_DIGEST' => ['Morning WhatsApp of late and urgent tasks?', 'One message a day per person who has late or urgent tasks, to the WhatsApp number of the person.', 'WHATSAPP', [
             'WHATSAPP' => ['Yes, by WhatsApp', 'Each morning, only to people with something late or urgent.'],
             'OFF' => ['No', 'People see their tasks only in the tool.']]],
+        'SIGN_FORMAL_DOCS' => ['Put your signature on formal documents?', 'Your uploaded signature (Setup › Logos › Your stamp & signature) goes on the documents you issue – purchase orders. Lists and reports never carry it; they carry the company stamp only.', 'OFF', [
+            'OFF' => ['No – I sign by hand', 'The signature line stays empty.'],
+            'ON' => ['Yes, on purchase orders', 'Your signature picture sits on the buyer signature line.']]],
         'GOOGLE_TASKS_CALENDAR' => ['Tasks into Google Calendar by themselves?', 'Every open task with a due date goes into the Google calendar of the connected account (the person is invited); a finished or cancelled task leaves it. A task can always be added by hand with its "Google Calendar" button.', 'OFF', [
             'OFF' => ['No – only with the button', 'The calendar stays as you keep it.'],
             'ON' => ['Yes, every open task with a due date', 'Checked every hour.']]],

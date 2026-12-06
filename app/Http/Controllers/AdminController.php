@@ -276,6 +276,20 @@ class AdminController extends Controller
         return $x ?: response()->json(['message' => 'No ' . strtolower(\App\Services\RecordLink::KINDS[$d['k']]) . ' called “' . $d['v'] . '” that you may open.'], 404); }
 
     /** Owner 27-11 09:26 / 09:30: logos everywhere and My brands. Seeing is for everybody signed in; changing is for the owner. */
+    public function brand(Request $r) { $this->owner($r); return \App\Services\Brand::state((int) Context::ent()); }
+    public function brandUpload(Request $r, string $kind)
+    {
+        $this->owner($r); if ($kind === 'signature' && ! \App\Services\SecretLock::realOwner($r->user())) abort(403, 'Only the Owner uploads his signature.');
+        if (! $r->hasFile('file')) return response()->json(['message' => 'Choose a picture.'], 422);
+        try { return \App\Services\Brand::upload((int) Context::ent(), $kind, $r->file('file'), (int) $r->user()->id); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); }
+    }
+    public function brandRemove(Request $r, string $kind) { $this->owner($r); if ($kind === 'signature' && ! \App\Services\SecretLock::realOwner($r->user())) abort(403); return \App\Services\Brand::remove((int) Context::ent(), $kind, (int) $r->user()->id); }
+    public function brandPicture(Request $r, string $kind)
+    {
+        $this->owner($r); if ($kind === 'signature' && ! \App\Services\SecretLock::realOwner($r->user())) abort(403);
+        $p = \App\Services\Brand::own($kind, (int) Context::ent()); if (! $p) abort(404);
+        return response()->file($p, ['Cache-Control' => 'private, max-age=3600']);
+    }
     public function logos(Request $r) { $this->owner($r); \App\Services\Logos::sync((int) Context::ent()); return \App\Services\Logos::page((int) Context::ent()); }
     public function logoSave(Request $r, ?int $id = null) { $this->owner($r);
         try { return \App\Services\Logos::save((int) Context::ent(), $id, $r->only(['name', 'domain', 'aliases', 'kind', 'f_active', 'image', 'image_dark', 'remove_dark', 'site_icon']), $r->user()->id); }
