@@ -47,4 +47,31 @@ class PersonAccessPageTest extends TestCase
         $this->actingAs(\App\Models\User::find($va1->id)); $this->getJson('/api/access/people')->assertStatus(403);
         $js = (string) file_get_contents(public_path('app/app.js')); $this->assertStringContainsString('pageAccessPerson(', $js); $this->assertStringContainsString('paListHtml(', $js);
     }
+
+    public function test_each_function_partner_stock_owner_and_bank_option_is_his_alone(): void
+    {
+        $va = $this->makeUser('VA'); $va2 = $this->makeUser('VA'); $this->actingAs($this->owner);
+        $p = $this->getJson("/api/access/person/{$va->id}")->assertOk()->json();
+        $money = collect($p['functions'])->firstWhere('key', 'money'); $f = collect($money['rows'])->firstWhere('on', false); $this->assertNotNull($f);
+        $this->postJson("/api/access/person/{$va->id}/right", ['codes' => [$f['code']], 'on' => true])->assertOk();
+        Perm::flush(); $this->assertTrue(Perm::has(DB::table('t_users')->find($va->id), $f['code'])); $this->assertFalse(Perm::has(DB::table('t_users')->find($va2->id), $f['code']));      // the other VA stays as he was
+        $this->assertTrue(collect(collect($this->getJson("/api/access/person/{$va->id}")->json('functions'))->firstWhere('key', 'money')['rows'])->firstWhere('code', $f['code'])['changed']);
+        $this->postJson("/api/access/person/{$va->id}/right", ['codes' => [$f['code']], 'on' => false])->assertOk();
+        $this->assertSame(0, DB::table('mo_user_perms')->where('user_id', $va->id)->where('perm_code', $f['code'])->count());      // back to the role: no own row left
+        // bank: transactions none, no balance, numbers hidden
+        $b = Money::createBank(1, ['bank_name' => 'Bank A', 'account_label' => 'Main', 'currency' => 'GBP', 'opening_balance' => 10, 'opening_date' => date('Y-m-01')]);
+        foreach ([['bank.txn', 'none'], ['bank.balance', '0'], ['bank.numbers', '0']] as [$k, $v]) $this->postJson("/api/access/person/{$va->id}/option", ['key' => $k, 'value' => $v])->assertOk();
+        $this->postJson("/api/access/person/{$va->id}/option", ['key' => 'bank.txn', 'value' => 'drop table'])->assertStatus(422);
+        $u = DB::table('t_users')->find($va->id); $this->assertSame('none', Perm::opt($u, 'bank.txn', 'all')); $this->assertTrue(\App\Services\Hide::has($u, 'bank'));
+        $this->actingAs(\App\Models\User::find($va->id)); $row = collect(Money::banks(1))->firstWhere('id', $b); $this->assertTrue($row['balance_hidden']); $this->assertNull($row['statement_balance']);
+        $q = DB::table('fin_bank_transactions'); Perm::bankScope($q, 'fin_bank_transactions', $u); $this->assertStringContainsString('1 = 0', $q->toSql());
+        // partners and whose stock
+        $this->actingAs($this->owner);
+        $this->postJson("/api/access/person/{$va->id}/scope", ['kind' => 'PARTNER', 'ids' => [77]])->assertOk();
+        $this->postJson("/api/access/person/{$va->id}/scope", ['kind' => 'STOCK_OWNER', 'ids' => [0, 5]])->assertOk();
+        $u = DB::table('t_users')->find($va->id); Perm::flush(); $this->assertSame([77], Perm::scopeIds($u, 'PARTNER'));
+        $q = DB::table('fin_lots'); Perm::scopeQuery($q, 'fin_lots', $u); $this->assertStringContainsString('fk_id_owner', $q->toSql());
+        $q = DB::table('fin_investor_ledger'); Perm::scopeQuery($q, 'fin_investor_ledger', $u); $this->assertStringContainsString('investor_id', $q->toSql());
+        $this->assertNull(Perm::scopeIds(DB::table('t_users')->find($va2->id), 'PARTNER'));
+    }
 }

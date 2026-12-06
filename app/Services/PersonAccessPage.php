@@ -59,6 +59,10 @@ class PersonAccessPage
             'shops' => $shops->map(fn ($s) => ['id' => (int) $s->id, 'name' => trim($s->shop_name ?: ('Shop ' . $s->shop_no)), 'marketplace' => (string) ($s->marketplace_short ?: 'Other'), 'company' => (int) $s->fk_id_ent,
                 'on' => $owner || in_array((int) $s->id, $own, true) || in_array((int) $s->id, $fromAssign, true), 'assigned' => in_array((int) $s->id, $fromAssign, true)])->all(),
             'banks_all' => ! $myBanks, 'banks' => $banks->map(fn ($b) => ['id' => (int) $b->id, 'name' => trim(($b->account_label ?: $b->bank_name) . ' · ' . $b->currency), 'bank' => (string) $b->bank_name, 'company' => (int) $b->company_id, 'on' => ! $myBanks || in_array((int) $b->id, $myBanks, true)])->all(),
+            'functions' => $owner ? [] : self::functions($u),
+            'partners' => $owner ? [] : self::listOf('PARTNER', $userId), 'partners_all' => ! $scope('PARTNER'),
+            'stock_owners' => $owner ? [] : self::listOf('STOCK_OWNER', $userId), 'stock_owners_all' => ! $scope('STOCK_OWNER'),
+            'options' => ['bank.balance' => Perm::opt($u, 'bank.balance', '1'), 'bank.numbers' => Hide::has($u, 'bank') ? '0' : '1', 'bank.txn' => Perm::opt($u, 'bank.txn', 'all')],
             'history' => $hist->map(fn ($h) => ['at' => (string) $h->created_at, 'by' => (string) ($names[$h->user_id] ?? ''), 'what' => mb_substr((string) ($h->reason ?: $h->table_name), 0, 160)])->all()];
     }
 
@@ -67,12 +71,56 @@ class PersonAccessPage
     {
         $u = DB::table('t_users')->where('id', $userId)->first() ?? throw new \InvalidArgumentException('Person not found.');
         if ($u->role_code === 'OWNER' && ! $u->custom_role) throw new \InvalidArgumentException('An Owner sees everything – nothing to limit.');
-        if (! in_array($kind, ['COMPANY', 'SHOP', 'BANK'], true)) throw new \InvalidArgumentException('Unknown list.');
+        if (! in_array($kind, ['COMPANY', 'SHOP', 'BANK', 'PARTNER', 'STOCK_OWNER'], true)) throw new \InvalidArgumentException('Unknown list.');
         $ids = array_values(array_unique(array_filter(array_map('intval', $ids))));
         if ($kind === 'COMPANY') $ids = array_values(array_diff($ids, [(int) $u->fk_id_ent]));      // his own company is always his
         if ($kind === 'SHOP') $ids = array_values(array_diff($ids, ShopAssignments::shopsOfUser($u)));      // shops from his assignments stay there
         Perm::setScope($userId, $kind, $ids, (int) $by->id); Perm::flush();
-        Audit::log('t_users', $userId, 'UPDATE', [strtolower($kind) . 's' => [null, $ids ? implode(',', $ids) : 'all / none extra']], 'His own access page: ' . ['COMPANY' => 'companies', 'SHOP' => 'accounts (shops)', 'BANK' => 'bank accounts'][$kind]);
+        Audit::log('t_users', $userId, 'UPDATE', [strtolower($kind) . 's' => [null, $ids ? implode(',', $ids) : 'all / none extra']], 'His own access page: ' . ['COMPANY' => 'companies', 'SHOP' => 'accounts (shops)', 'BANK' => 'bank accounts', 'PARTNER' => 'partners', 'STOCK_OWNER' => 'whose stock'][$kind]);
         return self::page($userId);
+    }
+
+    /** Phase 13.1b / 11.6: every function of every area, with a tick each – the role's answer, his answer, changed or not. */
+    public static function functions(object $u): array
+    {
+        $cat = Perm::catalogue(); $out = [];
+        foreach (AccessCards::AREAS as $k => $a) {
+            $rows = [];
+            foreach (AccessCards::areaCodes($k)[0] as $c) { $on = Perm::has($u, $c); $role = Perm::rolesCan($u, $c);
+                $rows[] = ['code' => $c, 'label' => (string) ($cat[$c][0] ?? $c), 'group' => (string) ($cat[$c][1] ?? ''), 'on' => $on, 'role' => $role, 'changed' => $on !== $role]; }
+            usort($rows, fn ($x, $y) => strcmp($x['group'] . $x['label'], $y['group'] . $y['label']));
+            $out[] = ['key' => $k, 'name' => $a[0], 'on' => count(array_filter($rows, fn ($r) => $r['on'])), 'total' => count($rows), 'rows' => $rows];
+        }
+        return $out;
+    }
+
+    /** Partners (investors) or stock owners to choose from, with his ticks. */
+    private static function listOf(string $kind, int $userId): array
+    {
+        $mine = DB::table('mo_user_scopes')->where('user_id', $userId)->where('kind', $kind)->pluck('ref_id')->map(fn ($x) => (int) $x)->all();
+        $ids = $kind === 'PARTNER' ? DB::table('fin_investor_agreements')->distinct()->pluck('investor_id') : DB::table('fin_lots')->distinct()->pluck('fk_id_owner');
+        $ids = $ids->map(fn ($x) => (int) $x)->unique()->values()->all();
+        $names = DB::table('t_account')->whereIn('id', $ids ?: [0])->get(['id', 'first_name', 'sur_name'])->keyBy('id');
+        return collect($ids)->map(fn ($i) => ['id' => $i, 'name' => $i === 0 ? 'The company itself (own stock)' : (trim(($names[$i]->first_name ?? '') . ' ' . ($names[$i]->sur_name ?? '')) ?: '#' . $i), 'on' => in_array($i, $mine, true)])
+            ->sortBy('name')->values()->all();
+    }
+
+    /** One right for him alone: on / off; back to the role's answer when it equals it. */
+    public static function setRight(int $userId, array $codes, bool $on, object $by): array
+    {
+        $u = DB::table('t_users')->where('id', $userId)->first() ?? throw new \InvalidArgumentException('Person not found.');
+        foreach ($codes as $c) { $c = (string) $c; if (! Perm::known($c)) continue; $role = Perm::rolesCan($u, $c);
+            Perm::setUser($userId, $c, $role === $on ? null : ($on ? 'GRANTED' : 'REVOKED'), 'His own access page: ' . $c . ($on ? ' on' : ' off'), null, (int) $by->id); }
+        Perm::flush(); return self::functions(DB::table('t_users')->where('id', $userId)->first());
+    }
+
+    /** Bank options: balance yes / no, numbers yes / no (the "Bank details" switch), transactions none / 30 / 90 / from:date / all. */
+    public static function setOption(int $userId, string $key, string $value, object $by): void
+    {
+        $ok = ['bank.balance' => '/^[01]$/', 'bank.numbers' => '/^[01]$/', 'bank.txn' => '/^(none|all|30|90|365|from:\d{4}-\d{2}-\d{2})$/'];
+        if (! isset($ok[$key]) || ! preg_match($ok[$key], $value)) throw new \InvalidArgumentException('Choose one of the options.');
+        if ($key === 'bank.numbers') Hide::save($userId, ['bank' => $value === '1'], (int) $by->id);
+        else DB::table('mo_user_options')->updateOrInsert(['user_id' => $userId, 'opt' => $key], ['value' => $value, 'updated_by' => $by->id, 'updated_at' => now()]);
+        Audit::log('t_users', $userId, 'UPDATE', [$key => [null, $value]], 'His own access page: ' . $key . ' = ' . $value);
     }
 }

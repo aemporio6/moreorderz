@@ -454,9 +454,24 @@ class Perm
         return $ids ?: null;
     }
 
+    /** Phase 13.1b: a list scope of a person (PARTNER, STOCK_OWNER …); null = all. Owner: all. */
+    public static function scopeIds(?object $u, string $kind): ?array
+    {
+        if (! $u || ($u->role_code === 'OWNER' && ! ($u->custom_role ?? null) && ! self::$viewAs)) return null;
+        $ids = DB::table('mo_user_scopes')->where('user_id', $u->id)->where('kind', $kind)->pluck('ref_id')->map(fn ($x) => (int) $x)->all();
+        return $ids ?: null;
+    }
+
+    /** Phase 13.1b: one option of a person (bank.balance, bank.txn …) with its default. Owner: always the default (= everything). */
+    public static function opt(?object $u, string $key, string $default): string
+    {
+        if (! $u || ($u->role_code === 'OWNER' && ! ($u->custom_role ?? null) && ! self::$viewAs)) return $default;
+        return (string) (\Illuminate\Support\Facades\Schema::hasTable('mo_user_options') ? (DB::table('mo_user_options')->where('user_id', $u->id)->where('opt', $key)->value('value') ?? $default) : $default);
+    }
+
     public static function setScope(int $userId, string $kind, array $ids, int $by): void
     {
-        if (! in_array($kind, ['SHOP', 'LOCATION', 'VENDOR', 'COMPANY', 'BANK'], true)) throw new \InvalidArgumentException('Unknown kind.');
+        if (! in_array($kind, ['SHOP', 'LOCATION', 'VENDOR', 'COMPANY', 'BANK', 'PARTNER', 'STOCK_OWNER'], true)) throw new \InvalidArgumentException('Unknown kind.');
         $ids = array_values(array_unique(array_filter(array_map('intval', $ids))));
         DB::transaction(function () use ($userId, $kind, $ids, $by) {
             DB::table('mo_user_scopes')->where(['user_id' => $userId, 'kind' => $kind])->delete();
@@ -488,10 +503,20 @@ class Perm
         return $shops === null ? $q : $q->whereIn($col, $shops);
     }
 
+    /** Phase 13.1 / 13.1b: only his bank accounts, and bank transactions only from when he may see them. */
+    public static function bankScope($q, string $table, ?object $u, string $alias = ''): void
+    {
+        $banks = self::banks($u);
+        if ($banks !== null) { $bc = $table === 'fin_bank_accounts' ? 'id' : collect(['bank_account_id', 'fk_id_bank_account', 'fk_id_paid_from'])->first(fn ($c) => Registry::hasColumn($table, $c)); if ($bc) $q->whereIn(($alias ? "$alias." : '') . $bc, $banks); }
+        if ($table === 'fin_bank_transactions') { $tx = self::opt($u, 'bank.txn', 'all'); $c = ($alias ? "$alias." : '') . 'txn_date';
+            if ($tx === 'none') $q->whereRaw('1 = 0'); elseif (ctype_digit($tx)) $q->where($c, '>=', date('Y-m-d', strtotime("-$tx days"))); elseif (str_starts_with($tx, 'from:')) $q->where($c, '>=', substr($tx, 5)); }
+    }
+
     public static function scopeQuery($q, string $table, ?object $u, string $alias = ''): void
     {
-        $banks = self::banks($u);      // Phase 13.1: only his bank accounts
-        if ($banks !== null) { $bc = $table === 'fin_bank_accounts' ? 'id' : collect(['bank_account_id', 'fk_id_bank_account', 'fk_id_paid_from'])->first(fn ($c) => Registry::hasColumn($table, $c)); if ($bc) $q->whereIn(($alias ? "$alias." : '') . $bc, $banks); }
+        self::bankScope($q, $table, $u, $alias);
+        if (($p = self::scopeIds($u, 'PARTNER')) !== null) { $pc = collect(['investor_id', 'fk_id_investor'])->first(fn ($c) => Registry::hasColumn($table, $c)); if ($pc) $q->whereIn(($alias ? "$alias." : '') . $pc, $p); }      // which partners
+        if (in_array($table, ['fin_lots', 'fin_lot_consumption', 't_stock_movements'], true) && ($o = self::scopeIds($u, 'STOCK_OWNER')) !== null) $q->whereIn(($alias ? "$alias." : '') . 'fk_id_owner', $o);      // whose stock
         $shops = self::shops($u); if ($shops === null) return;
         $col = $table === 't_branches' ? Registry::pk($table) : (Registry::hasColumn($table, 'fk_id_branch') ? 'fk_id_branch' : (Registry::hasColumn($table, 'fk_id_shop') ? 'fk_id_shop' : (Registry::hasColumn($table, 'branch_id') ? 'branch_id' : null)));
         if ($col) $q->whereIn(($alias ? "$alias." : '') . $col, $shops);

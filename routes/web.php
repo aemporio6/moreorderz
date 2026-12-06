@@ -649,6 +649,8 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::get('access/people', [\App\Http\Controllers\PersonAccessController::class, 'people']);      // Phase 13.1 / 13.2
         Route::get('access/person/{id}', [\App\Http\Controllers\PersonAccessController::class, 'page'])->whereNumber('id');
         Route::post('access/person/{id}/scope', [\App\Http\Controllers\PersonAccessController::class, 'scope'])->whereNumber('id');
+        Route::post('access/person/{id}/right', [\App\Http\Controllers\PersonAccessController::class, 'right'])->whereNumber('id');
+        Route::post('access/person/{id}/option', [\App\Http\Controllers\PersonAccessController::class, 'option'])->whereNumber('id');
         Route::post('area-use', [\App\Http\Controllers\RiskController::class, 'areaUse']);      // Phase 11.10
         Route::post('access-review', [\App\Http\Controllers\RiskController::class, 'reviewApply']);
         Route::post('create-harvest', [\App\Http\Controllers\AppController::class, 'createHarvest']);      // owner 07-12: + Add pulls every make-button by itself

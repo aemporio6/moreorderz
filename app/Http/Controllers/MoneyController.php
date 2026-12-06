@@ -116,6 +116,7 @@ class MoneyController extends Controller
         $base = DB::table('fin_bank_transactions as t')->join('fin_bank_accounts as b', 'b.id', '=', 't.bank_account_id')
             ->when($led, fn ($q) => \App\Services\BankLedger::apply($q, $led), fn ($q) => $q->where('t.company_id', $ent)->when($show !== 'ALL', fn ($w) => $w->where('t.match_status', 'UNMATCHED')))
             ->when($bank, fn ($q) => $q->where('t.bank_account_id', $bank));
+        \App\Services\Perm::bankScope($base, 'fin_bank_transactions', $r->user(), 't');      // Phase 13.1b: only his bank accounts, transactions from when he may see them
         $totals = $led ? \App\Services\BankLedger::totals(clone $base) : null;
         $lines = (clone $base)->orderByDesc('t.txn_date')->orderByDesc('t.id')->limit(300)
             ->get(['t.id', 't.bank_account_id', 'b.account_label as bank', 't.txn_date', 't.amount', 't.currency', 't.description', 't.counterparty', 't.reference_no', 't.match_status', 't.matched_to_type', 't.match_rule', 't.category_code']);

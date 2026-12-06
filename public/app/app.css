@@ -356,3 +356,10 @@ td.u-act { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; 
 .pa-tick { display: flex; gap: 8px; align-items: center; padding: 6px 8px; border: 1px solid var(--line, #e3e6ee); border-radius: 8px; cursor: pointer; }
 .pa-mp { margin-bottom: 12px; } .pa-mp-h { display: flex; gap: 10px; align-items: center; margin: 6px 0; font-size: 15px; }
 .pa-sec .ac-card { box-shadow: none; border: 0; padding: 0; max-width: none; }
+
+.pa-bar .pa-f { flex: 1 1 170px; max-width: 280px; }
+.pa-mod { border: 1px solid var(--line, #e3e6ee); border-radius: 10px; padding: 8px 12px; margin-bottom: 8px; }
+.pa-mod summary { cursor: pointer; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 15px; }
+.pa-fns { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 4px 14px; margin-top: 8px; }
+.pa-fn { display: flex; gap: 8px; align-items: center; padding: 5px 6px; border-radius: 6px; cursor: pointer; }
+.pa-fn b { min-width: 24px; text-align: right; } .pa-fn.ch { background: rgba(245, 158, 11, .12); }

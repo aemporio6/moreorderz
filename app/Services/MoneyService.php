@@ -69,7 +69,7 @@ class MoneyService
             return ['id' => $b->id, 'kind' => $b->account_kind ?? 'BANK', 'bank_name' => $b->bank_name, 'label' => $b->account_label, 'currency' => $b->currency, 'active' => (int) $b->is_active, 'statement_balance' => round((float) $b->opening_balance + (float) $t->s, 2),
                 'statement_base' => $stmt, 'books_base' => $books, 'difference' => $diff, 'unmatched' => (int) $t->u, 'unmatched_base' => round((float) $t->ug, 2), 'not_on_bank_yet' => round($pending, 2), 'lines' => (int) $t->n, 'last_line' => $t->last,
                 'unexplained' => round($diff - (float) $t->ug + $pending, 2), 'explained' => abs(round($diff - (float) $t->ug + $pending, 2)) < 0.005];   // bank − books = lines not matched − things booked but not on the bank yet
-        })->all();
+        })->map(fn ($r) => Perm::opt(\Illuminate\Support\Facades\Auth::user(), 'bank.balance', '1') === '1' ? $r : array_merge($r, array_fill_keys(['statement_balance', 'statement_base', 'books_base', 'difference', 'unmatched_base', 'not_on_bank_yet', 'unexplained'], null), ['balance_hidden' => true]))->all();      // Phase 13.1b: balance not for him
     }
 
     // ───────────── statement import ─────────────
