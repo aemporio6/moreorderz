@@ -35,7 +35,7 @@ class Logos
         ],
         'APP' => [
             'WhatsApp' => ['whatsapp.com', 'whats app'], 'WeChat' => ['wechat.com', 'weixin'], 'Gmail' => ['mail.google.com', 'google mail'], 'Google Drive' => ['drive.google.com', 'gdrive'],
-            'Google Sheets' => ['sheets.google.com', ''], 'Google Calendar' => ['calendar.google.com', ''], 'Google Docs' => ['docs.google.com', ''], 'Outlook' => ['outlook.com', 'hotmail,office 365'],
+            'Google Sheets' => ['sheets.google.com', ''], 'Google Calendar' => ['calendar.google.com', ''], 'Google Meet' => ['meet.google.com', ''], 'Google Docs' => ['docs.google.com', ''], 'Outlook' => ['outlook.com', 'hotmail,office 365'],
             'OneDrive' => ['onedrive.live.com', 'one drive'], 'Excel' => ['microsoft.com', 'microsoft excel'], 'Dropbox' => ['dropbox.com', ''], 'Telegram' => ['telegram.org', ''], 'Slack' => ['slack.com', ''],
             'Xero' => ['xero.com', ''], 'QuickBooks' => ['quickbooks.intuit.com', 'quick books'], 'Companies House' => ['find-and-update.company-information.service.gov.uk', ''],
         ],

@@ -100,6 +100,12 @@ class Choices
         'TASK_DIGEST' => ['Morning WhatsApp of late and urgent tasks?', 'One message a day per person who has late or urgent tasks, to the WhatsApp number of the person.', 'WHATSAPP', [
             'WHATSAPP' => ['Yes, by WhatsApp', 'Each morning, only to people with something late or urgent.'],
             'OFF' => ['No', 'People see their tasks only in the tool.']]],
+        'GOOGLE_TASKS_CALENDAR' => ['Tasks into Google Calendar by themselves?', 'Every open task with a due date goes into the Google calendar of the connected account (the person is invited); a finished or cancelled task leaves it. A task can always be added by hand with its "Google Calendar" button.', 'OFF', [
+            'OFF' => ['No – only with the button', 'The calendar stays as you keep it.'],
+            'ON' => ['Yes, every open task with a due date', 'Checked every hour.']]],
+        'EMAIL_VIA' => ['E-mails go from', 'The tool\'s e-mails (invitations, alerts, reports) go out from the mailbox (all@moreorderz.com) or from the connected Gmail account.', 'SMTP', [
+            'SMTP' => ['The mailbox (all@moreorderz.com) – suggested', 'As now.'],
+            'GMAIL' => ['The connected Gmail account', 'Needs Google connected with Gmail allowed (System › Google). If Gmail fails, the mailbox is used.']]],
         'WA_PAID_MESSAGES' => ['WhatsApp: may the tool send a message Meta charges for?', 'Free: every message to a person who wrote to the MoreOrderz number in the last 24 hours. Paid (about 1–5p each): a message to somebody who has not written – it needs a card at Meta. With "Only free" such a message waits and goes free as soon as he writes (he is reminded by e-mail to send "hi"); after 7 days it is given up.', 'OFF', [
             'OFF' => ['Only free messages – suggested', 'Nothing is ever charged. The team sends "hi" once a day to the MoreOrderz number.'],
             'CAP_200' => ['Paid allowed, at most 200 a month', 'After 200 paid messages in a month the rest wait for a free window.'],

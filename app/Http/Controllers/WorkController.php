@@ -57,6 +57,11 @@ class WorkController extends Controller
         \App\Services\Perm::need($r->user(), "form:$key:EXPORT");
         $fmt = strtoupper((string) $r->query('format', 'CSV'));
         if ($fmt === 'JSON') { [$head, $rows] = RecordService::export($key, $r->query()); return ['head' => $head, 'rows' => array_slice($rows, 0, 5000)]; }
+        if ($fmt === 'GSHEET') {      // owner 06-12: the list as a Google Sheet in the connected Google Drive
+            [$head, $rows] = RecordService::export($key, $r->query()); \App\Services\ExportLog::note(count($rows), $head);
+            try { return \App\Services\Google::sheet(\App\Services\Registry::fields($key)[0]['form_title'], $head, $rows); }
+            catch (\InvalidArgumentException | \App\Services\Connect\ApiError $e) { return response()->json(['message' => $e->getMessage()], 422); }
+        }
         [$bytes, $ext, $mime] = \App\Services\ListExports::build($key, $r->query(), $fmt, \App\Services\Registry::fields($key)[0]['form_title']);
         return response($bytes, 200, ['Content-Type' => $mime, 'Content-Disposition' => 'attachment; filename="' . $key . '_' . date('Ymd_Hi') . '.' . $ext . '"']);
     }

@@ -78,21 +78,24 @@ class GoogleDrive extends Adapter
     }
 
     /** R-G_CORE-68 a scheduled export into a Drive folder: multipart upload (metadata + bytes). Returns [id, url]. */
-    public function upload(string $folderId, string $name, string $bytes, string $mime = 'text/csv'): array
+    public function upload(string $folderId, string $name, string $bytes, string $mime = 'text/csv', ?string $as = null): array
     {
-        $b = 'mo' . bin2hex(random_bytes(8));
-        $body = "--$b\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n" . json_encode(['name' => mb_substr($name, 0, 200), 'parents' => [$folderId]]) . "\r\n--$b\r\nContent-Type: $mime\r\n\r\n" . $bytes . "\r\n--$b--";
+        $b = 'mo' . bin2hex(random_bytes(8));      // $as = a Google type (Sheet / Doc): Drive converts the file into it
+        $body = "--$b\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n" . json_encode(['name' => mb_substr($name, 0, 200), 'parents' => [$folderId]] + ($as ? ['mimeType' => $as] : [])) . "\r\n--$b\r\nContent-Type: $mime\r\n\r\n" . $bytes . "\r\n--$b--";
         $j = Api::ok($this->call('POST', 'https://www.googleapis.com/upload/drive/v3/files', ['headers' => $this->h() + ['Content-Type' => "multipart/related; boundary=$b"], 'timeout' => 120,
             'query' => ['uploadType' => 'multipart', 'supportsAllDrives' => 'true', 'fields' => 'id,webViewLink'], 'raw' => $body]), 'Google Drive upload');
         return ['id' => (string) $j['id'], 'url' => (string) ($j['webViewLink'] ?? 'https://drive.google.com/file/d/' . $j['id'])];
     }
 
     public const SIGNIN_SCOPE = 'https://www.googleapis.com/auth/drive';
+    /** Owner 06-12: ONE Google sign-in (the emporio account) for every Google product the tool uses – product => the permission Google asks for. */
+    public const SCOPES = ['drive' => 'https://www.googleapis.com/auth/drive', 'sheets' => 'https://www.googleapis.com/auth/spreadsheets', 'docs' => 'https://www.googleapis.com/auth/documents',
+        'calendar' => 'https://www.googleapis.com/auth/calendar.events', 'gmail' => 'https://www.googleapis.com/auth/gmail.send', 'email' => 'email'];
 
     /** The Google sign-in page for the Owner (he signs in there himself). */
     public static function signInUrl(string $clientId, string $redirect, string $state): string
     {
-        return 'https://accounts.google.com/o/oauth2/v2/auth?' . http_build_query(['client_id' => $clientId, 'redirect_uri' => $redirect, 'response_type' => 'code', 'scope' => self::SIGNIN_SCOPE,
+        return 'https://accounts.google.com/o/oauth2/v2/auth?' . http_build_query(['client_id' => $clientId, 'redirect_uri' => $redirect, 'response_type' => 'code', 'scope' => implode(' ', self::SCOPES),
             'access_type' => 'offline', 'prompt' => 'consent', 'include_granted_scopes' => 'true', 'state' => $state]);
     }
 
@@ -102,7 +105,7 @@ class GoogleDrive extends Adapter
         $this->need('oauth_client_id', 'oauth_client_secret');
         $j = Api::ok($this->call('POST', 'https://oauth2.googleapis.com/token', ['form' => ['grant_type' => 'authorization_code', 'code' => $code, 'redirect_uri' => $redirect, 'client_id' => $this->s['oauth_client_id'], 'client_secret' => $this->s['oauth_client_secret']]]), 'Google sign-in');
         if (empty($j['refresh_token'])) throw new ApiError('Google gave no lasting sign-in – press Connect Google Drive again and allow it.');
-        return ['refresh_token' => $j['refresh_token'], 'access_token' => $j['access_token'] ?? null, 'access_expires' => time() + (int) ($j['expires_in'] ?? 3600)];
+        return ['refresh_token' => $j['refresh_token'], 'access_token' => $j['access_token'] ?? null, 'access_expires' => time() + (int) ($j['expires_in'] ?? 3600), 'scope' => (string) ($j['scope'] ?? self::SIGNIN_SCOPE)];
     }
 
     /** Phase 10.4: a big file in pieces (resumable upload) – never the whole file in memory. Returns [id, md5, size]. */
@@ -150,5 +153,35 @@ class GoogleDrive extends Adapter
         $name = (string) $file['name'] . ($sheet ? '.xlsx' : ''); $path = tempnam(sys_get_temp_dir(), 'mo-drv-') . '.' . (pathinfo($name, PATHINFO_EXTENSION) ?: 'csv');
         file_put_contents($path, $r->body());
         return [$path, $name];
+    }
+
+    /** Who is signed in (the e-mail of the Google account). */
+    public function whoAmI(): string
+    {
+        $j = Api::ok($this->call('GET', 'https://www.googleapis.com/drive/v3/about', ['headers' => $this->h(), 'query' => ['fields' => 'user(emailAddress)']]), 'Google');
+        return (string) ($j['user']['emailAddress'] ?? '');
+    }
+
+    /** Google Calendar (www.googleapis.com/calendar/v3): an event on the signed-in account's own calendar; $meet = a Google Meet link is made with it; invitations go to the attendees. */
+    public function calendarEvent(array $ev, bool $meet = false, ?string $id = null): array
+    {
+        if ($meet) $ev['conferenceData'] = ['createRequest' => ['requestId' => 'mo' . bin2hex(random_bytes(8)), 'conferenceSolutionKey' => ['type' => 'hangoutsMeet']]];
+        $url = 'https://www.googleapis.com/calendar/v3/calendars/primary/events' . ($id ? '/' . rawurlencode($id) : '');
+        $j = Api::ok($this->call($id ? 'PATCH' : 'POST', $url, ['headers' => $this->h(), 'query' => ['conferenceDataVersion' => $meet ? 1 : 0, 'sendUpdates' => 'all'], 'json' => $ev]), 'Google Calendar');
+        $video = collect($j['conferenceData']['entryPoints'] ?? [])->firstWhere('entryPointType', 'video');
+        return ['id' => (string) ($j['id'] ?? ''), 'url' => (string) ($j['htmlLink'] ?? ''), 'meet' => (string) ($j['hangoutLink'] ?? ($video['uri'] ?? ''))];
+    }
+
+    public function calendarDelete(string $id): void
+    {
+        $r = $this->call('DELETE', 'https://www.googleapis.com/calendar/v3/calendars/primary/events/' . rawurlencode($id), ['headers' => $this->h(), 'query' => ['sendUpdates' => 'all']]);
+        if ($r->failed() && ! in_array($r->status(), [404, 410], true)) throw new ApiError('Google Calendar would not remove the event – ' . Api::errorText($r));
+    }
+
+    /** Gmail (gmail.googleapis.com): send one e-mail from the signed-in account. $raw = the whole MIME message. */
+    public function gmailSend(string $raw): string
+    {
+        $j = Api::ok($this->call('POST', 'https://gmail.googleapis.com/gmail/v1/users/me/messages/send', ['headers' => $this->h(), 'json' => ['raw' => rtrim(strtr(base64_encode($raw), '+/', '-_'), '=')]]), 'Gmail');
+        return (string) ($j['id'] ?? '');
     }
 }

@@ -24,7 +24,7 @@ class DriveFolders
      * sorted into these sub-folders – never loose files or folders in the Drive's own root.
      */
     public const SECTIONS = ['COMPANY' => 'Companies', 'SHOP' => 'Shops', 'SUPPLIER' => 'Suppliers', 'PO' => 'Purchase orders', 'PRODUCT' => 'Products',
-        'REPORTS' => 'Marketplace reports', 'STATEMENTS' => 'Partner statements', 'LABELS' => 'Carrier labels', 'EXPORTS' => 'Exports and backups'];
+        'REPORTS' => 'Marketplace reports', 'STATEMENTS' => 'Partner statements', 'LABELS' => 'Carrier labels', 'EXPORTS' => 'Exports and backups', 'SHEETS' => 'Google Sheets', 'DOCS' => 'Google Docs'];
 
     public const MAIN_NAME = 'MoreOrders';
 

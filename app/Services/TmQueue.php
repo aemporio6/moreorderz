@@ -69,6 +69,8 @@ class TmQueue
             if (! DB::table('tm_messages')->where('id', $m->id)->where('status', 'QUEUED')->update(['status' => 'SENDING'])) continue;      // claimed by another run
             $user = $m->user_id ? DB::table('t_users')->where('id', $m->user_id)->first(['id', 'fk_id_ent', 'fk_id_account']) : null;
             $ent = (int) ($m->fk_id_ent ?? 0) ?: (int) ($user->fk_id_ent ?? 0); $acc = (int) ($m->fk_id_account ?? 0) ?: (int) ($user->fk_id_account ?? 0); $c = null;
+            if (self::stale($m, $ent, $now)) {      // owner 06-12: an automatic alert that waited too long is never sent late (2,329 old alerts nearly went out)
+                DB::table('tm_messages')->where('id', $m->id)->update(['status' => 'IGNORED', 'held' => 0, 'note' => 'Too old to send – an automatic alert older than ' . self::staleHours($ent) . ' hours is never sent late.']); $done['stale'] = ($done['stale'] ?? 0) + 1; continue; }
             try {
                 if ($m->channel === 'WHATSAPP') {
                     $c = Messenger::waConnection($ent);
@@ -97,6 +99,10 @@ class TmQueue
                 } else {
                     if ($m->rule_code === 'PASSWORD_RESET' && strtotime((string) $m->created_at) < time() - 60 * \App\Services\PasswordReset::minutes($ent ?: null)) {      // owner 05-12 14:53: a password link that ran out is never sent late
                         DB::table('tm_messages')->where('id', $m->id)->update(['status' => 'FAILED', 'failed_at' => now(), 'error' => 'The link ran out before it could be sent – press "Reset password" (or "Send the invitation") again.']); $done['failed']++; continue; }
+                    $viaGmail = null;      // owner 06-12: EMAIL_VIA = GMAIL – from the connected Google account (no attachment); if Gmail fails, the mailbox
+                    if (empty($m->attachment) && Google::mailOn($ent ?: null)) { try { $viaGmail = Google::mail((string) $m->to_address, (string) ($m->subject ?: 'MoreOrderz'), (string) $m->text); } catch (\Throwable $e) { $viaGmail = null; } }
+                    if ($viaGmail !== null) { $id = $viaGmail; $note = 'sent by Gmail'; $billable = 0; $from = 'Gmail · ' . (json_decode((string) (Google::conn()->settings_json ?? ''), true)['account'] ?? 'Google'); }
+                    else {
                     if (! Messenger::emailReady($ent ?: null)) { self::wait($m, 'No e-mail is set up yet (System › API connections › E-mail). It goes out as soon as it is.'); $done['waiting']++; continue; }
                     $send = str_starts_with(ltrim((string) $m->text), '<') ? 'html' : 'raw';      // an HTML report (N14) goes as HTML
                     Mail::$send((string) $m->text, function ($msg) use ($m) {
@@ -108,6 +114,7 @@ class TmQueue
                     });
                     $id = null; $note = null; $billable = 0;
                     $from = trim((string) Settings::get('EMAIL_SENDER_ADDRESS', $ent ?: null, '')) ?: (string) config('mail.from.address');
+                    }
                 }
                 DB::table('tm_messages')->where('id', $m->id)->update(['status' => 'SENT', 'sent_at' => now(), 'provider_id' => $id, 'error' => null, 'held' => 0, 'from_address' => mb_substr((string) $from, 0, 190), 'billable' => $billable] + (($n2 = trim(($m->note === self::HOLD_NOTE ? 'waited for him to write – went free' : '') . ($note && $m->note === self::HOLD_NOTE ? ' · ' : '') . ($note ?? ''))) !== '' ? ['note' => mb_substr($n2, 0, 120)] : []));
                 if ($m->channel === 'WHATSAPP') TaskEngine::close('SYS_WA_FAILING', [$ent], 'WhatsApp sends again');
@@ -127,6 +134,19 @@ class TmQueue
             }
         }
         return $done;
+    }
+
+    /** Settings STALE_ALERT_HOURS (default 24). */
+    public static function staleHours(int $ent): int
+    {
+        return max(1, (int) (Settings::get('STALE_ALERT_HOURS', $ent ?: null) ?: 24));
+    }
+
+    /** An automatic alert (it has a rule) that is not held for a reply and not a password link (they have their own rules), queued longer ago than STALE_ALERT_HOURS. */
+    public static function stale(object $m, int $ent, \DateTimeInterface $now): bool
+    {
+        if (! $m->rule_code || (int) ($m->held ?? 0) || in_array($m->rule_code, ['PASSWORD_RESET', 'WA_SAY_HI', 'FREE_TEXT'], true)) return false;      // FREE_TEXT = typed by a person
+        return strtotime((string) $m->created_at) < $now->getTimestamp() - self::staleHours($ent) * 3600;
     }
 
     private static function wait(object $m, string $why): void

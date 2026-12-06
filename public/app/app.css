@@ -257,3 +257,13 @@ body.mini-cap .mini-head .small{display:none}body.mini-cap .mini-head b{flex:1} 
 .ps-row.ev{box-shadow:inset 3px 0 0 var(--warn)}
 .ps-ev{font-size:12px;margin-top:4px;padding:4px 8px;border-radius:8px;background:var(--warn-bg);border:1px solid var(--warn-line)}
 .ps-thumb{max-height:90px;max-width:160px;border-radius:6px;border:1px solid var(--line);display:block;margin-top:4px}
+
+/* owner 06-12: System › Google */
+.g-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; padding: 12px 14px 14px; }
+.g-card { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.g-card.on { border-color: color-mix(in srgb, var(--ok, #1a7f37) 45%, var(--line)); }
+.g-top { display: flex; align-items: center; gap: 8px; }
+img.g-ic { width: 18px; height: 18px; object-fit: contain; vertical-align: -4px; margin-right: 2px; }
+.g-step { border-left: 3px solid var(--line); padding: 6px 0 6px 12px; margin-bottom: 10px; }
+.g-step.now { border-left-color: var(--accent, #2563eb); }
+.g-step.done { border-left-color: var(--ok, #1a7f37); opacity: .8; }

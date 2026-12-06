@@ -368,18 +368,19 @@ class AdminController extends Controller
     private function driveRedirect(): string { return rtrim((string) config('app.url'), '/') . '/connect/google-drive/back'; }
     public function driveStart(Request $r)
     {
-        if (! \App\Services\SecretLock::realOwner($r->user())) return redirect('/#/backups?drive=owner');
-        $state = bin2hex(random_bytes(16)); $r->session()->put('drive_state', $state);
+        if (! \App\Services\SecretLock::realOwner($r->user())) return redirect('/#/' . ($r->query('from') === 'google' ? 'google' : 'backups') . '?drive=owner');
+        $state = bin2hex(random_bytes(16)); $r->session()->put('drive_state', $state); $r->session()->put('drive_from', $r->query('from') === 'google' ? 'google' : 'backups');
         try { return redirect()->away(\App\Services\DriveBackup::start($this->driveRedirect(), $state)); }
-        catch (\InvalidArgumentException $e) { return redirect('/#/backups?drive=missing'); }
+        catch (\InvalidArgumentException $e) { return redirect('/#/' . ($r->query('from') === 'google' ? 'google' : 'backups') . '?drive=missing'); }
     }
     public function driveBack(Request $r)
     {
-        if (! \App\Services\SecretLock::realOwner($r->user())) return redirect('/#/backups?drive=owner');
+        $to = '/#/' . ((string) $r->session()->pull('drive_from', 'backups') === 'google' ? 'google' : 'backups') . '?drive=';      // owner 06-12: back to the page the sign-in started from
+        if (! \App\Services\SecretLock::realOwner($r->user())) return redirect($to . 'owner');
         $state = (string) $r->session()->pull('drive_state', '');
-        if ($state === '' || ! hash_equals($state, (string) $r->query('state', '')) || ! $r->query('code')) return redirect('/#/backups?drive=' . ($r->query('error') ? 'refused' : 'bad'));
-        try { \App\Services\DriveBackup::back((string) $r->query('code'), $this->driveRedirect()); return redirect('/#/backups?drive=ok'); }
-        catch (\Throwable $e) { return redirect('/#/backups?drive=failed'); }
+        if ($state === '' || ! hash_equals($state, (string) $r->query('state', '')) || ! $r->query('code')) return redirect($to . ($r->query('error') ? 'refused' : 'bad'));
+        try { \App\Services\DriveBackup::back((string) $r->query('code'), $this->driveRedirect()); return redirect($to . 'ok'); }
+        catch (\Throwable $e) { return redirect($to . 'failed'); }
     }
 
     public function backupSize(Request $r)

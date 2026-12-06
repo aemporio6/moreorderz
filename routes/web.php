@@ -294,6 +294,10 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::get('contacts', [\App\Http\Controllers\ContactsController::class, 'index']);      // owner 27-11 communication hub
         Route::get('contacts/file/{line}', [\App\Http\Controllers\ContactsController::class, 'file'])->whereNumber('line');
         Route::get('people/{id}/story', [\App\Http\Controllers\ContactsController::class, 'story'])->whereNumber('id');
+        Route::get('google', [\App\Http\Controllers\GoogleController::class, 'state']);      // owner 06-12: every Google product joined
+        Route::post('google/doc', [\App\Http\Controllers\GoogleController::class, 'doc']);
+        Route::post('people/{id}/meeting', [\App\Http\Controllers\GoogleController::class, 'meeting'])->whereNumber('id');
+        Route::post('tasks/{id}/google-calendar', [\App\Http\Controllers\GoogleController::class, 'task'])->whereNumber('id');
         Route::get('contacts/record/{table}/{id}', [\App\Http\Controllers\ContactsController::class, 'forRecord'])->where('table', '[\w-]+')->whereNumber('id');
         Route::post('contacts/evidence/{line}', [\App\Http\Controllers\ContactsController::class, 'evidence'])->whereNumber('line');
         Route::get('contacts/{type}/{id}', [\App\Http\Controllers\ContactsController::class, 'thread'])->whereIn('type', ['supplier', 'forwarder', 'person', 'SUPPLIER', 'FORWARDER', 'PERSON'])->whereNumber('id');

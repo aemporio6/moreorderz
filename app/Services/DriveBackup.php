@@ -102,8 +102,11 @@ class DriveBackup
     public static function back(string $code, string $redirect): void
     {
         $c = self::conn() ?? throw new \InvalidArgumentException('Google Drive is not set up.');
-        $ad = Connections::adapter($c); $t = $ad->exchange($code, $redirect);
+        $ad = Connections::adapter($c); $t = $ad->exchange($code, $redirect); $scope = (string) ($t['scope'] ?? ''); unset($t['scope']);
         Connections::addSecrets($c, $t); DB::table('api_connections')->where('id', $c->id)->update(['status' => 'CONNECTED', 'last_error' => null, 'connected_at' => now()]);
+        try { $who = Connections::adapter(Connections::row((int) $c->id))->whoAmI(); } catch (\Throwable $e) { $who = ''; }
+        $cfg = json_decode((string) DB::table('api_connections')->where('id', $c->id)->value('settings_json'), true) ?: [];      // owner 06-12: which Google products were allowed (not secret)
+        DB::table('api_connections')->where('id', $c->id)->update(['settings_json' => json_encode(['granted' => array_values(array_filter(explode(' ', $scope))), 'account' => $who, 'signed_in_at' => now()->format('Y-m-d H:i')] + $cfg)]);
         Audit::log('api_connections', (int) $c->id, 'UPDATE', ['google_signin' => 'signed in (kept in the vault)'], 'Google Drive: the Owner signed in for the backups', (int) $c->fk_id_ent);
     }
 }
