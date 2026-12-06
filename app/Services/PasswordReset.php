@@ -40,8 +40,11 @@ class PasswordReset
         Audit::log('t_users', (int) $u->id, 'RESET_REQUEST', ['result' => 'invitation handed to the Owner (no e-mail on record)', 'by' => (int) $admin->id, 'hours' => $h], null, (int) ($u->fk_id_ent ?? 0));
         $link = rtrim((string) config('app.url'), '/') . '/reset/' . $token; $name = (string) ($u->display_name ?: $u->login_id);
         $phone = $u->fk_id_account ? preg_replace('/\D/', '', (string) Connect\Messenger::whatsappOf((int) $u->fk_id_account)) : '';
+        $text = self::inviteText($name, (string) $u->login_id, $link, $h . ' hours', $ent); $acc = (int) ($u->fk_id_account ?? 0);
+        if ($phone && $acc) Connect\Messenger::queueText((int) ($u->fk_id_ent ?? 0), $acc, '+' . $phone, $text, 't_users', (int) $u->id);      // owner 06-12: also from the MoreOrderz WhatsApp (arrives now if he wrote in the last 24 h, else when he does)
         return ['sent' => false, 'invite_link' => $link, 'minutes' => $h * 60, 'valid' => $h . ' hours', 'to' => $name, 'login' => $u->login_id, 'phone' => $phone ?: null,
-            'text' => self::inviteText($name, (string) $u->login_id, $link, $h . ' hours', $ent),
+            'wa_tool' => ! $phone ? 'none' : (TmQueue::inWindow($acc) ? 'now' : 'waits'),
+            'text' => $text,
             'message' => 'No e-mail on record – send the invitation yourself: it opens in your WhatsApp' . ($phone ? ' with his number' : '') . '. The link works once, for ' . $h . ' hours.'];
     }
 
@@ -60,7 +63,18 @@ class PasswordReset
         $m = $emails[0]; $at = strpos($m, '@'); $shown = substr($m, 0, 1) . '•••' . ($at !== false ? substr($m, $at) : '');
         $ent = (int) ($u->fk_id_ent ?? 0) ?: null; $min = self::minutes($ent);
         $wa = $u->fk_id_account && Connect\Messenger::whatsappOf((int) $u->fk_id_account) && Connect\Messenger::waConnection((int) ($ent ?? 0));
-        if (Connect\Messenger::emailReady($ent)) return ['message' => 'A link to choose a new password was sent to ' . $shown . '. It works once, for ' . $min . ' minutes.', 'sent' => true];
+        if (Connect\Messenger::emailReady($ent)) {
+            $first = empty($u->password_hash); $valid = $first ? self::inviteHours($ent) . ' hours' : $min . ' minutes';
+            $out = ['message' => ($first ? 'Invitation sent – a' : 'A') . ' link to choose a new password was sent by e-mail to ' . $shown . '. It works once, for ' . $valid . '.', 'sent' => true, 'email' => $shown];
+            if (SecretLock::realOwner($admin) && $token) {      // owner 06-12 20:37: the Owner also sees the WhatsApp side – what reached, and the message to send from his own WhatsApp
+                $acc = (int) ($u->fk_id_account ?? 0); $phone = $acc ? preg_replace('/\D/', '', (string) Connect\Messenger::whatsappOf($acc)) : '';
+                $link = rtrim((string) config('app.url'), '/') . '/reset/' . $token; $name = (string) ($u->display_name ?: $u->login_id);
+                $out += ['invite_link' => $link, 'valid' => $valid, 'to' => $name, 'login' => $u->login_id, 'phone' => $phone ?: null,
+                    'text' => $first ? self::inviteText($name, (string) $u->login_id, $link, $valid, $ent) : "Hello $name, here is your link to choose a new MoreOrderz password (login {$u->login_id}). It works once, for $valid: $link",
+                    'wa_tool' => ! $phone ? 'none' : ($acc && TmQueue::inWindow($acc) ? 'now' : 'waits')];
+            }
+            return $out;
+        }
         /* owner 05-12 14:53: the screen said "sent" while no e-mail could leave the server – the person never got it. Now it says so plainly; the real Owner
            gets the link to pass on himself (by his own WhatsApp) – it only lets that person choose his own password, works once, for $min minutes; logged. */
         $out = ['sent' => (bool) $wa, 'email_ready' => false, 'message' => ($wa ? 'Sent by WhatsApp. ' : '') . 'The e-mail to ' . $shown . ' could NOT go out – no e-mail is set up yet (System › API connections › E-mail, your own mail account, e.g. Gmail).'];
@@ -86,10 +100,10 @@ class PasswordReset
         }
         $token = bin2hex(random_bytes(24)); $ent = (int) ($u->fk_id_ent ?? 0) ?: null;
         DB::table('sys_password_resets')->where('user_id', $u->id)->whereNull('used_at')->update(['used_at' => now()]);      // older links stop working
-        DB::table('sys_password_resets')->insert(['user_id' => $u->id, 'token_hash' => hash('sha256', $token), 'created_at' => now(), 'expires_at' => now()->addMinutes(self::minutes($ent)), 'ip' => $ip]);
+        $first = empty($u->password_hash);      // owner 06-12: a login that never had a password gets the invitation (valid INVITE_LINK_HOURS), not "a new password was asked"
+        DB::table('sys_password_resets')->insert(['user_id' => $u->id, 'token_hash' => hash('sha256', $token), 'created_at' => now(), 'expires_at' => $first ? now()->addHours(self::inviteHours($ent)) : now()->addMinutes(self::minutes($ent)), 'ip' => $ip]);
         $link = rtrim((string) config('app.url'), '/') . '/reset/' . $token; $min = self::minutes($ent);
-        $first = empty($u->password_hash);      // owner 06-12: a login that never had a password gets the invitation, not "a new password was asked"
-        $body = $first ? self::inviteText((string) ($u->display_name ?: $u->login_id), (string) $u->login_id, $link, "$min minutes", $ent)
+        $body = $first ? self::inviteText((string) ($u->display_name ?: $u->login_id), (string) $u->login_id, $link, self::inviteHours($ent) . ' hours', $ent)
             : "Hello, a new password was asked for your login {$u->login_id}. Open this link within $min minutes to choose it (it works once): $link — If you did not ask for this, do nothing; your password stays as it is.";
         Connect\Messenger::queueEmail((int) ($u->fk_id_ent ?? 0), $u->fk_id_account ? (int) $u->fk_id_account : null, $email, $first ? 'Your invitation to MoreOrderz' : 'Your new password', $body, null, 'PASSWORD_RESET', 't_users', (int) $u->id);
         if ($u->fk_id_account && ($wa = Connect\Messenger::whatsappOf((int) $u->fk_id_account))) Connect\Messenger::queueText((int) ($u->fk_id_ent ?? 0), (int) $u->fk_id_account, $wa, $body, 't_users', (int) $u->id);

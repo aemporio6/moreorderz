@@ -204,7 +204,8 @@ class LoginApproval
     /** Login approvals page: open requests first, then the history; every login and its state. */
     public static function page(int $ent): array
     {
-        $users = DB::table('t_users')->where('f_active', 1)->orderBy('id')->get(['id', 'login_id', 'display_name', 'role_code', 'custom_role', 'view_only', 'access_approved_at', 'access_approved_by', 'access_stopped_at', 'last_login_at']);
+        $users = DB::table('t_users')->where('f_active', 1)->orderBy('id')->get(['id', 'login_id', 'display_name', 'role_code', 'custom_role', 'view_only', 'access_approved_at', 'access_approved_by', 'access_stopped_at', 'last_login_at', 'fk_id_account']);
+        $wa = DB::table('t_account')->whereIn('id', $users->pluck('fk_id_account')->filter()->all())->whereNotNull('whatsapp_number')->where('whatsapp_number', '<>', '')->pluck('id')->flip();
         $names = $users->pluck('display_name', 'id');
         $reqs = DB::table('sys_login_requests')->orderByRaw("status = 'PENDING' DESC")->orderByDesc('id')->limit(200)->get();
         return [
@@ -213,7 +214,7 @@ class LoginApproval
                 'at' => (string) $r->created_at, 'expires_at' => (string) $r->expires_at, 'decided_at' => $r->decided_at, 'decided_by' => $r->decided_by ? ($names[$r->decided_by] ?? null) : null, 'via' => $r->decided_via])->all(),
             'logins' => $users->map(fn ($u) => ['id' => (int) $u->id, 'name' => $u->display_name ?: $u->login_id, 'login' => $u->login_id, 'role' => $u->role_code, 'view_only' => (bool) $u->view_only,
                 'state' => self::exempt($u) ? 'OWNER' : ($u->access_approved_at ? 'APPROVED' : ($u->access_stopped_at ? 'STOPPED' : 'NOT_YET')), 'approved_at' => $u->access_approved_at, 'approved_by' => $u->access_approved_by ? ($names[$u->access_approved_by] ?? null) : null,
-                'stopped_at' => $u->access_stopped_at, 'last_login_at' => $u->last_login_at])->all(),
+                'stopped_at' => $u->access_stopped_at, 'last_login_at' => $u->last_login_at, 'account_id' => $u->fk_id_account ? (int) $u->fk_id_account : null, 'whatsapp' => $u->fk_id_account && isset($wa[$u->fk_id_account])])->all(),
             'on' => self::on($ent), 'hours' => self::hours($ent), 'remind' => self::remindHours($ent),
         ];
     }

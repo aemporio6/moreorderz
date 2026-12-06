@@ -44,7 +44,7 @@ class InvitationEmailTest extends TestCase
         $this->assertStringNotContainsString('app-pass-for-test', (string) DB::table('api_connections')->where('adapter', 'SMTP')->value('token_ref'), 'the password only in the vault');
         \Illuminate\Support\Facades\Mail::fake();
         $p = $this->person(); $r = $this->postJson("/api/people/$p/access", ['login_id' => 'zoni2', 'role_code' => 'VA'])->assertOk()->json();
-        $this->assertStringContainsString('was sent to z•••@example.test', $r['message']); $this->assertArrayNotHasKey('invite_link', $r);
+        $this->assertStringContainsString('by e-mail to z•••@example.test', $r['message']);
         // a password e-mail that waited longer than its link lives is never sent late
         $id = (int) DB::table('tm_messages')->insertGetId(['fk_id_ent' => 1, 'channel' => 'EMAIL', 'direction' => 'OUT', 'rule_code' => 'PASSWORD_RESET', 'to_address' => 'x@example.test', 'text' => 'old link', 'event_key' => 'old' . uniqid(), 'status' => 'QUEUED', 'created_at' => now()->subHour()]);
         \App\Services\TmQueue::dispatch(50);

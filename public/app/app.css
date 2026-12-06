@@ -289,3 +289,25 @@ img.emo { height: 1.15em; width: auto; max-width: 2.4em; vertical-align: -0.2em;
 /* owner 06-12: login approval */
 .la-req { margin-bottom: 10px; }
 .la-req.la-focus { outline: 2px solid var(--accent, #125e52); outline-offset: 2px; }
+
+/* owner 06-12: WhatsApp chat window */
+.wc-box { position: fixed; bottom: 12px; z-index: 85; width: min(330px, calc(100vw - 24px)); height: min(480px, calc(100vh - 80px)); display: flex; flex-direction: column; background: var(--surface, #fff); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 14px 44px rgba(0,0,0,.25); overflow: hidden; }
+.wc-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: #128c7e; color: #fff; }
+.wc-head .small { opacity: .85; }
+.wc-x { margin-left: auto; background: none; border: 0; color: inherit; font-size: 20px; cursor: pointer; line-height: 1; }
+.wc-win { font-size: 11.5px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+.wc-win.open { background: color-mix(in srgb, #25d366 14%, transparent); }
+.wc-win.shut { background: color-mix(in srgb, #f59e0b 14%, transparent); }
+.wc-list { flex: 1; overflow: auto; padding: 10px; display: flex; flex-direction: column; gap: 6px; background: color-mix(in srgb, var(--line) 25%, transparent); }
+.wc-m { display: flex; }
+.wc-m.out { justify-content: flex-end; }
+.wc-b { max-width: 82%; padding: 6px 9px; border-radius: 10px; font-size: 13px; background: var(--surface, #fff); box-shadow: 0 1px 1px rgba(0,0,0,.08); overflow-wrap: anywhere; }
+.wc-m.out .wc-b { background: color-mix(in srgb, #25d366 22%, var(--surface, #fff)); }
+.wc-t { font-size: 10px; color: var(--muted); text-align: right; margin-top: 2px; }
+.wc-tk { color: var(--muted); } .wc-tk.read { color: #34b7f1; } .wc-tk.bad { color: var(--err); font-weight: 700; }
+.wc-err { font-size: 10.5px; color: var(--err); }
+.wc-foot { display: flex; gap: 6px; padding: 8px; border-top: 1px solid var(--line); }
+.wc-foot textarea { flex: 1; resize: none; min-width: 0; }
+.wc-rule { padding: 0 10px 8px; font-size: 10.5px; }
+.wc-pop { position: fixed; right: 16px; bottom: 16px; z-index: 86; display: flex; gap: 8px; align-items: center; max-width: min(360px, calc(100vw - 32px)); padding: 10px 12px; background: var(--surface, #fff); border: 1px solid var(--line); border-left: 4px solid #25d366; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.2); }
+.wc-pop .wc-x { color: var(--muted); }
