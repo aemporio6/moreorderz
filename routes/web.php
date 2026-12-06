@@ -647,6 +647,10 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         // Phase 12: the shop month file
         Route::get('risk-activity', [\App\Http\Controllers\RiskController::class, 'activity']);      // Phase 11.4
         Route::get('access/people', [\App\Http\Controllers\PersonAccessController::class, 'people']);      // Phase 13.1 / 13.2
+        Route::post('feedback', [\App\Http\Controllers\FeedbackController::class, 'store']);      // Phase 13.2b
+        Route::get('feedback', [\App\Http\Controllers\FeedbackController::class, 'index']);
+        Route::post('feedback/{id}/move', [\App\Http\Controllers\FeedbackController::class, 'move'])->whereNumber('id');
+        Route::get('feedback/{id}/picture', [\App\Http\Controllers\FeedbackController::class, 'picture'])->whereNumber('id');
         Route::get('access/person/{id}', [\App\Http\Controllers\PersonAccessController::class, 'page'])->whereNumber('id');
         Route::post('access/person/{id}/scope', [\App\Http\Controllers\PersonAccessController::class, 'scope'])->whereNumber('id');
         Route::post('access/person/{id}/right', [\App\Http\Controllers\PersonAccessController::class, 'right'])->whereNumber('id');

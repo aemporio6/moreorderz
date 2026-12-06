@@ -833,7 +833,7 @@
       const e = err; if (S.route !== want || (e.shown && e.status !== 403 && e.status !== 404)) return afterRender(S.route); const mm = $('#main'); if (!mm) return; busy(false);
       mm.innerHTML = `<div class="page-head"><div><h1>${e.status === 403 ? 'Not on your access card' : e.status === 404 ? 'Not found' : 'This page could not open'}</h1><div class="sub">${esc(e.message || '')}</div></div></div>
         <div class="card"><div class="empty">${e.status === 403 ? 'Your access card does not include this page – Ask the Owner if you need it.' : 'Nothing here for you.'} <a href="#/today">Open Today</a></div></div>`; }
-    afterRender(S.route); try { setTimeout(() => crHarvest(want), 1200); } catch (e) {} try { auUse(want); } catch (e) {} try { pathBar(); } catch (e) {} try { phoneFirst(); } catch (e) {} try { figureHelp(); if (S.tourAfter) { S.tourAfter = 0; setTimeout(screenTour, 900); } } catch (e) {} try { logoDecorate($('#main')); } catch (e) {} try { emoDecorate($('#main')); } catch (e) {} try { linkDecorate($('#main')); } catch (e) {} try { trackDecorate($('#main')); if (!trkObs.on && $('#main')) { trkObs.observe($('#main'), { childList: true, subtree: true }); trkObs.on = 1; } } catch (e) {} try { layApply(S.route); } catch (e) {} try { recordMessages(S.route); } catch (e) {} try { personStory(S.route); } catch (e) {} try { brandRec(S.route); } catch (e) {} }
+    afterRender(S.route); try { setTimeout(() => crHarvest(want), 1200); } catch (e) {} try { fbButton(); } catch (e) {} try { auUse(want); } catch (e) {} try { pathBar(); } catch (e) {} try { phoneFirst(); } catch (e) {} try { figureHelp(); if (S.tourAfter) { S.tourAfter = 0; setTimeout(screenTour, 900); } } catch (e) {} try { logoDecorate($('#main')); } catch (e) {} try { emoDecorate($('#main')); } catch (e) {} try { linkDecorate($('#main')); } catch (e) {} try { trackDecorate($('#main')); if (!trkObs.on && $('#main')) { trkObs.observe($('#main'), { childList: true, subtree: true }); trkObs.on = 1; } } catch (e) {} try { layApply(S.route); } catch (e) {} try { recordMessages(S.route); } catch (e) {} try { personStory(S.route); } catch (e) {} try { brandRec(S.route); } catch (e) {} }
   async function renderPage() {
     if (S.boot && S.boot.partner_only && !/^#\/(my-account|my-invoices|my-portal|my-sales|me)\b/.test(S.route || '')) { setTimeout(() => go('#/my-account', false), 0); return; }      // R-FIN-2 a partner account sees only its own pages
     if (!S.landed) { let want = null; try { want = sessionStorage.getItem('mo_after_login'); sessionStorage.removeItem('mo_after_login'); } catch (e) {} if (want && /^#\/[\w-]/.test(want) && want !== S.route) { S.landed = true; setTimeout(() => go(want, false), 0); return; } }      // THE BIG PLAN 2.0: the page asked for before signing in
@@ -1048,6 +1048,7 @@
       if (r === '#/health') return await pageHealth();
       if (r === '#/risk-map') return await pageRiskMap();      // Phase 11.1
       if (r === '#/risk-activity') return await pageRiskActivity();      // Phase 11.4
+      if (r === '#/feedback' || r.startsWith('#/feedback?')) return await pageFeedback(new URLSearchParams(r.split('?')[1] || ''));      // Phase 13.2b
       { const m = r.match(/^#\/access\/(\d+)$/); if (m) return await pageAccessPerson(+m[1]); }      // Phase 13.1
       if (r === '#/shop-month') return await pageShopMonthList();      // Phase 12
       { const m = r.match(/^#\/shop-month\/(\d+)\/(history|\d{4}-\d{2})$/); if (m) return m[2] === 'history' ? await pageShopMonthHistory(+m[1]) : await pageShopMonth(+m[1], m[2]); }
@@ -6402,6 +6403,56 @@
     $$('[data-modall]').forEach(b => b.onclick = async e => { e.preventDefault(); const box = b.closest('details'), on = b.dataset.on === '1'; box.open = true; const cs = [...box.querySelectorAll('[data-fn]')].filter(x => x.checked !== on); cs.forEach(x => x.checked = on); if (cs.length) await fnSave(cs.map(x => x.dataset.fn), on); again(); });
     $('#paFnQ').oninput = e => { const q = e.target.value.toLowerCase(); $$('.pa-mod').forEach(m => { let any = false; m.querySelectorAll('[data-fnname]').forEach(l => { const ok = !q || l.dataset.fnname.includes(q); l.style.display = ok ? '' : 'none'; any = any || ok; }); m.style.display = any ? '' : 'none'; if (q) m.open = any; }); };
     $('#paShopQ').oninput = e => { const q = e.target.value.toLowerCase(); $$('[data-shopname]').forEach(l => l.style.display = !q || l.dataset.shopname.includes(q) ? '' : 'none'); };
+  }
+  // Phase 13.2b (owner 07-12 02:56): 💬 Feedback on every page – the team writes, the tool adds the page, the record and (if wanted) a small picture; numbered FB-1, FB-2 …
+  function fbButton() {
+    if (!S.boot || !S.boot.user || $('#fbBtn')) return;
+    const b = document.createElement('button'); b.id = 'fbBtn'; b.type = 'button'; b.className = 'fb-btn'; b.title = 'Tell us what is missing, wrong or wanted on this page'; b.textContent = '💬 Feedback';
+    b.onclick = () => fbOpen(); document.body.append(b);
+  }
+  async function fbOpen() {
+    const h1 = $('#main .page-head h1'), screen = h1 ? h1.textContent.replace(/\s+/g, ' ').trim().slice(0, 150) : document.title, route = S.route || location.hash, rec = (route.match(/\/(\d+)(?:\/|$|\?)/) || [])[1];
+    const m = modal('💬 Feedback – ' + screen, 'Write what is missing, wrong or wanted. The tool adds this page, the record that is open and the time by itself.',
+      `<div style="display:grid;gap:10px;font-size:15px">
+        <div class="seg" id="fbK">${Object.entries({ BUG: 'Kami / ghalti', IDEA: 'Suggestion', NEED: 'Zaroorat', QUESTION: 'Sawal' }).map(([k, l], i) => `<button type="button" data-k="${k}" class="${i ? '' : 'on'}">${l}</button>`).join('')}</div>
+        <div class="seg" id="fbU">${Object.entries({ NOW: 'Abhi chahiye', SOON: 'Jald', LATER: 'Baad mein' }).map(([k, l]) => `<button type="button" data-u="${k}" class="${k === 'SOON' ? 'on' : ''}">${l}</button>`).join('')}</div>
+        <textarea class="q" id="fbT" rows="6" placeholder="Urdu, Roman Urdu ya English – jaise marzi likhein (ya mic se bolein)." style="font-size:15px"></textarea>
+        <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="fbP"> Is screen ki chhoti tasveer saath lagao</label>
+        <div class="small muted">Page: ${esc(screen)} · ${esc(route)}${rec ? ' · record #' + esc(rec) : ''}</div><div class="errtext" id="fbE"></div></div>`,
+      '<button class="btn" id="fbNo">Cancel</button> <button class="btn primary" id="fbGo">Send</button>', false);
+    let kind = 'BUG', urg = 'SOON';
+    $$('#fbK [data-k]', m.ov).forEach(x => x.onclick = () => { kind = x.dataset.k; $$('#fbK button', m.ov).forEach(y => y.classList.toggle('on', y === x)); });
+    $$('#fbU [data-u]', m.ov).forEach(x => x.onclick = () => { urg = x.dataset.u; $$('#fbU button', m.ov).forEach(y => y.classList.toggle('on', y === x)); });
+    $('#fbNo', m.ov).onclick = () => m.close(); setTimeout(() => $('#fbT', m.ov).focus(), 50);
+    $('#fbGo', m.ov).onclick = async () => { const text = $('#fbT', m.ov).value.trim(); if (text.length < 3) { $('#fbE', m.ov).textContent = 'Kuch likhein.'; return; }
+      const go = $('#fbGo', m.ov); go.disabled = true; go.textContent = 'Sending…'; let picture = null;
+      if ($('#fbP', m.ov).checked) { m.ov.style.visibility = 'hidden'; try { picture = await rkPicture(); } catch (e) {} m.ov.style.visibility = ''; }
+      try { const r = await api('feedback', { method: 'POST', body: { kind, urgency: urg, text, route, screen, record: rec ? (screen + ' #' + rec) : null, size: innerWidth + 'x' + innerHeight, picture } }); m.close(); toast(r.message); }
+      catch (e) { go.disabled = false; go.textContent = 'Send'; $('#fbE', m.ov).textContent = e.message; } };
+  }
+  const FB_ST = { NEW: 'lock', WORKING: 'warn', DONE: 'done', CONFIRMED: 'done', REOPENED: 'err' };
+  const FB = { status: 'OPEN', kind: '', user: '', q: '' };
+  async function pageFeedback(qs) {
+    busy(true); let d; try { d = await api('feedback?' + new URLSearchParams(Object.fromEntries(Object.entries(FB).filter(([, v]) => v)))); } catch (e) { busy(false); $('#main').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; } busy(false);
+    const one = qs && qs.get('id'), again = () => pageFeedback(), sel = (id, label, list, val) => `<label class="pa-f"><span>${label}</span><select class="q" id="${id}"><option value="">All</option>${list.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(val) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
+    $('#main').innerHTML = `<div class="page-head"><div><h1>Feedback (team)</h1><div class="sub">${d.boss ? 'Everything the team wrote with the 💬 Feedback button – numbered FB-1, FB-2 … Open ones first: not right yet, then new, urgent first.' : 'What you wrote with the 💬 Feedback button and where it stands.'} ${d.open} open.</div></div><div class="actions"><button class="btn primary" id="fbNew">💬 Write feedback</button></div></div>
+      <div class="card pa-big" style="margin-bottom:12px"><div class="card-b pa-bar"><label class="pa-f" style="flex:2;max-width:none"><span>Search</span><input class="q" id="fbQ" placeholder="FB number, words or screen…" value="${esc(FB.q)}"></label>
+        <label class="pa-f"><span>Status</span><select class="q" id="fbS"><option value="OPEN" ${FB.status === 'OPEN' ? 'selected' : ''}>Open (new, being done, not right)</option><option value="" ${!FB.status ? 'selected' : ''}>All</option>${Object.entries(d.status).map(([k, l]) => `<option value="${k}" ${FB.status === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        ${sel('fbKd', 'Kind', Object.entries(d.kinds), FB.kind)}${d.boss ? sel('fbW', 'Who', d.people.map(p => [p.id, p.name]), FB.user) : ''}</div></div>
+      <div class="card pa-big"><div class="tbl-wrap"><table class="t"><thead><tr><th>No.</th><th>What</th><th>Page</th><th>Who · when</th><th>Status</th><th></th></tr></thead><tbody>
+      ${d.rows.map(r => `<tr id="fb${r.id}" style="${+one === r.id ? 'background:rgba(245,158,11,.12)' : ''}"><td><b>${r.ref}</b><div><span class="chip ${r.urgency === 'NOW' ? 'err' : r.urgency === 'SOON' ? 'warn' : 'lock'} plain">${esc(r.urgency_name)}</span></div></td>
+        <td style="max-width:460px"><div class="small muted">${esc(r.kind_name)}</div><div style="white-space:pre-wrap">${esc(r.text)}</div>${r.picture ? `<a href="${esc(r.picture)}" target="_blank" class="small">🖼 picture</a>` : ''}${r.dev_note ? `<div class="small" style="margin-top:4px">🔧 ${esc(r.dev_note)}${r.commit ? ' · update ' + esc(r.commit) : ''}</div>` : ''}${r.reopen_note ? `<div class="small" style="color:var(--err,#b42318)">↩️ ${esc(r.reopen_note)}</div>` : ''}</td>
+        <td class="small">${r.route ? `<a href="${esc(r.route)}">${esc(r.screen || r.route)}</a>` : esc(r.screen || '')}${r.record ? `<div class="muted">${esc(r.record)}</div>` : ''}</td><td class="small">${esc(r.who)}<div class="muted">${esc(laWhen(r.at))}</div></td>
+        <td><span class="chip ${FB_ST[r.status]}">${esc(r.status_name)}</span></td>
+        <td style="white-space:nowrap">${d.boss && ['NEW', 'REOPENED'].includes(r.status) ? `<button class="btn sm" data-fbm="${r.id}|WORKING">Start</button> ` : ''}${d.boss && r.status !== 'DONE' && r.status !== 'CONFIRMED' ? `<button class="btn sm" data-fbm="${r.id}|DONE">Done</button> ` : ''}${(r.mine || d.boss) && r.status === 'DONE' ? `<button class="btn sm primary" data-fbm="${r.id}|CONFIRMED">👍 OK</button> <button class="btn sm" data-fbm="${r.id}|REOPENED">↩️ Not right</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6"><div class="empty">Nothing here.</div></td></tr>'}</tbody></table></div></div>`;
+    $('#fbNew').onclick = () => fbOpen();
+    const on = (id, k) => { const x = $('#' + id); if (x) x.onchange = () => { FB[k] = x.value; again(); }; }; on('fbS', 'status'); on('fbKd', 'kind'); on('fbW', 'user');
+    { let t; $('#fbQ').oninput = e => { clearTimeout(t); t = setTimeout(() => { FB.q = e.target.value; again(); }, 400); }; }
+    $$('[data-fbm]').forEach(b => b.onclick = () => { const [id, to] = b.dataset.fbm.split('|');
+      const ask = to === 'REOPENED' ? [{ name: 'note', label: 'What is still not right?', required: true }] : to === 'DONE' ? [{ name: 'note', label: 'What was done' }, { name: 'commit', label: 'Update (commit)' }] : to === 'WORKING' ? [{ name: 'note', label: 'Note (optional)' }] : [];
+      const send = async v => { const r = await api(`feedback/${id}/move`, { method: 'POST', body: { to, ...v } }); again(); return r; };
+      if (!ask.length) send({}).then(r => toast(r.message)).catch(e => toast(e.message, 'err')); else miniForm('FB-' + id, '', ask, send, 'Save'); });
+    if (one) setTimeout(() => { const r = $('#fb' + one); if (r) r.scrollIntoView({ block: 'center' }); }, 100);
   }
   async function pagePermissions() {
     busy(true); let d; try { d = await api('permissions' + (PM.forms ? '?forms=1' : '')); } finally { busy(false); }

@@ -363,3 +363,8 @@ td.u-act { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; 
 .pa-fns { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 4px 14px; margin-top: 8px; }
 .pa-fn { display: flex; gap: 8px; align-items: center; padding: 5px 6px; border-radius: 6px; cursor: pointer; }
 .pa-fn b { min-width: 24px; text-align: right; } .pa-fn.ch { background: rgba(245, 158, 11, .12); }
+
+/* Phase 13.2b: the feedback button, bottom-left on every page */
+.fb-btn { position: fixed; left: max(14px, env(safe-area-inset-left, 0px)); bottom: max(14px, env(safe-area-inset-bottom, 0px)); z-index: 55; border: 0; border-radius: 999px; padding: 9px 15px; font-size: 14px; font-weight: 600; background: var(--accent, #0f766e); color: #fff; box-shadow: 0 6px 18px rgba(0,0,0,.18); cursor: pointer; }
+.fb-btn:hover { filter: brightness(1.08); }
+@media print { .fb-btn { display: none; } }
