@@ -43,7 +43,7 @@ class PasswordReset
         $text = self::inviteText($name, (string) $u->login_id, $link, $h . ' hours', $ent); $acc = (int) ($u->fk_id_account ?? 0);
         if ($phone && $acc) Connect\Messenger::queueText((int) ($u->fk_id_ent ?? 0), $acc, '+' . $phone, $text, 't_users', (int) $u->id);      // owner 06-12: also from the MoreOrderz WhatsApp (arrives now if he wrote in the last 24 h, else when he does)
         return ['sent' => false, 'invite_link' => $link, 'minutes' => $h * 60, 'valid' => $h . ' hours', 'to' => $name, 'login' => $u->login_id, 'phone' => $phone ?: null,
-            'wa_tool' => ! $phone ? 'none' : (TmQueue::inWindow($acc) ? 'now' : 'waits'),
+            'wa_tool' => ! $phone ? 'none' : (TmQueue::inWindow($acc) ? 'now' : 'waits'), 'account_id' => $acc ?: null,
             'text' => $text,
             'message' => 'No e-mail on record – send the invitation yourself: it opens in your WhatsApp' . ($phone ? ' with his number' : '') . '. The link works once, for ' . $h . ' hours.'];
     }
@@ -71,7 +71,7 @@ class PasswordReset
                 $link = rtrim((string) config('app.url'), '/') . '/reset/' . $token; $name = (string) ($u->display_name ?: $u->login_id);
                 $out += ['invite_link' => $link, 'valid' => $valid, 'to' => $name, 'login' => $u->login_id, 'phone' => $phone ?: null,
                     'text' => $first ? self::inviteText($name, (string) $u->login_id, $link, $valid, $ent) : "Hello $name, here is your link to choose a new MoreOrderz password (login {$u->login_id}). It works once, for $valid: $link",
-                    'wa_tool' => ! $phone ? 'none' : ($acc && TmQueue::inWindow($acc) ? 'now' : 'waits')];
+                    'wa_tool' => ! $phone ? 'none' : ($acc && TmQueue::inWindow($acc) ? 'now' : 'waits'), 'account_id' => $acc ?: null];
             }
             return $out;
         }
