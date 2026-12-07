@@ -60,10 +60,40 @@ class TmQueue
         Messenger::queueEmail($ent, $acc, $to, 'MoreOrderz: send "hi" on WhatsApp', "Assalam o alaikum,\n\n$n WhatsApp message(s) from MoreOrderz are waiting for you. Send \"hi\" to the MoreOrderz WhatsApp number and they come at once (free).\n\nMoreOrderz", null, 'WA_SAY_HI');
     }
 
+    public const FLOOD_AT = 4;      // more than 3 automatic messages of one kind waiting for one person → one combined message
+
+    /** Flood guard (owner 07-12 12:24): automatic messages of the same rule waiting for the same person on the same channel are joined into ONE message
+     *  ("12 tasks wait for your approval" with the first lines and one link); the single ones are kept as IGNORED with the reason, the bell keeps each one. */
+    public static function collapse(string $ts): int
+    {
+        $made = 0;
+        $groups = DB::table('tm_messages')->where('status', 'QUEUED')->where('held', 0)->whereIn('channel', ['WHATSAPP', 'EMAIL'])->whereNotNull('rule_code')->whereNotNull('user_id')
+            ->where(fn ($w) => $w->whereNull('send_after')->orWhere('send_after', '<=', $ts))->where('event_key', 'not like', 'FLOOD:%')
+            ->groupBy('user_id', 'channel', 'rule_code')->havingRaw('COUNT(*) >= ?', [self::FLOOD_AT])->selectRaw('user_id, channel, rule_code, COUNT(*) n, MAX(id) last_id')->get();
+        foreach ($groups as $g) {
+            $ms = DB::table('tm_messages')->where('status', 'QUEUED')->where('held', 0)->where('user_id', $g->user_id)->where('channel', $g->channel)->where('rule_code', $g->rule_code)
+                ->where(fn ($w) => $w->whereNull('send_after')->orWhere('send_after', '<=', $ts))->where('event_key', 'not like', 'FLOOD:%')->orderBy('id')->get(['id', 'text', 'task_id', 'to_address', 'subject', 'fk_id_ent', 'fk_id_account']);
+            if ($ms->count() < self::FLOOD_AT) continue;
+            $first = (string) (DB::table('t_users as u')->leftJoin('t_account as a', 'a.id', '=', 'u.fk_id_account')->where('u.id', $g->user_id)->value('a.first_name') ?: 'there');
+            $label = ['N7' => 'tasks are done and wait for your approval', 'N1' => 'new tasks for you', 'N2' => 'tasks are not yet started', 'N3' => 'tasks are due tomorrow', 'N5' => 'tasks are late', 'N6' => 'tasks are stuck', 'N12' => 'tasks had no update for a while'][$g->rule_code] ?? 'updates for you';
+            $lines = $ms->take(5)->map(fn ($m) => '• ' . mb_substr(preg_replace('/^Hi [^,]+,\s*/u', '', preg_replace('~\s*https?://\S+~', '', (string) $m->text)), 0, 110))->implode("\n");
+            $link = rtrim((string) config('app.url'), '/') . '/#/tasks';
+            $text = "Hi $first, {$ms->count()} $label.\n$lines" . ($ms->count() > 5 ? "\n… and " . ($ms->count() - 5) . ' more.' : '') . "\nAll of them here: $link";
+            $one = $ms->last();
+            DB::table('tm_messages')->insert(['user_id' => $g->user_id, 'task_id' => null, 'rule_code' => $g->rule_code, 'channel' => $g->channel, 'to_address' => $one->to_address, 'direction' => 'OUT', 'template_key' => null,
+                'subject' => $g->channel === 'EMAIL' ? mb_substr(ucfirst($ms->count() . ' ' . $label), 0, 200) : null, 'event_key' => mb_substr('FLOOD:' . $g->rule_code . ':' . $g->user_id . ':' . $one->id, 0, 120), 'text' => $text,
+                'status' => 'QUEUED', 'fk_id_ent' => $one->fk_id_ent, 'fk_id_account' => $one->fk_id_account, 'note' => 'Joined ' . $ms->count() . ' messages into one (flood guard)', 'created_at' => now()]);
+            DB::table('tm_messages')->whereIn('id', $ms->pluck('id'))->update(['status' => 'IGNORED', 'note' => 'Joined into one message with ' . ($ms->count() - 1) . ' others (flood guard)']);
+            $made++;
+        }
+        return $made;
+    }
+
     public static function dispatch(int $max = 200, ?\DateTimeInterface $now = null): array
     {
         $now = \DateTimeImmutable::createFromInterface($now ?? new \DateTimeImmutable()); $ts = $now->format('Y-m-d H:i:s');
         $done = ['sent' => 0, 'waiting' => 0, 'retry' => 0, 'failed' => 0];
+        try { self::collapse($ts); } catch (\Throwable $e) { report($e); }      // owner 07-12: 400–500 approval messages in one go – many of one kind to one person become ONE message
         $rows = DB::table('tm_messages')->where('status', 'QUEUED')->whereIn('channel', ['WHATSAPP', 'EMAIL'])->where(fn ($w) => $w->whereNull('send_after')->orWhere('send_after', '<=', $ts))->orderBy('id')->limit($max)->get();
         foreach ($rows as $m) {
             if (! DB::table('tm_messages')->where('id', $m->id)->where('status', 'QUEUED')->update(['status' => 'SENDING'])) continue;      // claimed by another run

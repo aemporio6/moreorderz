@@ -105,6 +105,12 @@ class TaskAlerts
         return $sent;
     }
 
+    /** An Owner's own task (the owner of the task is a real Owner login). */
+    public static function ownerOwned(object $t): bool
+    {
+        return $t->owner_user_id && DB::table('t_users')->where('id', $t->owner_user_id)->where('role_code', 'OWNER')->whereNull('custom_role')->exists();
+    }
+
     /** N7: at done (n = 0) and every approval_repeat_hours after; once after approval_manager_hours also the Managers. */
     public static function waiting(CarbonImmutable $now): int
     {
@@ -112,6 +118,7 @@ class TaskAlerts
         foreach (DB::table('tasks')->where('status', 'DONE')->whereNotNull('done_at')->get() as $t) {
             $done = CarbonImmutable::parse((string) $t->done_at, 'UTC'); $h = $done->diffInMinutes($now, false) / 60; if ($h < 0) continue;
             $n = intdiv((int) floor($h), $every); $key = $done->format('YmdHi');
+            if (self::ownerOwned($t)) continue;      // owner 07-12: an Owner's own task needs nobody's approval – no N7 to the other Owner
             $to = self::assigners($t);
             foreach (array_diff($to, [(int) $t->owner_user_id]) as $uid)
                 $sent += count(AlertRules::send('N7', $uid, self::vars($t, $uid), (int) $t->id, "N7:$t->id:$key:$n"));

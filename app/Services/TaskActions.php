@@ -123,6 +123,7 @@ class TaskActions
         self::hist($pid, null, 'status', $p->status, 'DONE', 'all subtasks approved');
         EventBus::fire('TASK_DONE', 'tasks', $pid, ['from' => $p->status, 'to' => 'DONE', 'via' => 'SYSTEM'], (int) $p->fk_id_ent);
         $to = $p->assigned_by_user_id ? [(int) $p->assigned_by_user_id] : DB::table('t_users')->whereIn('role_code', ['PARTNER', 'MANAGER'])->where('f_active', 1)->pluck('id')->map(fn ($x) => (int) $x)->all();
+        if (TaskAlerts::ownerOwned($p)) $to = [];      // owner 07-12: an Owner's own task needs nobody's approval
         foreach ($to as $uid) AlertRules::send('N7', $uid, ['first_name' => self::first($uid), 'task_ref' => TaskFlow::ref($pid), 'title' => $p->title, 'owner_name' => $p->owner_user_id ? self::name((int) $p->owner_user_id) : 'the team', 'link' => self::link()], $pid, "N7:$pid:" . date('YmdHi') . ':0');      // same key as the TaskAlerts N7 sweep (done_at, n = 0)
         return true;
     }
