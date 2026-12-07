@@ -67,12 +67,12 @@ class TmQueue
     public static function collapse(string $ts): int
     {
         $made = 0;
-        $groups = DB::table('tm_messages')->where('status', 'QUEUED')->where('held', 0)->whereIn('channel', ['WHATSAPP', 'EMAIL'])->whereNotNull('rule_code')->whereNotNull('user_id')
-            ->where(fn ($w) => $w->whereNull('send_after')->orWhere('send_after', '<=', $ts))->where('event_key', 'not like', 'FLOOD:%')
+        $groups = DB::table('tm_messages')->where('status', 'QUEUED')->whereIn('channel', ['WHATSAPP', 'EMAIL'])->whereNotNull('rule_code')->whereNotNull('user_id')
+            ->where('event_key', 'not like', 'FLOOD:%')
             ->groupBy('user_id', 'channel', 'rule_code')->havingRaw('COUNT(*) >= ?', [self::FLOOD_AT])->selectRaw('user_id, channel, rule_code, COUNT(*) n, MAX(id) last_id')->get();
         foreach ($groups as $g) {
-            $ms = DB::table('tm_messages')->where('status', 'QUEUED')->where('held', 0)->where('user_id', $g->user_id)->where('channel', $g->channel)->where('rule_code', $g->rule_code)
-                ->where(fn ($w) => $w->whereNull('send_after')->orWhere('send_after', '<=', $ts))->where('event_key', 'not like', 'FLOOD:%')->orderBy('id')->get(['id', 'text', 'task_id', 'to_address', 'subject', 'fk_id_ent', 'fk_id_account']);
+            $ms = DB::table('tm_messages')->where('status', 'QUEUED')->where('user_id', $g->user_id)->where('channel', $g->channel)->where('rule_code', $g->rule_code)
+                ->where('event_key', 'not like', 'FLOOD:%')->orderBy('id')->get(['id', 'text', 'task_id', 'to_address', 'subject', 'fk_id_ent', 'fk_id_account', 'held', 'send_after']);      // waiting ones too (quiet hours, WhatsApp window): the joined one waits like them
             if ($ms->count() < self::FLOOD_AT) continue;
             $first = (string) (DB::table('t_users as u')->leftJoin('t_account as a', 'a.id', '=', 'u.fk_id_account')->where('u.id', $g->user_id)->value('a.first_name') ?: 'there');
             $label = ['N7' => 'tasks are done and wait for your approval', 'N1' => 'new tasks for you', 'N2' => 'tasks are not yet started', 'N3' => 'tasks are due tomorrow', 'N5' => 'tasks are late', 'N6' => 'tasks are stuck', 'N12' => 'tasks had no update for a while'][$g->rule_code] ?? 'updates for you';
@@ -82,7 +82,7 @@ class TmQueue
             $one = $ms->last();
             DB::table('tm_messages')->insert(['user_id' => $g->user_id, 'task_id' => null, 'rule_code' => $g->rule_code, 'channel' => $g->channel, 'to_address' => $one->to_address, 'direction' => 'OUT', 'template_key' => null,
                 'subject' => $g->channel === 'EMAIL' ? mb_substr(ucfirst($ms->count() . ' ' . $label), 0, 200) : null, 'event_key' => mb_substr('FLOOD:' . $g->rule_code . ':' . $g->user_id . ':' . $one->id, 0, 120), 'text' => $text,
-                'status' => 'QUEUED', 'fk_id_ent' => $one->fk_id_ent, 'fk_id_account' => $one->fk_id_account, 'note' => 'Joined ' . $ms->count() . ' messages into one (flood guard)', 'created_at' => now()]);
+                'status' => 'QUEUED', 'held' => (int) $ms->max('held'), 'send_after' => $ms->whereNotNull('send_after')->min('send_after'), 'fk_id_ent' => $one->fk_id_ent, 'fk_id_account' => $one->fk_id_account, 'note' => 'Joined ' . $ms->count() . ' messages into one (flood guard)', 'created_at' => now()]);
             DB::table('tm_messages')->whereIn('id', $ms->pluck('id'))->update(['status' => 'IGNORED', 'note' => 'Joined into one message with ' . ($ms->count() - 1) . ' others (flood guard)']);
             $made++;
         }
