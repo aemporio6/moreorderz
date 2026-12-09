@@ -252,7 +252,7 @@
     texts.forEach(el => { const mp = AP.map[route + '|' + apWord(el)]; if (!mp && !el.hasAttribute('list')) return; apUpgrade(el, mp, defs, true); });
   }
   function apUpgrade(el, mp, defs, isText) {
-    el.dataset.ap = '1'; const word = apWord(el) || el.id || 'box', key = apScreen() + ':' + word;
+    if (el.dataset.ap || !el.isConnected) return; el.dataset.ap = '1';      // two passes running at once never make a second box const word = apWord(el) || el.id || 'box', key = apScreen() + ':' + word;
     const dl = isText && el.getAttribute('list') ? [...(document.getElementById(el.getAttribute('list')) || { options: [] }).options].map(o => o.value).filter(Boolean) : [];
     if (isText) el.removeAttribute('list');
     const w = el.offsetWidth, wrap = document.createElement('span'); wrap.className = 'ap-wrap'; el.parentNode.insertBefore(wrap, el); wrap.appendChild(el);
@@ -305,7 +305,7 @@
   }
   /* owner 09-12: a dropdown where several can be chosen – search, tick, All / None; the real <select multiple> keeps the values (forms and filters read it as before) */
   function apMulti(el) {      // the tick-dropdown: chosen ones as chips in the box (× each), a search that finds by any word or code, All / None / Done
-    el.dataset.ap = '1'; el.style.display = 'none';
+    if (el.dataset.ap || !el.isConnected) return; el.dataset.ap = '1'; el.style.display = 'none';
     const wrap = document.createElement('span'); wrap.className = 'ap-wrap'; el.parentNode.insertBefore(wrap, el); wrap.appendChild(el);
     const box = document.createElement('span'); box.className = 'ap-box ap-mbox'; box.tabIndex = 0; box.style.minWidth = '170px'; wrap.appendChild(box);
     const all = () => [...el.options].filter(o => o.value !== ''), chosen = () => all().filter(o => o.selected);
