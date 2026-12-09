@@ -74,6 +74,7 @@ class FormAssist
         $value = $upper ? mb_strtoupper(preg_replace('/[^\p{L}\p{N}]+/u', '_', $label)) : $label;
         DB::table('sys_field_options')->insert(['list_code' => $code, 'value' => mb_substr($value, 0, 120), 'label' => $label, 'sort' => (int) DB::table('sys_field_options')->where('list_code', $code)->max('sort') + 1, 'f_active' => 1]);
         Audit::log('sys_field_options', 0, 'INSERT', ['list' => $code, 'value' => $value, 'from_form' => $formKey]);
+        RefCodes::fill($code);      // Phase 13.7: the new value gets its 3-letter code from the system at once
         return [(string) $value, $label, true];
     }
 
@@ -118,7 +119,7 @@ class FormAssist
             $bad = DB::table('t_src_suppliers')->whereIn('id', array_map(fn ($o) => (int) $o[0], $opts))->whereRaw("UPPER(LEFT(TRIM(COALESCE(rating, '')), 1)) = 'D'")->pluck('id')->map(fn ($x) => (string) $x)->all();
             if ($bad) $opts = array_map(fn ($o) => in_array((string) $o[0], $bad, true) ? [$o[0], $o[1] . ' ⚠ ' . BuyingService::RATED_D] + $o : $o, $opts);
         }
-        if ($q && ! $filters && ! in_array(explode(':', (string) $f['source'])[0], ['ref', 'table', 'own', 'party'], true)) $opts = array_values(array_filter($opts, fn ($o) => mb_stripos($o[1], $q) !== false || mb_stripos($o[0], $q) !== false));
+        if ($q && ! $filters && ! in_array(explode(':', (string) $f['source'])[0], ['ref', 'table', 'own', 'party'], true)) $opts = array_values(array_filter($opts, fn ($o) => mb_stripos($o[1], $q) !== false || mb_stripos($o[0], $q) !== false || strcasecmp((string) ($o[3] ?? ''), $q) === 0));
         $colors = $t === 'cat_tags' && $opts ? DB::table('cat_tags')->whereIn('id', array_map(fn ($o) => (int) $o[0], $opts))->whereRaw("tag_color REGEXP '^#[0-9a-fA-F]{6}$'")->pluck('tag_color', 'id')->all() : [];      // R-D-13 each option painted in its tag colour
         return ['options' => $opts, 'colors' => (object) $colors, 'more' => count($opts) >= $limit, 'narrowed_by' => array_keys($filters), 'recent' => self::recent($formKey, $name)] + ($q && ! $opts && ! $filters ? ['did_you_mean' => self::closest($f, $ent, $q)] : []);
     }

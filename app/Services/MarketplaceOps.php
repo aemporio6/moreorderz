@@ -22,17 +22,20 @@ class MarketplaceOps
     public static function page(array $f, ?object $u): array
     {
         $cos = self::companies($u); $coIds = array_column($cos, 'id');
-        $co = (int) ($f['company'] ?? 0); if ($co && ! in_array($co, $coIds, true)) $co = 0;
+        $arr = fn ($v) => array_values(array_filter(array_map('trim', is_array($v) ? $v : explode(',', (string) $v)), fn ($x) => $x !== ''));      // one or several (dropdowns with ticks)
+        $cosSel = array_values(array_intersect(array_map('intval', $arr($f['company'] ?? [])), $coIds)); $co = count($cosSel) === 1 ? $cosSel[0] : 0;
         $month = preg_match('/^\d{4}-\d{2}$/', (string) ($f['month'] ?? '')) ? $f['month'] : date('Y-m');
-        $from = $month . '-01'; $to = date('Y-m-t', strtotime($from)); $mp = trim((string) ($f['marketplace'] ?? '')); $shopF = (int) ($f['shop'] ?? 0); $q = trim((string) ($f['q'] ?? ''));
+        $from = $month . '-01'; $to = date('Y-m-t', strtotime($from)); $mps = $arr($f['marketplace'] ?? []); $mp = count($mps) === 1 ? $mps[0] : ''; $shopsSel = array_map('intval', $arr($f['shop'] ?? [])); $shopF = count($shopsSel) === 1 ? $shopsSel[0] : 0; $q = trim((string) ($f['q'] ?? ''));
         $allowed = Perm::shops($u);
         $shops = DB::table('t_branches as b')->leftJoin('cat_marketplaces as m', 'm.id', '=', 'b.fk_id_marketplace')->leftJoin('t_enterprise as e', 'e.id', '=', 'b.fk_id_ent')
-            ->whereIn('b.fk_id_ent', $co ? [$co] : ($coIds ?: [0]))->where(fn ($w) => $w->whereNull('b.f_active')->orWhere('b.f_active', 1))
+            ->whereIn('b.fk_id_ent', $cosSel ?: ($coIds ?: [0]))->where(fn ($w) => $w->whereNull('b.f_active')->orWhere('b.f_active', 1))
             ->when($allowed !== null, fn ($w) => $w->whereIn('b.id', $allowed ?: [0]))
             ->orderBy('b.shop_name')->get(['b.id', 'b.shop_name', 'b.shop_no', 'b.fk_id_ent', 'e.ent_name', 'm.marketplace_short as mp', 'b.fk_id_mp_profile']);
         $tabs = $shops->groupBy(fn ($s) => $s->mp ?: 'Other')->map(fn ($g, $k) => ['key' => $k, 'shops' => $g->count()])->sortBy('key')->values()->all();
-        $inTab = $shops->filter(fn ($s) => $mp === '' || ($s->mp ?: 'Other') === $mp);
-        $sel = $inTab->filter(fn ($s) => (! $shopF || (int) $s->id === $shopF) && ($q === '' || stripos($s->shop_name . ' ' . $s->ent_name, $q) !== false));
+        $inTab = $shops->filter(fn ($s) => ! $mps || in_array($s->mp ?: 'Other', $mps, true));
+        $found = $q !== '' && mb_strlen($q) >= 2 ? self::find($q, $inTab->pluck('id')->map(fn ($i) => (int) $i)->all()) : [];      // search anything: order, SKU, money file, refund, task
+        $hitShops = array_unique(array_column($found, 'shop_id'));
+        $sel = $inTab->filter(fn ($s) => (! $shopsSel || in_array((int) $s->id, $shopsSel, true)) && ($q === '' || stripos($s->shop_name . ' ' . $s->ent_name . ' ' . $s->mp, $q) !== false || in_array((int) $s->id, $hitShops, true)));
         $ids = $sel->pluck('id')->map(fn ($i) => (int) $i)->all() ?: [0];
 
         $sales = DB::table('t_sales')->whereIn('fk_id_branch', $ids)->where(fn ($w) => $w->whereNull('sale_source')->orWhere('sale_source', '<>', 'history'))->whereBetween('d_order', [$from, $to])
@@ -77,11 +80,27 @@ class MarketplaceOps
         $openTasks = DB::table('tasks as t')->leftJoin('t_branches as b', 'b.id', '=', 't.linked_record_id')->where('t.linked_module', 't_branches')->whereIn('t.linked_record_id', $ids)->whereNotIn('t.status', ['APPROVED', 'CANCELLED', 'DONE'])->orderBy('t.due_at')->limit(200)
             ->get(['t.id', 'b.shop_name', 't.title', 't.status', 't.due_at', 't.priority'])->map(fn ($x) => (array) $x)->all();
         $months = []; for ($i = 0; $i < 13; $i++) { $m = date('Y-m', strtotime(date('Y-m-01') . " -$i month")); $months[] = ['key' => $m, 'name' => date('M Y', strtotime($m . '-01'))]; }
-        return ['month' => $month, 'month_name' => date('F Y', strtotime($from)), 'marketplace' => $mp, 'company' => $co, 'shop' => $shopF, 'q' => $q,
+        return ['month' => $month, 'month_name' => date('F Y', strtotime($from)), 'marketplace' => $mp, 'marketplaces' => $mps, 'company' => $co, 'companies' => $cosSel, 'shop' => $shopF, 'shops' => $shopsSel, 'q' => $q, 'found' => $found,
             'filters' => ['companies' => $cos, 'months' => $months, 'marketplaces' => $tabs,
                 'shops' => $inTab->map(fn ($s) => ['id' => (int) $s->id, 'name' => (string) ($s->shop_name ?: 'Shop ' . $s->shop_no), 'company' => (string) $s->ent_name])->sortBy('name')->values()->all()],
             'kpis' => ['accounts' => count($rows), 'orders' => (int) $sum('orders'), 'sales' => $sum('sales'), 'fees' => $sum('fees'), 'refunds' => $sum('refunds'), 'payout' => $sum('payout'),
                 'refunds_open' => (int) $sum('refunds_open'), 'tasks' => (int) $sum('tasks'), 'warnings' => count(array_filter($rows, fn ($r) => $r['warnings']))],
             'rows' => $rows, 'files' => $files, 'refunds' => $refunds, 'tasks' => $openTasks];
+    }
+
+    /** Search anything inside the chosen marketplaces: an order number, a SKU, a money file, a refund, a task – the account it belongs to and where to open it. */
+    public static function find(string $q, array $shopIds): array
+    {
+        if (! $shopIds) return []; $like = '%' . str_replace(['%', '_'], ['\\%', '\\_'], $q) . '%'; $out = [];
+        $names = DB::table('t_branches')->whereIn('id', $shopIds)->pluck('shop_name', 'id');
+        foreach (DB::table('t_sales')->whereIn('fk_id_branch', $shopIds)->where(fn ($w) => $w->where('order_no', 'like', $like)->orWhere('sku', 'like', $like))->orderByDesc('d_order')->limit(25)->get(['id', 'fk_id_branch', 'order_no', 'sku', 'd_order', 'status', 'total_amount_gbp']) as $r)
+            $out[] = ['kind' => 'Order', 'shop_id' => (int) $r->fk_id_branch, 'shop' => (string) ($names[$r->fk_id_branch] ?? ''), 'what' => trim($r->order_no . ' · ' . $r->sku), 'date' => $r->d_order, 'status' => $r->status, 'amount' => (float) $r->total_amount_gbp, 'link' => '#/sales?shop=' . $r->fk_id_branch . '&q=' . rawurlencode((string) $r->order_no)];
+        foreach (DB::table('fin_settlement_lines')->whereIn('branch_id', $shopIds)->where(fn ($w) => $w->where('order_id', 'like', $like)->orWhere('sku', 'like', $like)->orWhere('settlement_id', 'like', $like))->orderByDesc('id')->limit(25)->get(['branch_id', 'order_id', 'sku', 'transaction_type', 'amount', 'posted_date', 'settlement_id']) as $r)
+            $out[] = ['kind' => 'Money line', 'shop_id' => (int) $r->branch_id, 'shop' => (string) ($names[$r->branch_id] ?? ''), 'what' => trim($r->transaction_type . ' · ' . $r->order_id . ' ' . $r->sku), 'date' => $r->posted_date, 'status' => $r->settlement_id, 'amount' => (float) $r->amount, 'link' => '#/settlements?shop=' . $r->branch_id];
+        foreach (DB::table('t_sale_refund_proposals')->whereIn('fk_id_branch', $shopIds)->where(fn ($w) => $w->where('order_no', 'like', $like)->orWhere('sku', 'like', $like))->orderByDesc('id')->limit(15)->get(['fk_id_branch', 'order_no', 'sku', 'amount', 'status', 'd_refund']) as $r)
+            $out[] = ['kind' => 'Refund', 'shop_id' => (int) $r->fk_id_branch, 'shop' => (string) ($names[$r->fk_id_branch] ?? ''), 'what' => trim($r->order_no . ' · ' . $r->sku), 'date' => $r->d_refund, 'status' => $r->status, 'amount' => (float) $r->amount, 'link' => '#/refunds'];
+        foreach (DB::table('tasks')->where('linked_module', 't_branches')->whereIn('linked_record_id', $shopIds)->where('title', 'like', $like)->orderByDesc('id')->limit(15)->get(['id', 'linked_record_id', 'title', 'status', 'due_at']) as $r)
+            $out[] = ['kind' => 'Task', 'shop_id' => (int) $r->linked_record_id, 'shop' => (string) ($names[$r->linked_record_id] ?? ''), 'what' => (string) $r->title, 'date' => substr((string) $r->due_at, 0, 10), 'status' => $r->status, 'amount' => null, 'link' => '#/task/' . $r->id];
+        return $out;
     }
 }

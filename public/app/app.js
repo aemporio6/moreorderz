@@ -229,10 +229,12 @@
   const apWord = el => String(el.dataset.k || el.dataset.h || el.dataset.s || el.dataset.r || el.dataset.pick || el.name || '').toLowerCase().replace(/[^a-z0-9_]/g, '');
   const apScreen = () => (S.route || '#/').split('?')[0].replace(/[^A-Za-z0-9_-]+/g, '_').slice(0, 40);
   async function apDefaults() { if (AP.defs) return AP.defs; try { AP.defs = (((await api('prefs/pick')).list) || {}).defaults || {}; } catch (e) { AP.defs = {}; } return AP.defs; }
-  function apClose() { if (AP.panel) { AP.panel.remove(); AP.panel = null; } }
+  function apClose() { if (AP.panel) { AP.panel.remove(); AP.panel = null; } const f = AP.multiFire; AP.multiFire = null; if (f) f(); }      // a multiple dropdown tells its page when it closes
   document.addEventListener('mousedown', e => { if (AP.panel && !AP.panel.contains(e.target) && !e.target.closest('.ap-box,.ap-tg,[data-ap-text]')) apClose(); });
+  async function rcMap() { if (AP.codes) return AP.codes; if (!AP.codesP) AP.codesP = api('ref-codes/map').then(m => (AP.codes = m || {})).catch(() => (AP.codes = {})); return AP.codesP; }      // Phase 13.7 one code book for every dropdown
+  const rcOf = t => (AP.codes || {})[String(t || '').trim().toLowerCase()];
   async function autoPick(root) {
-    root = root || $('#main'); if (!root || !S.boot) return;
+    root = root || $('#main'); if (!root || !S.boot) return; await rcMap();
     const skip = el => el.closest('.mo-dd,.seg,thead,#gnPanel,.ap-panel,[data-ap-skip]') || el.type === 'hidden' || el.disabled || el.offsetParent === null;
     const sels = $$('select:not([data-ap]):not([multiple])', root).filter(el => !skip(el) && !el.classList.contains('btn'));
     const texts = $$('input:not([data-ap])', root).filter(el => (el.type === 'text' || el.getAttribute('type') == null || el.type === 'search') && !skip(el) && (el.hasAttribute('list') || el.dataset.pick || apWord(el)));
@@ -240,7 +242,9 @@
     if (words.length) { words.forEach(w => AP.asked.add(route + '|' + w));
       try { const m = await api('pick-map?' + new URLSearchParams([['route', route], ...words.map(w => ['names[]', w])])); Object.entries(m).forEach(([w, x]) => { AP.map[route + '|' + w] = x; }); } catch (e) {} }
     const defs = await apDefaults();
-    sels.forEach(el => { const real = [...el.options].filter(o => o.value !== '').length, mp = AP.map[route + '|' + apWord(el)]; if (!mp && real < 7) return; apUpgrade(el, mp, defs, false); });
+    // owner 09-12: EVERY dropdown is a searchable dropdown (no more short native lists), and a multiple one ticks several
+    sels.forEach(el => { const real = [...el.options].filter(o => o.value !== '').length, mp = AP.map[route + '|' + apWord(el)]; if (!mp && real < 2) return; apUpgrade(el, mp, defs, false); });
+    $$('select[multiple]:not([data-ap])', root).filter(el => !skip(el)).forEach(apMulti);
     texts.forEach(el => { const mp = AP.map[route + '|' + apWord(el)]; if (!mp && !el.hasAttribute('list')) return; apUpgrade(el, mp, defs, true); });
   }
   function apUpgrade(el, mp, defs, isText) {
@@ -270,11 +274,11 @@
       const load = async () => { const my = ++seq, t = q.value.trim().toLowerCase(); let o = local();
         if (isText && mp) { try { const r = await api(`options/${mp.form}/${mp.field}?` + new URLSearchParams(t ? { q: t } : {})); if (my !== seq) return; srvRecent = (r.recent || []).map(String); const seen = new Set(o.map(x => x[1].toLowerCase()));
           r.options.forEach(x => { if (!seen.has(String(x[1]).toLowerCase())) o.push([String(x[1]), String(x[1]), String(x[0])]); }); } catch (e) {} }
-        if (t) o = o.filter(x => String(x[1]).toLowerCase().includes(t));
+        if (t) o = o.filter(x => String(x[1]).toLowerCase().includes(t) || ((rcOf(x[1]) || [])[0] || '').toLowerCase() === t);
         const rec = (AP.recent[key] || []), isRec = x => rec.includes(String(x[0])) || (x[2] && srvRecent.includes(x[2]));
         opts = o.filter(isRec).concat(o.filter(x => !isRec(x))); cur = 0; draw(t, o.filter(isRec).length); };
       const draw = (t, nRec) => {
-        list.innerHTML = opts.length ? opts.slice(0, 300).map((x, i) => `${i === 0 && nRec ? '<div class="ap-h">Used lately</div>' : ''}${i === nRec && nRec ? '<div class="ap-h">All</div>' : ''}<div class="ap-o ${i === cur ? 'on' : ''} ${String(isText ? el.value : el.value) === String(x[0]) ? 'sel' : ''}" data-i="${i}">${esc(x[1])}</div>`).join('')
+        list.innerHTML = opts.length ? opts.slice(0, 300).map((x, i) => `${i === 0 && nRec ? '<div class="ap-h">Used lately</div>' : ''}${i === nRec && nRec ? '<div class="ap-h">All</div>' : ''}<div class="ap-o ${i === cur ? 'on' : ''} ${String(isText ? el.value : el.value) === String(x[0]) ? 'sel' : ''}" data-i="${i}">${esc(x[1])}${rcOf(x[1]) ? ` <span class="rc-code" title="${esc(rcOf(x[1])[1] || 'Reference code')}">${esc(rcOf(x[1])[0])}</span>` : ''}</div>`).join('')
           : `<div class="ap-h">${t ? 'Nothing called “' + esc(t) + '”' : 'Nothing in this list yet'}</div>`;
         const curV = isText ? el.value : el.value, curL = isText ? el.value : ((el.options[el.selectedIndex] || {}).text || '');
         foot.innerHTML = `${mp && mp.add ? `<a href="#" class="ap-new">+ Add ${t && !opts.some(x => String(x[1]).toLowerCase() === t) ? '“' + esc(q.value.trim()) + '”' : 'a new one'}</a>` : ''}${curV ? `<a href="#" class="ap-mkdef" title="Filled in by itself next time this box is empty">★ Make “${esc(String(curL).slice(0, 30))}” my default here</a>` : ''}${mp && mp.help ? `<div class="ap-help">${esc(mp.help)}</div>` : ''}`;
@@ -293,6 +297,28 @@
     else { el.addEventListener('focus', () => { if (!AP.panel) open(); }); $('.ap-tg', wrap).onclick = () => { el.focus(); open(); }; }
     const ad = $('.ap-add', wrap); if (ad) ad.onclick = () => addNew(isText ? el.value.trim() : '');
     if (defs[key] !== undefined && defs[key] !== '' && !el.value) { if (isText) { el.value = defs[key]; fire(); } else if ([...el.options].some(o => o.value === String(defs[key]))) { el.value = String(defs[key]); fire(); } }
+    paint();
+  }
+  /* owner 09-12: a dropdown where several can be chosen – search, tick, All / None; the real <select multiple> keeps the values (forms and filters read it as before) */
+  function apMulti(el) {
+    el.dataset.ap = '1'; el.style.display = 'none';
+    const wrap = document.createElement('span'); wrap.className = 'ap-wrap'; el.parentNode.insertBefore(wrap, el); wrap.appendChild(el);
+    const box = document.createElement('span'); box.className = 'ap-box'; box.tabIndex = 0; box.style.minWidth = '170px'; wrap.appendChild(box);
+    const all = () => [...el.options].filter(o => o.value !== ''), chosen = () => all().filter(o => o.selected);
+    const paint = () => { const c = chosen(), none = el.dataset.none || 'All'; box.innerHTML = `<span class="ap-v">${esc(!c.length ? none : c.length === 1 ? c[0].text : c.length + ' chosen: ' + c.slice(0, 2).map(o => o.text).join(', ') + (c.length > 2 ? '…' : ''))}</span><span class="ap-car">▾</span>`; };
+    const fire = () => el.dispatchEvent(new Event('change', { bubbles: true }));
+    const open = () => { apClose(); const before = chosen().map(o => o.value).join('|'); const p = document.createElement('div'); p.className = 'ap-panel'; AP.panel = p; document.body.appendChild(p); AP.multiFire = () => { if (chosen().map(o => o.value).join('|') !== before) fire(); };
+      const r = box.getBoundingClientRect(); p.style.left = Math.max(8, Math.min(r.left, innerWidth - 360)) + 'px'; p.style.top = Math.min(r.bottom + 4, innerHeight - 380) + 'px'; p.style.minWidth = Math.max(r.width, 300) + 'px';
+      p.innerHTML = `<input class="q ap-q" placeholder="Search…"><div style="display:flex;gap:6px;margin:4px 0 6px"><button type="button" class="btn sm" data-x="all">All</button><button type="button" class="btn sm" data-x="none">None</button><span class="small muted" style="margin-left:auto;align-self:center" data-n></span></div><div class="ap-list" style="max-height:300px;overflow:auto"></div><div style="text-align:right;margin-top:6px"><button type="button" class="btn sm primary" data-x="ok">Done</button></div>`;
+      const list = $('.ap-list', p), q = $('.ap-q', p), cnt = $('[data-n]', p);
+      const draw = () => { const t = q.value.trim().toLowerCase(); list.innerHTML = all().filter(o => !t || o.text.toLowerCase().includes(t) || ((rcOf(o.text) || [])[0] || '').toLowerCase() === t).map(o => `<label class="ap-mo"><input type="checkbox" data-v="${esc(o.value)}" ${o.selected ? 'checked' : ''}> <span style="flex:1">${esc(o.text)}</span>${rcOf(o.text) ? `<span class="rc-code">${esc(rcOf(o.text)[0])}</span>` : ''}</label>`).join('') || '<div class="muted small" style="padding:8px">Nothing matches.</div>'; cnt.textContent = chosen().length + ' of ' + all().length;
+        $$('[data-v]', list).forEach(c => c.onchange = () => { const o = all().find(x => x.value === c.dataset.v); if (o) o.selected = c.checked; cnt.textContent = chosen().length + ' of ' + all().length; paint(); }); };
+      q.oninput = draw; draw(); setTimeout(() => q.focus(), 20);
+      $('[data-x=all]', p).onclick = () => { const t = q.value.trim().toLowerCase(); all().filter(o => !t || o.text.toLowerCase().includes(t)).forEach(o => o.selected = true); draw(); paint(); };
+      $('[data-x=none]', p).onclick = () => { all().forEach(o => o.selected = false); draw(); paint(); };
+      $('[data-x=ok]', p).onclick = () => apClose();
+      q.onkeydown = e => { if (e.key === 'Escape') apClose(); }; };
+    box.onclick = open; box.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown') { e.preventDefault(); open(); } };
     paint();
   }
   new MutationObserver(() => { clearTimeout(AP.obsT); AP.obsT = setTimeout(() => autoPick(), 150); }).observe(document.getElementById('main') || document.body, { childList: true, subtree: true });
@@ -1050,6 +1076,7 @@
       if (r === '#/risk-activity') return await pageRiskActivity();      // Phase 11.4
       if (r === '#/hubs' || r.startsWith('#/ops/')) return await pageMarketOps();      // Phase 13.3: Marketplace operations (old menu link #/ops/{profile} too)
       if (r === '#/hubs-cards') return await pageHubs();
+      if (r === '#/ref-codes') return await pageRefCodes();      // Phase 13.7
       if (r === '#/feedback' || r.startsWith('#/feedback?')) return await pageFeedback(new URLSearchParams(r.split('?')[1] || ''));      // Phase 13.2b
       { const m = r.match(/^#\/access\/(\d+)$/); if (m) return await pageAccessPerson(+m[1]); }      // Phase 13.1
       if (r === '#/shop-month') return await pageShopMonthList();      // Phase 12
@@ -7894,51 +7921,116 @@
       async v => { const r = await api(`connections/${b.dataset.pull}/pull`, { method: 'POST', body: v }); setTimeout(again, 50); return { message: `${r.lines} line(s) read, ${r.new} new` + (r.unmatched ? `, ${r.unmatched} unknown SKU` : '') + (r.statements ? `, ${r.statements} statement(s)` : '') }; }, 'Pull'));
   }
   // Phase 13.3 (owner 07-12 / 09-12): Marketplace operations – one big tab per marketplace, dropdowns chained Company → Marketplace → Account → Month, everything of that marketplace on it
-  const MKO = { company: '', marketplace: '', shop: '', month: '', q: '', sort: 'az', sec: 'accounts' };
+  const MKO = { company: [], marketplace: [], shop: [], month: '', q: '', sort: 'az', state: '', sec: 'accounts' };      // company / marketplace / account: one or several (ticks)
+  /* Table kit (owner 09-12 18:54): every list the same – tick boxes, No., rows per page, page 1 2 3 … Next, ticked rows to copy / download, in the tool's own colours. */
+  const TK = {};
+  function tkTable(id, head, rows, cells, opt = {}) {
+    const st = TK[id] = TK[id] || { page: 1, per: opt.per || 25, sel: new Set() }; st.rows = rows; st.head = head; st.csv = opt.csv;
+    const per = st.per === 'all' ? Math.max(1, rows.length) : +st.per, pages = Math.max(1, Math.ceil(rows.length / per)); st.page = Math.min(Math.max(1, st.page), pages);
+    const from = (st.page - 1) * per, part = rows.slice(from, from + per), key = r => String(opt.key ? opt.key(r) : rows.indexOf(r));
+    const nums = []; for (let n = 1; n <= pages; n++) if (n === 1 || n === pages || Math.abs(n - st.page) <= 2) nums.push(n); else if (nums[nums.length - 1] !== '…') nums.push('…');
+    const allOn = part.length && part.every(r => st.sel.has(key(r)));
+    return `<div class="tk" data-tk="${id}"><div class="tk-bulk" ${st.sel.size ? '' : 'hidden'}><b>${st.sel.size}</b> ticked <button class="btn sm" data-tkx="copy">Copy</button><button class="btn sm" data-tkx="csv">${ic('download')} Download (CSV)</button><button class="btn sm ghost" data-tkx="clear">Clear ticks</button></div>
+      <div class="tbl-wrap"><table class="t tk-t"><thead><tr><th class="tk-c"><input type="checkbox" data-tkall ${allOn ? 'checked' : ''} title="Tick every row on this page"></th><th class="num">No.</th>${head.map(h => `<th class="${h[1] || ''}">${h[0]}</th>`).join('')}</tr></thead>
+      <tbody>${part.map((r, i) => `<tr class="${st.sel.has(key(r)) ? 'tk-on' : ''}"><td class="tk-c"><input type="checkbox" data-tkr="${esc(key(r))}" ${st.sel.has(key(r)) ? 'checked' : ''}></td><td class="num"><b>${from + i + 1}</b></td>${cells(r, from + i)}</tr>`).join('') || `<tr><td colspan="${head.length + 2}"><div class="empty">${opt.empty || 'Nothing here.'}</div></td></tr>`}</tbody></table></div>
+      <div class="tk-pager"><span class="tk-info">${rows.length ? `Showing <b>${from + 1}–${from + part.length}</b> of <b>${rows.length}</b>` : '0 rows'}</span><span style="flex:1"></span>
+        <label class="tk-per">Rows per page <select data-tkper data-ap-skip>${[10, 25, 50, 100, 'all'].map(n => `<option value="${n}" ${String(n) === String(st.per) ? 'selected' : ''}>${n === 'all' ? 'All' : n}</option>`).join('')}</select></label>
+        <button class="tk-pg" data-tkp="${st.page - 1}" ${st.page <= 1 ? 'disabled' : ''}>‹ Previous</button>${nums.map(n => n === '…' ? '<span class="tk-dots">…</span>' : `<button class="tk-pg ${n === st.page ? 'on' : ''}" data-tkp="${n}">${n}</button>`).join('')}<button class="tk-pg" data-tkp="${st.page + 1}" ${st.page >= pages ? 'disabled' : ''}>Next ›</button></div></div>`;
+  }
+  function tkBind(root, again, keyOf) {
+    $$('[data-tk]', root).forEach(w => { const st = TK[w.dataset.tk]; if (!st) return; const key = r => String(keyOf ? keyOf(w.dataset.tk, r) : st.rows.indexOf(r));
+      $$('[data-tkp]', w).forEach(b => b.onclick = () => { st.page = +b.dataset.tkp; again(); });
+      const per = $('[data-tkper]', w); if (per) per.onchange = () => { st.per = per.value; st.page = 1; again(); };
+      $$('[data-tkr]', w).forEach(c => c.onchange = () => { c.checked ? st.sel.add(c.dataset.tkr) : st.sel.delete(c.dataset.tkr); again(); });
+      const all = $('[data-tkall]', w); if (all) all.onchange = () => { $$('[data-tkr]', w).forEach(c => all.checked ? st.sel.add(c.dataset.tkr) : st.sel.delete(c.dataset.tkr)); again(); };
+      const picked = () => st.rows.filter(r => st.sel.has(key(r))), lines = () => [st.head.map(h => String(h[0]).replace(/<[^>]+>/g, '')).filter(Boolean), ...picked().map(r => st.csv ? st.csv(r) : Object.values(r))];
+      $$('[data-tkx]', w).forEach(b => b.onclick = async () => { const x = b.dataset.tkx;
+        if (x === 'clear') { st.sel.clear(); return again(); }
+        if (x === 'copy') { try { await navigator.clipboard.writeText(lines().map(l => l.join('\t')).join('\n')); toast(`${st.sel.size} row(s) copied`); } catch (e) { toast('Copy did not work in this browser', 'err'); } return; }
+        const csv = lines().map(l => l.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n'), a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv' })); a.download = `${w.dataset.tk}-${new Date().toISOString().slice(0, 10)}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }); });
+  }
+  const RC = { q: '', list: '', sort: 'list' };
+  async function pageRefCodes() {      // Phase 13.7 the reference-code book: every value of every list with its system code and meaning
+    busy(true); let d; try { d = await api('ref-codes?' + new URLSearchParams({ q: RC.q, list: RC.list })); } finally { busy(false); }
+    const again = () => pageRefCodes();
+    const rows = d.lists.flatMap(l => l.items.map(i => ({ ...i, list: l.title, list_code: l.code, kind: l.kind })));
+    const so = { list: (a, b) => a.list.localeCompare(b.list) || a.code.localeCompare(b.code), code: (a, b) => a.code.localeCompare(b.code), az: (a, b) => a.name.localeCompare(b.name), za: (a, b) => b.name.localeCompare(a.name) };
+    rows.sort(so[RC.sort] || so.list);
+    $('#main').innerHTML = `<div class="page-head"><div><h1>Reference codes</h1><div class="sub">One book for the whole tool, like a bank's payment reference list: every value of every list has a short code made by the system (it never changes, nobody types it) and what it means. Every dropdown shows these codes and finds a value by its code.</div></div></div>
+      <div class="card mo-filters"><div class="mo-fh">${ic('filter')} <b>Filters</b> <span class="small muted">${d.total} codes in ${d.lists.length} lists</span></div><div class="pa-bar">
+        <label class="pa-f mo-search"><span>Search</span><span class="mo-sw">${ic('search')}<input class="q" id="rcQ" placeholder="Code (e.g. SEA), name or meaning…" value="${esc(RC.q)}"></span></label>
+        <label class="pa-f"><span>List</span><select class="q" id="rcL"><option value="">All lists</option>${d.picks.map(p => `<option value="${esc(p.key)}" ${p.key === RC.list ? 'selected' : ''}>${esc(p.title)} (${p.n})</option>`).join('')}</select></label>
+        <label class="pa-f"><span>Sort</span><select class="q" id="rcS">${[['list', 'By list'], ['code', 'Code A → Z'], ['az', 'Name A → Z'], ['za', 'Name Z → A']].map(([v, l]) => `<option value="${v}" ${v === RC.sort ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        <button class="btn" id="rcClr">Clear</button></div></div>
+      <div class="card"><div class="card-b">${tkTable('ref-codes', [['Code'], ['Name'], ['List'], ['Meaning'], ['']], rows,
+        r => `<td><span class="rc-code">${esc(r.code)}</span></td><td><b>${esc(r.name)}</b>${r.active ? '' : ' <span class="chip plain">Off</span>'}</td><td class="small">${esc(r.list)} <span class="muted">· ${esc(r.kind)}</span></td><td class="small">${esc(r.meaning || '')}</td><td>${d.can_edit ? `<button class="btn sm" data-rcm="${r.src}:${r.id}" data-m="${esc(r.meaning || '')}" data-n="${esc(r.name)}">Meaning</button>` : ''}</td>`,
+        { per: 50, key: r => r.src + r.id, empty: 'No code matches.', csv: r => [r.code, r.name, r.list, r.meaning, ''] })}</div></div>`;
+    tkBind($('#main'), again, (id, r) => r.src + r.id);
+    { let t; $('#rcQ').oninput = e => { clearTimeout(t); t = setTimeout(() => { RC.q = e.target.value; TK['ref-codes'] && (TK['ref-codes'].page = 1); again().then(() => { const n = $('#rcQ'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }); }, 350); }; }
+    $('#rcL').onchange = e => { RC.list = e.target.value; TK['ref-codes'] && (TK['ref-codes'].page = 1); again(); };
+    $('#rcS').onchange = e => { RC.sort = e.target.value; again(); };
+    $('#rcClr').onclick = () => { Object.assign(RC, { q: '', list: '', sort: 'list' }); again(); };
+    $$('[data-rcm]').forEach(b => b.onclick = () => { const [src, id] = b.dataset.rcm.split(':');
+      miniForm('Meaning of ' + b.dataset.n, 'What this value means, in a few words – shown under the code in the book and as a hint in the dropdowns. The code itself is made by the system.', [{ name: 'meaning', label: 'Meaning', value: b.dataset.m }], async v => { const r = await api(`ref-codes/${src}/${id}`, { method: 'POST', body: { meaning: v.meaning } }); AP.codes = null; AP.codesP = null; setTimeout(again, 50); return r; }); });
+  }
   async function pageMarketOps() {
-    busy(true); let d; try { d = await api('marketplace-ops?' + new URLSearchParams(Object.fromEntries(['company', 'marketplace', 'shop', 'month', 'q'].filter(k => MKO[k]).map(k => [k, MKO[k]])))); } catch (e) { busy(false); $('#main').innerHTML = `<div class="card"><div class="empty">${esc(e.message)}</div></div>`; return; } busy(false);
-    const F = d.filters, K = d.kpis, again = () => pageMarketOps();
+    busy(true); let d; try { d = await api('marketplace-ops?' + new URLSearchParams(Object.fromEntries(['company', 'marketplace', 'shop', 'month', 'q'].filter(k => String(MKO[k] || '') !== '').map(k => [k, String(MKO[k])])))); } catch (e) { busy(false); $('#main').innerHTML = `<div class="card"><div class="empty">${esc(e.message)}</div></div>`; return; } busy(false);
+    const F = d.filters, K = d.kpis, again = () => pageMarketOps(), mon = v => money(v), lg = (n, c) => { const l = logoFor(n); return l ? logoImg(l, c) : ''; };
     const sel = (id, label, list, val, first) => `<label class="pa-f"><span>${esc(label)}</span><select class="q" id="${id}">${first !== null ? `<option value="">${esc(first)}</option>` : ''}${list.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(val) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
-    const so = { az: (a, b) => a.shop.localeCompare(b.shop), za: (a, b) => b.shop.localeCompare(a.shop), sales: (a, b) => b.sales - a.sales, orders: (a, b) => b.orders - a.orders, warn: (a, b) => b.warnings.length - a.warnings.length, refunds: (a, b) => a.refunds - b.refunds };
-    const rows = d.rows.slice().sort(so[MKO.sort] || so.az), mon = v => money(v);
+    const msel = (id, label, list, vals, none) => `<label class="pa-f"><span>${esc(label)}</span><select class="q" multiple id="${id}" data-none="${esc(none)}">${list.map(([v, l]) => `<option value="${esc(v)}" ${vals.map(String).includes(String(v)) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
+    const one = a => a.length === 1 ? a[0] : '', mpOne = one(MKO.marketplace);
+    const so = { az: (a, b) => a.shop.localeCompare(b.shop), za: (a, b) => b.shop.localeCompare(a.shop), sales: (a, b) => b.sales - a.sales, orders: (a, b) => b.orders - a.orders, warn: (a, b) => b.warnings.length - a.warnings.length, refunds: (a, b) => a.refunds - b.refunds, last: (a, b) => String(b.last_order || '').localeCompare(String(a.last_order || '')) };
+    const stF = { '': () => true, fix: r => r.warnings.length > 0, fine: r => !r.warnings.length, api: r => r.connection && r.connection.adapter !== 'FILE', files: r => !r.connection || r.connection.adapter === 'FILE', none: r => !r.orders, neg: r => r.negative > 0 };
+    const rows = d.rows.filter(stF[MKO.state || ''] || stF['']).sort(so[MKO.sort] || so.az);
     const kp = (l, v, f, cls) => `<div class="card kpi ${cls || ''}"><div class="bar"></div><div class="lbl">${esc(l)}</div><div class="val">${v}</div><div class="foot">${esc(f || '')}</div></div>`;
-    const tab = (k, l, n) => `<button class="mo-tab ${MKO.marketplace === k ? 'on' : ''}" data-mp="${esc(k)}">${esc(l)}${n !== undefined ? ` <span class="mo-n">${n}</span>` : ''}</button>`;
-    const secs = [['accounts', `Accounts (${rows.length})`], ['files', `Money files (${d.files.length})`], ['refunds', `Refunds waiting (${d.refunds.length})`], ['tasks', `Open tasks (${d.tasks.length})`]];
-    const tbl = (head, body, empty) => `<div class="tbl-wrap"><table class="t"><thead><tr>${head.map(h => `<th class="${h[1] || ''}">${h[0]}</th>`).join('')}</tr></thead><tbody>${body || `<tr><td colspan="${head.length}"><div class="empty">${empty}</div></td></tr>`}</tbody></table></div>`;
+    const tab = (k, l, n) => `<button class="mo-tab ${(k === '' ? !MKO.marketplace.length : mpOne === k) ? 'on' : ''}" data-mp="${esc(k)}">${k ? lg(k) : ''}${esc(l)}${n !== undefined ? ` <span class="mo-n">${n}</span>` : ''}</button>`;
+    if (MKO.sec === 'found' && !(d.found || []).length) MKO.sec = 'accounts';
+    const secs = [...((d.found || []).length ? [['found', `Search results (${d.found.length})`]] : []), ['accounts', `Accounts (${rows.length})`], ['files', `Money files (${d.files.length})`], ['refunds', `Refunds waiting (${d.refunds.length})`], ['tasks', `Open tasks (${d.tasks.length})`]];
     let body = '';
-    if (MKO.sec === 'accounts') body = tbl([['No.', 'num'], ['Account (shop)'], ['Company'], ['Orders', 'num'], ['Sales', 'num'], ['Fees', 'num'], ['Refunds', 'num'], ['Payout', 'num'], ['Last order'], ['Last money file'], ['Health'], ['Month file'], ['Tasks', 'num'], ['What waits'], ['']],
-      rows.map((r, i) => `<tr><td class="num"><b>${i + 1}</b></td><td><b>${esc(r.shop)}</b>${MKO.marketplace ? '' : `<div class="small muted">${esc(r.marketplace)}</div>`}${r.connection ? `<div class="small muted">${esc(r.connection.adapter)} · ${esc(String(r.connection.status).toLowerCase())}</div>` : ''}</td><td class="small">${esc(r.company)}</td>
+    if (MKO.sec === 'found') body = tkTable('mko-found', [['What'], ['Found'], ['Account'], ['Date'], ['Status'], ['Amount', 'num'], ['']], d.found,
+      x => `<td><span class="chip plain">${esc(x.kind)}</span></td><td>${esc(x.what)}</td><td>${lg(x.shop)}${esc(x.shop)}</td><td class="small">${esc(x.date || '')}</td><td class="small">${esc(x.status || '')}</td><td class="num">${x.amount === null ? '' : mon(x.amount)}</td><td><a class="btn sm" href="${esc(x.link)}">Open</a></td>`,
+      { empty: 'Nothing found.', csv: x => [x.kind, x.what, x.shop, x.date, x.status, x.amount, ''] });
+    if (MKO.sec === 'accounts') body = tkTable('mko-acc', [['Account (shop)'], ['Company'], ['Orders', 'num'], ['Sales', 'num'], ['Fees', 'num'], ['Refunds', 'num'], ['Payout', 'num'], ['Last order'], ['Last money file'], ['Health'], ['Month file'], ['Tasks', 'num'], ['What waits'], ['']], rows,
+      r => `<td><b>${lg(r.marketplace + ' ' + r.shop)}${esc(r.shop)}</b>${mpOne ? '' : `<div class="small muted">${esc(r.marketplace)}</div>`}${r.connection ? `<div class="small muted">${esc(r.connection.adapter)} · ${esc(String(r.connection.status).toLowerCase())}</div>` : ''}</td><td class="small">${esc(r.company)}</td>
         <td class="num">${r.orders}${r.cancelled ? `<div class="small muted">${r.cancelled} cancelled</div>` : ''}</td><td class="num">${mon(r.sales)}</td><td class="num">${mon(r.fees)}</td><td class="num ${r.refunds < 0 ? 'neg' : ''}">${mon(r.refunds)}</td><td class="num">${mon(r.payout)}</td>
         <td class="small">${esc(r.last_order || '–')}</td><td class="small">${esc(r.last_money || '–')}</td><td class="small">${r.health ? esc(r.health) : '<span class="muted">–</span>'}${r.negative ? ` <span class="chip err plain">−${r.negative}</span>` : ''}</td>
         <td class="small">${r.profit === null ? '<span class="muted">not checked</span>' : `${mon(r.profit)}${r.red ? ` <span class="chip err plain">${r.red} red</span>` : ' <span class="chip done plain">ok</span>'}`}</td><td class="num">${r.tasks || ''}</td>
         <td class="small">${r.warnings.length ? r.warnings.map(w => `<div style="color:var(--warn,#a60)">• ${esc(w)}</div>`).join('') : '<span class="chip done plain">all fine</span>'}</td>
-        <td style="white-space:nowrap"><a class="btn sm" href="${esc(r.links.month)}">Month file</a> <a class="btn sm" href="${esc(r.links.money)}">Money</a> <a class="btn sm" href="${esc(r.links.orders)}">Orders</a></td></tr>`).join(''), 'No account matches these filters.');
-    if (MKO.sec === 'files') body = tbl([['No.', 'num'], ['Account'], ['Statement'], ['Payout date'], ['Net sales', 'num'], ['Fees', 'num'], ['Payable', 'num'], ['Status']],
-      d.files.map((x, i) => `<tr><td class="num">${i + 1}</td><td>${esc(x.shop_name || '')}</td><td>${esc(x.statement_date || '')}</td><td>${esc(x.payout_date || '–')}</td><td class="num">${mon(x.net_sales)}</td><td class="num">${mon(x.fees)}</td><td class="num">${mon(x.payable)}</td><td>${clChip(x.status)}</td></tr>`).join(''), 'No money file in this month.');
-    if (MKO.sec === 'refunds') body = tbl([['No.', 'num'], ['Account'], ['Order'], ['SKU'], ['Amount', 'num'], ['Kind'], ['Status'], ['Date']],
-      d.refunds.map((x, i) => `<tr><td class="num">${i + 1}</td><td>${esc(x.shop_name || '')}</td><td>${esc(x.order_no || '')}</td><td>${esc(x.sku || '')}</td><td class="num">${mon(x.amount)}</td><td>${esc(x.refund_kind || '')}</td><td>${clChip(x.status)}</td><td>${esc(x.d_refund || '')}</td></tr>`).join(''), 'No refund waits for a decision.') + '<div style="margin-top:8px"><a class="btn sm" href="#/refunds">Decide refunds</a></div>';
-    if (MKO.sec === 'tasks') body = tbl([['No.', 'num'], ['Account'], ['Task'], ['Priority'], ['Due'], ['Status']],
-      d.tasks.map((x, i) => `<tr><td class="num">${i + 1}</td><td>${esc(x.shop_name || '')}</td><td><a href="#/tasks/${x.id}">${esc(x.title || '')}</a></td><td>${esc(x.priority || '')}</td><td class="small">${esc((x.due_at || '').slice(0, 10))}</td><td>${clChip(x.status)}</td></tr>`).join(''), 'No open task on these accounts.');
-    $('#main').innerHTML = `<div class="page-head"><div><h1>Marketplace operations</h1><div class="sub">Choose the company, the marketplace and the account on top – everything of it shows below: orders, money, refunds, fees, payouts, health, month file and tasks, for ${esc(d.month_name)}.</div></div><div class="actions"><a class="btn" href="#/hubs-cards">Connections (cards)</a></div></div>
-      <div class="card pa-big" style="margin-bottom:12px"><div class="card-b pa-bar">
-        ${sel('moCo', 'Company', F.companies.map(c => [c.id, c.name]), MKO.company, 'All companies')}
-        ${sel('moMp', 'Marketplace', F.marketplaces.map(m => [m.key, `${m.key} (${m.shops})`]), MKO.marketplace, 'All marketplaces')}
-        ${sel('moShop', 'Account (shop)', F.shops.map(s => [s.id, s.name + (F.companies.length > 1 && !MKO.company ? ' · ' + s.company : '')]), MKO.shop, 'All accounts')}
+        <td style="white-space:nowrap"><a class="btn sm" href="${esc(r.links.month)}">Month file</a> <a class="btn sm" href="${esc(r.links.money)}">Money</a> <a class="btn sm" href="${esc(r.links.orders)}">Orders</a></td>`,
+      { empty: 'No account matches these filters.', key: r => r.id, csv: r => [r.shop, r.company, r.orders, r.sales, r.fees, r.refunds, r.payout, r.last_order, r.last_money, r.health, r.profit, r.tasks, r.warnings.join('; '), ''] });
+    if (MKO.sec === 'files') body = tkTable('mko-files', [['Account'], ['Statement'], ['Payout date'], ['Net sales', 'num'], ['Fees', 'num'], ['Payable', 'num'], ['Status']], d.files,
+      x => `<td>${lg(x.shop_name)}${esc(x.shop_name || '')}</td><td>${esc(x.statement_date || '')}</td><td>${esc(x.payout_date || '–')}</td><td class="num">${mon(x.net_sales)}</td><td class="num">${mon(x.fees)}</td><td class="num">${mon(x.payable)}</td><td>${clChip(x.status)}</td>`,
+      { empty: 'No money file in this month.', csv: x => [x.shop_name, x.statement_date, x.payout_date, x.net_sales, x.fees, x.payable, x.status] });
+    if (MKO.sec === 'refunds') body = tkTable('mko-ref', [['Account'], ['Order'], ['SKU'], ['Amount', 'num'], ['Kind'], ['Status'], ['Date']], d.refunds,
+      x => `<td>${lg(x.shop_name)}${esc(x.shop_name || '')}</td><td>${esc(x.order_no || '')}</td><td>${esc(x.sku || '')}</td><td class="num">${mon(x.amount)}</td><td>${esc(x.refund_kind || '')}</td><td>${clChip(x.status)}</td><td>${esc(x.d_refund || '')}</td>`,
+      { empty: 'No refund waits for a decision.', csv: x => [x.shop_name, x.order_no, x.sku, x.amount, x.refund_kind, x.status, x.d_refund] }) + '<div style="margin-top:8px"><a class="btn sm" href="#/refunds">Decide refunds</a></div>';
+    if (MKO.sec === 'tasks') body = tkTable('mko-tasks', [['Account'], ['Task'], ['Priority'], ['Due'], ['Status']], d.tasks,
+      x => `<td>${lg(x.shop_name)}${esc(x.shop_name || '')}</td><td><a href="#/task/${x.id}">${esc(x.title || '')}</a></td><td>${esc(x.priority || '')}</td><td class="small">${esc((x.due_at || '').slice(0, 10))}</td><td>${clChip(x.status)}</td>`,
+      { empty: 'No open task on these accounts.', key: x => x.id, csv: x => [x.shop_name, x.title, x.priority, (x.due_at || '').slice(0, 10), x.status] });
+    const nF = MKO.company.length + MKO.marketplace.length + MKO.shop.length + (MKO.q ? 1 : 0) + (MKO.state ? 1 : 0);
+    $('#main').innerHTML = `<div class="page-head"><div><h1>${mpOne ? lg(mpOne, 'mo-hlg') : ''}Marketplace operations</h1><div class="sub">Choose the company, the marketplace and the account on top – everything of it shows below: orders, money, refunds, fees, payouts, health, month file and tasks, for ${esc(d.month_name)}.</div></div><div class="actions"><a class="btn" href="#/hubs-cards">Connections (cards)</a></div></div>
+      <div class="card mo-filters"><div class="mo-fh">${ic('filter')} <b>Filters</b>${nF ? ` <span class="chip accent plain">${nF} on</span> <a href="#" id="moClear2" class="small">Clear all</a>` : ' <span class="small muted">tick one or several in each box</span>'}</div><div class="pa-bar">
+        ${msel('moCo', 'Company', F.companies.map(c => [c.id, c.name]), MKO.company, 'All companies')}
+        ${msel('moMp', 'Marketplace', F.marketplaces.map(m => [m.key, `${m.key} (${m.shops})`]), MKO.marketplace, 'All marketplaces')}
+        ${msel('moShop', 'Account (shop)', F.shops.map(s => [s.id, s.name + (F.companies.length > 1 && MKO.company.length !== 1 ? ' · ' + s.company : '')]), MKO.shop, 'All accounts')}
         ${sel('moMonth', 'Month', F.months.map(m => [m.key, m.name]), d.month, null)}
-        <label class="pa-f" style="flex:1.5"><span>Search</span><input class="q" id="moQ" placeholder="Account or company…" value="${esc(MKO.q)}"></label>
-        ${sel('moSort', 'Sort', [['az', 'A → Z'], ['za', 'Z → A'], ['sales', 'Most sales'], ['orders', 'Most orders'], ['warn', 'Most to fix'], ['refunds', 'Most refunds']], MKO.sort, null)}
+        ${sel('moState', 'Show', [['fix', 'Something to fix'], ['fine', 'All fine'], ['api', 'Connected by API'], ['files', 'Loaded by files'], ['none', 'No orders this month'], ['neg', 'Negative feedback']], MKO.state, 'Every account')}
+        ${sel('moSort', 'Sort', [['az', 'A → Z'], ['za', 'Z → A'], ['sales', 'Most sales'], ['orders', 'Most orders'], ['last', 'Newest order first'], ['warn', 'Most to fix'], ['refunds', 'Most refunds']], MKO.sort, null)}
+        <label class="pa-f mo-search"><span>Search anything</span><span class="mo-sw">${ic('search')}<input class="q" id="moQ" placeholder="Order no., SKU, money file, refund, task, account…" value="${esc(MKO.q)}"></span></label>
         <button class="btn" id="moClear">Clear</button></div></div>
       <div class="mo-tabs">${tab('', 'All marketplaces', F.marketplaces.reduce((a, m) => a + m.shops, 0))}${F.marketplaces.map(m => tab(m.key, m.key, m.shops)).join('')}</div>
       <div class="card pa-big mo-panel"><div class="card-b">
-        <h2 style="margin:0 0 10px">${esc(MKO.marketplace || 'All marketplaces')}${MKO.shop ? ' › ' + esc((F.shops.find(s => String(s.id) === MKO.shop) || {}).name || '') : ''} <span class="small muted" style="font-weight:400">${esc(d.month_name)}</span></h2>
+        <h2 style="margin:0 0 10px">${esc(MKO.marketplace.length ? MKO.marketplace.join(', ') : 'All marketplaces')}${MKO.shop.length ? ' › ' + esc(MKO.shop.map(id => (F.shops.find(s => String(s.id) === String(id)) || {}).name || '').filter(Boolean).join(', ')) : ''} <span class="small muted" style="font-weight:400">${esc(d.month_name)}</span></h2>
         <div class="kpis">${kp('Accounts', K.accounts, K.warnings + ' with something to fix', K.warnings ? 'warn' : 'done')}${kp('Orders', K.orders, 'in the month')}${kp('Sales', mon(K.sales), 'confirmed')}${kp('Fees & shipping', mon(K.fees), 'from the money files')}${kp('Refunds', mon(K.refunds), K.refunds_open + ' waiting for a decision', K.refunds_open ? 'warn' : '')}${kp('Payouts', mon(K.payout), 'statements of the month')}${kp('Open tasks', K.tasks, 'on these accounts', K.tasks ? 'warn' : 'done')}</div>
-        <div class="mo-secs">${secs.map(([k, l]) => `<button class="btn sm ${MKO.sec === k ? 'primary' : ''}" data-sec="${k}">${l}</button>`).join('')}</div>
+        <div class="mo-secs">${secs.map(([k, l]) => `<button class="mo-sec ${MKO.sec === k ? 'on' : ''}" data-sec="${k}">${l}</button>`).join('')}</div>
         ${body}</div></div>`;
-    const on = (id, k, reset) => { const x = $('#' + id); if (x) x.onchange = () => { MKO[k] = x.value; (reset || []).forEach(r => MKO[r] = ''); again(); }; };
-    on('moCo', 'company', ['shop']); on('moMp', 'marketplace', ['shop']); on('moShop', 'shop'); on('moMonth', 'month'); on('moSort', 'sort');
-    { let t; $('#moQ').oninput = e => { clearTimeout(t); t = setTimeout(() => { MKO.q = e.target.value; again().then(() => { const n = $('#moQ'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }); }, 400); }; }
-    $('#moClear').onclick = () => { Object.assign(MKO, { company: '', marketplace: '', shop: '', month: '', q: '', sort: 'az' }); again(); };
-    $$('[data-mp]').forEach(b => b.onclick = () => { MKO.marketplace = b.dataset.mp; MKO.shop = ''; again(); });
+    tkBind($('#main'), again, (id, r) => id === 'mko-acc' || id === 'mko-tasks' ? r.id : TK[id].rows.indexOf(r));
+    const on = (id, k, reset) => { const x = $('#' + id); if (x) x.onchange = () => { MKO[k] = x.multiple ? [...x.selectedOptions].map(o => o.value).filter(v => v !== '') : x.value; (reset || []).forEach(r => MKO[r] = []); Object.values(TK).forEach(t => t.page = 1); again(); }; };
+    on('moCo', 'company', ['shop']); on('moMp', 'marketplace', ['shop']); on('moShop', 'shop'); on('moMonth', 'month'); on('moSort', 'sort'); on('moState', 'state');
+    { let t; $('#moQ').oninput = e => { clearTimeout(t); t = setTimeout(() => { MKO.q = e.target.value; if (MKO.q.trim().length >= 2) MKO.sec = 'found'; again().then(() => { const n = $('#moQ'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }); }, 400); }; }
+    const clear = () => { Object.assign(MKO, { company: [], marketplace: [], shop: [], month: '', q: '', sort: 'az', state: '', sec: 'accounts' }); again(); };
+    $('#moClear').onclick = clear; if ($('#moClear2')) $('#moClear2').onclick = e => { e.preventDefault(); clear(); };
+    $$('[data-mp]').forEach(b => b.onclick = () => { MKO.marketplace = b.dataset.mp ? [b.dataset.mp] : []; MKO.shop = []; again(); });
     $$('[data-sec]').forEach(b => b.onclick = () => { MKO.sec = b.dataset.sec; again(); });
   }
   async function pageHubs() {
@@ -9141,7 +9233,7 @@
         // form standard: a long list shows in groups (product type, marketplace, country, role …); the "used lately" ones stay on top
         const grouped = rows.length > 12 && rows.some(o => o[2]); if (grouped) { const top = !t ? rows.filter(o => recent.includes(o[0])) : []; const rest = rows.filter(o => !top.includes(o)); const gs = [...new Set(rest.map(o => o[2] || 'Other'))].sort((a, b) => (a === 'Other') - (b === 'Other') || a.localeCompare(b)); rows = top.concat(...gs.map(g => rest.filter(o => (o[2] || 'Other') === g))); }
         const head = (o, i) => grouped && (i === 0 || (rows[i - 1][2] || 'Other') !== (o[2] || 'Other') || (recent.includes(rows[i - 1][0]) && !recent.includes(o[0]) && !t)) && !(recent.includes(o[0]) && !t) ? `<div class="small muted" style="padding:6px 8px 2px;font-weight:600;text-transform:uppercase;letter-spacing:.04em" data-ddg>${esc(o[2] || 'Other')}</div>` : '';
-        list.innerHTML = (rows.length ? rows.map((o, i) => `${head(o, i)}<div data-ddv="${esc(o[0])}" style="display:flex;gap:8px;align-items:center;padding:6px 8px;border-radius:6px;cursor:pointer;${i === cur ? 'background:rgba(15,118,110,.10)' : ''}">${multi ? `<input type="checkbox" ${pk.includes(o[0]) ? 'checked' : ''} tabindex="-1">` : ''}<span style="flex:1">${colors[o[0]] ? `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${esc(colors[o[0]])};margin-right:6px"></span><span style="color:${esc(colors[o[0]])};font-weight:600">${esc(o[1])}</span>` : esc(o[1])}</span>${recent.includes(o[0]) && !t ? '<span class="small muted">used lately</span>' : pk.includes(o[0]) && !multi ? ic('check') : ''}</div>`).join('')
+        list.innerHTML = (rows.length ? rows.map((o, i) => `${head(o, i)}<div data-ddv="${esc(o[0])}" style="display:flex;gap:8px;align-items:center;padding:6px 8px;border-radius:6px;cursor:pointer;${i === cur ? 'background:rgba(15,118,110,.10)' : ''}">${multi ? `<input type="checkbox" ${pk.includes(o[0]) ? 'checked' : ''} tabindex="-1">` : ''}<span style="flex:1">${colors[o[0]] ? `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${esc(colors[o[0]])};margin-right:6px"></span><span style="color:${esc(colors[o[0]])};font-weight:600">${esc(o[1])}</span>` : esc(o[1])}${o[3] ? ` <span class="rc-code" title="Reference code">${esc(o[3])}</span>` : ''}</span>${recent.includes(o[0]) && !t ? '<span class="small muted">used lately</span>' : pk.includes(o[0]) && !multi ? ic('check') : ''}</div>`).join('')
           : `<div class="small muted" style="padding:8px">${t ? `Nothing called “${esc(t)}”.${dym.length ? ` Did you mean: ${dym.map(o => `<a href="#" data-dym="${esc(o[0])}" data-dyml="${esc(o[1])}">${esc(o[1])}</a>`).join(', ')}?` : ''}` : hint ? esc(hint) : `No ${esc(f.label.toLowerCase())} yet${f.add_form || f.add_inline ? ' – press Add.' : '.'}`}</div>`)
           + ((f.add_form || f.add_inline) && t && !rows.some(o => o[1].toLowerCase() === t.toLowerCase()) ? `<div data-ddadd style="padding:6px 8px;border-top:1px solid var(--line);cursor:pointer;color:var(--accent)">${ic('plus')} Add “${esc(t)}”</div>` : '');
         $$('[data-ddv]', list).forEach(e => e.onmousedown = ev => { ev.preventDefault(); choose(e.dataset.ddv); });

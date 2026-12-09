@@ -651,6 +651,9 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::post('feedback', [\App\Http\Controllers\FeedbackController::class, 'store']);      // Phase 13.2b
         Route::get('feedback', [\App\Http\Controllers\FeedbackController::class, 'index']);
         Route::get('feedback/meta', [\App\Http\Controllers\FeedbackController::class, 'meta']);
+        Route::get('ref-codes', [\App\Http\Controllers\RefCodesController::class, 'index']);      // Phase 13.7 reference-code book
+        Route::get('ref-codes/map', [\App\Http\Controllers\RefCodesController::class, 'map']);
+        Route::post('ref-codes/{src}/{id}', [\App\Http\Controllers\RefCodesController::class, 'save'])->whereIn('src', ['opt', 'ref'])->whereNumber('id');
         Route::post('feedback/{id}/move', [\App\Http\Controllers\FeedbackController::class, 'move'])->whereNumber('id');
         Route::get('feedback/{id}/picture', [\App\Http\Controllers\FeedbackController::class, 'picture'])->whereNumber('id');
         Route::get('access/person/{id}', [\App\Http\Controllers\PersonAccessController::class, 'page'])->whereNumber('id');

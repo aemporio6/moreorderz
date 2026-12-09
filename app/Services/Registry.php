@@ -165,13 +165,15 @@ class Registry
         }
         if ($kind === 'list') {
             if (! DB::table('sys_field_options')->where('list_code', $arg)->exists()) self::fillList($arg);      // owner 26-11 22:52: an empty central list fills itself from the register
+            $code3 = Schema::hasColumn('sys_field_options', 'short_code'); if ($code3 && DB::table('sys_field_options')->where('list_code', $arg)->whereNull('short_code')->exists()) RefCodes::fill($arg);      // Phase 13.7 every value carries its system code
             return DB::table('sys_field_options')->where('list_code', $arg)->where('f_active', 1)->orderBy('sort')->orderBy('label')
-                ->get(['value', 'label'])->map(fn ($r) => [$r->value, $r->label])->all();
+                ->get($code3 ? ['value', 'label', 'short_code'] : ['value', 'label'])->map(fn ($r) => [$r->value, $r->label, '', (string) ($r->short_code ?? '')])->all();
         }
         if ($kind === 'ref') {
+            $code3 = Schema::hasColumn('reference_items', 'short_code'); if ($code3 && DB::table('reference_items as i')->join('cat_references as r', 'r.id', '=', 'i.fk_reference_id')->where('r.ref_code', $arg)->whereNull('i.short_code')->exists()) RefCodes::fill(null, (int) DB::table('cat_references')->where('ref_code', $arg)->value('id'));
             return DB::table('reference_items as i')->join('cat_references as r', 'r.id', '=', 'i.fk_reference_id')->where('r.ref_code', $arg)->where('i.f_active', 1)
-                ->when($q, fn ($x) => $x->where('i.reference_name', 'like', "%$q%"))->orderBy('i.sort_no')->orderBy('i.reference_name')->limit($limit)
-                ->get(['i.id', 'i.reference_name'])->map(fn ($r) => [(string) $r->id, $r->reference_name])->all();
+                ->when($q, fn ($x) => $x->where(fn ($w) => $w->where('i.reference_name', 'like', "%$q%")->when($code3, fn ($w) => $w->orWhere('i.short_code', $q))))->orderBy('i.sort_no')->orderBy('i.reference_name')->limit($limit)
+                ->get($code3 ? ['i.id', 'i.reference_name', 'i.short_code'] : ['i.id', 'i.reference_name'])->map(fn ($r) => [(string) $r->id, $r->reference_name, '', (string) ($r->short_code ?? '')])->all();
         }
         if ($kind === 'party') {      // R-C-42: active people with the active role(s), sorted by first name; while nobody carries the role yet (before the roles are filled in) every person is offered
             $roles = str_starts_with($arg, '@') ? Choices::list(substr($arg, 1), $ent) : array_values(array_filter(array_map('trim', explode(',', strtoupper($arg)))));      // party:@CHOICE = the roles of a Settings › Choices multiple choice

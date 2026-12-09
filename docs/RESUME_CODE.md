@@ -5,6 +5,8 @@
 
 **State right now:** live = feedback window v2 (checked live 07-12 04:35). Next item = 2 (13.3 marketplace tabs).
 
+**09-12 19:30 state:** built 13.6 (dropdowns everywhere, tick-dropdowns, table kit with pages/ticks, marketplace logos + themed filters, search anything) and 13.7 (Reference codes book, system-made 3-letter codes, #/ref-codes). Suite ser278. Commit after affed0b → push → DEPLOY WAITS for the owner's hosting login (my.hosting.com → Login to Control Panel). Then check LIVE #/hubs and #/ref-codes. NEXT (owner 18:54): the same table kit + filter bar on EVERY list, Inventory first (no ticks / rows per page / filter there today).
+
 **Open checklist, in this order:**
 1. ✅ Done and live 07-12: Feedback window v2.
 2. **13.3** Marketplace operations = one big tab per marketplace; dropdowns on top chained Company → Marketplace → Account; everything of that marketplace (shops, health, orders, money files, payouts, refunds, fees, listings, tasks, shop month file). Fix the broken menu line "Marketplace operations hubs" (#/ops/{profile} opens nothing). Later: its selling dashboard.

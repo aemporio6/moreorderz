@@ -379,3 +379,32 @@ td.u-act { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; 
 .mo-tab.on .mo-n { background: rgba(255,255,255,.25); }
 .mo-panel { border-top-left-radius: 0; }
 .mo-secs { display: flex; gap: 6px; flex-wrap: wrap; margin: 12px 0 10px; }
+
+/* Phase 13.6 table kit + filter bar in the tool's own colours (owner 09-12 18:54) – one look for every list */
+.mo-filters{margin-bottom:12px;padding:12px 14px;background:var(--accent-soft,#E5F1F0);border:1px solid var(--accent-line,#B9D9D6)}
+.mo-filters .mo-fh{display:flex;gap:8px;align-items:center;margin-bottom:8px;color:var(--accent-ink,#0A5250)}
+.mo-filters .pa-f>span:first-child{color:var(--accent-ink,#0A5250);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+.mo-filters .ap-box,.mo-filters .q{background:var(--surface,#fff);border-color:var(--accent-line,#B9D9D6)}
+.mo-filters .ap-box:hover,.mo-filters .q:focus{border-color:var(--accent,#0E6E6A)}
+.mo-search{flex:2 1 260px!important;max-width:none!important}
+.mo-sw{position:relative;display:block}.mo-sw svg{position:absolute;left:9px;top:50%;transform:translateY(-50%);width:15px;height:15px;opacity:.6}.mo-sw .q{padding-left:30px}
+.mo-tab img.lgo,.mo-hlg{height:16px;width:auto;vertical-align:-3px;margin-right:6px}.mo-hlg{height:24px;vertical-align:-4px}
+.mo-tab.on img.lgo{background:#fff;border-radius:4px;padding:1px}
+.mo-secs{display:flex;gap:6px;flex-wrap:wrap;margin:14px 0 10px}
+.mo-sec{border:1px solid var(--accent-line,#B9D9D6);background:var(--surface,#fff);color:var(--accent-ink,#0A5250);border-radius:999px;padding:6px 14px;font:inherit;font-weight:600;cursor:pointer}
+.mo-sec:hover{background:var(--accent-soft,#E5F1F0)}.mo-sec.on{background:var(--accent,#0E6E6A);border-color:var(--accent,#0E6E6A);color:#fff}
+.tk td img.lgo{height:15px;width:auto;vertical-align:-3px;margin-right:6px}
+.tk-t th{background:var(--accent-soft,#E5F1F0);color:var(--accent-ink,#0A5250)}
+.tk-c{width:34px;text-align:center}.tk-c input,.ap-mo input{accent-color:var(--accent,#0E6E6A);width:16px;height:16px;cursor:pointer}
+.tk-t tr.tk-on td{background:color-mix(in srgb,var(--accent,#0E6E6A) 9%,transparent)}
+.tk-bulk{display:flex;gap:8px;align-items:center;padding:8px 12px;margin-bottom:8px;border-radius:10px;background:var(--accent-soft,#E5F1F0);border:1px solid var(--accent-line,#B9D9D6);color:var(--accent-ink,#0A5250)}
+.tk-bulk[hidden]{display:none}
+.tk-pager{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:10px 4px 2px;font-size:13px;color:var(--muted)}
+.tk-per{display:flex;gap:6px;align-items:center;margin-right:8px}.tk-per select{border:1px solid var(--accent-line,#B9D9D6);border-radius:8px;padding:4px 6px;background:var(--surface,#fff);color:inherit}
+.tk-pg{min-width:34px;height:32px;padding:0 10px;border:1px solid var(--accent-line,#B9D9D6);background:var(--surface,#fff);color:var(--accent-ink,#0A5250);border-radius:8px;font:inherit;font-weight:600;cursor:pointer}
+.tk-pg:hover:not([disabled]){background:var(--accent-soft,#E5F1F0)}.tk-pg.on{background:var(--accent,#0E6E6A);border-color:var(--accent,#0E6E6A);color:#fff}.tk-pg[disabled]{opacity:.4;cursor:default}
+.tk-dots{padding:0 4px}
+/* Phase 13.7 reference codes – the 3-letter code beside every value, like a bank's payment reference list */
+.rc-code{display:inline-block;font:600 11px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.06em;padding:0 6px;border-radius:5px;background:var(--accent-soft,#E5F1F0);color:var(--accent-ink,#0A5250);border:1px solid var(--accent-line,#B9D9D6);margin-left:6px;vertical-align:1px}
+.ap-mo{display:flex;gap:8px;align-items:center;padding:6px 8px;border-radius:8px;cursor:pointer}.ap-mo:hover{background:var(--accent-soft,#E5F1F0)}
+.rc-list h3{display:flex;gap:8px;align-items:baseline;margin:0}.rc-list .rc-code{margin-left:0;font-size:12px}
