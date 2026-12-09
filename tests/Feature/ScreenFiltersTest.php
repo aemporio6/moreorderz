@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Services\RecordService;
+use App\Services\Registry;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
@@ -27,5 +28,18 @@ class ScreenFiltersTest extends TestCase
         $this->assertSame(0, (int) DB::table('sys_screen_filters')->where('screen', "list:$form")->where('fkey', 'f_active')->value('f_active'));
         $va = $this->makeUser('VA'); $this->actingAs($va); $this->postJson('/api/screen-filters', ['screen' => "list:$form", 'key' => 'f_active', 'active' => 1])->assertStatus(403);
         $this->assertStringContainsString('async function lfBar(', (string) file_get_contents(public_path('app/app.js')));
+        // listings: related filters from the back end (brand, supplier, owner, stock, price, date …) narrow the list
+        $this->actingAs($this->owner); \App\Services\Context::set(1, $this->owner->id);
+        $mk = fn ($t, $d) => DB::table($t)->insertGetId(RecordService::fillNotNull($t, $d));
+        $br = $mk('cat_brands', ['fk_id_ent' => 1, Registry::labelColumn('cat_brands') => 'FiltBrand']);
+        $pa = $mk('t_product_vendors', ['fk_id_ent' => 1, 'SKU_VENDOR' => 'SF-A', 'product_name_vendor' => 'A', 'f_active' => 1, 'fk_id_brand' => $br, 'stock' => 5]);
+        $pb = $mk('t_product_vendors', ['fk_id_ent' => 1, 'SKU_VENDOR' => 'SF-B', 'product_name_vendor' => 'B', 'f_active' => 1, 'stock' => 0]);
+        foreach ([[$pa, 8], [$pb, 60]] as [$pid, $price]) $mk('t_product_listings', ['fk_id_ent' => 1, 'fk_id_product' => $pid, 'marketplace_sku' => 'SFL-' . $pid, 'price' => $price, 'f_active' => 1]);
+        $lf = collect($this->getJson('/api/list/listing/filters')->assertOk()->json('filters'))->keyBy('key');
+        foreach (['v_brand', 'v_stock', 'v_price', 'v_listed'] as $k) $this->assertTrue($lf->has($k), $k);
+        $one = fn ($qs) => array_column($this->getJson('/api/list/listing?q=SFL&' . $qs)->assertOk()->json('rows'), 'marketplace_sku');
+        $this->assertSame(['SFL-' . $pa], $one("filter[v_brand][]=$br"));
+        $this->assertSame(['SFL-' . $pb], $one('filter[v_stock][]=out'));
+        $this->assertSame(['SFL-' . $pb], $one('filter[v_price][]=50-100'));
     }
 }

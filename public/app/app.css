@@ -462,3 +462,13 @@ mark.ap-mk{background:color-mix(in srgb,var(--accent,#0E6E6A) 18%,transparent);c
 .fc-list{max-height:52vh;overflow:auto}.fc-list img.lgo{height:14px;vertical-align:-2px;margin-right:6px}
 #top #btnFocus{flex:none;min-width:max-content}
 .modal .ap-sw{display:block}.modal .ap-sw .ap-q{width:100%;box-sizing:border-box;min-height:36px;padding:6px 10px 6px 30px;border:1px solid var(--line,#d9e1e5);border-radius:10px}
+/* owner 09-12 23:18 – page tools on every screen */
+#pgTools{position:fixed;right:10px;top:50%;transform:translateY(-50%);z-index:55;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 4px;background:var(--surface,#fff);border:1px solid var(--line,#e1e7ea);border-radius:14px;box-shadow:0 6px 22px -10px rgba(10,40,40,.35);width:44px}
+#pgTools[hidden]{display:none}
+#pgTools .pt-no{display:flex;flex-direction:column;align-items:center;padding:4px 0 6px;border-bottom:1px solid var(--line,#e1e7ea);width:100%}
+#pgTools .pt-no b{border:1px solid var(--line,#d9e1e5);border-radius:8px;min-width:30px;text-align:center;padding:3px 0;font-size:13px}
+#pgTools .pt-no small{color:var(--muted,#5D6B76);margin-top:4px}
+#pgTools button{width:34px;height:30px;border:0;background:none;color:var(--muted,#5D6B76);border-radius:8px;cursor:pointer;font-size:16px;line-height:1}
+#pgTools button:hover{background:var(--accent-soft,#E5F1F0);color:var(--accent-ink,#0A5250)}
+#pgTools .pt-z{font-size:10.5px;font-weight:600;color:var(--accent-ink,#0A5250)}
+@media (max-width:900px){#pgTools{display:none}}

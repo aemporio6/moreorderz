@@ -36,6 +36,7 @@ class RecordService
                 foreach ($text as $f) { $w->orWhere($f['column_name'], 'like', '%' . $word . '%'); foreach ($alts[mb_strtolower($word)] ?? [] as $alt) $w->orWhere($f['column_name'], 'like', '%' . $alt . '%'); }
             });
         }
+        ScreenFilters::applyRelated($formKey, $q, $table, $p);      /* brand / supplier / owner / stock / price / date of a listing … */
         self::narrow($q, $table, $fields, $p);
         $where = ListFilter::clean($p['where'] ?? null, self::byCol($fields));
         $total = (clone $q)->count();
@@ -162,7 +163,7 @@ class RecordService
         if (! isset($by[$col])) abort(404, 'This list has no such column.');
         if (! empty($by[$col]['secret']) || Vault::maskRow($table, [$col => 'x'])[$col] !== 'x') return ['values' => [], 'more' => false, 'secret' => true];
         $q = DB::table($table); self::scope($q, $table);
-        unset($p['filter'][$col]); self::narrow($q, $table, $fields, $p);
+        unset($p['filter'][$col]); ScreenFilters::applyRelated($formKey, $q, $table, $p); self::narrow($q, $table, $fields, $p);
         if (! empty($p['term'])) $q->where($col, 'like', '%' . addcslashes((string) $p['term'], '%_\\') . '%');
         $rows = $q->selectRaw("COALESCE(`$col`, '') as v, COUNT(*) as n")->groupBy('v')->orderBy('v')->limit($limit + 1)->get();
         $labels = self::labels([$by[$col]], $rows->map(fn ($r) => (object) [$col => $r->v]));

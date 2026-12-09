@@ -36,6 +36,7 @@ class MoNightly extends Command
             $step('Alarms::scan', fn () => array_sum(\App\Services\Alarms::scan((int) $ent)));      // THE BIG PLAN 3.3
         $step('StraightThrough::nightly', fn () => \App\Services\StraightThrough::nightly((int) $ent));      // THE BIG PLAN 3.2
         $step('ControlRoom::run', fn () => \App\Services\ControlRoom::run((int) $ent)['reds']);      // THE BIG PLAN 1.5: the nightly self-check of the Control room
+            $step('ProductsList::refreshExact', fn () => \App\Services\ProductsList::refreshExact());      /* owner 09-12: exact landed cost from the lots */
             $step('Customers::sync', function () use ($ent) { $a = 0; for ($i = 0; $i < 20; $i++) { $r = \App\Services\Customers::sync((int) $ent, 10000, $a); if (! $r['last']) break; $a = $r['last']; } });      // MR-0072 every buyer is one customer
             $step('PersonTree::fill', fn () => \App\Services\PersonTree::fill((int) $ent));      // owner 03-12 23:55: company codes from the person's code
             $step('BankCodes::fill', fn () => \App\Services\BankCodes::fill((int) $ent));      // owner 03-12

@@ -87,6 +87,15 @@ class ProductsList
             ->mapWithKeys(fn ($r) => [(int) $r->p => (float) $r->q > 0 ? ['wac' => round((float) $r->total / (float) $r->q, 2), 'total' => round((float) $r->total, 2), 'qty' => (int) $r->q] : null])->filter()->all();
     }
 
+    /** Owner 09-12 23:18: "Exact landed cost" of a product = the WAC of its lots (filled by itself every night and when asked); a product without lots keeps what was typed. */
+    public static function refreshExact(?array $ids = null): int
+    {
+        if (! \Illuminate\Support\Facades\Schema::hasColumn('t_product_vendors', 'exact_landed_cost')) return 0;
+        $ids ??= DB::table('fin_lots')->distinct()->pluck('fk_id_product')->filter()->map(fn ($x) => (int) $x)->all(); $n = 0;
+        foreach (array_chunk($ids, 500) as $part) foreach (self::wac($part) as $pid => $w) $n += DB::table('t_product_vendors')->where('id', $pid)->where(fn ($q) => $q->whereNull('exact_landed_cost')->orWhere('exact_landed_cost', '<>', $w['wac']))->update(['exact_landed_cost' => $w['wac']]);
+        return $n;
+    }
+
     public static function view(?object $u): array
     {
         $j = $u ? json_decode((string) DB::table('t_user_column_prefs')->where('fk_id_user', $u->id)->where('page_key', self::PAGE)->value('prefs_json'), true) : null;

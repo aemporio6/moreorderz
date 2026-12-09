@@ -20,7 +20,7 @@ class UserGuideTest extends TestCase
         $this->assertNotEmpty($s['forms']); $this->assertContains(\App\Services\UserGuide::LIST_STEPS[0], $s['steps']);
         $f = $this->getJson('/api/guide?form=t_product_vendor&field=landing_price')->assertOk()->json('form');
         $box = collect($f['sections'])->flatten(1)->firstWhere('name', 'landing_price');
-        $this->assertSame('Landing Price (product level)', $box['label']); $this->assertSame(1, count(\App\Services\UserGuide::form('t_product_vendor', 'landing_price')['sections']['Cost / Price'] ?? []));
+        $this->assertSame('Expected landed cost', $box['label']); $this->assertSame(1, count(\App\Services\UserGuide::form('t_product_vendor', 'landing_price')['sections']['Cost / Price'] ?? []));
         $r = $this->getJson('/api/guide?q=landing')->assertOk()->json('results');
         $this->assertContains('Box', array_column($r, 'kind'));
         $this->assertStringNotContainsString('vendor_password', json_encode($this->getJson('/api/guide?form=cat_vendors')->json()));      // secrets never in the guide

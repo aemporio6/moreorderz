@@ -15,6 +15,8 @@ class DropdownCodeGuardTest extends TestCase
         $this->assertStringNotContainsString('//', explode('key = apScreen()', $m[1])[0], 'a // comment before the key ends the line');
         preg_match('/function apMulti\(el\) \{[^\n]*\n([^\n]*)/', $js, $n);
         $this->assertStringContainsString("el.style.display = 'none'", $n[1]);
-        $this->assertStringContainsString('function hsInit(', $js);      // the floating side scrollbar of wide lists (owner 09-12 20:34)
+        $this->assertStringContainsString('function hsInit(', $js);
+        foreach (['function ptInit(', 'function autoTableFilter('] as $f) $this->assertStringContainsString($f, $js);      /* page tools + filters on every table (owner 09-12 23:18) */
+        $this->assertStringNotContainsString("ht = setTimeout(() => { if (FLY && !el.classList.contains('on')) sub(el)", $js, 'menu windows open on a click only (owner 23:18)');      // the floating side scrollbar of wide lists (owner 09-12 20:34)
     }
 }

@@ -10,6 +10,7 @@ Schedule::command('mo:nightly')->dailyAt('02:30')->withoutOverlapping(720);
 Schedule::command('mo:cleanup-temp')->dailyAt('02:30')->timezone((function () { try { return (string) (\App\Services\Settings::get('COMPANY_TIMEZONE', 0, 'Europe/London') ?: 'Europe/London'); } catch (\Throwable $e) { return 'Europe/London'; } })())->withoutOverlapping(720);
 // messages are sent by the task worker inside mo:events (R-G_CORE-35 dispatch step); mo:send-messages stays for a manual run
 Schedule::command('mo:pull')->hourlyAt(17)->withoutOverlapping(120);
+Schedule::command('mo:reindex --missing --recent=2')->hourlyAt(37)->withoutOverlapping(60);      // owner 09-12 23:23: search finds what was made or changed today, within the hour
 Schedule::command('mo:finance-hourly')->hourly()->withoutOverlapping(120);      // R-FIN-32: minute 0, lock + run log (JobLog)
 Schedule::command('mo:finance-nightly')->dailyAt('00:30')->withoutOverlapping(720);      // R-FIN-32: stock snapshot (R-FIN-51)
 Schedule::command('mo:finance-monthly')->monthlyOn(1, '08:00')->withoutOverlapping(720);      // R-FIN-32 / 50: partner monthly summaries

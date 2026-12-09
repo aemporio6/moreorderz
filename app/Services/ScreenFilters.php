@@ -41,7 +41,63 @@ class ScreenFilters
             $o['options'] = array_map(fn ($x) => [$x['v'], $o['type'] === 'check' ? ((string) $x['v'] === '1' ? 'Yes' : ((string) $x['v'] === '' ? '(empty)' : 'No')) : $x['label'], $x['n'], ($codes[mb_strtolower($x['label'])] ?? [''])[0]], $v['values'] ?? []);
             $o['more'] = (bool) ($v['more'] ?? false);
         }
-        return array_values(array_filter($out, fn ($o) => $o['hidden'] || count($o['options']) > 1 || array_key_exists($o['key'], (array) ($p['filter'] ?? []))));      // a filter with only one value has nothing to choose
+        foreach (self::related($formKey) as $k => [$label, $opts]) {      /* the related ones (brand, supplier, owner, stock, price, date …) after the list's own */
+            $st = $set[$k] ?? null; $hid = $st && ! (int) $st['f_active']; if ($hid && ! $withHidden) continue;
+            try { $o2 = $hid ? [] : $opts(); } catch (\Throwable $e) { $o2 = []; }
+            $out[] = ['key' => $k, 'label' => (string) ($st['label'] ?? '') ?: $label, 'type' => 'related', 'sort' => $st ? (int) $st['sort'] : 2000 + count($out), 'hidden' => $hid, 'shown' => false, 'options' => array_map(fn ($x) => [$x[0], $x[1], $x[2] ?? '', ''], $o2), 'more' => false];
+        }
+        usort($out, fn ($a, $b) => $a['sort'] <=> $b['sort']); foreach ($out as $n => &$o3) $o3['shown'] = $n < self::SHOWN; unset($o3);
+        return array_values(array_filter($out, fn ($o) => $o['hidden'] || count($o['options']) > ($o['type'] === 'related' ? 0 : 1) || array_key_exists($o['key'], (array) ($p['filter'] ?? []))));      // a filter with only one value has nothing to choose
+    }
+
+    /**
+     * Owner 09-12 23:18: filters that come from what a row is LINKED to (a listing's product brand, its supplier, the shop's owner, the stock,
+     * price and date bands) – kept here, in the back end, per list. key => [label, options(): [[v, label, n]], apply($q, $table, $vals)].
+     */
+    public static function related(string $formKey): array
+    {
+        $T = Registry::table($formKey);
+        if ($T !== 't_product_listings') return [];
+        $pv = fn ($q) => $q;
+        $prodIn = fn ($col, $vals) => fn ($q, $t) => $q->whereIn("$t.fk_id_product", DB::table('t_product_vendors')->whereIn($col, array_map('intval', $vals))->select('id'));
+        $cnt = fn ($sql, $lab) => DB::table('t_product_listings as l')->join('t_product_vendors as p', 'p.id', '=', 'l.fk_id_product')->where('l.fk_id_ent', Context::ent())->selectRaw("$sql v, COUNT(*) n")->groupBy('v')->get();
+        return [
+            'v_brand' => ['Brand', fn () => self::named($cnt('p.fk_id_brand', ''), 'cat_brands'), $prodIn('fk_id_brand', [])],
+            'v_supplier' => ['Supplier', fn () => self::named($cnt('p.fk_id_default_supplier', ''), 't_src_suppliers'), $prodIn('fk_id_default_supplier', [])],
+            'v_category' => ['Category', fn () => self::named($cnt('p.fk_id_product_type', ''), 'cat_product_type'), $prodIn('fk_id_product_type', [])],
+            'v_owner' => ['Shop owner', fn () => self::named(DB::table('t_product_listings as l')->join('t_branches as b', 'b.id', '=', 'l.fk_id_branch')->where('l.fk_id_ent', Context::ent())->selectRaw('b.fk_id_owner v, COUNT(*) n')->groupBy('v')->get(), 't_account'), null],
+            'v_marketplace' => ['Marketplace', fn () => self::named(DB::table('t_product_listings as l')->join('t_branches as b', 'b.id', '=', 'l.fk_id_branch')->where('l.fk_id_ent', Context::ent())->selectRaw('b.fk_id_marketplace v, COUNT(*) n')->groupBy('v')->get(), 'cat_marketplaces'), null],
+            'v_stock' => ['Stock', fn () => [['in', 'In stock', null], ['out', 'Out of stock', null], ['low', 'Under 10', null]], null],
+            'v_price' => ['Price', fn () => [['0-10', 'Under 10', null], ['10-25', '10 – 25', null], ['25-50', '25 – 50', null], ['50-100', '50 – 100', null], ['100-', '100 and more', null], ['none', 'No price', null]], null],
+            'v_listed' => ['Listed', fn () => [['7', 'Last 7 days', null], ['30', 'Last 30 days', null], ['90', 'Last 90 days', null], ['old', 'Older than 90 days', null], ['never', 'No date', null]], null],
+        ];
+    }
+
+    private static function named($rows, string $table): array
+    {
+        $ids = collect($rows)->pluck('v')->filter()->map(fn ($x) => (int) $x)->all(); $lab = Registry::labelColumn($table);
+        $names = $ids && $lab ? DB::table($table)->whereIn('id', $ids)->pluck($lab, 'id') : collect();
+        if ($table === 't_account' && $ids) $names = DB::table('t_account')->whereIn('id', $ids)->get(['id', 'first_name', 'sur_name'])->mapWithKeys(fn ($r) => [$r->id => trim($r->first_name . ' ' . $r->sur_name)]);
+        return collect($rows)->filter(fn ($r) => (int) $r->v > 0)->map(fn ($r) => [(string) $r->v, (string) ($names[(int) $r->v] ?? ('No. ' . $r->v)), (int) $r->n])->sortBy(1)->values()->all();
+    }
+
+    /** Narrow a list query by its related filters (filter[v_…][]); the plain filters stay for RecordService::narrow. */
+    public static function applyRelated(string $formKey, $q, string $t, array &$p): void
+    {
+        $rel = self::related($formKey); if (! $rel) return;
+        foreach ((array) ($p['filter'] ?? []) as $k => $vals) {
+            if (! str_starts_with((string) $k, 'v_')) continue; unset($p['filter'][$k]); $vals = array_values(array_filter((array) $vals, fn ($v) => $v !== '' && $v !== null)); if (! $vals || ! isset($rel[$k])) continue;
+            $prod = fn ($col) => $q->whereIn("$t.fk_id_product", DB::table('t_product_vendors')->whereIn($col, array_map('intval', $vals))->select('id'));
+            match ($k) {
+                'v_brand' => $prod('fk_id_brand'), 'v_supplier' => $prod('fk_id_default_supplier'), 'v_category' => $prod('fk_id_product_type'),
+                'v_owner' => $q->whereIn("$t.fk_id_branch", DB::table('t_branches')->whereIn('fk_id_owner', array_map('intval', $vals))->select('id')),
+                'v_marketplace' => $q->whereIn("$t.fk_id_branch", DB::table('t_branches')->whereIn('fk_id_marketplace', array_map('intval', $vals))->select('id')),
+                'v_stock' => $q->where(function ($w) use ($vals, $t) { foreach ($vals as $v) $w->orWhereIn("$t.fk_id_product", DB::table('t_product_vendors')->when($v === 'in', fn ($x) => $x->where('stock', '>', 0))->when($v === 'out', fn ($x) => $x->where('stock', '<=', 0))->when($v === 'low', fn ($x) => $x->where('stock', '>', 0)->where('stock', '<', 10))->select('id')); }),
+                'v_price' => $q->where(function ($w) use ($vals, $t) { foreach ($vals as $v) { if ($v === 'none') { $w->orWhereNull("$t.price")->orWhere("$t.price", 0); continue; } [$a, $b] = array_pad(explode('-', $v), 2, ''); $w->orWhere(fn ($x) => $x->where("$t.price", '>=', (float) $a)->when($b !== '', fn ($y) => $y->where("$t.price", '<', (float) $b))); } }),
+                'v_listed' => $q->where(function ($w) use ($vals, $t) { foreach ($vals as $v) { if ($v === 'never') $w->orWhereNull("$t.d_listed"); elseif ($v === 'old') $w->orWhere("$t.d_listed", '<', now()->subDays(90)->toDateString()); else $w->orWhere("$t.d_listed", '>=', now()->subDays((int) $v)->toDateString()); } }),
+                default => null,
+            };
+        }
     }
 
     /** Hide / show / rename / order one filter of a screen (register keepers). */

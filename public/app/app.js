@@ -338,9 +338,31 @@
         else if (e.key === 'ArrowUp') { e.preventDefault(); cur = Math.max(0, cur - 1); draw(); }
         else if (e.key === 'Enter') { e.preventDefault(); const c = $$('.ap-mo input', list)[cur]; if (c) { c.checked = !c.checked; c.onchange(); draw(); } } }; };
     box.onclick = open; box.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown') { e.preventDefault(); open(); } };
-    paint();
+    paint(); el.addEventListener('apsync', paint);      /* a page that changes the ticks in code asks the box to show them again */
   }
-  new MutationObserver(() => { clearTimeout(AP.obsT); AP.obsT = setTimeout(() => autoPick(), 150); }).observe(document.getElementById('main') || document.body, { childList: true, subtree: true });
+  /* Owner 09-12 23:18 (13.4) – every list on every screen gets its filters by itself: a table of a hand-made screen (Account health, reports,
+     money screens …) that has no filter bar gets one – each column with a few different values becomes a tick-dropdown (only the values that are
+     in it, with how many), plus a search over the whole row and "showing x of y". Nothing to write per screen; a new column brings its filter. */
+  function autoTableFilter(root) {
+    root = root || $('#main'); if (!root || /^#\/list\//.test(location.hash)) return;
+    $$('table.t', root).forEach(t => {
+      if (t.dataset.af || t.closest('.tk, .modal, .ov, form, .lf-bar, [data-no-af]') || t.closest('.tbl-wrap') && t.closest('.tbl-wrap').previousElementSibling && t.closest('.tbl-wrap').previousElementSibling.classList.contains('af-bar')) return;
+      const body = t.tBodies[0], head = t.tHead; if (!body || !head) return; const rows = [...body.rows].filter(r => r.cells.length > 1); if (rows.length < 6) return;
+      const host = t.closest('.tbl-wrap') || t; if (host.closest('.card') && $('.mo-filters, .pa-bar, .inv-bar, .list-bar', host.closest('.card'))) return;      /* the screen has its own filters */
+      t.dataset.af = '1'; const hs = [...head.rows[head.rows.length - 1].cells]; const cols = [];
+      hs.forEach((h, i) => { const name = h.textContent.trim(); if (!name || /^(no\.?|#)$/i.test(name)) return; const vals = new Map(); rows.forEach(r => { const c = r.cells[i]; if (!c) return; const v = c.textContent.replace(/\s+/g, ' ').trim(); if (v.length > 60) return; vals.set(v, (vals.get(v) || 0) + 1); });
+        if (vals.size >= 2 && vals.size <= 40 && vals.size < rows.length) cols.push({ i, name, vals: [...vals.entries()].sort((a, b) => a[0].localeCompare(b[0], undefined, { numeric: true })) }); });
+      const bar = document.createElement('div'); bar.className = 'mo-filters af-bar';
+      bar.innerHTML = `<div class="mo-fh">${ic('filter')} <b>Filters</b> <span class="small muted" data-afn>${rows.length} rows</span> <a href="#" class="small" data-afc hidden>Clear all</a></div><div class="pa-bar"><label class="pa-f mo-search"><span>Search</span><span class="mo-sw">${ic('search')}<input class="q" data-afq placeholder="Any word in the row…" data-ap-skip></span></label>${cols.slice(0, 7).map(c => `<label class="pa-f"><span>${esc(c.name)}</span><select class="q" multiple data-afi="${c.i}" data-none="All">${c.vals.map(([v, n]) => `<option value="${esc(v)}">${esc(v || '(empty)')} (${n})</option>`).join('')}</select></label>`).join('')}</div>`;
+      host.parentNode.insertBefore(bar, host);
+      const apply = () => { const q = apNorm($('[data-afq]', bar).value), pick = $$('[data-afi]', bar).map(s => [+s.dataset.afi, [...s.selectedOptions].map(o => o.value)]).filter(x => x[1].length); let n = 0;
+        rows.forEach(r => { const ok = (!q || apMatch(r.textContent, q)) && pick.every(([i, vs]) => vs.includes((r.cells[i] ? r.cells[i].textContent : '').replace(/\s+/g, ' ').trim())); r.hidden = !ok; if (ok) n++; });
+        $('[data-afn]', bar).textContent = (q || pick.length) ? `Showing ${n} of ${rows.length}` : `${rows.length} rows`; $('[data-afc]', bar).hidden = !(q || pick.length); };
+      $$('[data-afi]', bar).forEach(s => s.addEventListener('change', apply)); let tq; $('[data-afq]', bar).oninput = () => { clearTimeout(tq); tq = setTimeout(apply, 200); };
+      $('[data-afc]', bar).onclick = e => { e.preventDefault(); $('[data-afq]', bar).value = ''; $$('[data-afi]', bar).forEach(s => { [...s.options].forEach(o => { o.selected = false; }); s.dispatchEvent(new Event('apsync')); }); apply(); };
+    });
+  }
+  new MutationObserver(() => { clearTimeout(AP.obsT); AP.obsT = setTimeout(() => { autoPick(); try { autoTableFilter(); } catch (e) {} }, 150); }).observe(document.getElementById('main') || document.body, { childList: true, subtree: true });
 
   /* Owner 26-11 21:59: every screen says at the top what it is. A screen with no heading gets the menu name and its one-line meaning; a screen whose heading
      differs from the menu button gets a small "Section › Button" line above it, so you always know where you are and how you got there. */
@@ -623,7 +645,26 @@
     document.addEventListener('wheel', e => { const w = e.target.closest && e.target.closest('#main .tbl-wrap'); if (!w || w.scrollWidth <= w.clientWidth + 4 || !e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return; e.preventDefault(); w.scrollLeft += e.deltaY; }, { passive: false });
     setTimeout(check, 300);
   }
-  function stickyCols(root) { try { hsInit(); } catch (e) {}
+  /* Owner 09-12 23:18 – the page tools on every screen (like a document viewer): which part of the page you are on (3 / 9), ▲ ▼ to the
+     previous / next part, and zoom in / out for this screen (kept for you, per screen; nothing else changes). */
+  const PT = { el: null };
+  function ptParts() { return $$('#main .page-head, #main > .card, #main > div > .card, #main .mo-filters, #main .mo-panel, #main .tk, #main .tbl-wrap').filter((x, i, a) => x.offsetParent && x.offsetHeight > 30 && !a.some(y => y !== x && y.contains(x))); }
+  function ptZoomKey() { return 'mo_zoom:' + (location.hash.split('?')[0].split('/').slice(0, 2).join('/') || '#'); }
+  function ptZoom(z) { const m = $('#main'); if (!m) return; m.style.zoom = z === 1 ? '' : z; try { localStorage.setItem(ptZoomKey(), String(z)); } catch (e) {} if (PT.el) $('[data-pz]', PT.el).textContent = Math.round(z * 100) + '%'; }
+  function ptInit() {
+    if (PT.el) return; const b = document.createElement('div'); b.id = 'pgTools';
+    b.innerHTML = '<div class="pt-no" title="The part of the page you are on"><b data-pn>1</b><small data-pt>1</small></div><button type="button" data-pg="-1" title="Previous part (Alt + ↑)">⌃</button><button type="button" data-pg="1" title="Next part (Alt + ↓)">⌄</button><button type="button" data-zm="0.1" title="Zoom in">＋</button><button type="button" class="pt-z" data-pz title="Back to 100%">100%</button><button type="button" data-zm="-0.1" title="Zoom out">－</button>';
+    document.body.appendChild(b); PT.el = b;
+    const cur = () => { const ps = ptParts(); let i = 0; ps.forEach((p, k) => { if (p.getBoundingClientRect().top < 140) i = k; }); return [i, ps]; };
+    const paint = () => { const [i, ps] = cur(); $('[data-pn]', b).textContent = ps.length ? i + 1 : 0; $('[data-pt]', b).textContent = ps.length; b.hidden = !$('#main') || ps.length < 1; };
+    $$('[data-pg]', b).forEach(x => x.onclick = () => { const [i, ps] = cur(), n = ps[Math.max(0, Math.min(ps.length - 1, i + +x.dataset.pg))]; if (n) { const y = n.getBoundingClientRect().top + scrollY - 70; scrollTo({ top: +x.dataset.pg < 0 && i === 0 ? 0 : y, behavior: 'smooth' }); } });
+    $$('[data-zm]', b).forEach(x => x.onclick = () => { const z = Math.round(Math.min(1.6, Math.max(0.6, (parseFloat(($('#main') || {}).style.zoom) || 1) + +x.dataset.zm)) * 10) / 10; ptZoom(z); });
+    $('[data-pz]', b).onclick = () => ptZoom(1);
+    document.addEventListener('keydown', e => { if (e.altKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.target.closest('input, textarea, select')) { e.preventDefault(); $(`[data-pg="${e.key === 'ArrowDown' ? 1 : -1}"]`, b).click(); } });
+    let t; const soon = () => { clearTimeout(t); t = setTimeout(paint, 120); }; addEventListener('scroll', soon, { passive: true }); addEventListener('hashchange', () => setTimeout(() => { let z = 1; try { z = parseFloat(localStorage.getItem(ptZoomKey())) || 1; } catch (e) {} ptZoom(z); paint(); }, 400));
+    new MutationObserver(soon).observe($('#main') || document.body, { childList: true }); setTimeout(() => { let z = 1; try { z = parseFloat(localStorage.getItem(ptZoomKey())) || 1; } catch (e) {} ptZoom(z); paint(); }, 500);
+  }
+  function stickyCols(root) { try { hsInit(); ptInit(); } catch (e) {}
     (root || document).querySelectorAll('.tbl-wrap > table.t, .tbl-wrap table.t').forEach(t => {
       const w = t.closest('.tbl-wrap'); if (!w || !t.tHead || !t.tHead.rows[0]) return;
       const wide = t.scrollWidth > w.clientWidth + 4; t.classList.toggle('stk-on', wide); if (!wide) return;
@@ -850,8 +891,8 @@
     const sub = el => { const s = g.secs[+el.dataset.k]; $$('.mn-s.on', FLY).forEach(x => x.classList.remove('on')); el.classList.add('on'); let p2 = $('.mn-p2', FLY); if (p2) p2.remove(); const p3x = $('.mn-p3', FLY); if (p3x) p3x.remove();
       p2 = document.createElement('div'); p2.className = 'mn-p mn-p2'; p2.innerHTML = `<div class="mn-ph"><b>${esc(s.name)}</b><small>${esc(s.about || '')}</small></div><div class="mn-pb">${s.items.map(i => itemLink(i, cur)).join('')}</div>`;
       FLY.appendChild(p2); flyPlace(p2, el, p1.getBoundingClientRect().right + 8); };
-    $$('.mn-s', FLY).forEach(el => { el.onclick = () => sub(el); let ht; el.onmouseenter = () => { clearTimeout(ht); ht = setTimeout(() => { if (FLY && !el.classList.contains('on')) sub(el); }, 140); }; el.onmouseleave = () => clearTimeout(ht); el.onkeydown = e => { if (e.key === 'Enter' || e.key === 'ArrowRight') { sub(el); const a = $('.mn-p2 a', FLY); if (a) a.focus(); } }; });
-    const first = $('.mn-s.cur', FLY) || null; if (first) sub(first);
+    $$('.mn-s', FLY).forEach(el => { el.onclick = () => sub(el); /* owner 09-12 23:18 (again): the next window opens on a CLICK only, never when the mouse passes */ el.onkeydown = e => { if (e.key === 'Enter' || e.key === 'ArrowRight') { sub(el); const a = $('.mn-p2 a', FLY); if (a) a.focus(); } }; });
+    /* owner 09-12 23:18: nothing opens by itself – the person clicks what he wants */
     /* the next window of a screen that has several lists (▸): hover the screen → its lists beside it; the window closes when the mouse leaves */
     const items = g.secs.flatMap(s => s.items);
     FLY.addEventListener('click', e => { const t = e.target.closest('.mn-tri'); const a = t && t.closest('a.mn-i'); if (!a || !FLY.contains(a) || a.closest('.mn-p3')) return; e.preventDefault(); e.stopPropagation(); const panel = a.closest('.mn-p'), it = items.find(x => String(x.id) === a.dataset.iid);      /* a screen with several lists: its ▸ opens them (the name still opens the screen) */
@@ -875,7 +916,7 @@
     if ($('#mnMode')) $('#mnMode').onclick = () => setMenuMode(menuMode() === 'all' ? 'jobs' : 'all');
     $$('#side .mn-g:not(.mn-mode)').forEach(row => { const g = G[+row.dataset.g];
       row.onclick = () => { if (FLY && FLY.dataset.g === row.dataset.g) flyClose(); else flyOpen(row, g); };
-      row.onmouseenter = () => { if (FLY) { flyKeep(); if (FLY.dataset.g !== row.dataset.g) flyOpen(row, g); } };      /* once a window is open, pointing at another group shows that one */
+      row.onmouseenter = () => { if (FLY) flyKeep(); };      /* owner 09-12 23:18: pointing never opens a group – a click does */
       row.onmouseleave = () => { if (FLY) FLYT = setTimeout(flyClose, 450); };      /* owner 26-11 21:02: opens on a click only (not when the mouse passes); a second click, a click outside or Esc closes it */
       row.onkeydown = e => { if (e.key === 'Enter' || e.key === 'ArrowRight') { flyOpen(row, g); const f = $('.mn-s, a.mn-i', FLY); if (f) f.focus(); } }; });
   }
@@ -2400,7 +2441,7 @@
     const on = d.filters.filter(f => val(f.key).length).length;
     host.innerHTML = `<div class="mo-filters lf-bar"><div class="mo-fh">${ic('filter')} <b>Filters</b> ${on ? `<span class="chip accent plain">${on} on</span> <a href="#" id="lfClr" class="small">Clear all</a>` : '<span class="small muted">tick one or several – only values that are in this list, with how many</span>'}<span style="flex:1"></span>${rest.length ? `<a href="#" id="lfMore" class="small">${LF.more ? 'Fewer filters' : 'More filters (' + rest.length + ')'}</a>` : ''}${d.can_edit ? ` <a href="#" id="lfEdit" class="small" title="Hide, show and order the filters of this list – kept for everybody">${LF.edit ? 'Done' : '⚙ Filters of this list'}</a>` : ''}</div>
       ${LF.edit ? `<div class="lf-edit">${d.filters.map((f, i) => `<label class="lf-ed"><input type="checkbox" data-lfa="${esc(f.key)}" ${f.hidden ? '' : 'checked'}> ${esc(f.label)} <button type="button" class="tk-pg" data-lfu="${i}" ${i ? '' : 'disabled'} title="Earlier">↑</button></label>`).join('')}</div>` : ''}
-      <div class="pa-bar">${shown.map(f => `<label class="pa-f"><span>${esc(f.label)}</span><select class="q" multiple data-lf="${esc(f.key)}" data-none="All">${f.options.map(o => `<option value="${esc(o[0])}" ${val(f.key).includes(String(o[0])) ? 'selected' : ''}>${esc(o[1])} (${o[2]})</option>`).join('')}</select></label>`).join('')}</div></div>`;
+      <div class="pa-bar">${shown.map(f => `<label class="pa-f"><span>${esc(f.label)}</span><select class="q" multiple data-lf="${esc(f.key)}" data-none="All">${f.options.map(o => `<option value="${esc(o[0])}" ${val(f.key).includes(String(o[0])) ? 'selected' : ''}>${esc(o[1])}${o[2] !== '' && o[2] !== null ? ` (${o[2]})` : ''}</option>`).join('')}</select></label>`).join('')}</div></div>`;
     $$('[data-lf]', host).forEach(sel => sel.onchange = () => { const v = [...sel.selectedOptions].map(o => o.value), f = { ...cur }; if (v.length) f[sel.dataset.lf] = v; else delete f[sel.dataset.lf]; apply(f); });
     if ($('#lfClr', host)) $('#lfClr', host).onclick = e => { e.preventDefault(); const f = { ...cur }; d.filters.forEach(x => delete f[x.key]); apply(f); };
     if ($('#lfMore', host)) $('#lfMore', host).onclick = e => { e.preventDefault(); LF.more = !LF.more; lfBar(key, st, qs, apply); };
