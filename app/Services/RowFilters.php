@@ -15,7 +15,7 @@ class RowFilters
     public const AMOUNTS = ['0-10' => 'Under 10', '10-50' => '10 – 50', '50-250' => '50 – 250', '250-1000' => '250 – 1,000', '1000-' => '1,000 and more'];
 
     /**
-     * @param array<string, array{0: string, 1: callable, 2?: callable, 3?: string}> $spec key => [label, value of a row, label of a row, 'amount'|'date'|null]
+     * @param array<string, array{0: string, 1: callable, 2?: callable, 3?: string}> $spec key => [label, value of a row, label of a row, 'amount'|'month'|'value' (keep the values' own order)|null]
      * @param string[] $words the row fields the search box reads
      * @return array{0: Collection, 1: array, 2: array}
      */
@@ -34,7 +34,7 @@ class RowFilters
             foreach ($rows as $x) if ($pass($x, $k)) { $v = $val[$k]($x); $o['k' . $v] ??= [$v, (string) ($lab[$k]($x) ?: '–'), 0]; $o['k' . $v][2]++; }
             foreach ($f[$k] ?? [] as $v) $o['k' . $v] ??= [$v, $v, 0];
             $o = array_values($o);
-            match ($s[3] ?? null) { 'amount' => usort($o, fn ($a, $b) => array_search($a[0], array_map('strval', array_keys(self::AMOUNTS))) <=> array_search($b[0], array_map('strval', array_keys(self::AMOUNTS)))), 'month' => usort($o, fn ($a, $b) => strcmp($b[0], $a[0])), default => usort($o, fn ($a, $b) => strnatcasecmp($a[1], $b[1])) };
+            match ($s[3] ?? null) { 'amount' => usort($o, fn ($a, $b) => array_search($a[0], array_map('strval', array_keys(self::AMOUNTS))) <=> array_search($b[0], array_map('strval', array_keys(self::AMOUNTS)))), 'month' => usort($o, fn ($a, $b) => strcmp($b[0], $a[0])), 'value' => usort($o, fn ($a, $b) => strnatcmp($a[0], $b[0])), default => usort($o, fn ($a, $b) => strnatcasecmp($a[1], $b[1])) };
             if (count($o) || isset($f[$k])) $filters[] = ['key' => $k, 'label' => $s[0], 'options' => $o];
         }
         return [$rows->filter(fn ($x) => $pass($x))->values(), $filters, $f];

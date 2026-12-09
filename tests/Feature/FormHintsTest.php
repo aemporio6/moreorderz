@@ -27,4 +27,22 @@ class FormHintsTest extends TestCase
         $this->assertNotEmpty($this->postJson('/api/form-hints/product', ['values' => ['weight' => '0.5', 'weight_unit' => 'G']])->assertOk()->json('hints'));
         $this->assertStringContainsString('askHints()', (string) file_get_contents(public_path('app/app.js')));
     }
+
+    /** Owner 09-12 23:46: every form gets hints by the kind of box – e-mail, phone, link, dates, percentages, amounts, post codes, names. */
+    public function test_every_form_gets_hints_by_the_kind_of_box(): void
+    {
+        $this->actingAs($this->owner); $sf = \App\Services\RecordService::formOfTable('t_src_suppliers');
+        $h = fn (array $v) => collect($this->postJson("/api/form-hints/$sf", ['values' => $v])->assertOk()->json('hints'))->keyBy('field');
+        $x = $h(['email' => 'Ali@GMIAL.com', 'phone_whatsapp' => '07700 900123', 'website' => 'example.com', 'supplier_name' => 'Best  Bamboo   Ltd', 'moq' => '-50']);
+        $this->assertSame(['email' => 'ali@gmail.com'], $x['email']['fix']);
+        $this->assertSame(['phone_whatsapp' => '+447700900123'], $x['phone_whatsapp']['fix']);
+        $this->assertSame(['website' => 'https://example.com'], $x['website']['fix']);
+        $this->assertSame(['supplier_name' => 'Best Bamboo Ltd'], $x['supplier_name']['fix']);
+        $this->assertSame(['moq' => '50'], $x['moq']['fix']);
+        $y = $h(['email' => 'not-an-address', 'phone_whatsapp' => '03001234567', 'd_last_audit' => '1899-01-01']);
+        $this->assertNull($y['email']['fix']); $this->assertSame('warn', $y['email']['level']);
+        $this->assertSame(['phone_whatsapp' => '+923001234567'], $y['phone_whatsapp']['fix']);
+        $this->assertStringContainsString('1899', $y['d_last_audit']['text']);
+        $this->assertCount(0, $h(['email' => 'ali@gmail.com', 'phone_whatsapp' => '+447700900123', 'website' => 'https://example.com', 'supplier_name' => 'Best Bamboo Ltd', 'moq' => '50']), 'right values: no hint');
+    }
 }

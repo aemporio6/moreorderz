@@ -53,7 +53,7 @@ class ListingReady
             'sup' => ['Supplier', fn ($r) => $r->sup, fn ($r) => $sups[$r->sup] ?? 'No supplier'],
             'stock' => ['Stock', fn ($r) => $r->stock > 0 ? 'in' : 'out', fn ($r) => $r->stock > 0 ? 'In stock' : 'Out of stock'],
             'kind' => ['Single / variation', fn ($r) => $r->parent ? 'child' : 'single', fn ($r) => $r->parent ? 'A variation' : 'Single product'],
-            'missing' => ['Missing', fn ($r) => (string) min(3, count($r->need)), fn ($r) => [0 => 'Nothing – ready', 1 => '1 thing', 2 => '2 things', 3 => '3 or more'][min(3, count($r->need))]],
+            'missing' => ['Missing', fn ($r) => (string) min(3, count($r->need)), fn ($r) => [0 => 'Nothing – ready', 1 => '1 thing', 2 => '2 things', 3 => '3 or more'][min(3, count($r->need))], 'value'],
         ]);
         $rows = $objs->map(fn ($o) => (array) $o)->all();
         usort($rows, fn ($a, $b) => ($b['stock'] > 0) <=> ($a['stock'] > 0) ?: count($b['need']) <=> count($a['need']) ?: strcmp((string) $a['sku'], (string) $b['sku']));      // what we can sell today first
