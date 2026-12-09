@@ -447,3 +447,11 @@ mark.ap-mk{background:color-mix(in srgb,var(--accent,#0E6E6A) 18%,transparent);c
 /* Phase 14.5 in-form hints */
 .fhint{font-size:12.5px;margin-top:4px;padding:5px 8px;border-radius:8px;background:color-mix(in srgb,#C9971C 12%,transparent);color:inherit;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .fhint.info{background:var(--accent-soft,#E5F1F0)}.fhint .btn{padding:2px 8px;min-height:0}
+/* owner 09-12 20:34: the floating side scrollbar of a wide list (always in reach at the bottom of the window) */
+#hsBar{position:fixed;bottom:0;z-index:60;display:flex;align-items:center;gap:4px;padding:4px 6px;background:color-mix(in srgb,var(--surface,#fff) 92%,transparent);backdrop-filter:blur(4px);border-top:1px solid var(--accent-line,#B9D9D6);box-shadow:0 -6px 18px -12px rgba(10,40,40,.35)}
+#hsBar[hidden]{display:none}
+#hsBar .hs-track{overflow-x:auto;overflow-y:hidden;height:16px;flex:1}
+#hsBar .hs-in{height:1px}
+#hsBar .hs-b{flex:none;width:28px;height:22px;border:1px solid var(--accent-line,#B9D9D6);background:var(--surface,#fff);color:var(--accent-ink,#0A5250);border-radius:6px;cursor:pointer;font-size:11px}
+#hsBar .hs-b:hover{background:var(--accent-soft,#E5F1F0)}
+#hsBar .hs-track::-webkit-scrollbar{height:12px}#hsBar .hs-track::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--accent,#0E6E6A) 45%,transparent);border-radius:8px}

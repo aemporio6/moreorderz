@@ -603,7 +603,27 @@
     try { const image = await shot.pic; if (!image) return; await api('risk/evidence', { method: 'POST', body: { route: shot.route, key: shot.key, id: shot.id || (j && (j.id || (j.record && j.record.id))) || null, image } }); } catch (e) {}
   }
   // owner 06-12 21:28: a wide table scrolled sideways keeps WHO the row is – the name column (and the tick column before it) stays in place
-  function stickyCols(root) {
+  /* Owner 09-12 20:34 – a wide list: its side scrollbar always in reach. Like big data grids: while a wide table is on screen and its own
+     scrollbar is below the screen, a thin scrollbar floats at the bottom of the window and moves the table sideways (kept in step both ways);
+     Shift + mouse wheel and the ◀ ▶ buttons move it too. Nothing gets smaller, nothing is cut. */
+  const HS = { bar: null, wrap: null };
+  function hsInit() {
+    if (HS.bar) return; const b = document.createElement('div'); b.id = 'hsBar'; b.hidden = true;
+    b.innerHTML = '<button type="button" class="hs-b" data-hs="-1" title="Move left">◀</button><div class="hs-track"><div class="hs-in"></div></div><button type="button" class="hs-b" data-hs="1" title="Move right">▶</button>';
+    document.body.appendChild(b); HS.bar = b; const tr = $('.hs-track', b);
+    tr.addEventListener('scroll', () => { if (HS.wrap && !HS.lock) { HS.lock = 1; HS.wrap.scrollLeft = tr.scrollLeft; requestAnimationFrame(() => { HS.lock = 0; }); } });
+    $$('[data-hs]', b).forEach(x => x.onclick = () => { if (HS.wrap) HS.wrap.scrollBy({ left: +x.dataset.hs * HS.wrap.clientWidth * 0.8, behavior: 'smooth' }); });
+    const check = () => { const ws = $$('#main .tbl-wrap').filter(w => w.scrollWidth > w.clientWidth + 4); let pick = null;
+      for (const w of ws) { const r = w.getBoundingClientRect(); if (r.top < innerHeight - 60 && r.bottom > innerHeight && r.bottom > 0) { pick = w; break; } }      // on screen, its own scrollbar below the window
+      if (pick !== HS.wrap) { if (HS.wrap) HS.wrap.removeEventListener('scroll', HS.on); HS.wrap = pick; if (pick) { HS.on = () => { if (!HS.lock) { HS.lock = 1; tr.scrollLeft = pick.scrollLeft; requestAnimationFrame(() => { HS.lock = 0; }); } }; pick.addEventListener('scroll', HS.on); } }
+      b.hidden = !pick; if (pick) { const r = pick.getBoundingClientRect(); b.style.left = Math.max(0, r.left) + 'px'; b.style.width = Math.min(r.width, innerWidth - Math.max(0, r.left)) + 'px'; $('.hs-in', b).style.width = pick.scrollWidth + 'px'; tr.style.width = 'calc(100% - 64px)'; if (Math.abs(tr.scrollLeft - pick.scrollLeft) > 1) tr.scrollLeft = pick.scrollLeft; } };
+    let t; const soon = () => { clearTimeout(t); t = setTimeout(check, 60); };
+    addEventListener('scroll', soon, true); addEventListener('resize', soon); new MutationObserver(soon).observe(document.getElementById('main') || document.body, { childList: true, subtree: true });
+    // Shift + wheel (or a sideways wheel) over a wide table moves it sideways
+    document.addEventListener('wheel', e => { const w = e.target.closest && e.target.closest('#main .tbl-wrap'); if (!w || w.scrollWidth <= w.clientWidth + 4 || !e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return; e.preventDefault(); w.scrollLeft += e.deltaY; }, { passive: false });
+    setTimeout(check, 300);
+  }
+  function stickyCols(root) { try { hsInit(); } catch (e) {}
     (root || document).querySelectorAll('.tbl-wrap > table.t, .tbl-wrap table.t').forEach(t => {
       const w = t.closest('.tbl-wrap'); if (!w || !t.tHead || !t.tHead.rows[0]) return;
       const wide = t.scrollWidth > w.clientWidth + 4; t.classList.toggle('stk-on', wide); if (!wide) return;

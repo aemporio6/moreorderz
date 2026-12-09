@@ -15,5 +15,6 @@ class DropdownCodeGuardTest extends TestCase
         $this->assertStringNotContainsString('//', explode('key = apScreen()', $m[1])[0], 'a // comment before the key ends the line');
         preg_match('/function apMulti\(el\) \{[^\n]*\n([^\n]*)/', $js, $n);
         $this->assertStringContainsString("el.style.display = 'none'", $n[1]);
+        $this->assertStringContainsString('function hsInit(', $js);      // the floating side scrollbar of wide lists (owner 09-12 20:34)
     }
 }
