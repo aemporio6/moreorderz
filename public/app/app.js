@@ -252,7 +252,7 @@
     texts.forEach(el => { const mp = AP.map[route + '|' + apWord(el)]; if (!mp && !el.hasAttribute('list')) return; apUpgrade(el, mp, defs, true); });
   }
   function apUpgrade(el, mp, defs, isText) {
-    if (el.dataset.ap || !el.isConnected) return; el.dataset.ap = '1';      // two passes running at once never make a second box const word = apWord(el) || el.id || 'box', key = apScreen() + ':' + word;
+    if (el.dataset.ap || !el.isConnected) return; /* two passes running at once never make a second box */ el.dataset.ap = '1'; const word = apWord(el) || el.id || 'box', key = apScreen() + ':' + word;
     const dl = isText && el.getAttribute('list') ? [...(document.getElementById(el.getAttribute('list')) || { options: [] }).options].map(o => o.value).filter(Boolean) : [];
     if (isText) el.removeAttribute('list');
     const w = el.offsetWidth, wrap = document.createElement('span'); wrap.className = 'ap-wrap'; el.parentNode.insertBefore(wrap, el); wrap.appendChild(el);
