@@ -69,6 +69,9 @@ class ConnectController extends Controller
 
     public function hubs(Request $r) { $this->can($r, 'connect.hubs'); return Hubs::page((int) Context::ent()); }
 
+    /** Phase 13.3: one big tab per marketplace, dropdowns Company → Marketplace → Account → Month. */
+    public function marketplaces(Request $r) { $this->can($r, 'connect.hubs'); return \App\Services\MarketplaceOps::page($r->only(['company', 'marketplace', 'shop', 'month', 'q']), $r->user()); }
+
     public function messages(Request $r)
     {
         $this->can($r, 'connect.messages');

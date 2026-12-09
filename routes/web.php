@@ -373,6 +373,7 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::get('track/{carrier}/{no}', [ConnectController::class, 'track'])->whereNumber('carrier');
         Route::post('labels-buy', [ConnectController::class, 'buyLabels']);
         Route::get('hubs', [ConnectController::class, 'hubs']);
+        Route::get('marketplace-ops', [ConnectController::class, 'marketplaces']);      // Phase 13.3
         Route::get('messages', [ConnectController::class, 'messages']);
         Route::post('messages/send', [ConnectController::class, 'sendNow']);
         Route::post('messages/{kind}/{id}/retry', [ConnectController::class, 'retryMessage'])->whereIn('kind', ['wa', 'mail'])->whereNumber('id');

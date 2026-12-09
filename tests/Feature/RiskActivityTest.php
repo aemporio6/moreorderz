@@ -12,7 +12,8 @@ class RiskActivityTest extends TestCase
     public function test_night_work_many_deletes_exports_new_place_and_long_stays_are_seen_and_rung_once(): void
     {
         $va = $this->makeUser('VA'); $own = $this->owner;
-        $night = now('Asia/Karachi')->subDay()->setTime(2, 30)->setTimezone('UTC')->format('Y-m-d H:i:s'); $day = now('Asia/Karachi')->subDay()->setTime(13, 0)->setTimezone('UTC')->format('Y-m-d H:i:s');
+        $n = now('Asia/Karachi')->setTime(2, 30); if ($n->isFuture()) $n = $n->subDay(); $night = $n->setTimezone('UTC')->format('Y-m-d H:i:s');      // the last 02:30 – always within a day
+        $day = now()->subHours(2)->format('Y-m-d H:i:s');
         $log = fn ($u, $t, $a, $at, $c = []) => DB::table('sys_audit_log')->insert(['fk_id_ent' => 1, 'table_name' => $t, 'record_id' => 5, 'action' => $a, 'changes_json' => json_encode($c), 'reason' => 'test', 'user_id' => $u, 'ip' => '1.1.1.1', 'created_at' => $at]);
         $log($va->id, 'fin_expenses', 'UPDATE', $night);
         for ($i = 0; $i < 10; $i++) $log($va->id, 't_products', 'DELETE', $day);

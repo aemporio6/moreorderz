@@ -370,3 +370,12 @@ td.u-act { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; 
 @media print { .fb-btn { display: none; } }
 
 .fb-form { display: grid; gap: 12px; font-size: 15px; } .fb-form textarea.q { font-size: 15px; width: 100%; }
+
+/* Phase 13.3: marketplace tabs */
+.mo-tabs { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 2px solid var(--line, #e3e6ee); margin-bottom: 0; }
+.mo-tab { border: 1px solid var(--line, #e3e6ee); border-bottom: 0; background: var(--card, #fff); padding: 9px 16px; font-size: 15px; font-weight: 600; border-radius: 10px 10px 0 0; cursor: pointer; color: inherit; }
+.mo-tab.on { background: var(--accent, #0f766e); color: #fff; border-color: var(--accent, #0f766e); }
+.mo-n { display: inline-block; min-width: 20px; padding: 0 6px; border-radius: 999px; background: rgba(0,0,0,.08); font-size: 12px; }
+.mo-tab.on .mo-n { background: rgba(255,255,255,.25); }
+.mo-panel { border-top-left-radius: 0; }
+.mo-secs { display: flex; gap: 6px; flex-wrap: wrap; margin: 12px 0 10px; }

@@ -963,7 +963,7 @@
       if (r.startsWith('#/merges')) return await pageMerges();
       if (r === '#/accounts') return await pageAccounts();
       if (r === '#/connections' || r.startsWith('#/connections?')) return await pageConnections(new URLSearchParams(r.split('?')[1] || '').get('setup'));
-      if (r === '#/hubs') return await pageHubs();
+      if (r === '#/hubs') return await pageMarketOps();      // Phase 13.3: the marketplace tabs (old cards: #/hubs-cards)
       if (r === '#/messages') return await pageMessages();
       if (r.startsWith('#/drive')) return await pageDrive(new URLSearchParams(r.split('?')[1] || ''));
       if (r === '#/subscriptions') return await pageSubscriptions();
@@ -1048,6 +1048,8 @@
       if (r === '#/health') return await pageHealth();
       if (r === '#/risk-map') return await pageRiskMap();      // Phase 11.1
       if (r === '#/risk-activity') return await pageRiskActivity();      // Phase 11.4
+      if (r === '#/hubs' || r.startsWith('#/ops/')) return await pageMarketOps();      // Phase 13.3: Marketplace operations (old menu link #/ops/{profile} too)
+      if (r === '#/hubs-cards') return await pageHubs();
       if (r === '#/feedback' || r.startsWith('#/feedback?')) return await pageFeedback(new URLSearchParams(r.split('?')[1] || ''));      // Phase 13.2b
       { const m = r.match(/^#\/access\/(\d+)$/); if (m) return await pageAccessPerson(+m[1]); }      // Phase 13.1
       if (r === '#/shop-month') return await pageShopMonthList();      // Phase 12
@@ -7890,6 +7892,54 @@
     $$('#main [data-sw]').forEach(b => b.onclick = () => act(`connections/${b.dataset.sw}/switch`, { on: b.dataset.on === '1' }, again));
     $$('#main [data-pull]').forEach(b => b.onclick = () => miniForm('Pull from the marketplace', 'Orders go through the normal order intake; money is booked like a money file. Nothing is loaded twice.', [{ name: 'what', label: 'What', required: true, options: [['ORDERS', 'Orders'], ['MONEY', 'Money (settlements / payouts)']] }, { name: 'from', label: 'From', type: 'date', value: new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10) }, { name: 'to', label: 'To', type: 'date', value: new Date().toISOString().slice(0, 10) }],
       async v => { const r = await api(`connections/${b.dataset.pull}/pull`, { method: 'POST', body: v }); setTimeout(again, 50); return { message: `${r.lines} line(s) read, ${r.new} new` + (r.unmatched ? `, ${r.unmatched} unknown SKU` : '') + (r.statements ? `, ${r.statements} statement(s)` : '') }; }, 'Pull'));
+  }
+  // Phase 13.3 (owner 07-12 / 09-12): Marketplace operations – one big tab per marketplace, dropdowns chained Company → Marketplace → Account → Month, everything of that marketplace on it
+  const MKO = { company: '', marketplace: '', shop: '', month: '', q: '', sort: 'az', sec: 'accounts' };
+  async function pageMarketOps() {
+    busy(true); let d; try { d = await api('marketplace-ops?' + new URLSearchParams(Object.fromEntries(['company', 'marketplace', 'shop', 'month', 'q'].filter(k => MKO[k]).map(k => [k, MKO[k]])))); } catch (e) { busy(false); $('#main').innerHTML = `<div class="card"><div class="empty">${esc(e.message)}</div></div>`; return; } busy(false);
+    const F = d.filters, K = d.kpis, again = () => pageMarketOps();
+    const sel = (id, label, list, val, first) => `<label class="pa-f"><span>${esc(label)}</span><select class="q" id="${id}">${first !== null ? `<option value="">${esc(first)}</option>` : ''}${list.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(val) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
+    const so = { az: (a, b) => a.shop.localeCompare(b.shop), za: (a, b) => b.shop.localeCompare(a.shop), sales: (a, b) => b.sales - a.sales, orders: (a, b) => b.orders - a.orders, warn: (a, b) => b.warnings.length - a.warnings.length, refunds: (a, b) => a.refunds - b.refunds };
+    const rows = d.rows.slice().sort(so[MKO.sort] || so.az), mon = v => money(v);
+    const kp = (l, v, f, cls) => `<div class="card kpi ${cls || ''}"><div class="bar"></div><div class="lbl">${esc(l)}</div><div class="val">${v}</div><div class="foot">${esc(f || '')}</div></div>`;
+    const tab = (k, l, n) => `<button class="mo-tab ${MKO.marketplace === k ? 'on' : ''}" data-mp="${esc(k)}">${esc(l)}${n !== undefined ? ` <span class="mo-n">${n}</span>` : ''}</button>`;
+    const secs = [['accounts', `Accounts (${rows.length})`], ['files', `Money files (${d.files.length})`], ['refunds', `Refunds waiting (${d.refunds.length})`], ['tasks', `Open tasks (${d.tasks.length})`]];
+    const tbl = (head, body, empty) => `<div class="tbl-wrap"><table class="t"><thead><tr>${head.map(h => `<th class="${h[1] || ''}">${h[0]}</th>`).join('')}</tr></thead><tbody>${body || `<tr><td colspan="${head.length}"><div class="empty">${empty}</div></td></tr>`}</tbody></table></div>`;
+    let body = '';
+    if (MKO.sec === 'accounts') body = tbl([['No.', 'num'], ['Account (shop)'], ['Company'], ['Orders', 'num'], ['Sales', 'num'], ['Fees', 'num'], ['Refunds', 'num'], ['Payout', 'num'], ['Last order'], ['Last money file'], ['Health'], ['Month file'], ['Tasks', 'num'], ['What waits'], ['']],
+      rows.map((r, i) => `<tr><td class="num"><b>${i + 1}</b></td><td><b>${esc(r.shop)}</b>${MKO.marketplace ? '' : `<div class="small muted">${esc(r.marketplace)}</div>`}${r.connection ? `<div class="small muted">${esc(r.connection.adapter)} · ${esc(String(r.connection.status).toLowerCase())}</div>` : ''}</td><td class="small">${esc(r.company)}</td>
+        <td class="num">${r.orders}${r.cancelled ? `<div class="small muted">${r.cancelled} cancelled</div>` : ''}</td><td class="num">${mon(r.sales)}</td><td class="num">${mon(r.fees)}</td><td class="num ${r.refunds < 0 ? 'neg' : ''}">${mon(r.refunds)}</td><td class="num">${mon(r.payout)}</td>
+        <td class="small">${esc(r.last_order || '–')}</td><td class="small">${esc(r.last_money || '–')}</td><td class="small">${r.health ? esc(r.health) : '<span class="muted">–</span>'}${r.negative ? ` <span class="chip err plain">−${r.negative}</span>` : ''}</td>
+        <td class="small">${r.profit === null ? '<span class="muted">not checked</span>' : `${mon(r.profit)}${r.red ? ` <span class="chip err plain">${r.red} red</span>` : ' <span class="chip done plain">ok</span>'}`}</td><td class="num">${r.tasks || ''}</td>
+        <td class="small">${r.warnings.length ? r.warnings.map(w => `<div style="color:var(--warn,#a60)">• ${esc(w)}</div>`).join('') : '<span class="chip done plain">all fine</span>'}</td>
+        <td style="white-space:nowrap"><a class="btn sm" href="${esc(r.links.month)}">Month file</a> <a class="btn sm" href="${esc(r.links.money)}">Money</a> <a class="btn sm" href="${esc(r.links.orders)}">Orders</a></td></tr>`).join(''), 'No account matches these filters.');
+    if (MKO.sec === 'files') body = tbl([['No.', 'num'], ['Account'], ['Statement'], ['Payout date'], ['Net sales', 'num'], ['Fees', 'num'], ['Payable', 'num'], ['Status']],
+      d.files.map((x, i) => `<tr><td class="num">${i + 1}</td><td>${esc(x.shop_name || '')}</td><td>${esc(x.statement_date || '')}</td><td>${esc(x.payout_date || '–')}</td><td class="num">${mon(x.net_sales)}</td><td class="num">${mon(x.fees)}</td><td class="num">${mon(x.payable)}</td><td>${clChip(x.status)}</td></tr>`).join(''), 'No money file in this month.');
+    if (MKO.sec === 'refunds') body = tbl([['No.', 'num'], ['Account'], ['Order'], ['SKU'], ['Amount', 'num'], ['Kind'], ['Status'], ['Date']],
+      d.refunds.map((x, i) => `<tr><td class="num">${i + 1}</td><td>${esc(x.shop_name || '')}</td><td>${esc(x.order_no || '')}</td><td>${esc(x.sku || '')}</td><td class="num">${mon(x.amount)}</td><td>${esc(x.refund_kind || '')}</td><td>${clChip(x.status)}</td><td>${esc(x.d_refund || '')}</td></tr>`).join(''), 'No refund waits for a decision.') + '<div style="margin-top:8px"><a class="btn sm" href="#/refunds">Decide refunds</a></div>';
+    if (MKO.sec === 'tasks') body = tbl([['No.', 'num'], ['Account'], ['Task'], ['Priority'], ['Due'], ['Status']],
+      d.tasks.map((x, i) => `<tr><td class="num">${i + 1}</td><td>${esc(x.shop_name || '')}</td><td><a href="#/tasks/${x.id}">${esc(x.title || '')}</a></td><td>${esc(x.priority || '')}</td><td class="small">${esc((x.due_at || '').slice(0, 10))}</td><td>${clChip(x.status)}</td></tr>`).join(''), 'No open task on these accounts.');
+    $('#main').innerHTML = `<div class="page-head"><div><h1>Marketplace operations</h1><div class="sub">Choose the company, the marketplace and the account on top – everything of it shows below: orders, money, refunds, fees, payouts, health, month file and tasks, for ${esc(d.month_name)}.</div></div><div class="actions"><a class="btn" href="#/hubs-cards">Connections (cards)</a></div></div>
+      <div class="card pa-big" style="margin-bottom:12px"><div class="card-b pa-bar">
+        ${sel('moCo', 'Company', F.companies.map(c => [c.id, c.name]), MKO.company, 'All companies')}
+        ${sel('moMp', 'Marketplace', F.marketplaces.map(m => [m.key, `${m.key} (${m.shops})`]), MKO.marketplace, 'All marketplaces')}
+        ${sel('moShop', 'Account (shop)', F.shops.map(s => [s.id, s.name + (F.companies.length > 1 && !MKO.company ? ' · ' + s.company : '')]), MKO.shop, 'All accounts')}
+        ${sel('moMonth', 'Month', F.months.map(m => [m.key, m.name]), d.month, null)}
+        <label class="pa-f" style="flex:1.5"><span>Search</span><input class="q" id="moQ" placeholder="Account or company…" value="${esc(MKO.q)}"></label>
+        ${sel('moSort', 'Sort', [['az', 'A → Z'], ['za', 'Z → A'], ['sales', 'Most sales'], ['orders', 'Most orders'], ['warn', 'Most to fix'], ['refunds', 'Most refunds']], MKO.sort, null)}
+        <button class="btn" id="moClear">Clear</button></div></div>
+      <div class="mo-tabs">${tab('', 'All marketplaces', F.marketplaces.reduce((a, m) => a + m.shops, 0))}${F.marketplaces.map(m => tab(m.key, m.key, m.shops)).join('')}</div>
+      <div class="card pa-big mo-panel"><div class="card-b">
+        <h2 style="margin:0 0 10px">${esc(MKO.marketplace || 'All marketplaces')}${MKO.shop ? ' › ' + esc((F.shops.find(s => String(s.id) === MKO.shop) || {}).name || '') : ''} <span class="small muted" style="font-weight:400">${esc(d.month_name)}</span></h2>
+        <div class="kpis">${kp('Accounts', K.accounts, K.warnings + ' with something to fix', K.warnings ? 'warn' : 'done')}${kp('Orders', K.orders, 'in the month')}${kp('Sales', mon(K.sales), 'confirmed')}${kp('Fees & shipping', mon(K.fees), 'from the money files')}${kp('Refunds', mon(K.refunds), K.refunds_open + ' waiting for a decision', K.refunds_open ? 'warn' : '')}${kp('Payouts', mon(K.payout), 'statements of the month')}${kp('Open tasks', K.tasks, 'on these accounts', K.tasks ? 'warn' : 'done')}</div>
+        <div class="mo-secs">${secs.map(([k, l]) => `<button class="btn sm ${MKO.sec === k ? 'primary' : ''}" data-sec="${k}">${l}</button>`).join('')}</div>
+        ${body}</div></div>`;
+    const on = (id, k, reset) => { const x = $('#' + id); if (x) x.onchange = () => { MKO[k] = x.value; (reset || []).forEach(r => MKO[r] = ''); again(); }; };
+    on('moCo', 'company', ['shop']); on('moMp', 'marketplace', ['shop']); on('moShop', 'shop'); on('moMonth', 'month'); on('moSort', 'sort');
+    { let t; $('#moQ').oninput = e => { clearTimeout(t); t = setTimeout(() => { MKO.q = e.target.value; again().then(() => { const n = $('#moQ'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }); }, 400); }; }
+    $('#moClear').onclick = () => { Object.assign(MKO, { company: '', marketplace: '', shop: '', month: '', q: '', sort: 'az' }); again(); };
+    $$('[data-mp]').forEach(b => b.onclick = () => { MKO.marketplace = b.dataset.mp; MKO.shop = ''; again(); });
+    $$('[data-sec]').forEach(b => b.onclick = () => { MKO.sec = b.dataset.sec; again(); });
   }
   async function pageHubs() {
     busy(true); let d; try { d = await api('hubs'); } finally { busy(false); }
