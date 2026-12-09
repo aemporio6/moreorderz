@@ -10,6 +10,8 @@ class Choices
 {
     /** key → [question, why it matters, default, [value => [label, what it does]]] */
     public const LIST = [
+        'ADD_GRACE' => ['How long may the person who added a value still change it?', 'Owner 10-12: a value added through + Add goes into Setup. The one who added it may correct or undo it for this long; after that only Setup (the Owner, or whoever may change Setup) changes or removes it.', '1440', [
+            '1' => ['1 minute', 'Fixed almost at once.'], '60' => ['1 hour', 'An hour to correct a slip.'], '1440' => ['1 day', 'A day to correct it (suggested).'], '10080' => ['1 week', 'A week to correct it.']]],
         'PROFIT_SHARE_AFTER_OVERHEADS' => ['Partners share the profit of a shop …', 'Overheads are expenses that belong to no shop. They are split between the shops by their confirmed sales of the month.', '1', [
             '1' => ['after its share of the overheads', 'A partner earns on what is really left. This is what the profit rules of the specification say.'],
             '0' => ['before overheads', 'A partner earns on the shop\'s own profit; the company carries all overheads alone.']]],

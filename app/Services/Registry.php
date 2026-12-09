@@ -188,6 +188,7 @@ class Registry
             $roles = str_starts_with($arg, '@') ? Choices::list(substr($arg, 1), $ent) : array_values(array_filter(array_map('trim', explode(',', strtoupper($arg)))));      // party:@CHOICE = the roles of a Settings › Choices multiple choice
             if (in_array('VA', $roles, true) || in_array('SELLER', $roles, true)) $roles = array_values(array_unique(array_merge($roles, ['VA', 'SELLER'])));
             $with = $roles ? DB::table('t_account_in_types as i')->join('cat_account_types as t', 't.id', '=', 'i.fk_id_account_type')->where('i.f_active', 1)->where('t.f_active', 1)->whereIn(DB::raw('UPPER(t.role_code)'), $roles)->distinct()->pluck('i.fk_id_account')->all() : [];
+            if ($roles) $with = array_values(array_unique(array_merge($with, DB::table('t_users')->where('f_active', 1)->whereIn(DB::raw('UPPER(role_code)'), $roles)->where('fk_id_account', '>', 0)->pluck('fk_id_account')->map(fn ($x) => (int) $x)->all())));      /* owner 10-12: whoever has a login of the role is that role – both Owners appear wherever an Owner is chosen, a new one by himself */
             return self::tableOptions('t_account', $ent, $q, $limit, false, $with ?: null);
         }
         if ($kind === 'buyer') {      // R-C-31 buyer marketplace accounts (side Buyer): "marketplace · person · login"
@@ -261,7 +262,8 @@ class Registry
             $face = ! isset(self::LABELS[$table]) ? RecordFace::expr($table) : null;      /* owner 10-12: papers (shipments, POs, invoices, payments) are shown by their face, not a bare number */
             $expr = self::LABELS[$table] ?? $face ?? ($alt ? "COALESCE(NULLIF(t.$lc, ''), t.$alt)" : "t.$lc");
             $x = DB::table($table . ' as t')->select('t.' . $pk . ' as id', DB::raw("$expr as lbl"));
-            if ($q) $x->where(function ($w) use ($expr, $q, $table, $ent) { $w->whereRaw("$expr like ?", ["%$q%"]); if ($table === ProductScope::TABLE) ProductFind::orListing($w, 't.id', $ent, $q, 't'); });      // owner 03-12: a product is found by ASIN / FNSKU / marketplace SKU / EAN too
+            if ($q && $face) foreach (array_filter(preg_split('/\s+/', trim($q))) as $word) $x->whereRaw("REPLACE($expr, ',', '') like ?", ['%' . str_replace(',', '', $word) . '%']);      /* a paper: every word, any order; 9193 finds 9,193.00 */
+            elseif ($q) $x->where(function ($w) use ($expr, $q, $table, $ent) { $w->whereRaw("$expr like ?", ["%$q%"]); if ($table === ProductScope::TABLE) ProductFind::orListing($w, 't.id', $ent, $q, 't'); });      // owner 03-12: a product is found by ASIN / FNSKU / marketplace SKU / EAN too
             if ($table === 'cat_country' && self::hasColumn($table, 'f_order')) { $x->orderByRaw('COALESCE(t.f_order, 2)'); if (self::hasColumn($table, 'f_active')) $x->where('t.f_active', 1); }      // R-F_SETUP-40 pinned countries first, active only, everywhere
             if ($face) $x->orderByDesc('t.' . $pk); else $x->orderByRaw($expr);      /* papers: the newest first */
             if ($table === ProductScope::TABLE) { ProductScope::apply($x, \Illuminate\Support\Facades\Auth::user(), 't');      // R-D-21: product dropdowns too

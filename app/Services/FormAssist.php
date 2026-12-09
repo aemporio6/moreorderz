@@ -72,7 +72,7 @@ class FormAssist
         if ($have) { if (! $have->f_active) DB::table('sys_field_options')->where('id', $have->id)->update(['f_active' => 1]); return [(string) $have->value, (string) $have->label, false]; }
         $upper = DB::table('sys_field_options')->where('list_code', $code)->limit(20)->pluck('value')->every(fn ($v) => $v === mb_strtoupper($v));
         $value = $upper ? mb_strtoupper(preg_replace('/[^\p{L}\p{N}]+/u', '_', $label)) : $label;
-        DB::table('sys_field_options')->insert(['list_code' => $code, 'value' => mb_substr($value, 0, 120), 'label' => $label, 'sort' => (int) DB::table('sys_field_options')->where('list_code', $code)->max('sort') + 1, 'f_active' => 1]);
+        DB::table('sys_field_options')->insert(['list_code' => $code, 'value' => mb_substr($value, 0, 120), 'label' => $label, 'sort' => (int) DB::table('sys_field_options')->where('list_code', $code)->max('sort') + 1, 'f_active' => 1, 'created_by' => \Illuminate\Support\Facades\Auth::id(), 'created_at' => now()]);
         Audit::log('sys_field_options', 0, 'INSERT', ['list' => $code, 'value' => $value, 'from_form' => $formKey]);
         RefCodes::fill($code);      // Phase 13.7: the new value gets its 3-letter code from the system at once
         return [(string) $value, $label, true];

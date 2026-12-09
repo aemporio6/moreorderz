@@ -58,6 +58,7 @@ class ScreenFilters
     {
         $T = Registry::table($formKey);
         if ($T === 't_src_suppliers') return self::supplierRelated() + self::generic($formKey);
+        if ($T === 't_branches') return self::shopRelated() + self::generic($formKey);
         if ($T !== 't_product_listings') return self::generic($formKey);
         $pv = fn ($q) => $q;
         $prodIn = fn ($col, $vals) => fn ($q, $t) => $q->whereIn("$t.fk_id_product", DB::table('t_product_vendors')->whereIn($col, array_map('intval', $vals))->select('id'));
@@ -92,6 +93,24 @@ class ScreenFilters
             'v_lastpo' => ['Last PO', fn () => array_values(array_filter(array_map(fn ($k, $l) => isset($bands[$k]) && $bands[$k] ? [$k, $l, $bands[$k]] : null, ['30', '90', '365', 'old', 'never'], ['Last 30 days', 'Last 90 days', 'Last 12 months', 'Older', 'Never ordered']))), null],
             'v_products' => ['Products', fn () => [['yes', 'Supplies our products', count($prod)], ['no', 'No product linked', max(0, $all - count($prod))]], null],
         ];
+    }
+
+    /** Shops (team feedback FB-1, owner 10-12 03:07 "2 maange to 4 aur"): VA, supervisor / team lead, the shop itself, brands sold, listings, orders lately, people working on it. */
+    private static function shopRelated(): array
+    {
+        $ent = (int) Context::ent(); $today = date('Y-m-d');
+        $asg = fn (array $roles) => DB::table('t_account_branches as a')->join('t_branches as b', 'b.id', '=', 'a.fk_id_branch')->where('b.fk_id_ent', $ent)->whereIn(DB::raw('UPPER(a.role_code)'), $roles)
+            ->where(fn ($w) => $w->whereNull('a.f_active')->orWhere('a.f_active', 1))->where(fn ($w) => $w->whereNull('a.d_to')->orWhere('a.d_to', '>=', $today))->selectRaw('a.fk_id_account v, COUNT(DISTINCT a.fk_id_branch) n')->groupBy('v')->get();
+        $lab = Registry::labelColumn('t_branches') ?: 'shop_name';
+        $out = [
+            'v_va' => ['VA', fn () => self::named($asg(['VA', 'SELLER']), 't_account'), null],
+            'v_lead' => ['Supervisor / team lead', fn () => self::named($asg(['SUPERVISOR', 'TL', 'TEAM_LEAD', 'MANAGER']), 't_account'), null],
+            'v_shop' => ['Shop', fn () => DB::table('t_branches')->where('fk_id_ent', $ent)->orderBy('shop_name')->get(['id', 'shop_no', 'shop_name'])->map(fn ($b) => [(string) $b->id, trim($b->shop_no . ' ' . $b->shop_name), 1])->all(), null],
+            'v_listings' => ['Active listings', fn () => [['yes', 'Has active listings', null], ['no', 'No active listing', null]], null],
+            'v_orders' => ['Orders lately', fn () => [['7', 'Orders in the last 7 days', null], ['30', 'Orders in the last 30 days', null], ['none30', 'No order in 30 days', null]], null],
+        ];
+        if (Registry::hasColumn('t_branches', 'brand_ids')) $out['v_brands'] = ['Brands sold', fn () => DB::table('cat_brands')->whereIn('fk_id_ent', [0, $ent])->orderBy(Registry::labelColumn('cat_brands') ?: 'id')->get()->map(fn ($b) => [(string) $b->id, (string) ($b->{Registry::labelColumn('cat_brands') ?: 'id'}), null])->all(), null];
+        return $out;
     }
 
     public const DATE_BANDS = [['today', 'Today'], ['7', 'Last 7 days'], ['30', 'Last 30 days'], ['90', 'Last 90 days'], ['month', 'This month'], ['lastmonth', 'Last month'], ['old', 'Older than 90 days'], ['none', '(no date)']];
@@ -140,6 +159,12 @@ class ScreenFilters
                     foreach ($vals as $v) { if ($v === 'never') { $w->orWhereNotIn("$t.id", DB::table('t_src_po')->where('f_active', 1)->where('fk_id_supplier', '>', 0)->select('fk_id_supplier')); continue; }
                         [$lo, $hi] = ['30' => [0, 30], '90' => [31, 90], '365' => [91, 365], 'old' => [366, 100000]][$v] ?? [null, null]; if ($lo === null) continue;
                         $w->orWhereIn("$t.id", DB::query()->fromSub($last, 'x')->whereRaw('DATEDIFF(CURDATE(), x.d) BETWEEN ? AND ?', [$lo, $hi])->select('x.fk_id_supplier')); } }),
+                'v_va', 'v_lead' => $q->whereIn("$t.id", DB::table('t_account_branches')->whereIn('fk_id_account', array_map('intval', $vals))->whereIn(DB::raw('UPPER(role_code)'), $k === 'v_va' ? ['VA', 'SELLER'] : ['SUPERVISOR', 'TL', 'TEAM_LEAD', 'MANAGER'])->where(fn ($w) => $w->whereNull('f_active')->orWhere('f_active', 1))->where(fn ($w) => $w->whereNull('d_to')->orWhere('d_to', '>=', date('Y-m-d')))->select('fk_id_branch')),
+                'v_shop' => $q->whereIn("$t.id", array_map('intval', $vals)),
+                'v_brands' => $q->where(function ($w) use ($vals, $t) { foreach ($vals as $v) $w->orWhereRaw("FIND_IN_SET(?, REPLACE($t.brand_ids, ' ', ''))", [(int) $v]); }),
+                'v_listings' => (in_array('yes', $vals) xor in_array('no', $vals)) ? (in_array('yes', $vals) ? $q->whereIn("$t.id", DB::table('t_product_listings')->where('f_active', 1)->select('fk_id_branch')) : $q->whereNotIn("$t.id", DB::table('t_product_listings')->where('f_active', 1)->whereNotNull('fk_id_branch')->select('fk_id_branch'))) : null,
+                'v_orders' => $q->where(function ($w) use ($vals, $t) { foreach ($vals as $v) { $sub = fn (int $d) => DB::table('t_sales')->where('d_order', '>=', date('Y-m-d', strtotime("-$d days")))->whereNotNull('fk_id_branch')->select('fk_id_branch');
+                    if ($v === 'none30') $w->orWhereNotIn("$t.id", $sub(30)); elseif (in_array($v, ['7', '30'], true)) $w->orWhereIn("$t.id", $sub((int) $v)); } }),
                 'v_listed' => $q->where(function ($w) use ($vals, $t) { foreach ($vals as $v) { if ($v === 'never') $w->orWhereNull("$t.d_listed"); elseif ($v === 'old') $w->orWhere("$t.d_listed", '<', now()->subDays(90)->toDateString()); else $w->orWhere("$t.d_listed", '>=', now()->subDays((int) $v)->toDateString()); } }),
                 default => null,
             };

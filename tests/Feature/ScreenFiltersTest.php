@@ -63,4 +63,27 @@ class ScreenFiltersTest extends TestCase
         $this->assertSame(['ZSB'], $names('filter[v_lastpo][]=365'));
         $this->assertSame(['ZSC'], $names('filter[v_lastpo][]=never&filter[v_products][]=yes'));
     }
+
+    /** Team feedback FB-1 (Shops & seller accounts): VA, supervisor, the shop itself, orders lately – and owner 10-12: both Owners in every Owner dropdown. */
+    public function test_shops_get_va_supervisor_shop_and_orders_filters_and_every_owner_login_is_an_owner(): void
+    {
+        $this->actingAs($this->owner); $sf = RecordService::formOfTable('t_branches');
+        $shop = fn (string $n) => (int) DB::table('t_branches')->insertGetId(RecordService::fillNotNull('t_branches', ['fk_id_ent' => 1, 'shop_no' => $n, 'shop_name' => "ZShop $n", 'iso_branch' => $n, 'f_active' => 1]));
+        $s1 = $shop('Z1'); $s2 = $shop('Z2');
+        $va = (int) DB::table('t_account')->insertGetId(RecordService::fillNotNull('t_account', ['fk_id_ent' => 1, 'first_name' => 'Vee', 'sur_name' => 'Aye', 'f_active' => 1]));
+        DB::table('t_account_branches')->insert(RecordService::fillNotNull('t_account_branches', ['fk_id_branch' => $s1, 'fk_id_account' => $va, 'role_code' => 'VA', 'f_active' => 1, 'created_at' => now()]));
+        DB::table('t_sales')->insert(RecordService::fillNotNull('t_sales', ['fk_id_ent' => 1, 'fk_id_branch' => $s2, 'order_no' => 'ZO-1', 'd_order' => date('Y-m-d'), 'sku' => 'X', 'qty' => 1, 'status' => 'Pending']));
+        $keys = array_column($this->getJson("/api/list/$sf/filters")->assertOk()->json('filters'), 'label', 'key');
+        foreach (['v_va' => 'VA', 'v_shop' => 'Shop', 'v_listings' => 'Active listings', 'v_orders' => 'Orders lately'] as $k => $l) $this->assertSame($l, $keys[$k] ?? null, $k);
+        $names = fn (string $qs) => array_column($this->getJson("/api/list/$sf?q=ZShop&$qs")->assertOk()->json('rows'), 'shop_name');
+        $this->assertSame(['ZShop Z1'], $names("filter[v_va][]=$va"));
+        $this->assertSame(['ZShop Z2'], $names('filter[v_orders][]=7'));
+        $this->assertSame(['ZShop Z1'], $names('filter[v_orders][]=none30'));
+        $this->assertSame(['ZShop Z2'], $names("filter[v_shop][]=$s2"));
+        // every person with an Owner login is an Owner in the dropdowns
+        $o2 = (int) DB::table('t_account')->insertGetId(RecordService::fillNotNull('t_account', ['fk_id_ent' => 1, 'first_name' => 'Second', 'sur_name' => 'Owner', 'f_active' => 1]));
+        \App\Models\User::create(['login_id' => 'owner2@test', 'password_hash' => 'x', 'role_code' => 'OWNER', 'display_name' => 'Second Owner', 'fk_id_ent' => 1, 'f_active' => 1, 'fk_id_account' => $o2]);
+        $opts = array_column(\App\Services\Registry::options(['source' => 'party:OWNER', 'type' => 'select'], 1), 1);
+        $this->assertContains('Second Owner', $opts);
+    }
 }

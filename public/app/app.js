@@ -238,7 +238,9 @@
   async function rcMap() { if (AP.codes) return AP.codes; if (!AP.codesP) AP.codesP = api('ref-codes/map').then(m => (AP.codes = m || {})).catch(() => (AP.codes = {})); return AP.codesP; }      // Phase 13.7 one code book for every dropdown
   const rcOf = t => (AP.codes || {})[String(t || '').trim().toLowerCase()];
   /* 14.2 like a bank's reference list: the code first, the name beside it, what it means under it */
-  function rcRow(name, q, code) { const c = rcOf(name) || (code ? [code, ''] : null); if (!c) return apHi(name, q || '');
+  /* owner 10-12: a paper's face (code · supplier · goods · 247 cartons · amount · date · status) in two lines – the code on top, the rest under it */
+  function faceRow(name, q) { const p = String(name).split(' · '); if (p.length < 3) return null; return `<span class="fc-row"><b>${apHi(p[0], q || '')}</b> <span class="fc-who">${apHi(p[1], q || '')}</span><span class="fc-more">${p.slice(2).map(x => apHi(x, q || '')).join(' · ')}</span></span>`; }
+  function rcRow(name, q, code) { const c = rcOf(name) || (code ? [code, ''] : null); if (!c) return faceRow(name, q) || apHi(name, q || '');
     return `<span class="rc-row"><span class="rc-code rc-l">${apHi(c[0], q || '')}</span><span class="rc-t"><span class="rc-n">${apHi(name, q || '')}</span>${c[1] ? `<span class="rc-m">${esc(c[1])}</span>` : ''}</span></span>`; }
   async function autoPick(root) {
     root = root || $('#main'); if (!root || !S.boot) return; await rcMap();

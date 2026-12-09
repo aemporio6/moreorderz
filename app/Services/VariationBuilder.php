@@ -46,7 +46,7 @@ class VariationBuilder
         $have = DB::table('sys_field_options')->where('list_code', $list)->where(fn ($w) => $w->whereRaw('LOWER(label) = ?', [mb_strtolower($label)])->orWhere('value', $value))->first();
         if (! $have) {
             if (! DB::table('sys_field_lists')->where('list_code', $list)->exists()) DB::table('sys_field_lists')->insert(['list_code' => $list, 'title' => 'Variation: ' . $label, 'f_fixed' => 0, 'created_at' => now(), 'updated_at' => now()]);
-            DB::table('sys_field_options')->insert(['list_code' => $list, 'value' => mb_substr($value, 0, 120), 'label' => $label, 'sort' => (int) DB::table('sys_field_options')->where('list_code', $list)->max('sort') + 10, 'f_active' => 1]);
+            DB::table('sys_field_options')->insert(['list_code' => $list, 'value' => mb_substr($value, 0, 120), 'label' => $label, 'sort' => (int) DB::table('sys_field_options')->where('list_code', $list)->max('sort') + 10, 'f_active' => 1, 'created_by' => \Illuminate\Support\Facades\Auth::id(), 'created_at' => now()]);
             RefCodes::fill($list); Audit::log('sys_field_options', 0, 'INSERT', ['list' => $list, 'value' => $value]);
         } elseif (! $have->f_active) DB::table('sys_field_options')->where('id', $have->id)->update(['f_active' => 1]);
         $r = DB::table('sys_field_options')->where('list_code', $list)->where(fn ($w) => $w->whereRaw('LOWER(label) = ?', [mb_strtolower($label)])->orWhere('value', $value))->first();

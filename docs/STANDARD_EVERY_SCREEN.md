@@ -57,3 +57,18 @@ Claude reads this file at the start of every session (RESUME_CODE.md points here
 ## G. Look
 21. Sober, elegant, the tool's own colours (light green accent); no rainbow; logos small and real.
 22. Roman Urdu to the owner; English inside the tool.
+
+
+## H. Records are known by their face (owner 10-12)
+- A paper (shipment, PO, payment, freight, invoice, expense, sale …) is never shown by its bare number. RecordFace builds its face BY ITSELF
+  from its own columns and the central field list: code · who · parent paper · goods (+N more) · cartons / pcs · kg · CBM · amount · date · status.
+- Registry::labelExpr($table) = the one name of a record everywhere (dropdowns, saved values, titles, the agent). Registry::LABELS wins where hand-made.
+- Dropdown search on a face: every word, any order; 9193 finds 9,193.00. The dropdown shows it in two lines (faceRow).
+- The agent recognises papers by their figures (ShipmentMatch: cartons, kg, CBM, container, booking, amount, supplier, date) and says "Looks new" otherwise.
+
+## I. Added values go to Setup (owner 10-12)
+- "+ Add" stays. What is added is stored centrally and used everywhere at once.
+- AddLock: the person who added a value may change / undo it within ADD_GRACE (Choice: 1 min, 1 h, 1 day – default, 1 week); after that only
+  a Setup keeper (Owner, or the "Change a Choice" right) changes or removes it. Every change is in the history.
+- Whoever has a login of a role counts as that role in person dropdowns (both Owners appear wherever an Owner is chosen).
+- mo:dropdown-audit (read-only) lists thin lists, text boxes that should be choices, and tables shown by a number.

@@ -32,6 +32,11 @@ class RecordFaceTest extends TestCase
         $this->assertSame([$b], $by('640 kg'), 'found by its weight');
         $this->assertContains($a, $by('Face Test')); $this->assertContains($b, $by('Face Test'));
         $this->assertStringContainsString('247 cartons', collect(Registry::options($f, 1, 'SH-26-901'))->first()[1], 'the dropdown shows the face');
+        $this->assertSame([$a], $by('cartons 247'), 'words in any order');
+        $this->assertSame([$a], $by('1850'), '1850 finds 1,850 kg');
+        $sf = RecordService::formOfTable('t_src_shipments');
+        $hit = $this->getJson('/api/capture/find?' . http_build_query(['kind' => $sf, 'q' => '247 face']))->assertOk()->json('items');
+        $this->assertSame($a, $hit[0]['entity_id'], 'the agent finds a paper by any part of its face'); $this->assertStringContainsString('247 cartons', $hit[0]['title']);
     }
 
     public function test_the_agent_recognises_a_shipping_invoice_by_its_figures_or_says_it_is_new(): void

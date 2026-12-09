@@ -100,16 +100,25 @@ class CaptureController extends Controller
         if (mb_strlen($q) < 2) {      // owner 05-12 00:03 (better than MY TOOL): with a kind chosen and nothing typed, every record of that kind – newest first – is listed
             if ($form === '' || ! ($t = Registry::table($form))) return $this->wrap(response()->json(['items' => []]), $r);
             try { $pk = Registry::pk($t); $x = DB::table($t . ' as t'); if (Registry::hasColumn($t, 'fk_id_ent')) $x->whereIn('t.fk_id_ent', [0, $this->ent()]); if (Registry::hasColumn($t, 'f_active')) $x->where(fn ($w) => $w->whereNull('t.f_active')->orWhere('t.f_active', 1));
-                $lab = isset(Registry::LABELS[$t]) ? Registry::LABELS[$t] : ('t.' . (Registry::labelColumn($t) ?: $pk));
+                $lab = Registry::labelExpr($t) ?: ('t.' . (Registry::labelColumn($t) ?: $pk));      /* owner 10-12: the paper's face, not its bare number */
                 $rows = $x->orderByDesc('t.' . $pk)->limit(40)->get(['t.' . $pk . ' as id', DB::raw("$lab as lbl")]);
                 $kind = (string) (Registry::fields($form)[0]['form_title'] ?? $form);
                 return $this->wrap(response()->json(['items' => $rows->map(fn ($w) => ['entity' => $form, 'entity_id' => (int) $w->id, 'title' => (string) ($w->lbl ?: '#' . $w->id), 'sub' => '', 'kind' => $kind])->all(), 'recent' => true]), $r);
             } catch (\Throwable $e) { return $this->wrap(response()->json(['items' => []]), $r); }
         }
-        $f = Finder::find($q, $r->user(), 40, 'records'); $items = [];
+        $items = [];
+        if ($form !== '' && ($t = Registry::table($form)) && ($le = Registry::labelExpr($t))) {      /* owner 10-12: inside one kind, any part of the face finds it – "247", "9193", the supplier, the goods */
+            try { $pk = Registry::pk($t); $x = DB::table($t . ' as t'); if (Registry::hasColumn($t, 'fk_id_ent')) $x->whereIn('t.fk_id_ent', [0, $this->ent()]);
+                foreach (array_filter(preg_split('/\s+/', $q)) as $w) $x->whereRaw("REPLACE($le, ',', '') LIKE ?", ['%' . str_replace(',', '', addcslashes($w, '%_\\')) . '%']);
+                $kind = (string) (Registry::fields($form)[0]['form_title'] ?? $form);
+                foreach ($x->orderByDesc('t.' . $pk)->limit(15)->get(['t.' . $pk . ' as id', DB::raw("$le as lbl")]) as $w) $items[] = ['entity' => $form, 'entity_id' => (int) $w->id, 'title' => (string) $w->lbl, 'sub' => '', 'kind' => $kind];
+            } catch (\Throwable $e) { report($e); }
+        }
+        $f = Finder::find($q, $r->user(), 40, 'records');
         foreach ($f['groups'] ?? [] as $g) foreach ($g['items'] ?? [] as $i) {
             if (! preg_match('~^#/rec/([\w-]+)/(\d+)~', (string) ($i['url'] ?? ''), $m)) continue;
             if ($form !== '' && $m[1] !== $form) continue;
+            if (collect($items)->contains(fn ($x) => $x['entity'] === $m[1] && $x['entity_id'] === (int) $m[2])) continue;
             $items[] = ['entity' => $m[1], 'entity_id' => (int) $m[2], 'title' => (string) $i['title'], 'sub' => (string) ($i['sub'] ?? ''), 'kind' => (string) (Registry::fields($m[1])[0]['form_title'] ?? $m[1])];
         }
         return $this->wrap(response()->json(['items' => array_slice($items, 0, 15)]), $r);

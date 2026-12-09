@@ -217,6 +217,7 @@ class RecordService
         $quick = ! empty($opt['quick']);
         $data = []; $errors = []; $typed = 0; $cand = 0;
         $old = $id ? (array) (DB::table($table)->where($pk, $id)->first() ?? abort(404)) : [];
+        if ($id) AddLock::check($table, $old, \Illuminate\Support\Facades\Auth::user());      /* owner 10-12: an added value is fixed in Setup after its grace time */
         if (! $id && ($table === 't_account' || str_starts_with($table, 't_account_'))) $input = PartyDefaults::input($formKey, $table, $input);      /* R-C-12 derived defaults of a person's rows */
         foreach (self::storedFields($formKey, $table, true) as $f) {
             $col = $f['column_name'];
