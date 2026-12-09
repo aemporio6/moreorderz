@@ -110,7 +110,7 @@ class WorkController extends Controller
     public function tasks(Request $r)
     {
         $u = $r->user(); $scope = $r->query('scope', 'mine'); $L = \App\Services\TaskLists::class;
-        $f = $r->only(['person', 'category', 'status', 'source', 'marketplace', 'product', 'shop', 'q', 'rule']);
+        $f = $r->only(['person', 'category', 'status', 'source', 'marketplace', 'product', 'shop', 'q', 'rule', 'priority', 'due', 'created']);
         if ($scope === 'mine') $d = $L::mine($u);
         elseif ($scope === 'all') $d = $L::all($u, (string) $r->query('chip', 'open'), $f, $r->integer('page') ?: 1);
         else {
@@ -139,7 +139,7 @@ class WorkController extends Controller
     public function tasksAttention(Request $r) { return $this->act(fn () => \App\Services\TaskLists::attention($r->user(), $r->integer('page') ?: 1, 10, $r->only(['person', 'shop']))); }
     public function tasksExport(Request $r)
     {
-        [$name, $csv] = \App\Services\TaskLists::export($r->user(), (string) $r->query('chip', 'open'), $r->only(['person', 'category', 'status', 'source', 'marketplace', 'product', 'shop', 'q']));
+        [$name, $csv] = \App\Services\TaskLists::export($r->user(), (string) $r->query('chip', 'open'), $r->only(['person', 'category', 'status', 'source', 'marketplace', 'product', 'shop', 'q', 'rule', 'priority', 'due', 'created']));
         return response($csv, 200, ['Content-Type' => 'text/csv; charset=UTF-8', 'Content-Disposition' => 'attachment; filename="' . $name . '"']);
     }
 

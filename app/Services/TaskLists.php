@@ -108,6 +108,11 @@ class TaskLists
         if (! empty($f['marketplace'])) $q->where('t.marketplace', (string) $f['marketplace']);
         if (! empty($f['product'])) $q->where('t.product_id', (int) $f['product']);
         if (! empty($f['shop'])) $q->whereIn('t.linked_module', ['t_branches', 'SHOP'])->where('t.linked_record_id', (int) $f['shop']);
+        /* owner 09-12 23:46: more filters from the back end – priority, when it is due, when it was made */
+        if (! empty($f['priority'])) $q->whereIn('t.priority', array_map('strtoupper', explode(',', (string) $f['priority'])));
+        $day = fn (int $n) => date('Y-m-d', strtotime($today . ($n >= 0 ? ' +' : ' ') . $n . ' days'));
+        match ((string) ($f['due'] ?? '')) { 'late' => $q->whereNotNull('t.due_at')->whereRaw('DATE(t.due_at) < ?', [$today]), 'today' => $q->whereRaw('DATE(t.due_at) = ?', [$today]), 'week' => $q->whereRaw('DATE(t.due_at) BETWEEN ? AND ?', [$day(1), $day(7)]), 'later' => $q->whereRaw('DATE(t.due_at) > ?', [$day(7)]), 'none' => $q->whereNull('t.due_at'), default => null };
+        match ((string) ($f['created'] ?? '')) { 'today' => $q->whereRaw('DATE(t.created_at) = ?', [$today]), '7' => $q->whereRaw('DATE(t.created_at) >= ?', [$day(-7)]), '30' => $q->whereRaw('DATE(t.created_at) >= ?', [$day(-30)]), 'old' => $q->whereRaw('DATE(t.created_at) < ?', [$day(-30)]), default => null };
         if (($s = trim((string) ($f['q'] ?? ''))) !== '') {
             $id = preg_match('/^T-?0*(\d+)$/i', $s, $m) ? (int) $m[1] : null;
             $q->where(fn ($w) => $w->where('t.title', 'like', "%$s%")->orWhere('t.reference_id', 'like', "%$s%")->when($id, fn ($x) => $x->orWhere('t.id', $id)));
@@ -123,7 +128,34 @@ class TaskLists
         $rows = self::query($u, $chip, $f)->offset(($page - 1) * $per)->limit($per)->get(self::COLS);
         return ['tasks' => self::decorate($rows, $u), 'chip' => $chip, 'chips' => collect(self::CHIPS)->map(fn ($l, $k) => ['key' => $k, 'label' => $l, 'count' => $counts[$k]])->values()->all(),
             'total' => $counts[$chip], 'page' => $page, 'per' => $per, 'amount' => self::partner($u), 'sources' => self::SOURCES,
-            'categories' => DB::table('task_categories')->where('is_active', 1)->orderBy('sort')->get(['id', 'name']), 'import' => self::boss($u)];
+            'categories' => DB::table('task_categories')->where('is_active', 1)->orderBy('sort')->get(['id', 'name']), 'import' => self::boss($u), 'more' => self::more($u, $chip, $f)];
+    }
+
+    public const DUE = ['late' => 'Late', 'today' => 'Due today', 'week' => 'Next 7 days', 'later' => 'Later', 'none' => 'No due date'];
+    public const CREATED = ['today' => 'Made today', '7' => 'Last 7 days', '30' => 'Last 30 days', 'old' => 'Older than 30 days'];
+
+    /** The extra filters of All tasks with how many tasks each value has – under the chip and the other filters (owner 09-12 23:46). */
+    public static function more(object $u, string $chip, array $f): array
+    {
+        $without = fn (string $k) => array_diff_key($f, [$k => 1, 'page' => 1]);
+        $count = function (string $k, string $expr) use ($u, $chip, $without) { return (clone self::query($u, $chip, $without($k)))->reorder()->selectRaw("$expr v, COUNT(*) n")->groupBy('v')->pluck('n', 'v')->all(); };
+        $today = TaskHealth::today(); $d7 = date('Y-m-d', strtotime($today . ' +7 days')); $c7 = date('Y-m-d', strtotime($today . ' -7 days')); $c30 = date('Y-m-d', strtotime($today . ' -30 days'));
+        $pr = $count('priority', 'UPPER(t.priority)');
+        $mp = $count('marketplace', 'COALESCE(t.marketplace, 0)'); unset($mp[0], $mp['0']);
+        $mpn = $mp ? DB::table('cat_marketplaces')->whereIn('id', array_keys($mp))->pluck(DB::raw("COALESCE(NULLIF(marketplace_short,''), marketplace_descr)"), 'id')->all() : [];
+        $rule = $count('rule', "COALESCE(NULLIF(t.rule_code,''),'')"); unset($rule['']); arsort($rule); $rule = array_slice($rule, 0, 80, true);
+        $due = $count('due', "CASE WHEN t.due_at IS NULL THEN 'none' WHEN DATE(t.due_at) < '$today' THEN 'late' WHEN DATE(t.due_at) = '$today' THEN 'today' WHEN DATE(t.due_at) <= '$d7' THEN 'week' ELSE 'later' END");
+        $made = $count('created', "CASE WHEN DATE(t.created_at) = '$today' THEN 'today' WHEN DATE(t.created_at) >= '$c7' THEN '7' WHEN DATE(t.created_at) >= '$c30' THEN '30' ELSE 'old' END");
+        if (isset($made['today'])) { $made['7'] = ($made['7'] ?? 0) + $made['today']; } if (isset($made['7'])) $made['30'] = ($made['30'] ?? 0) + $made['7'];      /* the bands include the newer ones */
+        $names = $rule ? DB::table('sys_rules')->whereIn('rule_code', array_map('strval', array_keys($rule)))->pluck('name', 'rule_code')->all() : [];
+        $opt = fn (array $labels, array $n) => array_values(array_filter(array_map(fn ($k) => isset($n[$k]) ? [(string) $k, $labels[$k] ?? (string) $k, (int) $n[$k]] : null, array_keys($labels))));
+        return [
+            ['key' => 'priority', 'label' => 'Priority', 'options' => $opt(['URGENT' => 'Urgent', 'HIGH' => 'High', 'NORMAL' => 'Normal', 'LOW' => 'Low'], $pr)],
+            ['key' => 'due', 'label' => 'Due', 'options' => $opt(self::DUE, $due)],
+            ['key' => 'created', 'label' => 'Made', 'options' => $opt(self::CREATED, $made)],
+            ['key' => 'marketplace', 'label' => 'Marketplace', 'options' => array_map(fn ($k, $n) => [(string) $k, (string) ($mpn[$k] ?? 'Marketplace ' . $k), (int) $n], array_keys($mp), $mp)],
+            ['key' => 'rule', 'label' => 'Kind (made by a rule)', 'options' => array_map(fn ($k, $n) => [(string) $k, ($names[$k] ?? $k), (int) $n], array_keys($rule), $rule)],
+        ];
     }
 
     public const EXPORT_COLS = ['id', 'title', 'status', 'health', 'priority', 'category', 'owner_name', 'due_at', 'source', 'rule_code', 'linked_module', 'linked_record_id', 'reference_id', 'evidence_count', 'due_changes', 'rework_count', 'score'];

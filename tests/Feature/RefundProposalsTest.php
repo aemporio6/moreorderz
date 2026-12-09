@@ -103,5 +103,12 @@ class RefundProposalsTest extends TestCase
         try { \App\Services\SettlementService::decideRefund(1, (int) $pb->id, true); $this->fail(); } catch (\InvalidArgumentException $e) { $this->assertStringContainsString('has no price yet', $e->getMessage()); }
         DB::table('t_sales')->where('id', $w)->update(['total_amount' => 15, 'sale_rate' => 15]); $row = collect(RP::page($this->owner)['rows'])->firstWhere('id', (int) $pb->id); $this->assertSame(['FULL', true], [$row['refund_kind'], $row['can_accept']]);      // gets its kind when the line gets its price
         $this->getJson('/api/refunds')->assertOk()->assertJsonPath('rows.0.kind_label', 'Half');
+        /* owner 09-12 23:46: the screen's own filters from the back end */
+        $all = $this->getJson('/api/refunds')->json(); $kinds = collect($all['filters'])->firstWhere('key', 'kind')['options'];
+        $this->assertContains('Half', array_column($kinds, 1));
+        $half = $this->getJson('/api/refunds?kind=' . collect($kinds)->firstWhere(1, 'Half')[0])->json('rows');
+        $this->assertSame(['Half'], array_values(array_unique(array_column($half, 'kind_label'))));
+        $no = $all['rows'][0]['order_no']; $hit = $this->getJson('/api/refunds?q=' . urlencode($no))->json('rows');
+        $this->assertNotEmpty($hit); $this->assertSame([$no], array_values(array_unique(array_column($hit, 'order_no'))), 'search by order number');
     }
 }

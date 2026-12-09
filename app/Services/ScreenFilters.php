@@ -57,6 +57,7 @@ class ScreenFilters
     public static function related(string $formKey): array
     {
         $T = Registry::table($formKey);
+        if ($T === 't_src_suppliers') return self::supplierRelated() + self::generic($formKey);
         if ($T !== 't_product_listings') return self::generic($formKey);
         $pv = fn ($q) => $q;
         $prodIn = fn ($col, $vals) => fn ($q, $t) => $q->whereIn("$t.fk_id_product", DB::table('t_product_vendors')->whereIn($col, array_map('intval', $vals))->select('id'));
@@ -71,6 +72,26 @@ class ScreenFilters
             'v_price' => ['Price', fn () => [['0-10', 'Under 10', null], ['10-25', '10 – 25', null], ['25-50', '25 – 50', null], ['50-100', '50 – 100', null], ['100-', '100 and more', null], ['none', 'No price', null]], null],
             'v_listed' => ['Listed', fn () => [['7', 'Last 7 days', null], ['30', 'Last 30 days', null], ['90', 'Last 90 days', null], ['old', 'Older than 90 days', null], ['never', 'No date', null]], null],
         ] + self::generic($formKey);
+    }
+
+    public const OPEN_PO = "UPPER(COALESCE(status,'')) NOT IN ('RECEIVED','CLOSED','CANCELLED','DRAFT')";
+
+    /** Suppliers: what they are linked to – open POs, the last PO, products they supply (owner 09-12 23:46). */
+    private static function supplierRelated(): array
+    {
+        $ent = (int) Context::ent();
+        $po = fn () => DB::table('t_src_po')->where('fk_id_ent', $ent)->where('f_active', 1)->where('fk_id_supplier', '>', 0);
+        $open = $po()->whereRaw(self::OPEN_PO)->distinct()->pluck('fk_id_supplier')->all();
+        $last = $po()->groupBy('fk_id_supplier')->selectRaw('fk_id_supplier s, MAX(po_date) d')->pluck('d', 's')->all();
+        $prod = DB::table('t_product_vendors')->where('fk_id_ent', $ent)->where('fk_id_default_supplier', '>', 0)->distinct()->pluck('fk_id_default_supplier')->all();
+        $all = DB::table('t_src_suppliers')->where('fk_id_ent', $ent)->count();
+        $band = function ($d) { if (! $d) return 'never'; $days = (int) floor((time() - strtotime((string) $d)) / 86400); return $days <= 30 ? '30' : ($days <= 90 ? '90' : ($days <= 365 ? '365' : 'old')); };
+        $bands = array_count_values(array_map($band, $last)); $bands['never'] = max(0, $all - count($last));
+        return [
+            'v_openpo' => ['Open POs', fn () => [['yes', 'Has an open PO', count($open)], ['no', 'No open PO', max(0, $all - count($open))]], null],
+            'v_lastpo' => ['Last PO', fn () => array_values(array_filter(array_map(fn ($k, $l) => isset($bands[$k]) && $bands[$k] ? [$k, $l, $bands[$k]] : null, ['30', '90', '365', 'old', 'never'], ['Last 30 days', 'Last 90 days', 'Last 12 months', 'Older', 'Never ordered']))), null],
+            'v_products' => ['Products', fn () => [['yes', 'Supplies our products', count($prod)], ['no', 'No product linked', max(0, $all - count($prod))]], null],
+        ];
     }
 
     public const DATE_BANDS = [['today', 'Today'], ['7', 'Last 7 days'], ['30', 'Last 30 days'], ['90', 'Last 90 days'], ['month', 'This month'], ['lastmonth', 'Last month'], ['old', 'Older than 90 days'], ['none', '(no date)']];
@@ -113,6 +134,12 @@ class ScreenFilters
                 'v_marketplace' => $q->whereIn("$t.fk_id_branch", DB::table('t_branches')->whereIn('fk_id_marketplace', array_map('intval', $vals))->select('id')),
                 'v_stock' => $q->where(function ($w) use ($vals, $t) { foreach ($vals as $v) $w->orWhereIn("$t.fk_id_product", DB::table('t_product_vendors')->when($v === 'in', fn ($x) => $x->where('stock', '>', 0))->when($v === 'out', fn ($x) => $x->where('stock', '<=', 0))->when($v === 'low', fn ($x) => $x->where('stock', '>', 0)->where('stock', '<', 10))->select('id')); }),
                 'v_price' => $q->where(function ($w) use ($vals, $t) { foreach ($vals as $v) { if ($v === 'none') { $w->orWhereNull("$t.price")->orWhere("$t.price", 0); continue; } [$a, $b] = array_pad(explode('-', $v), 2, ''); $w->orWhere(fn ($x) => $x->where("$t.price", '>=', (float) $a)->when($b !== '', fn ($y) => $y->where("$t.price", '<', (float) $b))); } }),
+                'v_openpo' => (in_array('yes', $vals) xor in_array('no', $vals)) ? (in_array('yes', $vals) ? $q->whereIn("$t.id", DB::table('t_src_po')->where('f_active', 1)->whereRaw(self::OPEN_PO)->select('fk_id_supplier')) : $q->whereNotIn("$t.id", DB::table('t_src_po')->where('f_active', 1)->whereRaw(self::OPEN_PO)->where('fk_id_supplier', '>', 0)->select('fk_id_supplier'))) : null,
+                'v_products' => (in_array('yes', $vals) xor in_array('no', $vals)) ? (in_array('yes', $vals) ? $q->whereIn("$t.id", DB::table('t_product_vendors')->select('fk_id_default_supplier')) : $q->whereNotIn("$t.id", DB::table('t_product_vendors')->where('fk_id_default_supplier', '>', 0)->select('fk_id_default_supplier'))) : null,
+                'v_lastpo' => $q->where(function ($w) use ($vals, $t) { $last = DB::table('t_src_po')->where('f_active', 1)->where('fk_id_supplier', '>', 0)->groupBy('fk_id_supplier')->selectRaw('fk_id_supplier, MAX(po_date) d');
+                    foreach ($vals as $v) { if ($v === 'never') { $w->orWhereNotIn("$t.id", DB::table('t_src_po')->where('f_active', 1)->where('fk_id_supplier', '>', 0)->select('fk_id_supplier')); continue; }
+                        [$lo, $hi] = ['30' => [0, 30], '90' => [31, 90], '365' => [91, 365], 'old' => [366, 100000]][$v] ?? [null, null]; if ($lo === null) continue;
+                        $w->orWhereIn("$t.id", DB::query()->fromSub($last, 'x')->whereRaw('DATEDIFF(CURDATE(), x.d) BETWEEN ? AND ?', [$lo, $hi])->select('x.fk_id_supplier')); } }),
                 'v_listed' => $q->where(function ($w) use ($vals, $t) { foreach ($vals as $v) { if ($v === 'never') $w->orWhereNull("$t.d_listed"); elseif ($v === 'old') $w->orWhere("$t.d_listed", '<', now()->subDays(90)->toDateString()); else $w->orWhere("$t.d_listed", '>=', now()->subDays((int) $v)->toDateString()); } }),
                 default => null,
             };

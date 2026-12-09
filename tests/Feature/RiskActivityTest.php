@@ -13,7 +13,7 @@ class RiskActivityTest extends TestCase
     {
         $va = $this->makeUser('VA'); $own = $this->owner;
         $n = now('Asia/Karachi')->setTime(2, 30); if ($n->isFuture()) $n = $n->subDay(); $night = $n->setTimezone('UTC')->format('Y-m-d H:i:s');      // the last 02:30 – always within a day
-        $day = now()->subHours(2)->format('Y-m-d H:i:s');
+        $d = now('Asia/Karachi')->setTime(12, 0); if ($d->isFuture()) $d = $d->subDay(); $day = $d->setTimezone('UTC')->format('Y-m-d H:i:s');      // the last midday in Pakistan – never night, whatever hour the test runs
         $log = fn ($u, $t, $a, $at, $c = []) => DB::table('sys_audit_log')->insert(['fk_id_ent' => 1, 'table_name' => $t, 'record_id' => 5, 'action' => $a, 'changes_json' => json_encode($c), 'reason' => 'test', 'user_id' => $u, 'ip' => '1.1.1.1', 'created_at' => $at]);
         $log($va->id, 'fin_expenses', 'UPDATE', $night);
         for ($i = 0; $i < 10; $i++) $log($va->id, 't_products', 'DELETE', $day);
@@ -23,7 +23,7 @@ class RiskActivityTest extends TestCase
             ['user_id' => $va->id, 'fk_id_ent' => 1, 'route' => '#/bank', 'title' => 'Bank', 'level' => 'HIGH', 'ip' => '8.8.8.8', 'started_at' => now()->subHours(3), 'seconds' => 2400]]);
         $kinds = array_column(RiskActivity::odd(7), 'kind');
         foreach (['NIGHT', 'DELETES', 'BIG_EXPORT', 'NEW_PLACE', 'LONG_STAY'] as $k) $this->assertContains($k, $kinds, $k);
-        $this->assertStringContainsString('02:30', collect(RiskActivity::odd(7))->where('user_id', $va->id)->firstWhere('kind', 'NIGHT')['text']);
+        $this->assertStringContainsString('02:30', collect(RiskActivity::odd(7))->where('user_id', $va->id)->where('kind', 'NIGHT')->pluck('text')->implode(' | '));      /* run at night (Pakistan) the other actions of this test are night work too – another group */
         $this->actingAs($own); $p = $this->getJson('/api/risk-activity?days=7')->assertOk()->json();
         $row = collect($p['people'])->firstWhere('user_id', $va->id);
         $this->assertSame([10, 1, 1, 1], [$row['deletes'], $row['exports'], $row['night'], $row['high_changes']]);

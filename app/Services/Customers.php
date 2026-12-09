@@ -52,6 +52,19 @@ class Customers
         $q = DB::table('crm_customers as c')->joinSub($agg, 'a', 'a.cid', '=', 'c.id')->leftJoin('mp_profiles as m', 'm.id', '=', 'c.fk_id_mp_profile')->where('c.fk_id_ent', $ent);
         if (($s = trim((string) ($f['q'] ?? ''))) !== '') $q->where(fn ($w) => $w->where('c.display_name', 'like', '%' . addcslashes($s, '%_\\') . '%')->orWhere('c.buyer_ref', 'like', '%' . addcslashes(mb_strtolower($s), '%_\\') . '%'));
         $only = (string) ($f['only'] ?? ''); if ($only === 'repeat') $q->where('a.orders', '>', 1); elseif ($only === 'flagged') $q->where('c.f_flagged', 1); elseif ($only === 'refunds') $q->where('a.refunds', '>', 0);
+        /* owner 09-12 23:46: more filters from the back end – marketplace, how many orders, how much spent, last order – each with its count under the others */
+        $exprs = self::FILTER_EXPR; $vals = []; foreach (array_keys($exprs) as $k) { $v = array_values(array_filter(array_map('strval', is_array($f[$k] ?? null) ? $f[$k] : explode(',', (string) ($f[$k] ?? ''))), fn ($x) => $x !== '')); if ($v) $vals[$k] = $v; }
+        $base = clone $q; $apply = function ($x, ?string $skip) use ($vals, $exprs) { foreach ($vals as $k => $v) if ($k !== $skip) $x->whereIn(DB::raw($exprs[$k]), $v); return $x; };
+        $filters = [];
+        foreach ($exprs as $k => $e) {
+            $n = $apply(clone $base, $k)->selectRaw("$e v, COUNT(*) n")->groupBy('v')->pluck('n', 'v')->all();
+            $lab = $k === 'mp' ? DB::table('mp_profiles')->whereIn('id', array_keys($n))->pluck('name', 'id')->all() : self::FILTER_LABELS[$k];
+            $order = $k === 'mp' ? array_keys($n) : array_keys(self::FILTER_LABELS[$k]);
+            $opts = []; foreach ($order as $v) if (isset($n[$v])) $opts[] = [(string) $v, (string) ($lab[$v] ?? ($v ?: 'Not known')), (int) $n[$v]];
+            if ($k === 'mp') usort($opts, fn ($a, $b) => strnatcasecmp($a[1], $b[1]));
+            $filters[] = ['key' => $k, 'label' => self::FILTER_NAMES[$k], 'options' => $opts];
+        }
+        $apply($q, null);
         $count = (clone $q)->count();
         $sort = (string) ($f['sort'] ?? 'az'); if (! isset(self::SORTS[$sort])) $sort = 'az';      // 8.2g: A→Z first; best buyers, most spent, last order, Z→A by choice
         match ($sort) { 'az' => $q->orderByRaw("c.display_name IS NULL OR c.display_name = ''")->orderBy('c.display_name'), 'za' => $q->orderByDesc('c.display_name'), 'best' => $q->orderByDesc('c.f_flagged')->orderByDesc('a.orders')->orderByDesc('a.spent'),
@@ -61,8 +74,18 @@ class Customers
                 'refunds' => (int) $r->refunds, 'refund_rate' => $r->line_n ? (int) round(100 * $r->refunds / $r->line_n) : 0, 'last' => substr((string) $r->last_order, 0, 10)])->all();
         $tot = ReadCache::remember('cust:tot2:' . $ent . ':' . ($u->id ?? 0), 600, fn () => ['customers' => (int) DB::table('crm_customers')->where('fk_id_ent', $ent)->count(), 'repeat' => (int) DB::query()->fromSub((clone $agg), 'a')->where('a.orders', '>', 1)->count(), 'refunds' => (int) DB::query()->fromSub((clone $agg), 'a')->where('a.refunds', '>', 0)->count(),
             'flagged' => (int) DB::table('crm_customers')->where('fk_id_ent', $ent)->where('f_flagged', 1)->count(), 'unlinked' => (int) DB::table('t_sales')->where('fk_id_ent', $ent)->whereNull('fk_id_customer')->count()]);
-        return ['sort' => $sort, 'sorts' => self::SORTS, 'rows' => $rows, 'count' => $count, 'page' => $pg, 'pages' => (int) ceil($count / $per), 'totals' => $tot, 'currency' => Fx::base($ent)];
+        return ['filters' => $filters, 'f' => $vals, 'sort' => $sort, 'sorts' => self::SORTS, 'rows' => $rows, 'count' => $count, 'page' => $pg, 'pages' => (int) ceil($count / $per), 'totals' => $tot, 'currency' => Fx::base($ent)];
     }
+
+    public const FILTER_NAMES = ['mp' => 'Marketplace', 'orders' => 'Orders', 'spent' => 'Spent', 'last' => 'Last order'];
+    public const FILTER_EXPR = [
+        'mp' => 'COALESCE(c.fk_id_mp_profile, 0)',
+        'orders' => "CASE WHEN a.orders <= 1 THEN '1' WHEN a.orders <= 3 THEN '2-3' ELSE '4-' END",
+        'spent' => "CASE WHEN a.spent < 10 THEN '0-10' WHEN a.spent < 50 THEN '10-50' WHEN a.spent < 250 THEN '50-250' ELSE '250-' END",
+        'last' => "CASE WHEN a.last_order >= CURDATE() - INTERVAL 30 DAY THEN '30' WHEN a.last_order >= CURDATE() - INTERVAL 90 DAY THEN '90' WHEN a.last_order >= CURDATE() - INTERVAL 365 DAY THEN '365' ELSE 'old' END",
+    ];
+    public const FILTER_LABELS = ['orders' => ['1' => 'One order', '2-3' => '2 – 3 orders', '4-' => '4 or more'], 'spent' => ['0-10' => 'Under 10', '10-50' => '10 – 50', '50-250' => '50 – 250', '250-' => '250 and more'],
+        'last' => ['30' => 'Last 30 days', '90' => '31 – 90 days ago', '365' => '3 – 12 months ago', 'old' => 'Over a year ago']];
 
     /** Everything of one buyer. */
     public static function page(int $ent, int $id, ?object $u): array

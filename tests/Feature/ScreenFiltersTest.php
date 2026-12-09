@@ -46,4 +46,21 @@ class ScreenFiltersTest extends TestCase
         $this->assertNotEmpty(preg_grep('/^d_/', $keys), json_encode($keys)); $this->assertNotEmpty(preg_grep('/^a_/', $keys));
         $dk = array_values(preg_grep('/^d_/', $keys))[0]; $this->getJson("/api/list/$ex?filter[$dk][]=30&filter[$dk][]=none")->assertOk();
     }
+
+    public function test_suppliers_get_open_po_last_po_and_products_filters(): void
+    {
+        $this->actingAs($this->owner); $sf = RecordService::formOfTable('t_src_suppliers');
+        $sup = fn (string $n) => (int) DB::table('t_src_suppliers')->insertGetId(RecordService::fillNotNull('t_src_suppliers', ['fk_id_ent' => 1, 'supplier_name' => $n, 'supplier_code' => strtoupper($n), 'f_active' => 1]));
+        $a = $sup('ZSA'); $b = $sup('ZSB'); $c = $sup('ZSC');
+        $po = fn (int $s, string $st, string $d) => DB::table('t_src_po')->insert(RecordService::fillNotNull('t_src_po', ['fk_id_ent' => 1, 'fk_id_supplier' => $s, 'status' => $st, 'po_date' => $d, 'f_active' => 1]));
+        $po($a, 'CONFIRMED', date('Y-m-d', strtotime('-10 days'))); $po($b, 'RECEIVED', date('Y-m-d', strtotime('-200 days')));
+        DB::table('t_product_vendors')->insert(RecordService::fillNotNull('t_product_vendors', ['fk_id_ent' => 1, 'SKU_VENDOR' => 'ZS-1', 'product_name_vendor' => 'Thing', 'f_active' => 1, 'fk_id_default_supplier' => $c]));
+        $keys = array_column($this->getJson("/api/list/$sf/filters")->assertOk()->json('filters'), 'label', 'key');
+        $this->assertSame(['Open POs', 'Last PO', 'Products'], [$keys['v_openpo'] ?? null, $keys['v_lastpo'] ?? null, $keys['v_products'] ?? null]);
+        $names = fn (string $qs) => array_column($this->getJson("/api/list/$sf?q=ZS&$qs")->assertOk()->json('rows'), 'supplier_name');
+        $this->assertSame(['ZSA'], $names('filter[v_openpo][]=yes'));
+        $this->assertEqualsCanonicalizing(['ZSB', 'ZSC'], $names('filter[v_openpo][]=no'));
+        $this->assertSame(['ZSB'], $names('filter[v_lastpo][]=365'));
+        $this->assertSame(['ZSC'], $names('filter[v_lastpo][]=never&filter[v_products][]=yes'));
+    }
 }

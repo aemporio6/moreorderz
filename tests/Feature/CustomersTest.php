@@ -36,5 +36,11 @@ class CustomersTest extends TestCase
         $l = $this->getJson('/api/customers')->assertOk()->json(); $this->assertSame([$c, 2, 1, 50], [$l['rows'][0]['id'], $l['rows'][0]['orders'], $l['rows'][0]['refunds'], $l['rows'][0]['refund_rate']], 'flagged and repeat buyers come first');
         $this->assertSame([4, 2, 1], [$l['totals']['customers'], $l['totals']['repeat'], $l['totals']['flagged']]); $this->assertSame(2, $this->getJson('/api/customers?only=repeat')->json('count')); $this->assertSame(1, $this->getJson('/api/customers?q=other')->json('count'));
         $this->getJson('/api/customer/999999')->assertStatus(404);
+        /* owner 09-12 23:46: more filters from the back end with counts */
+        $fl = collect($l['filters'])->keyBy('key'); $n = fn ($k) => array_map(fn ($o) => [$o[0], $o[2]], $fl[$k]['options']);
+        $this->assertSame([['1', 2], ['2-3', 2]], $n('orders'));
+        $this->assertSame(2, $this->getJson('/api/customers?orders=2-3')->json('count'));
+        $this->assertSame(1, $this->getJson('/api/customers?orders=2-3&q=jane')->json('count'));
+        $this->assertSame([['2-3', 1]], array_map(fn ($o) => [$o[0], $o[2]], collect($this->getJson('/api/customers?q=jane&spent=10-50')->json('filters'))->firstWhere('key', 'orders')['options']), 'counts follow the search and the other filters');
     }
 }

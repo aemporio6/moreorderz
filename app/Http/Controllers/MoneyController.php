@@ -82,6 +82,16 @@ class MoneyController extends Controller
         $this->can($r, 'money.SEE');
         $ent = (int) Context::ent();
         try { $x = \App\Services\RefundProposals::page($r->user(), $r->query('batch') ? (int) $r->query('batch') : null); } catch (\InvalidArgumentException $e) { abort(404, $e->getMessage()); }
+        /* owner 09-12 23:46: the screen's own filters from the back end (RowFilters) – shop, kind, order state, order month, refund amount, share of the line, words */
+        [$rows, $x['filters'], $x['f']] = \App\Services\RowFilters::apply(collect($x['rows'])->map(fn ($y) => (object) $y), $r->query(), [
+            'shop' => ['Shop', fn ($y) => $y->shop],
+            'kind' => ['Kind', fn ($y) => $y->refund_kind, fn ($y) => $y->kind_label],
+            'state' => ['Order state', fn ($y) => $y->sale_status ?: '-', fn ($y) => $y->sale_status ?: 'Not known'],
+            'omonth' => ['Order month', fn ($y) => $y->d_order ? substr($y->d_order, 6, 4) . '-' . substr($y->d_order, 3, 2) : '', null, 'month'],
+            'amount' => ['Refund', fn ($y) => $y->amount, null, 'amount'],
+            'share' => ['Share of the line', fn ($y) => $y->pct === null ? 'none' : ($y->pct >= 100 ? 'all' : ($y->pct >= 50 ? 'half' : 'part')), fn ($y) => $y->pct === null ? 'No price yet' : ($y->pct >= 100 ? 'All of it' : ($y->pct >= 50 ? 'Half or more' : 'Less than half'))],
+        ], ['order_no', 'sku', 'shop', 'text']);
+        $x['rows'] = $rows->map(fn ($y) => (array) $y)->all();
         return $x + ['base' => Fx::base($ent), 'shops' => $this->lists($ent)['shops'], 'can_edit' => \App\Services\Perm::has($r->user(), 'money.refunds_may')];
     }
     public function refundCandidates(Request $r, int $id) { try { return \App\Services\RefundProposals::candidates($id, (string) $r->query('q'), $r->user()); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); } }
