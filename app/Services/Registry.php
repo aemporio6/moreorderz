@@ -118,6 +118,7 @@ class Registry
                 'add_form' => ($way = FormAssist::addWay($f))['form'] ?? null, 'add_inline' => ! empty($way['inline']), 'secret' => (bool) $f['secret'], 'auto_correct' => $f['auto_correct'],
                 'default_why' => self::defaultWhy($f),
                 'has_options' => in_array($f['type'], ['select', 'multiselect'], true),
+                'suggest' => FieldSuggest::listOf($f) ? FieldSuggest::values($f, $table) : null,      /* owner 10-12: a text box that is a choice – pick or type, from the central list */
                 'carrier_dd' => FormAssist::sourceTable($f) === 't_carrier_pkg_svc',      /* R-D-65: default of the first offered group for a new row, "(current: x)" for a saved value that is no longer offered */
                 'numbered' => str_starts_with((string) $f['default_rule'], 'numbering:'),
                 'add_preset' => str_starts_with((string) $f['source'], 'ref:') ? ['fk_reference_id' => DB::table('cat_references')->where('ref_code', substr($f['source'], 4))->value('id')] : (DirectorPickers::addPreset($formKey, (string) $f['field_name']) ?? FormStandard::partyPreset((string) $f['source']) ?? FormStandard::sourcePreset((string) $f['source'])),
@@ -165,6 +166,18 @@ class Registry
     }
 
     public static function options(array $f, ?int $ent = null, ?string $q = null, int $limit = 200): array
+    {
+        $o = self::optionsRaw($f, $ent, $q, $limit);
+        /* owner 10-12 03:07: in every "approved by" dropdown the approvers come first – every Owner login (Mo Sheikh, Ahmad Sheikh, a new one by himself), then the rest; a login without a real name stays out */
+        if (preg_match('/^approv/i', (string) ($f['field_name'] ?? $f['column_name'] ?? '')) && str_starts_with((string) $f['source'], 'table:t_users')) {
+            $owners = DB::table('t_users')->where('f_active', 1)->where('role_code', 'OWNER')->pluck('id')->map(fn ($x) => (string) $x)->all();
+            $o = array_values(array_filter($o, fn ($x) => ! preg_match('/^\d+$/', trim((string) $x[1]))));
+            usort($o, fn ($a, $b) => (int) ! in_array((string) $a[0], $owners, true) <=> (int) ! in_array((string) $b[0], $owners, true));
+        }
+        return $o;
+    }
+
+    private static function optionsRaw(array $f, ?int $ent = null, ?string $q = null, int $limit = 200): array
     {
         $src = (string) $f['source'];
         [$kind, $arg] = array_pad(explode(':', $src, 2), 2, '');
