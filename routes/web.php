@@ -194,6 +194,8 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::get('options/{key}/{field}/saved', [AppController::class, 'savedLabels']);
         Route::get('options/{key}/{field}', [AppController::class, 'options']);
         Route::post('form-hints/{key}', [AppController::class, 'formHints']);      // Phase 14.5
+        Route::get('focus', [AppController::class, 'focus']);      // owner 09-12 20:58 Focus
+        Route::post('focus', [AppController::class, 'setFocus']);
         Route::get('pick-map', fn (\Illuminate\Http\Request $r) => \App\Services\PickMap::map((string) $r->query('route', ''), (array) $r->query('names', [])));      // owner 26-11 22:28 the one dropdown on hand-built screens
         Route::post('options/{key}/{field}', [AppController::class, 'addOption']);
         Route::get('lookalike/{key}', [AppController::class, 'lookalike']);

@@ -423,6 +423,12 @@ class Perm
     /** Shops a person is limited to; null = all shops of the company. */
     public static function shops(?object $u): ?array
     {
+        $r = self::shopsAllowed($u); $f = $u ? Focus::shopIds($u) : null;      /* owner 09-12 20:58 the Focus narrows what is shown, never widens */
+        return $f === null ? $r : (array_values(array_intersect($r ?? $f, $f)) ?: [0]);
+    }
+
+    private static function shopsAllowed(?object $u): ?array
+    {
         if (! $u || ($u->role_code === 'OWNER' && ! self::$viewAs)) return null;
         $scope = self::shopsOfScope($u); $off = self::$viewAs ? [] : Hide::hiddenMarketplaces($u);
         if (! $off) return $scope;      // Phase 9.1: a marketplace switched off for this person takes its shops out of his scope – every screen follows the scope
@@ -484,7 +490,7 @@ class Perm
     /** A request that names a shop outside the person's shops is refused (used for every screen, by the middleware). */
     public static function shopAllowed(?object $u, int $shopId): bool
     {
-        $shops = self::shops($u);
+        $shops = self::shopsAllowed($u);      /* may he open it – the Focus does not decide that */
         return $shops === null || $shopId <= 0 || in_array($shopId, $shops, true);
     }
 

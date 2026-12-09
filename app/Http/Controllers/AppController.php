@@ -63,6 +63,7 @@ class AppController extends Controller
             'user' => ['id' => $u->id, 'name' => $u->display_name ?: $u->login_id, 'role' => $va ? $va[0] : $role, 'role_name' => $va ? $va[1] : ($u->custom_role ?: $role), 'no_export' => ! \App\Services\ExportLog::may($u), 'view_only' => \App\Services\ViewOnly::is($u), 'passkeys' => \App\Services\Passkeys::count($u)],
             'view_as' => $va ? $va[1] : null,
             'ent' => Context::ent(), 'all_companies' => Context::all(), 'can_all' => \App\Services\AllCompanies::may($u), 'companies' => $companies, 'tracking' => \App\Services\TrackingLinks::catalogue((int) Context::ent()),      // owner 27-11: every tracking number a link
+            'focus' => \App\Services\Focus::summary($u ?? \Illuminate\Support\Facades\Auth::user()),      /* owner 09-12 20:58 */
             'legal_companies' => DB::table('cat_company_house')->where('f_active', 1)->whereIn('fk_id_ent', [0, (int) Context::ent()])->orderBy('company_name')->limit(300)->get(['id', 'company_name as name']),      // owner 27-11: the companies of the old tool, in the top list too
             'words' => \App\Services\SimpleWords::MAP /* owner 26-11: the one list of easy words */, 'menu' => self::menu($va ? $va[0] : $role), 'menu_groups' => config('menu_help.groups'), 'menu_jobs' => config('menu_help.jobs'), 'why' => \App\Services\Why::table() /* THE BIG PLAN 5.3 */, 'everything' => \App\Services\Perm::has($u, 'menu.everything'),      /* THE BIG PLAN 1.3 */ 'create' => self::createCatalogue($va ? $va[0] : $role),
             'setup_open' => $role === 'OWNER' && \App\Services\SetupWizard::open((int) Context::ent()),
@@ -384,6 +385,10 @@ class AppController extends Controller
         if ($need = \App\Services\SecureStep::page($r, $key)) return response()->json($need, 428);      // R-G_CORE-59 secure page
         return RecordService::list($key, $r->query());
     }
+
+    /** Owner 09-12 20:58: the Focus picker (shops, marketplaces, our companies, people, brands) – narrows every screen for the session. */
+    public function focus(Request $r) { return \App\Services\Focus::options($r->user()); }
+    public function setFocus(Request $r) { return \App\Services\Focus::set($r->user(), $r->only(['shops', 'marketplaces', 'companies', 'people', 'brands'])); }
 
     /** Phase 14.5: hints on the boxes of an open form (what looks wrong + the fix as one click). Reads only. */
     public function formHints(Request $r, string $key) { return ['hints' => \App\Services\FormHints::check($key, (array) $r->input('values', []), $r->input('id') ? (int) $r->input('id') : null)]; }

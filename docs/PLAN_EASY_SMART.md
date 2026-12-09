@@ -201,3 +201,7 @@ _Phase 12 ✅ LIVE 06-12 23:15 (checked: #/shop-month list, Vzopeseller Nov 2026
 - [x] ✅ (09-12, FormHints + POST /api/form-hints/{form}; weight / size unit sense, SKU capitals + already used → next free, ALL CAPS name, price under cost, no price → cost × 2.5 (setting PRICE_SUGGEST_MARKUP), barcode check digit; 💡 under the box with a one-click fix; FormHintsTest) **14.5 In-form suggestions (back end rules):** when something looks wrong (2000 kg, SKU already used, price under cost, missing unit…) the form says so on that box and offers the fix as one click.
 - [x] ✅ LIVE 09-12 **14.7 Form section tabs (owner 20:06):** a tab shows ONLY its own boxes (General → General); "All" shows every section; a box with an error opens All.
 - [ ] **14.6 Check + Add:** every new screen / button of Phase 14 appears in + Add by itself.
+
+- [x] ✅ (09-12) **14.8 Focus (owner 20:58):** 🎯 beside the company switch – tick shops / marketplaces / our limited companies / people of the shops / brands; every screen follows (narrows, never widens); × clears.
+- [x] ✅ (09-12) **14.9 Wide lists (owner 20:34):** floating side scrollbar at the bottom of the window + ◀ ▶ + Shift + wheel.
+- [x] (09-12) **14.10 Forms complete (owner 21:17):** product "What varies" → variation maker opens after save; builder "Make them now"; shop: brands sold, supervisor dropdown, fuller Quick; Marketplace page add = new shop. NEXT: sweep every big form's Quick (supplier, PO, person, company, bank, listing).

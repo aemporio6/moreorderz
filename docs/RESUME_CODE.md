@@ -11,6 +11,9 @@
 
 **09-12 20:45 Phase 14 (owner 20:01 / 20:06):** 14.1 filter centre LIVE, 14.2 codes first LIVE, 14.3 product units LIVE, 14.7 form tabs LIVE; 14.4 variation builder + 14.5 form hints built (suite ser284). NEXT after deploy: check live (Variations page ✦ Make many at once; New product weight 2000 kg → 💡). Then the OLD checklist items (owner 20:06: finish them too): 13.4 filters everywhere (hand-built pages: Sales, Orders, Money …), 13.5 fonts, 13.1c person limits in old reports; Joyce invite waits for the owner.
 
+**09-12 21:40:** built + deploying: Focus picker (🎯 top bar: shops / marketplaces / our companies / people / brands → every screen via Perm::shops; FocusTest), floating side scrollbar (hsInit), variation builder "Make them now" + finds hand-made children + keep prices, product form "What varies" (var_axes) → after saving a parent the maker opens, shop form: Brands sold here (brand_ids), Supervisor dropdown, fuller Quick, #/hubs add button = new shop; t_branches.fk_id_company widened (was tinyint). LESSON (twice today): never append a // comment mid-line in a code replacement – use /* */.
+Owner 21:17 asked: check every big form's Quick has what makes the thing work (supplier, marketplace, shop, product…) – continue that sweep next.
+
 **Open checklist, in this order:**
 1. ✅ Done and live 07-12: Feedback window v2.
 2. **13.3** Marketplace operations = one big tab per marketplace; dropdowns on top chained Company → Marketplace → Account; everything of that marketplace (shops, health, orders, money files, payouts, refunds, fees, listings, tasks, shop month file). Fix the broken menu line "Marketplace operations hubs" (#/ops/{profile} opens nothing). Later: its selling dashboard.

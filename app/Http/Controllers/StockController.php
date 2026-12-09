@@ -493,7 +493,7 @@ class StockController extends Controller
             'reasons' => DB::table('cat_price_change_reasons')->where('f_active', 1)->get(['id', 'reason_name as name'])];
     }
 
-    public function variationAxes() { return ['axes' => \App\Services\VariationBuilder::axes()]; }      // Phase 14.4
+    public function variationAxes(Request $r) { return ['axes' => \App\Services\VariationBuilder::axes(), 'preset' => $r->query('product') ? \App\Services\VariationBuilder::preset((int) $r->query('product')) : []]; }      // Phase 14.4
     public function variationPreview(Request $r, int $id) { return $this->run(fn () => \App\Services\VariationBuilder::preview($id, (array) $r->input('picks', []), $r->user())); }
     public function variationValue(Request $r, string $axis) { return $this->run(fn () => \App\Services\VariationBuilder::addValue($r->user(), $axis, (string) $r->input('label'))); }
     public function variations(Request $r, int $id) { return $this->run(fn () => \App\Services\Variations::grid($id, $r->user())); }

@@ -15,6 +15,13 @@ class VariationBuilder
     public const MAX = 200;
 
     /** Every axis with its values (value, label, code, hex). */
+    /** What the product itself says varies (its form's "What varies"), as axis codes. */
+    public static function preset(int $productId): array
+    {
+        $v = (string) DB::table('t_product_vendors')->where('id', $productId)->value('var_axes');
+        return array_values(array_filter(array_map(fn ($x) => strtoupper(trim($x)), explode(',', $v))));
+    }
+
     public static function axes(): array
     {
         RefCodes::fill();

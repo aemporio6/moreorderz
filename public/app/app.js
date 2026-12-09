@@ -366,8 +366,8 @@
   /* Owner 27-11 11:55: "Inventory has no Add inventory, Partners no Add partner, Tasks no Add task". Every screen gets "+ Add …" for its own
      thing, worked out by itself: the screen's own forms (menu), then forms whose name matches the screen, then its department – only forms
      this role may add (the Create list). ▾ shows the other things of the same department, and "Everything…" opens Create. */
-  const ADD_LABEL = { '#/partners': 'partner', '#/inventory': 'product', '#/product-families': 'product', '#/listing-ready': 'product', '#/amazon-reports': 'product', '#/contacts': 'person or company' };
-  const ADD_PREF = { '#/partners': ['party', 'fin_investor_agreement', 't_src_investments'], '#/inventory': ['product', 'stock_adjust', 'stock_transfer', 'stock_count'], '#/product-families': ['product'], '#/listing-ready': ['product'], '#/amazon-reports': ['product'], '#/tasks': ['task', 'task_template', 'task_absence'],
+  const ADD_LABEL = { '#/hubs': 'shop on a marketplace', '#/partners': 'partner', '#/inventory': 'product', '#/product-families': 'product', '#/listing-ready': 'product', '#/amazon-reports': 'product', '#/contacts': 'person or company' };
+  const ADD_PREF = { '#/hubs': ['t_branch', 'marketplace', 'brand'], '#/partners': ['party', 'fin_investor_agreement', 't_src_investments'], '#/inventory': ['product', 'stock_adjust', 'stock_transfer', 'stock_count'], '#/product-families': ['product'], '#/listing-ready': ['product'], '#/amazon-reports': ['product'], '#/tasks': ['task', 'task_template', 'task_absence'],
     '#/products': ['product', 'listing', 'brand'], '#/my-brands': ['brand', 'product'], '#/contacts': ['party'], '#/money': ['fin_bank_account'], '#/sales': ['listing'], '#/people': ['party'],
     '#/accounts': ['party'], '#/person-tree': ['party'], '#/merges': ['party'], '#/task-templates': ['task_template', 'task'], '#/tasks/calendar': ['task_absence', 'task'], '#/shop-stock-check': ['listing'], '#/inventory-setup': ['location', 'warehouse'], '#/stock': ['stock_adjust', 'stock_transfer', 'stock_count'], '#/data-quality': ['product'],
     '#/stock-alerts': ['stock_adjust', 'stock_count', 'stock_transfer'], '#/stock/held': ['stock_adjust', 'stock_transfer'], '#/putaway': ['stock_transfer', 't_src_grn'], '#/stock/counts': ['stock_count'], '#/stock/ledger': ['stock_adjust', 'stock_transfer'], '#/stock/pool': ['ownership_transfer', 'stock_transfer'] };      // deep audit 04-12: held stock / stock alerts offered "Add allocation"
@@ -747,6 +747,7 @@
       <button class="tb-btn icon" id="btnSide" title="Menu">${ic('menu')}</button>
       <div class="brand" id="brand" title="Home">${MO.logo ? MO.logo(30) : ''}<div><div class="wm-text">More<b>Orderz</b></div><div class="by" id="brandCo"><i></i>${esc(b.all_companies ? 'All companies' : ((b.companies.find(c => c.id == b.ent) || {}).name || ''))}<i></i></div></div></div>
       <select class="tb-sel hide-m" id="selEnt" title="Company">${b.companies.map(c => `<option value="${c.id}" ${c.id == b.ent && !b.all_companies ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}${b.can_all && b.companies.length > 1 ? `<option value="all" ${b.all_companies ? 'selected' : ''}>All companies (added up)</option>` : ''}${(b.legal_companies || []).length ? `<optgroup label="Our companies (${b.legal_companies.length}) – open one">${b.legal_companies.map(c => `<option value="co:${c.id}">${esc(c.name)}</option>`).join('')}</optgroup>` : ''}<option value="co:list">All our companies – list…</option><option value="co:new">＋ Add a company…</option></select>
+      <button class="tb-btn hide-m ${b.focus ? 'focus-on' : ''}" id="btnFocus" title="Focus: look only at some shops, marketplaces, our companies, people or brands – every screen follows">🎯 <span>${b.focus ? esc(b.focus.label) : 'Focus'}</span>${b.focus ? '<b id="focusX" title="Show everything again">×</b>' : ''}</button>
       <div class="searchbox" id="sbox">${ic('search')}<input id="q" placeholder="Search everything – SKU, order, PO, person, task…" autocomplete="off"><span class="kbd">/</span></div>
       <button class="tb-btn primary" id="btnCreate" title="Create (N)">${ic('plus')}<span class="hide-m">Create</span></button>
       <a class="tb-btn icon" id="btnHome" href="#/" title="Home">${ic('home')}</a>
@@ -785,6 +786,7 @@
     paintFav();
     $('#btnBell').onclick = () => openBell(); $('#btnBell').title = 'Notifications and my tasks'; loadBell();
     $('#btnUser').onclick = () => go('#/me');
+    $('#btnFocus').onclick = e => { if (e.target.id === 'focusX') { e.stopPropagation(); return api('focus', { method: 'POST', body: {} }).then(() => location.reload()); } focusPick(); };
     $('#selEnt').onchange = async e => { const v = e.target.value; if (v.startsWith('co:')) { e.target.value = b.all_companies ? 'all' : String(b.ent); if (v === 'co:new') return openForm('company'); return go(v === 'co:list' ? '#/list/company' : '#/rec/company/' + v.slice(3)); }      // owner 27-11: the 32 companies are here too, + Add a company
       busy(true); try { await api('company', { method: 'POST', body: { ent: e.target.value === 'all' ? 'all' : +e.target.value } }); S.reqEnt = null; S.pageEnt = null; S.boot = await api('boot'); drawTop(); drawSide(); render(); toast('Now working in ' + e.target.selectedOptions[0].text); } catch (x) { toast(x.message, 'err'); } busy(false); };
   }
@@ -915,7 +917,7 @@
       if ((mt = r.match(/^#\/list\/([\w-]+)(?:\?(.*))?/))) { const f = {}, u = {}; new URLSearchParams(mt[2] || '').forEach((v, k) => { const m2 = k.match(/^f\[(\w+)\](\[\])?$/); if (m2) { if (m2[2]) (f[m2[1]] = Array.isArray(f[m2[1]]) ? f[m2[1]] : []).push(v); else f[m2[1]] = v; } else if (['q', 'page', 'sort', 'dir'].includes(k)) u[k] = k === 'page' ? +v : v; else if (k === 'where') { try { u.where = JSON.parse(v); } catch (e) {} } });
         return await pageList(mt[1], Object.keys(f).length ? { ...u, filter: f, _url: 1 } : { ...u, ...(Object.keys(u).length ? { _url: 1 } : {}) }); }      // R-G_CORE-101: the list state lives in the address, so Back returns with its filters
       if ((mt = r.match(/^#\/rec\/([\w-]+)\/(\d+)/))) return await pageRecord(mt[1], +mt[2]);
-      if (r.startsWith('#/variations/')) return await pageVariations(+r.split('/')[2]);
+      if (r.startsWith('#/variations/')) { const vid = +r.split('/')[2].split('?')[0]; await pageVariations(vid); if (r.includes('make=1') && $('#vaMany')) $('#vaMany').click(); return; }
       if (r.startsWith('#/fee-check')) { const u = new URLSearchParams(r.split('?')[1] || ''); return await pageFeeCheck(u.get('ym') || '', u.get('shop') || ''); }
       if (r === '#/mytool-link') return await pageMyToolLink();
       if (r.startsWith('#/supplier-inbox')) return await pageSupplierInbox();      // owner 26-11 21:31
@@ -7374,12 +7376,35 @@
     $$('[data-jhd]', host).forEach(b => b.onclick = () => { const m = modal('Delete job history', '', '<p>Are you sure, you want to delete this job history?</p>', '<button class="btn" id="jdNo">No</button><button class="btn primary" id="jdYes">Yes, delete</button>', false);
       $('#jdNo', m.ov).onclick = m.close; $('#jdYes', m.ov).onclick = async () => { try { const r = await api('bulk/' + d.form, { method: 'POST', body: { action: 'DELETE', ids: [+b.dataset.jhd], apply: true } }); m.close(); undoToast('Data deleted successfully', r.job, again); again(); } catch (e) { toast(e.message, 'err'); } }; });
   }
+  /* Owner 09-12 20:58 – Focus: one picker beside the company switch. Tick shops (by marketplace), marketplaces, our limited companies,
+     people of the shops, brands – every screen shows only that (it narrows, never widens). Kept for the session; × in the top bar clears it. */
+  async function focusPick() {
+    let d; try { d = await api('focus'); } catch (e) { return toast(e.message, 'err'); }
+    const cur = { shops: [...(d.current.shops || [])], marketplaces: [...(d.current.marketplaces || [])], companies: [...(d.current.companies || [])], people: [...(d.current.people || [])], brands: [...(d.current.brands || [])] };
+    const secs = [['shops', 'Shops', x => `${logoFor(x.group) ? logoImg(logoFor(x.group)) : ''}${esc(x.name)}`, x => x.group], ['marketplaces', 'Marketplaces', x => `${logoFor(x.name) ? logoImg(logoFor(x.name)) : ''}${esc(x.name)} <span class="muted">(${x.n})</span>`], ['companies', 'Our companies', x => `${esc(x.name)} <span class="muted">(${x.n} shop${x.n === 1 ? '' : 's'})</span>`], ['people', 'People of the shops', x => `${esc(x.name)}${x.code ? ` <span class="rc-code">${esc(x.code)}</span>` : ''} <span class="muted">${esc(x.roles)} · ${x.n}</span>`], ['brands', 'Brands', x => esc(x.name)]].filter(([k]) => (d[k] || []).length);
+    let tab = secs[0] ? secs[0][0] : 'shops', q = '';
+    const m = modal('Focus', 'Tick what you want to look at – every screen shows only that, until you clear it. Several kinds together = all must hold (e.g. Amazon AND Junaid).', '<div id="fcBody"></div>', '<button class="btn ghost" id="fcClr">Clear – show everything</button> <button class="btn primary" id="fcOk">Apply</button>');
+    const draw = () => { const sec = secs.find(x => x[0] === tab), list = (d[tab] || []).filter(x => apMatch(x.name + ' ' + (x.group || '') + ' ' + (x.code || '') + ' ' + (x.roles || ''), q));
+      let lastG = null;
+      $('#fcBody', m.ov).innerHTML = `<div class="mo-kinds">${secs.map(([k, l]) => `<button type="button" class="mo-kind ${k === tab ? 'on' : ''}" data-ft="${k}">${l} <b>${cur[k].length ? cur[k].length + ' of ' : ''}${d[k].length}</b></button>`).join('')}</div>
+        <div class="ap-sw" style="margin:6px 0"><span class="ap-si">⌕</span><input class="q ap-q" id="fcQ" placeholder="Search by any word…" value="${esc(q)}" autocomplete="off"></div>
+        <div class="ap-tools"><button type="button" class="ap-lnk" id="fcAll">Select all shown</button><button type="button" class="ap-lnk" id="fcNone">Clear this kind</button></div>
+        <div class="fc-list">${list.map(x => { const g = sec[3] ? sec[3](x) : null, h = g && g !== lastG ? `<div class="ap-h">${esc(g)}</div>` : ''; lastG = g; return `${h}<label class="ap-mo"><input type="checkbox" data-fv="${x.id}" ${cur[tab].includes(x.id) ? 'checked' : ''}> <span style="flex:1">${sec[2](x)}</span></label>`; }).join('') || '<div class="muted small" style="padding:10px">Nothing matches.</div>'}</div>`;
+      $$('[data-ft]', m.ov).forEach(b => b.onclick = () => { tab = b.dataset.ft; q = ''; draw(); });
+      const fq = $('#fcQ', m.ov); fq.oninput = () => { q = fq.value; const p = fq.selectionStart; draw(); const n = $('#fcQ', m.ov); n.focus(); n.setSelectionRange(p, p); };
+      $$('[data-fv]', m.ov).forEach(c => c.onchange = () => { const v = +c.dataset.fv, l = cur[tab]; c.checked ? l.includes(v) || l.push(v) : l.splice(l.indexOf(v), 1); $$('[data-ft]', m.ov).forEach(b => { const k = b.dataset.ft; $('b', b).textContent = (cur[k].length ? cur[k].length + ' of ' : '') + d[k].length; }); });
+      $('#fcAll', m.ov).onclick = () => { list.forEach(x => cur[tab].includes(x.id) || cur[tab].push(x.id)); draw(); };
+      $('#fcNone', m.ov).onclick = () => { cur[tab] = []; draw(); }; };
+    $('#fcOk', m.ov).onclick = async () => { try { const r = await api('focus', { method: 'POST', body: cur }); toast(r.message); m.close(); location.reload(); } catch (e) { toast(e.message, 'err'); } };
+    $('#fcClr', m.ov).onclick = async () => { await api('focus', { method: 'POST', body: {} }); m.close(); location.reload(); };
+    draw();
+  }
   /* Phase 14.4 – the variation builder: what varies (central list, + Add) → tick the values (each its own central list, + Add, code shown) →
      every combination with its SKU (parent + codes), name, colour / size and weight worked out → tick the ones wanted → into the grid (Save there). */
   async function varBuilder(pid, parent, done) {
-    let A; try { A = (await api('variation-axes')).axes; } catch (e) { return toast(e.message, 'err'); }
-    const on = {}, pick = {}; let prev = null;
-    const m = modal('Make variations at once', `${parent.sku} – choose what varies, tick the values; every combination becomes a child. Nothing is saved until you press Save on the grid.`, '<div id="vbBody"></div>', '<button class="btn" id="vbPrev">Show the combinations</button> <button class="btn primary" id="vbOk" disabled>Put the ticked ones in the grid</button>');
+    let A, PR = []; try { const r0 = await api('variation-axes?product=' + pid); A = r0.axes; PR = r0.preset || []; } catch (e) { return toast(e.message, 'err'); }
+    const on = {}, pick = {}; let prev = null; PR.forEach(k => { on[k] = true; });      /* the product's own "What varies" is already chosen */
+    const m = modal('Make variations at once', `${parent.sku} – choose what varies, tick the values; every combination becomes a child. Nothing is saved until you press Save on the grid.`, '<div id="vbBody"></div>', '<button class="btn" id="vbPrev">Show the combinations</button> <button class="btn" id="vbOk" disabled title="Into the grid below – change prices there, then Save">Put in the grid</button> <button class="btn primary" id="vbMake" disabled title="Every ticked one is made now as a child product">✦ Make them now</button>');
     const body = () => $('#vbBody', m.ov);
     const draw = () => { body().innerHTML = `<div class="small muted" style="margin-bottom:6px">1 · What varies? (one or several)</div><div class="vb-axes">${A.map(a => `<button type="button" class="mo-kind ${on[a.axis] ? 'on' : ''}" data-ax="${esc(a.axis)}">${esc(a.label)}${(pick[a.axis] || []).length ? ` <b>${pick[a.axis].length}</b>` : ''}</button>`).join('')}<button type="button" class="mo-kind" data-axnew>+ New kind</button></div>
       ${A.filter(a => on[a.axis]).map(a => `<div class="vb-ax"><div class="small muted" style="margin:10px 0 4px">2 · ${esc(a.label)} – tick the values</div><div class="vb-vals">${a.values.map(v => `<button type="button" class="vb-v ${(pick[a.axis] || []).includes(v.value) ? 'on' : ''}" data-av="${esc(a.axis)}" data-v="${esc(v.value)}">${v.hex ? `<span class="vb-sw" style="background:${esc(v.hex)}"></span>` : ''}<span class="rc-code">${esc(v.code || '')}</span> ${esc(v.label)}</button>`).join('')}
@@ -7393,10 +7418,15 @@
       const ax = $('[data-axnew]', body()); ax.onclick = () => { const t = prompt2('New kind of variation (for example Pattern)'); };
       if ($('#vbAll', body())) $('#vbAll', body()).onchange = e => $$('[data-vc]', body()).forEach(c => { c.checked = e.target.checked; });
       $$('[data-vs]', body()).forEach(i => i.onchange = () => { prev.cards[+i.dataset.vs].sku = i.value.trim().toUpperCase(); });
-      $('#vbOk', m.ov).disabled = !prev; };
+      $('#vbOk', m.ov).disabled = !prev; $('#vbMake', m.ov).disabled = !prev; };
     const prompt2 = label => { const b = $('[data-axnew]', body()); b.outerHTML = `<span class="vb-add"><input class="q" id="vbAxNew" placeholder="${esc(label)}"><button type="button" class="btn sm" id="vbAxAdd">Add</button></span>`; const go2 = async () => { const v = $('#vbAxNew', body()).value; if (!v.trim()) return; try { const r = await api('variation-axes/AXIS/value', { method: 'POST', body: { label: v } }); A = (await api('variation-axes')).axes; on[r.value] = true; draw(); } catch (e) { toast(e.message, 'err'); } }; $('#vbAxAdd', body()).onclick = go2; $('#vbAxNew', body()).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go2(); } }; $('#vbAxNew', body()).focus(); };
     $('#vbPrev', m.ov).onclick = async () => { const picks = {}; Object.keys(on).filter(k => on[k] && (pick[k] || []).length).forEach(k => { picks[k] = pick[k]; }); try { prev = await api(`variations/${pid}/preview`, { method: 'POST', body: { picks } }); draw(); } catch (e) { toast(e.message, 'err'); } };
-    $('#vbOk', m.ov).onclick = () => { const list = prev.cards.filter((c, i) => { const t = $(`[data-vc="${i}"]`, body()); return t && t.checked; }); m.close(); done(list); };
+    const ticked = () => prev.cards.filter((c, i) => { const t = $(`[data-vc="${i}"]`, body()); return t && t.checked; });
+    $('#vbOk', m.ov).onclick = () => { const list = ticked(); m.close(); done(list); };
+    $('#vbMake', m.ov).onclick = async () => { const list = ticked(); if (!list.length) return toast('Tick at least one', 'err'); const b = $('#vbMake', m.ov); b.disabled = true; b.textContent = 'Making…';
+      try { const r = await api('variations/' + pid, { method: 'POST', body: { cards: list.map(c => ({ key: c.key || '', sku: c.sku, name: c.name, colour: c.colour, size: c.size, variant: c.variant, weight: c.weight, weight_unit: c.weight_unit, sale_price: '', keep: 1, marketplaces: {} })) } });
+        toast(r.message, r.skipped ? 'err' : undefined); if (r.errors && r.errors.length) { b.disabled = false; b.textContent = '✦ Make them now'; body().insertAdjacentHTML('afterbegin', r.errors.map(e => `<div style="color:var(--err)">${esc(e)}</div>`).join('')); return; }
+        m.close(); pageVariations(pid); } catch (e) { toast(e.message, 'err'); b.disabled = false; b.textContent = '✦ Make them now'; } };
     draw();
   }
   // ---------- variations (R-D-4): children in one grid, inheritance from the parent, one save path ----------
@@ -9510,6 +9540,7 @@
         lastSaved[key] = values; try { localStorage.setItem('mo_last_forms', JSON.stringify(lastSaved)); } catch (x) {}
         close(); toast(r.message, 'ok', r.open_record || r.open);
         if (next) { busy(false); return saveNext(key, r.id || id, opt); }
+        const pid2 = r.id || id; if (def.table === 't_product_vendors' && pid2 && String(values.f_family) === '1' && values.var_axes && String(values.var_axes).length) { opt.onSaved ? opt.onSaved(r) : null; return go('#/variations/' + pid2 + '?make=1'); }      /* owner 21:17: a parent with "What varies" goes straight to making its variations */
         opt.onSaved ? opt.onSaved(r) : go(r.open); }
       catch (e) { if (e.message === 'Not saved - duplicate.') { $('#fMsg', ov).textContent = e.message; } else if (e.status === 422) { draw(e.errors); $('#fMsg', ov).textContent = e.errors._form ? (e.errors._form[0] || e.errors._form) : Object.keys(e.errors).length + ' field(s) need attention'; if (e.errors._form) toast(e.errors._form[0] || e.errors._form, 'err'); const first = Object.keys(e.errors).find(n => $(`[data-w="${n}"]`, ov)); first && gotoField(first); } else toast(e.message, 'err'); }
       busy(false); };

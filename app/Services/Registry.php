@@ -122,6 +122,12 @@ class Registry
             ];
         }
         ksort($sections);
+        /* owner 09-12 21:17: Quick must hold what makes the thing work – its name box always, and never fewer than 5 boxes (the first ones that can be typed) */
+        $named = false; $nq = 0;
+        foreach ($sections as &$sec) foreach ($sec['fields'] as &$x) { if (! $named && $x['stored'] && $x['type'] === 'text' && preg_match('/(^|_)name(_|$)/', (string) $x['col']) && ! str_contains((string) $x['col'], 'user')) { $x['quick'] = true; $named = true; } if ($x['quick'] || $x['required']) $nq++; }
+        unset($sec, $x);
+        if ($nq < 5) foreach ($sections as &$sec) foreach ($sec['fields'] as &$x) { if ($nq >= 5) break 2; if (! $x['quick'] && ! $x['required'] && $x['stored'] && ! $x['dead'] && ! in_array($x['type'], ['check', 'file', 'textarea'], true) && ! $x['numbered']) { $x['quick'] = true; $nq++; } }
+        unset($sec, $x);
         return ['form_key' => $formKey, 'title' => $fields[0]['form_title'], 'kind' => $fields[0]['form_kind'], 'table' => $table, 'sections' => array_values($sections),
             'lookalike' => FormAssist::lookalikeFields($formKey), 'live' => FormRules::liveFields($formKey), 'live_typing' => FormRules::liveTyping($formKey), 'calc' => FormRules::calcFields($formKey), 'after_save' => FormAssist::afterSave($formKey), 'workflow' => WorkflowContext::stepOf((string) $table)];
     }

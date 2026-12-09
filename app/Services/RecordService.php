@@ -540,6 +540,7 @@ class RecordService
     {
         if ($table === ProductScope::TABLE) ProductScope::apply($q, \Illuminate\Support\Facades\Auth::user(), $table);      // R-D-21 who sees which product (instead of the product's own shop column)
         else Perm::scopeQuery($q, $table, \Illuminate\Support\Facades\Auth::user(), $table);
+        if ($table === 't_product_vendors' && ($fb = Focus::brands())) $q->whereIn("$table.fk_id_brand", $fb);      /* Focus: brands narrow the product lists */
         $ents = Context::ents();      // R-G_CORE-102: every company the Owner may see in All companies mode
         if (! $ents) return;
         if (Registry::hasColumn($table, 'fk_id_ent')) $q->where(fn ($w) => $w->whereIn("$table.fk_id_ent", $ents)->orWhere("$table.fk_id_ent", 0)->orWhereNull("$table.fk_id_ent"));

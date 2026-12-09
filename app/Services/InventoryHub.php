@@ -34,6 +34,7 @@ class InventoryHub
         $ids = fn ($v) => array_values(array_filter(array_map('trim', is_array($v) ? $v : explode(',', (string) $v)), fn ($x) => $x !== ''));      // 13.6: one or several (tick-dropdowns)
         $q = DB::table('t_product_vendors as p')->where('p.fk_id_ent', $ent)->where('p.f_active', 1)->whereNull('p.fk_id_merged_into');
         if ($scope !== null) $q->whereIn('p.id', $scope ?: [0]);
+        if ($fb = Focus::brands()) $q->whereIn('p.fk_id_brand', $fb);      /* Focus: brands */
         if (($s = trim((string) ($f['q'] ?? ''))) !== '') $q->where(fn ($w) => $w->where('p.SKU_VENDOR', 'like', "%$s%")->orWhere('p.product_name_vendor', 'like', "%$s%")
             ->orWhereIn('p.id', DB::table('t_product_listings')->where('fk_id_ent', $ent)->where(fn ($x) => $x->where('asin', $s)->orWhere('item_id', $s)->orWhere('marketplace_sku', 'like', "%$s%"))->select('fk_id_product')));
         if ($sh = array_map('intval', $ids($f['shop'] ?? []))) $q->where(fn ($w) => $w->whereIn('p.id', DB::table('t_product_listings')->whereIn('fk_id_branch', $sh)->select('fk_id_product'))->orWhereIn('p.id', DB::table('t_product_visibility')->whereIn('fk_id_branch', $sh)->select('fk_id_product')));
