@@ -385,9 +385,19 @@ class MoneyController extends Controller
         $this->can($r, 'money.SEE');
         $ent = (int) Context::ent(); $shop = (int) $r->query('shop', 0); $month = preg_match('/^\d{4}-\d{2}$/', (string) $r->query('month')) ? (string) $r->query('month') : null;      /* R-G_CORE-103 the payouts chart's month */
         $q = \App\Services\Perm::mine(DB::table('mo_settlements as s'), 's.fk_id_branch')->when($month, fn ($x) => $x->whereRaw("DATE_FORMAT(s.statement_date, '%Y-%m') = ?", [$month]))->join('t_branches as b', 'b.id', '=', 's.fk_id_branch')->where('s.fk_id_ent', $ent)->when($shop, fn ($x) => $x->where('s.fk_id_branch', $shop));
-        $counts = (clone $q)->groupBy('s.status')->selectRaw('s.status, COUNT(*) n, SUM(s.payable) v')->get()->keyBy('status');
-        return ['rows' => $q->orderByDesc('s.statement_date')->orderByDesc('s.id')->limit(300)->get(['s.id', 'b.shop_name as shop', 's.statement_id', 's.payout_id', 's.statement_date', 's.payout_date', 's.currency', 's.total', 's.net_sales', 's.shipping', 's.fees', 's.adjustments', 's.reserve', 's.payable', 's.status', 's.rows_count', 's.f_rows_complete']),
-            'counts' => $counts, 'shop' => $shop, 'balances' => Settle::shopBalances($ent), 'base' => Fx::base($ent), 'can_edit' => \App\Services\Perm::has($r->user(), 'money.EDIT'), 'shops' => $this->lists($ent)['shops'],
+        $all = $q->leftJoin('cat_marketplaces as m', 'm.id', '=', 'b.fk_id_marketplace')->orderByDesc('s.statement_date')->orderByDesc('s.id')->limit(3000)->get(['s.id', 'b.shop_name as shop', 's.fk_id_branch', 'b.fk_id_marketplace', DB::raw("COALESCE(NULLIF(m.marketplace_short,''), m.marketplace_descr) as marketplace"), 's.statement_id', 's.payout_id', 's.statement_date', 's.payout_date', 's.currency', 's.total', 's.net_sales', 's.shipping', 's.fees', 's.adjustments', 's.reserve', 's.payable', 's.status', 's.rows_count', 's.f_rows_complete']);
+        /* owner 09-12 23:46: the screen's own filters from the back end (RowFilters) – marketplace, shop, status, month, currency, payout amount, file complete, words */
+        [$rows, $filters, $ff] = \App\Services\RowFilters::apply($all, $r->query(), [
+            'marketplace' => ['Marketplace', fn ($x) => (int) $x->fk_id_marketplace, fn ($x) => $x->marketplace ?: 'Not set'],
+            'shop_in' => ['Shop', fn ($x) => (int) $x->fk_id_branch, fn ($x) => $x->shop],
+            'status' => ['Status', fn ($x) => $x->status, fn ($x) => ['LOADED' => 'Loaded, not booked', 'POSTED' => 'Booked, payout not on bank', 'PAID' => 'Paid to bank'][$x->status] ?? ucfirst(strtolower((string) $x->status))],
+            'smonth' => ['Statement month', fn ($x) => $x->statement_date, null, 'month'],
+            'currency' => ['Currency', fn ($x) => $x->currency ?: '-', fn ($x) => $x->currency ?: 'Not given'],
+            'payable' => ['Payout amount', fn ($x) => $x->payable, null, 'amount'],
+            'complete' => ['File', fn ($x) => (int) $x->f_rows_complete, fn ($x) => $x->f_rows_complete ? 'Every row checked' : 'Rows missing'],
+        ], ['shop', 'marketplace', 'statement_id', 'payout_id', 'currency', 'payable', 'status']);
+        $counts = $rows->groupBy('status')->map(fn ($g) => ['n' => $g->count(), 'v' => round((float) $g->sum('payable'), 2)]);
+        return ['rows' => $rows->take(300)->values(), 'filters' => $filters, 'f' => $ff, 'counts' => $counts, 'shop' => $shop, 'balances' => Settle::shopBalances($ent), 'base' => Fx::base($ent), 'can_edit' => \App\Services\Perm::has($r->user(), 'money.EDIT'), 'shops' => $this->lists($ent)['shops'],
             'periods' => DB::table('mo_settlement_periods as p')->join('t_branches as b', 'b.id', '=', 'p.fk_id_branch')->where('p.fk_id_ent', $ent)->orderByDesc('p.period_to')->limit(50)->get(['p.id', 'b.shop_name as shop', 'p.fk_id_branch', 'p.period_from', 'p.period_to', 'p.total', 'p.net_sales', 'p.shipping', 'p.fees', 'p.adjustments', 'p.hub_check', 'p.checks_json'])
                 ->map(function ($p) { $p->checks = array_values(json_decode($p->checks_json ?: '[]', true)); unset($p->checks_json); return $p; }),
             'refunds' => DB::table('t_sale_refund_proposals')->where('status', 'PROPOSED')->whereIn('fk_id_sale', \App\Services\Perm::mine(DB::table('t_sales'), 'fk_id_branch')->where('fk_id_ent', $ent)->select('id'))->count()];

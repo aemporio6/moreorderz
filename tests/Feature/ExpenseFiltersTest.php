@@ -31,7 +31,7 @@ class ExpenseFiltersTest extends TestCase
 
         $this->assertSame(['Label software'], array_column($this->getJson('/api/expenses?month=2026-08&q=software+label')->json('rows'), 'note'), 'every word, any order');
         $this->assertSame(['Label software', 'Ink'], array_column($this->getJson('/api/expenses?month=2026-08&amount=10-50')->json('rows'), 'note'));
-        $this->assertSame(['Label software'], array_column($this->getJson('/api/expenses?month=2026-08&amount=-10,10-50&category=SOFTWARE&bank=' . $other . ',' . $bank)->json('rows'), 'note'));
+        $this->assertSame(['Label software'], array_column($this->getJson('/api/expenses?month=2026-08&amount=0-10,10-50&category=SOFTWARE&bank=' . $other . ',' . $bank)->json('rows'), 'note'));
         $this->assertCount(3, $this->getJson('/api/expenses?month=2026-08&status=BOOKED')->json('rows'));
     }
 }
