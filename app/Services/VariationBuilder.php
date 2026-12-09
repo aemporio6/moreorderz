@@ -98,7 +98,7 @@ class VariationBuilder
             $w = null; $wu = $p->weight_unit ?? null;
             if (isset($c['WEIGHT']) && ($x = self::weightOf($c['WEIGHT']['label']))) [$w, $wu] = $x;
             elseif (isset($c['PACK']) && is_numeric($p->weight) && (float) $p->weight > 0 && ($n = self::packOf($c['PACK']['label']))) $w = round((float) $p->weight * $n, 3);
-            $same = isset($kids[$sku]) ? null : $sameAs($c); if ($same) { $sku = strtoupper($same->SKU_VENDOR); $kids[$sku] = $same->id; $have[$sku] = $same->id; }
+            $same = isset($kids[$sku]) ? null : $sameAs($c); if ($same) { $sku = (string) $same->SKU_VENDOR; $kids[$sku] = $same->id; $have[$sku] = $same->id; } /* its own SKU, exactly as it is */
             $cards[] = ['key' => isset($kids[$sku]) ? 'v' . $kids[$sku] : '', 'sku' => $sku, 'name' => $same ? (string) $same->product_name_vendor : trim(($p->product_name_vendor ?: $base) . ' – ' . $label), /* a hand-made child keeps its own name */ 'variant' => $label,
                 'colour' => $c['COLOUR']['value'] ?? '', 'size' => $c['SIZE']['value'] ?? '', 'weight' => $w, 'weight_unit' => $w !== null ? ($wu ?: 'KG') : null,
                 'exists' => isset($have[$sku]) ? (isset($kids[$sku]) ? 'child' : 'other') : null];

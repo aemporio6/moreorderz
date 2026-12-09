@@ -30,12 +30,12 @@ class VariationBuilderTest extends TestCase
         $w = $this->postJson("/api/variations/$p/preview", ['picks' => ['WEIGHT' => ['500 g']]])->json('cards.0'); $this->assertEquals([500, 'G'], [$w['weight'], $w['weight_unit']]);
         // a child made by hand earlier is found by its meaning, not made twice
         DB::table('t_product_vendors')->insert(RecordService::fillNotNull('t_product_vendors', ['fk_id_ent' => 1, 'SKU_VENDOR' => 'VB - ' . $black['label'] . ' - 3pcs', 'product_name_vendor' => 'Pack of 3 - ' . $black['label'], 'f_active' => 1, 'f_parent' => 3, 'f_id_parent' => $p]));
-        $hand = $this->postJson("/api/variations/$p/preview", ['picks' => ['COLOUR' => [$black['value']], 'PACK' => ['3']]])->json('cards.0'); $this->assertSame('child', $hand['exists']); $this->assertSame('VB - ' . strtoupper($black['label']) . ' - 3PCS', $hand['sku']);
+        $hand = $this->postJson("/api/variations/$p/preview", ['picks' => ['COLOUR' => [$black['value']], 'PACK' => ['3']]])->json('cards.0'); $this->assertSame('child', $hand['exists']); $this->assertSame('VB - ' . $black['label'] . ' - 3pcs', $hand['sku']);
         $this->assertSame('P100', DB::table('sys_field_options')->where('list_code', 'VARIANT_PACK')->where('value', '100')->value('short_code'));
         // the builder never wipes a hand-made child's own price or name
         $hid = (int) DB::table('t_product_vendors')->where('f_id_parent', $p)->where('SKU_VENDOR', 'like', '%3pcs')->value('id'); DB::table('t_product_vendors')->where('id', $hid)->update(['sale_price' => 7.5]);
         $this->postJson("/api/variations/$p", ['cards' => [$hand + ['keep' => 1, 'sale_price' => '']]])->assertOk();
-        $this->assertEquals(7.5, DB::table('t_product_vendors')->where('id', $hid)->value('sale_price')); $this->assertStringContainsString('Pack of 3', DB::table('t_product_vendors')->where('id', $hid)->value('product_name_vendor'));
+        $this->assertEquals(7.5, DB::table('t_product_vendors')->where('id', $hid)->value('sale_price')); $this->assertStringEndsWith('3pcs', DB::table('t_product_vendors')->where('id', $hid)->value('SKU_VENDOR')); $this->assertStringContainsString('Pack of 3', DB::table('t_product_vendors')->where('id', $hid)->value('product_name_vendor'));
         // the product's own "What varies" is the builder's start
         DB::table('t_product_vendors')->where('id', $p)->update(['var_axes' => 'COLOUR,PACK']); $this->assertSame(['COLOUR', 'PACK'], $this->getJson("/api/variation-axes?product=$p")->json('preset'));
         $again = $this->postJson("/api/variations/$p/preview", ['picks' => ['COLOUR' => [$black['value']], 'PACK' => ['2']]])->json('cards.0'); $this->assertSame('child', $again['exists']);
