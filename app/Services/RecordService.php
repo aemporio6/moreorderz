@@ -438,7 +438,7 @@ class RecordService
             $hide = PersonKind::hiddenTables($kind); $children = array_filter($children, fn ($ct) => ! in_array($ct, $hide, true), ARRAY_FILTER_USE_KEY);
         }
         $lc = Registry::labelColumn($table);
-        return ['form_key' => $formKey, 'table' => $table, 'id' => $id, 'form_title' => Registry::fields($formKey)[0]['form_title'], 'title' => (string) ((isset(Registry::LABELS[$table]) ? DB::table($table . ' as t')->where('t.' . Registry::pk($table), $id)->selectRaw(Registry::LABELS[$table] . ' as l')->value('l') : null) ?: ($row[$lc] ?? null) ?: "#$id"),      /* deep audit 04-12: a product's page was headed "#3" – the same words as in the dropdowns */
+        return ['form_key' => $formKey, 'table' => $table, 'id' => $id, 'form_title' => Registry::fields($formKey)[0]['form_title'], 'title' => (string) ((($le = Registry::labelExpr($table)) ? DB::table($table . ' as t')->where('t.' . Registry::pk($table), $id)->selectRaw($le . ' as l')->value('l') : null) ?: ($row[$lc] ?? null) ?: "#$id"),      /* deep audit 04-12: a product's page was headed "#3" – the same words as in the dropdowns */
             'sections' => $sections, 'parents' => $parents, 'children' => array_values($children), 'tasks' => $tasks, 'history' => $hist,
             'field_labels' => collect(Registry::fields($formKey))->filter(fn ($f) => $f['column_name'])->mapWithKeys(fn ($f) => [$f['column_name'] => $f['label']])->all()];
     }
@@ -480,7 +480,7 @@ class RecordService
             $what = $form ? (string) (Registry::fields($form)[0]['form_title'] ?? '') : ''; if ($what === '') $what = ucfirst(str_replace('_', ' ', preg_replace('/^(t_|cat_|sys_|fin_|wh_)/', '', $table)));
             if (! $id) return $memo[$k] = $what;
             $lc = Registry::labelColumn($table); $pk = Registry::pk($table);
-            $title = isset(Registry::LABELS[$table]) ? DB::table($table . ' as t')->where('t.' . $pk, $id)->selectRaw(Registry::LABELS[$table] . ' as l')->value('l') : ($lc ? DB::table($table)->where($pk, $id)->value($lc) : null);
+            $title = ($le = Registry::labelExpr($table)) ? DB::table($table . ' as t')->where('t.' . $pk, $id)->selectRaw($le . ' as l')->value('l') : ($lc ? DB::table($table)->where($pk, $id)->value($lc) : null);
             return $memo[$k] = $what . ((string) $title !== '' && (string) $title !== (string) $id ? ' · ' . $title : ' no. ' . $id);
         } catch (\Throwable $e) { return $memo[$k] = $module . ' no. ' . $id; }
     }

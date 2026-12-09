@@ -32,7 +32,7 @@ class FormAssist
         if ($t === 't_account') { foreach (DB::table('t_account')->whereIn('id', $ids)->get(['id', 'first_name', 'sur_name', 'account_code']) as $a) $out[(string) $a->id] = trim($a->first_name . ' ' . $a->sur_name) ?: (string) $a->account_code; return $out; }
         if ($t === 't_carrier_pkg_svc') { foreach (CarrierPresets::labelsOf($ids) as $id => $l) $out[(string) $id] = $l; return $out; }      /* R-D-65: the label a carrier field always shows */
         $label = $t === 't_src_suppliers' ? 'supplier_name' : Registry::labelColumn($t); $pk = Registry::pk($t);
-        if ($t !== 't_src_suppliers' && isset(Registry::LABELS[$t])) { foreach (DB::table($t . ' as t')->whereIn('t.' . $pk, $ids)->selectRaw("t.$pk as id, " . Registry::LABELS[$t] . ' as lbl')->get() as $r) if ((string) $r->lbl !== '') $out[(string) $r->id] = (string) $r->lbl; return $out; }      // recheck 05-12: the same label the dropdown shows
+        if ($t !== 't_src_suppliers' && ($le = Registry::labelExpr($t))) { foreach (DB::table($t . ' as t')->whereIn('t.' . $pk, $ids)->selectRaw("t.$pk as id, " . $le . ' as lbl')->get() as $r) if ((string) $r->lbl !== '') $out[(string) $r->id] = (string) $r->lbl; return $out; }      // recheck 05-12: the same label the dropdown shows
         if ($label && Registry::hasColumn($t, $label)) foreach (DB::table($t)->whereIn($pk, $ids)->pluck($label, $pk) as $id => $name) if ((string) $name !== '') $out[(string) $id] = (string) $name;
         return $out;
     }

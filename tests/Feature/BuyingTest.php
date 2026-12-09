@@ -268,5 +268,9 @@ class BuyingTest extends TestCase
         $owe = collect(\App\Services\SupplierSchedule::view(1)['owe'])->firstWhere('supplier_id', (int) DB::table('t_src_po')->where('id', $po)->value('fk_id_supplier'));
         $this->assertSame(3600.0, (float) $owe['owed']);
         $this->assertSame($before, DB::table('t_src_payment_terms')->count(), 'a view – nothing copied');
+        // live 10-12: an old PO whose currency has no rate that far back never breaks the whole schedule
+        DB::table('t_src_po')->where('id', $po)->update(['exchange_rate' => null, 'po_date' => '1999-01-01']);
+        $old = collect($this->getJson('/api/supplier-schedule?status=ALL')->assertOk()->json('rows'))->firstWhere('po', $po);
+        $this->assertNotNull($old); $this->assertStringContainsString('rate', (string) $old['rate_note']);
     }
 }

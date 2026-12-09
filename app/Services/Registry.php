@@ -80,6 +80,9 @@ class Registry
         return self::hasColumn($table, 'id') ? 'id' : (self::hasColumn($table, 'id_' . preg_replace('/^(sidebar_|t_|cat_)/', '', rtrim($table, 's'))) ? 'id_' . preg_replace('/^(sidebar_|t_|cat_)/', '', rtrim($table, 's')) : self::columns($table)[0]);
     }
 
+    /** The one way a record is named everywhere: a hand-made label, else its face worked out by itself (RecordFace), else null (= its label column). */
+    public static function labelExpr(string $table): ?string { return self::LABELS[$table] ?? RecordFace::expr($table); }
+
     public static function labelColumn(string $table): ?string
     {
         $cols = self::columns($table);
@@ -255,11 +258,12 @@ class Registry
         } else {
             $lc = self::labelColumn($table);
             $alt = $table === 't_src_po' && $lc === 'po_code' ? 'po_number' : null;      // a PO saved without its auto code is shown by its PO number, never as a bare id
-            $expr = self::LABELS[$table] ?? ($alt ? "COALESCE(NULLIF(t.$lc, ''), t.$alt)" : "t.$lc");
+            $face = ! isset(self::LABELS[$table]) ? RecordFace::expr($table) : null;      /* owner 10-12: papers (shipments, POs, invoices, payments) are shown by their face, not a bare number */
+            $expr = self::LABELS[$table] ?? $face ?? ($alt ? "COALESCE(NULLIF(t.$lc, ''), t.$alt)" : "t.$lc");
             $x = DB::table($table . ' as t')->select('t.' . $pk . ' as id', DB::raw("$expr as lbl"));
             if ($q) $x->where(function ($w) use ($expr, $q, $table, $ent) { $w->whereRaw("$expr like ?", ["%$q%"]); if ($table === ProductScope::TABLE) ProductFind::orListing($w, 't.id', $ent, $q, 't'); });      // owner 03-12: a product is found by ASIN / FNSKU / marketplace SKU / EAN too
             if ($table === 'cat_country' && self::hasColumn($table, 'f_order')) { $x->orderByRaw('COALESCE(t.f_order, 2)'); if (self::hasColumn($table, 'f_active')) $x->where('t.f_active', 1); }      // R-F_SETUP-40 pinned countries first, active only, everywhere
-            $x->orderByRaw($expr);
+            if ($face) $x->orderByDesc('t.' . $pk); else $x->orderByRaw($expr);      /* papers: the newest first */
             if ($table === ProductScope::TABLE) { ProductScope::apply($x, \Illuminate\Support\Facades\Auth::user(), 't');      // R-D-21: product dropdowns too
                 $x->addSelect(DB::raw("(SELECT MIN(pl.asin) FROM t_product_listings pl WHERE pl.fk_id_product = t.id AND pl.f_active = 1 AND pl.asin <> '') as x_asin")); }      // owner 03-12: the ASIN beside the SKU
         }

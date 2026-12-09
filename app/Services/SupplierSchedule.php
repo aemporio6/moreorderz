@@ -21,12 +21,14 @@ class SupplierSchedule
             ->orderByRaw('t.due_date IS NULL')->orderBy('t.due_date')->orderBy('p.po_number')->orderBy('t.term_no')
             ->get(['t.id', 't.term_no', 't.milestone', 't.pct', 't.planned_amount', 't.paid_amount', 't.due_date', 't.due_rule', 't.status', 'p.id as po', 'p.po_number', 'p.fk_id_cycle', 'p.fk_id_currency', 'p.exchange_rate', 'p.po_date', 'p.fk_id_supplier', 's.supplier_name'])
             ->map(function ($t) use ($ent, $today, $remind) {
-                $cur = Fx::code($t->fk_id_currency, $ent); $rate = (float) ($t->exchange_rate ?: Fx::rate($cur, $t->po_date ?: $today, $ent));
+                $cur = Fx::code($t->fk_id_currency, $ent); $rateNote = null;
+                try { $rate = (float) ($t->exchange_rate ?: Fx::rate($cur, $t->po_date ?: $today, $ent)); }
+                catch (\RuntimeException $e) { try { $rate = (float) Fx::rate($cur, $today, $ent); $rateNote = "no $cur rate on the PO date – today's rate used; add the old rate under Money › FX rates"; } catch (\RuntimeException $e2) { $rate = 0.0; $rateNote = "no $cur rate at all – add it under Money › FX rates"; } }      /* one old PO without its rate never breaks the whole schedule */
                 $amt = round((float) $t->planned_amount * $rate, 2); $paid = min($amt, round((float) $t->paid_amount * $rate, 2)); $rem = round($amt - $paid, 2);
                 $st = $rem <= 0.009 ? 'PAID' : (! $t->due_date ? 'NO DATE' : ($t->due_date < $today ? 'OVERDUE' : ($t->due_date <= date('Y-m-d', strtotime("$today +$remind day")) ? 'DUE' : 'PLANNED')));
                 return ['id' => (int) $t->id, 'supplier_id' => (int) $t->fk_id_supplier, 'supplier' => $t->supplier_name ?: 'Supplier ' . $t->fk_id_supplier, 'po' => (int) $t->po, 'po_number' => $t->po_number, 'cycle' => $t->fk_id_cycle ? (int) $t->fk_id_cycle : null,
                     'term' => (int) $t->term_no, 'milestone' => $t->milestone, 'due_date' => $t->due_date, 'due_rule' => $t->due_rule, 'currency' => $cur, 'rate' => $rate,
-                    'amount_cur' => round((float) $t->planned_amount, 2), 'amount' => $amt, 'paid' => $paid, 'remaining' => $rem, 'status' => $st,
+                    'amount_cur' => round((float) $t->planned_amount, 2), 'rate_note' => $rateNote, 'amount' => $amt, 'paid' => $paid, 'remaining' => $rem, 'status' => $st,
                     'task_open' => $rem > 0.009 && TaskEngine::isOpen('SRC_PAY_DUE', CycleAlerts::key('SRC_PAY_DUE', (int) $t->id))];
             });
         $st = strtoupper((string) ($f['status'] ?? 'OPEN'));

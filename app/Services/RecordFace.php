@@ -19,7 +19,7 @@ class RecordFace
     public const PARENT = ['t_src_po' => "COALESCE(NULLIF(x.po_number,''), x.po_code)", 't_src_shipments' => 'shipment_code', 't_invoices' => 'invoice_no'];
     public const COUNT = [['actual_cartons', 'cartons'], ['planned_cartons', 'cartons'], ['cartons', 'cartons'], ['box_count', 'boxes'], ['actual_shipped_qty', 'pcs'], ['confirmed_qty', 'pcs'], ['planned_qty', 'pcs'], ['qty_ordered', 'pcs'], ['total_qty', 'pcs'], ['qty', 'pcs']];
     public const MONEY = ['total', 'po_total', 'total_cost', 'grand_total', 'payment_amount', 'amount', 'planned_amount', 'amount_gbp', 'total_amount', 'line_total'];
-    public const DATE = ['etd', 'po_date', 'd_invoice', 'invoice_date', 'payment_date', 'paid_date', 'd_payment', 'd_order', 'txn_date', 'd_expense', 'eta', 'created_at'];
+    public const DATE = ['etd', 'po_date', 'd_invoice', 'invoice_date', 'payment_date', 'paid_date', 'd_payment', 'd_order', 'txn_date', 'd_expense', 'eta'];
 
     private static array $cache = [];
 
@@ -32,7 +32,7 @@ class RecordFace
 
     private static function build(string $table): ?string
     {
-        if (str_starts_with($table, 'cat_') || str_starts_with($table, 'sys_') || ! Registry::columns($table)) return null;
+        if (preg_match('/^(cat_|sys_|t_account|t_inv_parties|t_src_investors|label_print_log|imp_batches|aud_)/', $table) || ! Registry::columns($table)) return null;      /* people's own details and logs keep their short label */
         $cols = Registry::columns($table); $lc = Registry::labelColumn($table);
         if ($lc && ! preg_match('/(_code|_no|_number|_ref|^id)$/', $lc)) return null;      // already known by a name
         $has = fn (string $c) => in_array($c, $cols, true);
@@ -43,6 +43,7 @@ class RecordFace
         $form = RecordService::formOfTable($table); $src = [];
         foreach ($form ? Registry::fields($form) : [] as $f) if (preg_match('/^(table|own):([a-z0-9_]+)/', (string) $f['source'], $m) && $has((string) $f['column_name'])) $src[(string) $f['column_name']] = $m[2];
         foreach (['fk_id_supplier' => 't_src_suppliers', 'fk_id_forwarder' => 't_src_forwarders', 'fk_id_po' => 't_src_po', 'fk_id_shipment' => 't_src_shipments'] as $c => $t) if ($has($c) && ! isset($src[$c])) $src[$c] = $t;
+        $strong = false; foreach (array_merge(self::MONEY, array_column(self::COUNT, 0), ['fk_id_po', 'fk_id_shipment']) as $c) if ($has($c)) $strong = true;
         $who = null; foreach (self::WHO as $t => $col) { foreach ($src as $c => $tt) if ($tt === $t && $tt !== $table) { $who = self::sub($t, $col, "t.$c"); break 2; } }
         if ($who) $parts[] = $who;
         foreach (self::PARENT as $t => $col) foreach ($src as $c => $tt) if ($tt === $t && $tt !== $table) { $parts[] = self::sub($t, $col, "t.$c"); break 2; }
@@ -56,7 +57,8 @@ class RecordFace
         }
         foreach (self::DATE as $c) if ($has($c)) { $parts[] = "DATE_FORMAT(t.$c, '%d %b %y')"; break; }
         foreach (['status', 'e_status'] as $c) if ($has($c)) { $parts[] = "NULLIF(t.$c,'')"; break; }
-        return count($parts) > 1 ? "CONCAT_WS(' · ', " . implode(', ', $parts) . ')' : null;
+        $paper = $who || $strong; if (! $paper) return null;      /* only real papers: something owed, counted, or of somebody – plain lists keep their own label */
+        return count($parts) > 1 ? "(CONVERT(CONCAT_WS(' · ', " . implode(', ', array_map(fn ($p) => "CONVERT($p USING utf8mb4)", $parts)) . ") USING utf8mb4) COLLATE utf8mb4_unicode_ci)" : null;      /* one text kind: searchable with LIKE whatever the columns are */
     }
 
     /** The goods of a paper, read from its own lines table ({table}_lines) or, for a paper of a PO, from the PO's lines. */
