@@ -23,7 +23,7 @@ return new class extends Migration
             if (! DB::table('sys_field_lists')->where('list_code', $code)->exists()) DB::table('sys_field_lists')->insert(['list_code' => $code, 'title' => $title, 'f_fixed' => 0, 'note' => 'Phase 14.4 variation builder – + Add on the builder.', 'created_at' => now(), 'updated_at' => now()]);
             $i = 0; foreach ($vals as $v => $l) { $i++; if (! DB::table('sys_field_options')->where('list_code', $code)->where('value', (string) $v)->exists()) DB::table('sys_field_options')->insert(['list_code' => $code, 'value' => (string) $v, 'label' => $l, 'sort' => $i * 10, 'f_active' => 1]); }
         }
-        if (DB::table('sys_field_options')->where('list_code', 'VARIANT_PACK')->whereNull('short_code')->exists()) foreach (DB::table('sys_field_options')->where('list_code', 'VARIANT_PACK')->get() as $o) DB::table('sys_field_options')->where('id', $o->id)->update(['short_code' => (int) $o->value === 1 ? 'P01' : 'P' . str_pad((string) min(99, (int) $o->value), 2, '0', STR_PAD_LEFT)]);      // TB-BLK-P02: a pack's code says its size
+        if (DB::table('sys_field_options')->where('list_code', 'VARIANT_PACK')->whereNull('short_code')->exists()) foreach (DB::table('sys_field_options')->where('list_code', 'VARIANT_PACK')->get() as $o) DB::table('sys_field_options')->where('id', $o->id)->update(['short_code' => (int) $o->value === 1 ? 'P01' : 'P' . str_pad((string) (int) $o->value, 2, '0', STR_PAD_LEFT)]);      // TB-BLK-P02: a pack's code says its size
         \App\Services\RefCodes::fill();
     }
 

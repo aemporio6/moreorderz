@@ -28,6 +28,10 @@ class VariationBuilderTest extends TestCase
         $child = DB::table('t_product_vendors')->where('SKU_VENDOR', $two['sku'])->first(); $this->assertSame($p, (int) $child->f_id_parent); $this->assertEquals(400, $child->weight_g); $this->assertStringContainsString('Pack of 2', $child->variant);
         // a weight value gives its own weight
         $w = $this->postJson("/api/variations/$p/preview", ['picks' => ['WEIGHT' => ['500 g']]])->json('cards.0'); $this->assertEquals([500, 'G'], [$w['weight'], $w['weight_unit']]);
+        // a child made by hand earlier is found by its meaning, not made twice
+        DB::table('t_product_vendors')->insert(RecordService::fillNotNull('t_product_vendors', ['fk_id_ent' => 1, 'SKU_VENDOR' => 'VB - ' . $black['label'] . ' - 3pcs', 'product_name_vendor' => 'Pack of 3 - ' . $black['label'], 'f_active' => 1, 'f_parent' => 3, 'f_id_parent' => $p]));
+        $hand = $this->postJson("/api/variations/$p/preview", ['picks' => ['COLOUR' => [$black['value']], 'PACK' => ['3']]])->json('cards.0'); $this->assertSame('child', $hand['exists']); $this->assertSame('VB - ' . strtoupper($black['label']) . ' - 3PCS', $hand['sku']);
+        $this->assertSame('P100', DB::table('sys_field_options')->where('list_code', 'VARIANT_PACK')->where('value', '100')->value('short_code'));
         $again = $this->postJson("/api/variations/$p/preview", ['picks' => ['COLOUR' => [$black['value']], 'PACK' => ['2']]])->json('cards.0'); $this->assertSame('child', $again['exists']);
     }
 }

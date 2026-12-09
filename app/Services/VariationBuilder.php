@@ -73,6 +73,17 @@ class VariationBuilder
         $combos = [[]]; foreach ($lists as $axis => $vals) { $next = []; foreach ($combos as $c) foreach ($vals as $v) $next[] = $c + [$axis => $v]; $combos = $next; if (count($combos) > self::MAX) throw new \InvalidArgumentException('More than ' . self::MAX . ' combinations – tick fewer values.'); }
         $base = strtoupper(trim((string) $p->SKU_VENDOR)); $have = DB::table('t_product_vendors')->where('fk_id_ent', Context::ent())->where('SKU_VENDOR', 'like', $base . '-%')->pluck('id', 'SKU_VENDOR')->mapWithKeys(fn ($id, $s) => [strtoupper($s) => $id]);
         $kids = DB::table('t_product_vendors')->where('f_id_parent', $p->id)->where('f_parent', 3)->pluck('id', 'SKU_VENDOR')->mapWithKeys(fn ($id, $s) => [strtoupper($s) => $id]);
+        // a child made earlier by hand ("TBR - Black - 2pcs", "Pack of 2 - Black - …") is found by its meaning, so it is updated, never made twice
+        $kidRows = DB::table('t_product_vendors')->where('f_id_parent', $p->id)->where('f_parent', 3)->where('f_active', 1)->get(['id', 'SKU_VENDOR', 'product_name_vendor', 'variant', 'f_color', 'f_size']);
+        $norm = fn ($t) => ' ' . preg_replace('/[^a-z0-9]+/', ' ', strtolower((string) $t)) . ' ';
+        $sameAs = function (array $c) use ($kidRows, $norm) {
+            foreach ($kidRows as $k) { $hay = $norm($k->SKU_VENDOR . ' ' . $k->product_name_vendor . ' ' . $k->variant . ' ' . $k->f_color . ' ' . $k->f_size); $ok = true;
+                foreach ($c as $axis => $v) { $n = $axis === 'PACK' ? self::packOf($v['label']) : null;
+                    $hit = str_contains($hay, $norm($v['label'])) || ($v['value'] !== '' && str_contains($hay, $norm($v['value'])))
+                        || ($n !== null && (preg_match('/ ' . $n . ' ?(pc|pcs|pack|pk|x) /', $hay) || str_contains($hay, ' pack of ' . $n . ' ') || ($n === 1 && preg_match('/ (single|1 ?pc|1 ?pcs) /', $hay))));
+                    if (! $hit) { $ok = false; break; } }
+                if ($ok) return $k; }
+            return null; };
         $cards = [];
         foreach ($combos as $c) {
             $sku = mb_substr($base . '-' . implode('-', array_map(fn ($v) => $v['code'] ?: strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $v['label']), 0, 3)), $c)), 0, 50);
@@ -80,7 +91,8 @@ class VariationBuilder
             $w = null; $wu = $p->weight_unit ?? null;
             if (isset($c['WEIGHT']) && ($x = self::weightOf($c['WEIGHT']['label']))) [$w, $wu] = $x;
             elseif (isset($c['PACK']) && is_numeric($p->weight) && (float) $p->weight > 0 && ($n = self::packOf($c['PACK']['label']))) $w = round((float) $p->weight * $n, 3);
-            $cards[] = ['key' => isset($kids[$sku]) ? 'v' . $kids[$sku] : '', 'sku' => $sku, 'name' => trim(($p->product_name_vendor ?: $base) . ' – ' . $label), 'variant' => $label,
+            $same = isset($kids[$sku]) ? null : $sameAs($c); if ($same) { $sku = strtoupper($same->SKU_VENDOR); $kids[$sku] = $same->id; $have[$sku] = $same->id; }
+            $cards[] = ['key' => isset($kids[$sku]) ? 'v' . $kids[$sku] : '', 'sku' => $sku, 'name' => $same ? (string) $same->product_name_vendor : trim(($p->product_name_vendor ?: $base) . ' – ' . $label), /* a hand-made child keeps its own name */ 'variant' => $label,
                 'colour' => $c['COLOUR']['value'] ?? '', 'size' => $c['SIZE']['value'] ?? '', 'weight' => $w, 'weight_unit' => $w !== null ? ($wu ?: 'KG') : null,
                 'exists' => isset($have[$sku]) ? (isset($kids[$sku]) ? 'child' : 'other') : null];
         }

@@ -355,6 +355,7 @@ class FormRules
             if ($f['max'] !== null && $f['max'] !== '' && $n > (float) $f['max']) return ['ok' => false, 'message' => 'At most ' . $f['max'] . ' here.', 'suggest' => (string) $f['max']];
             if ($n < 0 && ! preg_match('/(adjust|diff|variance|balance|profit|margin|change)/i', $f['column_name'])) return ['ok' => false, 'message' => 'A minus amount is not expected here.', 'suggest' => (string) abs($n)];
             $t = Registry::table($formKey); $col = (string) $f['column_name'];
+            if (in_array($col, ['weight', 'dim_l', 'dim_w', 'dim_h'], true)) return ['ok' => true]; /* 14.5 these have a unit beside them – FormHints judges them with their unit */
             if ($n > 0 && $t && \Illuminate\Support\Facades\Schema::hasColumn($t, $col)) {
                 $usual = ReadCache::remember("usual:$t:$col", 900, function () use ($t, $col) { $q = \Illuminate\Support\Facades\DB::table($t)->where($col, '>', 0); $n = (clone $q)->count(); if ($n < 5) return null;
                     return (float) (clone $q)->orderBy($col)->offset((int) floor($n / 2))->limit(1)->value($col); });
