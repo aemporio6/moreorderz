@@ -53,4 +53,19 @@ class RowFiltersTest extends TestCase
         $this->assertSame(1, $x['counts']['PAID']['n'], 'the tiles follow the filters');
         $this->assertSame(['ST-' . $a . '2026-12-02'], array_column($this->getJson('/api/settlements?q=101a+shop&status=POSTED')->json('rows'), 'statement_id'), 'words in any order, any case');
     }
+
+    public function test_bank_lines_filter_by_direction_category_amount_and_words(): void
+    {
+        $this->actingAs($this->owner);
+        $bank = \App\Services\MoneyService::createBank(1, ['bank_name' => 'Bank One', 'account_label' => 'Main', 'currency' => 'GBP', 'opening_balance' => 0, 'opening_date' => '2026-08-01']);
+        $line = fn (float $amt, string $text, ?string $cat = null) => DB::table('fin_bank_transactions')->insert($this->fill('fin_bank_transactions', ['company_id' => 1, 'bank_account_id' => $bank, 'txn_date' => '2026-08-05', 'amount' => $amt, 'amount_gbp' => $amt, 'currency' => 'GBP', 'description' => $text, 'counterparty' => $text, 'match_status' => 'UNMATCHED', 'category_code' => $cat, 'bank_txn_id' => 'T-' . md5($text)]));
+        $line(-20, 'SOFTWARE LTD', 'SOFTWARE'); $line(-1200, 'RENT PAYMENT'); $line(350, 'EBAY PAYOUT');
+        $d = $this->getJson('/api/bank?show=ALL')->assertOk()->json();
+        $this->assertSame(['Bank account', 'In / out', 'Category', 'Month', 'Amount', 'Matched', 'Counterparty'], array_column($d['filters'], 'label'));
+        $t = fn (string $q) => array_column($this->getJson('/api/bank?show=ALL&' . $q)->json('lines'), 'description');
+        $this->assertEqualsCanonicalizing(['SOFTWARE LTD', 'RENT PAYMENT'], $t('dir=out'));
+        $this->assertSame(['RENT PAYMENT'], $t('dir=out&amt=1000-'));
+        $this->assertSame(['SOFTWARE LTD'], $t('cat=SOFTWARE'));
+        $this->assertSame(['EBAY PAYOUT'], $t('q=payout+ebay'));
+    }
 }

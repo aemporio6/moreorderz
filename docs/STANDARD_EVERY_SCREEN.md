@@ -29,7 +29,8 @@ Claude reads this file at the start of every session (RESUME_CODE.md points here
     A hand-built screen gives its rows to **RowFilters::apply($rows, $query, $spec, $words)** and draws them with
     **rfBar / rfBind** in app.js – every value with its count, counted under the OTHER filters; several values at once;
     words in any order; the KPI tiles follow the filters. Never write a filter's values in the page.
-    Done this way (10-12): Sales, Expenses, Payouts & settlements, Refunds, Tasks, Customers, Suppliers, Listing readiness.
+    Done this way (10-12): Sales, Expenses, Payouts & settlements, Refunds, Tasks, Customers, Suppliers, Listing readiness, Bank lines.
+11c. A screen that reads a table itself applies the person limits too: Perm::scopeQuery / bankScope / scopeIds('PARTNER' | 'STOCK_OWNER').
 
 ## D. Every form
 12. Quick holds what makes the thing work (its name always, ≥ 5 boxes); Full holds everything; tabs show only

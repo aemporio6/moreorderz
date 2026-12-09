@@ -128,11 +128,24 @@ class MoneyController extends Controller
             ->when($bank, fn ($q) => $q->where('t.bank_account_id', $bank));
         \App\Services\Perm::bankScope($base, 'fin_bank_transactions', $r->user(), 't');      // Phase 13.1b: only his bank accounts, transactions from when he may see them
         $totals = $led ? \App\Services\BankLedger::totals(clone $base) : null;
-        $lines = (clone $base)->orderByDesc('t.txn_date')->orderByDesc('t.id')->limit(300)
+        $lines = (clone $base)->orderByDesc('t.txn_date')->orderByDesc('t.id')->limit($led ? 300 : 3000)
             ->get(['t.id', 't.bank_account_id', 'b.account_label as bank', 't.txn_date', 't.amount', 't.currency', 't.description', 't.counterparty', 't.reference_no', 't.match_status', 't.matched_to_type', 't.match_rule', 't.category_code']);
         $names = DB::table('fin_categories')->pluck('name', 'code');
+        $bf = [];
+        if (! $led) {      /* owner 09-12 23:46: the screen's own filters from the back end (RowFilters) – bank, in / out, category, month, amount, matched, counterparty, words */
+            [$lines, $bf] = \App\Services\RowFilters::apply($lines, $r->query(), [
+                'acct' => ['Bank account', fn ($l) => (int) $l->bank_account_id, fn ($l) => $l->bank],
+                'dir' => ['In / out', fn ($l) => (float) $l->amount >= 0 ? 'in' : 'out', fn ($l) => (float) $l->amount >= 0 ? 'Money in' : 'Money out'],
+                'cat' => ['Category', fn ($l) => (string) $l->category_code, fn ($l) => $l->category_code ? ($names[$l->category_code] ?? $l->category_code) : 'Not sorted yet'],
+                'month' => ['Month', fn ($l) => $l->txn_date, null, 'month'],
+                'amt' => ['Amount', fn ($l) => $l->amount, null, 'amount'],
+                'state' => ['Matched', fn ($l) => (string) $l->match_status, fn ($l) => ['UNMATCHED' => 'To sort out', 'MATCHED' => 'Matched', 'IGNORED' => 'Ignored', 'CATEGORISED' => 'Sorted by category'][$l->match_status] ?? ucfirst(strtolower((string) $l->match_status))],
+                'who' => ['Counterparty', fn ($l) => mb_strtoupper(trim((string) $l->counterparty)) ?: '-', fn ($l) => trim((string) $l->counterparty) ?: 'Not given'],
+            ], ['description', 'counterparty', 'reference_no', 'bank', 'amount']);
+            $lines = $lines->take(300)->values();
+        }
         foreach ($lines as $l) { $l->category = $names[$l->category_code] ?? null; $l->suggest = $l->match_status === 'UNMATCHED' ? \App\Services\BankCategoryHint::suggest($ent, $l) : null; }      // R-FIN-30: a chip, never applied by itself
-        return ['banks' => Money::banks($ent), 'lines' => $lines, 'show' => $show, 'bank' => $bank, 'base' => Fx::base($ent), 'ledger' => $led ? ['filters' => $led, 'totals' => $totals, 'companies' => \App\Services\BankLedger::companies($r->user()), 'statuses' => \App\Services\BankLedger::STATUSES] : null, 'can_edit' => \App\Services\Perm::has($r->user(), 'money.EDIT'),
+        return ['filters' => $bf, 'banks' => Money::banks($ent), 'lines' => $lines, 'show' => $show, 'bank' => $bank, 'base' => Fx::base($ent), 'ledger' => $led ? ['filters' => $led, 'totals' => $totals, 'companies' => \App\Services\BankLedger::companies($r->user()), 'statuses' => \App\Services\BankLedger::STATUSES] : null, 'can_edit' => \App\Services\Perm::has($r->user(), 'money.EDIT'),
             'vat' => \App\Services\Choices::get('VAT_REGISTERED', $ent) === '1',
             'profiles' => DB::table('bank_statement_profiles')->whereIn('fk_id_ent', [0, $ent])->where('f_active', 1)->orderBy('id')->get(['id', 'name', 'date_format'])] + $this->lists($ent);
     }
