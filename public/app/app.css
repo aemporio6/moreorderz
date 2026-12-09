@@ -460,3 +460,5 @@ mark.ap-mk{background:color-mix(in srgb,var(--accent,#0E6E6A) 18%,transparent);c
 #btnFocus.focus-on{background:var(--accent-soft,#E5F1F0);color:var(--accent-ink,#0A5250);border:1px solid var(--accent-line,#B9D9D6);font-weight:600}
 #btnFocus b{padding:0 4px;border-radius:4px}#btnFocus b:hover{background:var(--surface,#fff);color:var(--err,#b42318)}
 .fc-list{max-height:52vh;overflow:auto}.fc-list img.lgo{height:14px;vertical-align:-2px;margin-right:6px}
+#top #btnFocus{flex:none;min-width:max-content}
+.modal .ap-sw{display:block}.modal .ap-sw .ap-q{width:100%;box-sizing:border-box;min-height:36px;padding:6px 10px 6px 30px;border:1px solid var(--line,#d9e1e5);border-radius:10px}
