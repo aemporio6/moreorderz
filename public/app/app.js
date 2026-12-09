@@ -454,7 +454,7 @@
     root.querySelectorAll('.grid > div, .card-b > div').forEach(el => { if (el.children.length !== 2 || el.dataset.lgo) return; const [k, v] = el.children; if (!LOGO_HEAD.test(k.textContent.trim()) || v.querySelector('input,select,textarea,img.lgo')) return; el.dataset.lgo = '1'; const l = logoFor(v.textContent); if (l) v.insertAdjacentHTML('afterbegin', logoImg(l)); });
     // owner 27-11 12:40: wherever a marketplace, bank, carrier, app or own brand is named – chips, cards, lists, buttons, headings – its small logo goes in front
     root.querySelectorAll('td, th, span, b, strong, a, li, div, label, h3, h4, .chip, .lbl, .foot, .small').forEach(el => {
-      if (el.dataset.lgo || el.childElementCount || el.closest('#side, input, select, textarea, .ap-panel, .lay-tools, img, .mb-row, .mb-hero, .cn-logo') || el.querySelector('img')) return;
+      if (el.dataset.lgo || el.childElementCount || el.closest('#side, input, select, textarea, .ap-panel, .lay-tools, img, .mb-row, .mb-hero, .cn-logo, .rc-code') || el.querySelector('img')) return;
       const t = el.textContent.trim(); if (t.length < 2 || t.length > 48) return; el.dataset.lgo = '1';
       if (el.closest('[data-lgo] img.lgo ~ *, td[data-lgo]') || (el.parentElement && el.parentElement.querySelector(':scope > img.lgo'))) return;
       const n = lgNorm(t); if (n.trim().split(' ').length > 6) return;
@@ -2394,7 +2394,7 @@
       <tbody>${d.rows.map(r => `<tr class="${/^\d+$/.test(String(r.id)) ? 'click' : ''}" data-id="${r.id}"><td style="${pad}" data-nogo><input type="checkbox" data-tick="${r.id}">${(d.locked || []).includes(+r.id) ? '<span title="System row – cannot be deleted, its code cannot be changed" style="margin-left:2px">🔒</span>' : ''}</td>${d.columns.map(c => `<td class="${numc(c)}" data-cell="${esc(c.name)}" style="${pad};${widths[c.name] ? 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap' : ''}">${fmtCell(r[c.name], c.type, r, c.name)}</td>`).join('')}</tr>`).join('')}</tbody>
       ${d.rows.length ? `<tfoot><tr><td style="border-top:2px solid var(--line)"></td>${d.columns.map((c, i) => `<td class="${numc(c)}" style="font-weight:650;border-top:2px solid var(--line);${pad}">${d.totals[c.name] !== undefined ? `<span title="Total ${esc(c.label)} of all ${d.total} filtered rows">${!isFinite(+d.totals[c.name]) || d.totals[c.name] === null ? '–' : c.type === 'money' ? money(d.totals[c.name]) : (+d.totals[c.name]).toLocaleString('en-GB')}</span>` : i === 0 ? `Total records: ${d.total.toLocaleString('en-GB')}` : ''}</td>`).join('')}</tr></tfoot>` : ''}</table>
       ${d.rows.length ? '' : `<div class="empty">${ic('file')}<div>${nF || st.q ? 'Nothing matches these filters. <a href="#" id="lClrAll2">Clear the filters</a> to see everything.' : ({ cat_tags: 'No Tags found.' }[key] || 'Nothing here yet.')}</div>${nF || st.q ? '' : '<div id="lEmptyAct" style="margin-top:10px;display:flex;gap:8px;justify-content:center"></div>'}</div>`}</div>
-      <div class="pager"><span>Page ${d.page} of ${pages} · ${d.total.toLocaleString('en-GB')} rows</span><button class="btn sm" id="pPrev" ${d.page <= 1 ? 'disabled' : ''}>Previous</button><button class="btn sm" id="pNext" ${d.page >= pages ? 'disabled' : ''}>Next</button></div></div>`;
+      <div style="padding:0 14px 6px">${tkPager('list', d.page, d.per_page, d.total)}</div></div>`;      // 13.6 the one pager: rows per page, 1 2 3 … Next
     const again = x => pageList(key, { ...st, _touched: true, ...x });
     const savePrefs = b => api('prefs/list:' + key, { method: 'POST', body: b }).catch(() => {});
     const viewState = () => ({ q: st.q || '', sort: st.sort || '', dir: st.dir || 'desc', filter: st.filter || {}, cols: d.columns.map(c => c.name), where: d.where, per: d.per_page, widths });
@@ -2420,8 +2420,8 @@
     $('#lQ').oninput = e => { clearTimeout(pageList.t); const v = e.target.value; pageList.t = setTimeout(() => { if ($('#lQ') && $('#lQ').value === v && v !== (st.q || '')) again({ q: v, page: 1, _fq: 1 }); }, 320); };      // owner 03-12 23:55: the list answers while you type
     if (st._fq) { st._fq = 0; const q = $('#lQ'); try { if (liveQ !== null) q.value = liveQ; q.focus(); q.setSelectionRange(q.value.length, q.value.length); } catch (e) {}
       if (liveQ !== null && liveQ !== (st.q || '')) { clearTimeout(pageList.t); pageList.t = setTimeout(() => { if ($('#lQ') && $('#lQ').value === liveQ) again({ q: liveQ, page: 1, _fq: 1 }); }, 320); } }
-    $('#pPrev').onclick = () => again({ page: d.page - 1 }); $('#pNext').onclick = () => again({ page: d.page + 1 });
-    $('#lPer').onchange = e => { savePrefs({ per: +e.target.value }); again({ per: +e.target.value, page: 1 }); };
+    tkPagerBind($('#main'), 'list', (pg, per) => { if (per) { const n = per === 'all' ? 1000 : +per; savePrefs({ per: n }); again({ per: n, page: 1 }); } else again({ page: pg }); });
+    if ($('#lPer')) $('#lPer').onchange = e => { savePrefs({ per: +e.target.value }); again({ per: +e.target.value, page: 1 }); };
     $('#lDen').onclick = () => { DENSITY = DENSITY === 'compact' ? 'comfortable' : 'compact'; api('prefs/*', { method: 'POST', body: { density: DENSITY } }).catch(() => {}); again({}); };
     $$('#main [data-sort]').forEach(th => th.onclick = () => again({ sort: th.dataset.sort, dir: d.sort === th.dataset.sort && d.dir === 'asc' ? 'desc' : 'asc', page: 1 }));
     peopleBar(key, st);      // 8.2c
@@ -4011,13 +4011,17 @@
 
   /* Owner 26-11 23:14 – the Inventory screen (approved design): one line per product with every state of its stock, who owns it, where it may be
      sold, its listings, sales and cover; a product opens its whole story. Reads only – every change goes through the ledger screens. */
-  const INV = { q: '', shop: '', marketplace: '', mode: '', owner: '', investor: '', state: '', sort: 'stock', page: 1, children: '', open: {} };
+  const INV = { q: '', shop: [], marketplace: [], mode: '', owner: [], investor: '', state: '', sort: 'stock', page: 1, per: 50, children: '', open: {}, sel: new Set() };      // 13.6: shop / marketplace / owner tick one or several
   async function pageInventory() {
-    busy(true); let d; try { d = await api('inventory?' + new URLSearchParams(Object.entries(INV).filter(([k, v]) => v !== '' && k !== 'open'))); } finally { busy(false); }
+    busy(true); let d; try { d = await api('inventory?' + new URLSearchParams(Object.entries(INV).filter(([k, v]) => !['open', 'sel', 'sum'].includes(k) && String(v) !== '').map(([k, v]) => [k, String(v)]))); } finally { busy(false); }
     if (d.summary) INV.sum = d.summary; const sm = INV.sum || {}, F = d.filters;
     const n = v => (+v || 0).toLocaleString('en-GB'), opt = (list, val, first) => `<option value="">${first}</option>` + list.map(o => `<option value="${o.id}" ${String(o.id) === String(val) ? 'selected' : ''}>${esc(o.mp ? o.mp + ' · ' + o.name : o.name)}</option>`).join('');
+    const selI = (id, label, list, val) => `<label class="pa-f"><span>${esc(label)}</span><select class="q" id="${id}">${list.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(val) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
+    const mselI = (id, label, list, vals, none) => `<label class="pa-f"><span>${esc(label)}</span><select class="q" multiple id="${id}" data-none="${esc(none)}">${list.map(([v, l]) => `<option value="${esc(v)}" ${vals.map(String).includes(String(v)) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
+    const nF = INV.shop.length + INV.marketplace.length + INV.owner.length + (INV.q ? 1 : 0) + (INV.mode ? 1 : 0) + (INV.state ? 1 : 0);
     const stockCell = (v, cls, tip) => `<td class="num ${v ? cls || '' : 'muted'}" title="${esc(tip)}">${v ? n(v) : '–'}</td>`;
-    const row = (x, child) => `<tr class="inv-r ${child ? 'inv-child' : ''}" data-inv="${x.id}">
+    const row = (x, child, no) => `<tr class="inv-r ${child ? 'inv-child' : ''} ${INV.sel.has(String(x.id)) ? 'tk-on' : ''}" data-inv="${x.id}">
+      <td class="tk-c" data-nogo><input type="checkbox" data-invt="${x.id}" ${INV.sel.has(String(x.id)) ? 'checked' : ''}></td><td class="num">${no ? `<b>${no}</b>` : ''}</td>
       <td class="inv-ph">${x.photo ? `<img src="${esc(x.photo)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span class="inv-noimg">${esc((x.sku || '?').slice(0, 2))}</span>`}</td>
       <td class="inv-name">${x.parent && !child ? `<a href="#" class="inv-kids" data-kids="${x.id}">${INV.open[x.id] ? '▾' : '▸'} ${x.children} variation${x.children === 1 ? '' : 's'}</a><br>` : ''}<a href="#/inventory/${x.id}"><b>${esc(x.name || x.sku)}</b></a>
         <div class="small muted">${esc(x.sku || '')}${x.asin.length ? ' · ASIN ' + esc(x.asin.slice(0, 2).join(', ')) : ''}</div></td>
@@ -4031,20 +4035,35 @@
     $('#main').innerHTML = `<div class="page-head"><div><h1>Inventory</h1><div class="sub">Every product, where its stock is, who owns it, where it may be sold and how fast it sells – straight from the stock ledger. Open a product for its whole story.</div></div><div class="actions"><a class="btn" href="#/fba-check">FBA check</a><a class="btn" href="#/stock/ledger">Stock ledger</a><a class="btn" href="#/list/fba_shipment">Send to FBA</a></div></div>
       <div class="kpis inv-kpis">${[['Units in stock', n(sm.units), ''], ['Value at cost', money(sm.value) + ' ' + esc(sm.base || ''), ''], ['Amazon FBA', n(sm.fba), ''], ['On the way', n(sm.transit), ''], ['Out of stock', n(sm.out) + ' of ' + n(sm.products), sm.out ? 'warn' : ''], ['To order (ICC)', n(sm.to_order), sm.to_order ? 'err' : ''], ['Aged > 180 days', money(sm.aged_value), sm.aged_value ? 'warn' : ''], ['Listings', n(sm.listings), '']].filter(([l]) => !(d.no_money && /^(Value at cost|Aged)/.test(l))).map(([l, v, t]) => `<div class="card kpi ${t}"><div class="bar"></div><div class="lbl">${l}</div><div class="val">${v}</div></div>`).join('')}</div>
       ${INV.investor ? `<div class="pf-need">Only the products of partner #${esc(INV.investor)} · <a href="#" id="invClr">show all products</a></div>` : ''}
-      <div class="card inv-bar"><input class="q" id="invQ" placeholder="Search SKU, name, ASIN, item id…" value="${esc(INV.q)}" data-ap-skip>
-        <select class="q" id="invShop" data-ap-skip>${opt(F.shops, INV.shop, 'All shops')}</select><select class="q" id="invMp" data-ap-skip>${opt(F.marketplaces, INV.marketplace, 'All marketplaces')}</select>
-        <select class="q" id="invMode" data-ap-skip><option value="">Pool + Private</option><option value="pool" ${INV.mode === 'pool' ? 'selected' : ''}>Pool</option><option value="private" ${INV.mode === 'private' ? 'selected' : ''}>Private</option></select>
-        <select class="q" id="invOwner" data-ap-skip><option value="">All owners</option><option value="company" ${INV.owner === 'company' ? 'selected' : ''}>Company</option>${F.owners.map(o => `<option value="${o.id}" ${String(o.id) === INV.owner ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select>
-        <select class="q" id="invState" data-ap-skip>${[['', 'Any stock'], ['in', 'In stock'], ['out', 'Out of stock'], ['low', 'Low'], ['order', 'To order'], ['aged', 'Aged > 180 days']].map(([v, l]) => `<option value="${v}" ${INV.state === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
-        <select class="q" id="invSort" data-ap-skip>${[['stock', 'Most stock'], ['order', 'Order first'], ['sku', 'SKU'], ['name', 'Name']].map(([v, l]) => `<option value="${v}" ${INV.sort === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
-      <div class="card"><div class="tbl-wrap"><table class="t inv-t"><thead><tr><th></th><th>Product</th><th class="num" title="Can be sold now">Available</th><th class="num">FBA</th><th class="num">On the way</th><th class="num">Inbound</th><th class="num">Reserved</th><th class="num">Damaged</th><th>Owner</th><th>Pool / Private</th><th>Listings</th><th class="num">Sold 30 d</th><th class="num">Cover</th>${d.no_money ? '' : '<th class="num">Value</th>'}<th class="num">Age</th></tr></thead>
-        <tbody>${d.rows.length ? d.rows.map(x => row(x)).join('') : '<tr><td colspan="15" class="muted" style="padding:18px">No product matches.</td></tr>'}</tbody></table></div>
-        <div class="inv-pg small"><span>${n(d.total)} product${d.total === 1 ? '' : 's'} · page ${d.page} of ${Math.max(1, Math.ceil(d.total / d.per))}</span> ${d.page > 1 ? '<button class="btn sm" id="invPrev">‹ Previous</button>' : ''} ${d.page * d.per < d.total ? '<button class="btn sm" id="invNext">Next ›</button>' : ''}</div></div>`;
+      <div class="card mo-filters"><div class="mo-fh">${ic('filter')} <b>Filters</b>${nF ? ` <span class="chip accent plain">${nF} on</span> <a href="#" id="invClrAll" class="small">Clear all</a>` : ' <span class="small muted">tick one or several in each box</span>'}</div><div class="pa-bar">
+        <label class="pa-f mo-search"><span>Search</span><span class="mo-sw">${ic('search')}<input class="q" id="invQ" placeholder="SKU, name, ASIN, item id…" value="${esc(INV.q)}" data-ap-skip></span></label>
+        ${mselI('invShop', 'Shop', F.shops.map(o => [o.id, o.mp ? o.mp + ' · ' + o.name : o.name]), INV.shop, 'All shops')}
+        ${mselI('invMp', 'Marketplace', F.marketplaces.map(o => [o.id, o.name]), INV.marketplace, 'All marketplaces')}
+        ${mselI('invOwner', 'Owner', [['company', 'Company'], ...F.owners.map(o => [o.id, o.name])], INV.owner, 'All owners')}
+        ${selI('invMode', 'Pool / Private', [['', 'Pool + Private'], ['pool', 'Pool'], ['private', 'Private']], INV.mode)}
+        ${selI('invState', 'Stock', [['', 'Any stock'], ['in', 'In stock'], ['out', 'Out of stock'], ['low', 'Low'], ['order', 'To order'], ['aged', 'Aged > 180 days']], INV.state)}
+        ${selI('invSort', 'Sort', [['stock', 'Most stock'], ['least', 'Least stock'], ['order', 'Order first'], ['name', 'Name A → Z'], ['za', 'Name Z → A'], ['sku', 'SKU A → Z'], ['sku_za', 'SKU Z → A'], ['newest', 'Newest'], ['oldest', 'Oldest']], INV.sort)}
+        <button class="btn" id="invClr2">Clear</button></div></div>
+      <div class="tk-bulk" id="invBulk" ${INV.sel.size ? '' : 'hidden'}><b>${INV.sel.size}</b> ticked <button class="btn sm" data-ivx="copy">Copy</button><button class="btn sm" data-ivx="csv">${ic('download')} Download (CSV)</button><button class="btn sm ghost" data-ivx="clear">Clear ticks</button></div>
+      <div class="card"><div class="tbl-wrap"><table class="t inv-t tk-t"><thead><tr><th class="tk-c"><input type="checkbox" id="invAll" title="Tick every row on this page"></th><th class="num">No.</th><th></th><th>Product</th><th class="num" title="Can be sold now">Available</th><th class="num">FBA</th><th class="num">On the way</th><th class="num">Inbound</th><th class="num">Reserved</th><th class="num">Damaged</th><th>Owner</th><th>Pool / Private</th><th>Listings</th><th class="num">Sold 30 d</th><th class="num">Cover</th>${d.no_money ? '' : '<th class="num">Value</th>'}<th class="num">Age</th></tr></thead>
+        <tbody>${d.rows.length ? d.rows.map((x, i) => row(x, false, (d.page - 1) * d.per + i + 1)).join('') : '<tr><td colspan="17" class="muted" style="padding:18px">No product matches these filters.</td></tr>'}</tbody></table></div>
+        ${tkPager('inv', d.page, INV.per, d.total)}</div>`;
     const set = (k, v) => { INV[k] = v; INV.page = 1; pageInventory(); };
     if ($('#invClr')) $('#invClr').onclick = e => { e.preventDefault(); INV.investor = ''; go('#/inventory'); };
     let tm; $('#invQ').oninput = e => { clearTimeout(tm); tm = setTimeout(() => { INV.q = e.target.value.trim(); INV.page = 1; pageInventory().then(() => { const i = $('#invQ'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }); }, 350); };
-    [['#invShop', 'shop'], ['#invMp', 'marketplace'], ['#invMode', 'mode'], ['#invOwner', 'owner'], ['#invState', 'state'], ['#invSort', 'sort']].forEach(([sel, k]) => $(sel).onchange = e => set(k, e.target.value));
-    if ($('#invPrev')) $('#invPrev').onclick = () => { INV.page--; pageInventory(); }; if ($('#invNext')) $('#invNext').onclick = () => { INV.page++; pageInventory(); };
+    [['#invShop', 'shop'], ['#invMp', 'marketplace'], ['#invMode', 'mode'], ['#invOwner', 'owner'], ['#invState', 'state'], ['#invSort', 'sort']].forEach(([sel, k]) => $(sel).onchange = e => set(k, e.target.multiple ? [...e.target.selectedOptions].map(o => o.value) : e.target.value));
+    tkPagerBind($('#main'), 'inv', (pg, per) => { if (per) INV.per = per; INV.page = pg; pageInventory(); }); reFrame();
+    const clearAll = () => { Object.assign(INV, { q: '', shop: [], marketplace: [], owner: [], mode: '', state: '', sort: 'stock', page: 1 }); pageInventory(); };
+    $('#invClr2').onclick = clearAll; if ($('#invClrAll')) $('#invClrAll').onclick = e => { e.preventDefault(); clearAll(); };
+    const ivBulk = () => { const b = $('#invBulk'); if (!b) return; b.hidden = !INV.sel.size; $('b', b).textContent = INV.sel.size; };
+    $$('#main [data-invt]').forEach(c => { c.onclick = e => e.stopPropagation(); c.onchange = () => { c.checked ? INV.sel.add(c.dataset.invt) : INV.sel.delete(c.dataset.invt); c.closest('tr').classList.toggle('tk-on', c.checked); ivBulk(); }; });
+    $('#invAll').checked = d.rows.length > 0 && d.rows.every(x => INV.sel.has(String(x.id)));
+    $('#invAll').onchange = e => { $$('#main [data-invt]').forEach(c => { c.checked = e.target.checked; c.onchange(); }); };
+    const ivLines = () => [['SKU', 'Product', 'Available', 'FBA', 'On the way', 'Inbound', 'Reserved', 'Damaged', 'Sold 30 d', 'Cover days'], ...d.rows.filter(x => INV.sel.has(String(x.id))).map(x => [x.sku, x.name, x.stock.available, x.stock.fba, x.stock.transit + x.stock.fba_inbound, x.stock.inbound, x.stock.reserved, x.stock.damaged, x.sold30, x.cover_days])];
+    $$('#main [data-ivx]').forEach(b => b.onclick = async () => { const x = b.dataset.ivx;
+      if (x === 'clear') { INV.sel.clear(); return pageInventory(); }
+      if (x === 'copy') { try { await navigator.clipboard.writeText(ivLines().map(l => l.join('\t')).join('\n')); toast(`${INV.sel.size} product(s) copied`); } catch (e) { toast('Copy did not work in this browser', 'err'); } return; }
+      const csv = ivLines().map(l => l.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n'), a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv' })); a.download = `inventory-${new Date().toISOString().slice(0, 10)}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); });
     $$('#main [data-kids]').forEach(a => a.onclick = async e => { e.preventDefault(); const id = +a.dataset.kids, tr = a.closest('tr'); if (INV.open[id]) { delete INV.open[id]; $$(`#main tr[data-kof="${id}"]`).forEach(x => x.remove()); a.innerHTML = a.innerHTML.replace('▾', '▸'); return; }
       INV.open[id] = 1; a.innerHTML = a.innerHTML.replace('▸', '▾'); try { const s2 = await api('inventory/' + id); const kids = s2.children.map(c => c.id); if (!kids.length) return;
         const k = await api('inventory?' + new URLSearchParams({ children: 1, q: '' })); /* children lines come from the same fill */
@@ -7937,6 +7956,16 @@
         <label class="tk-per">Rows per page <select data-tkper data-ap-skip>${[10, 25, 50, 100, 'all'].map(n => `<option value="${n}" ${String(n) === String(st.per) ? 'selected' : ''}>${n === 'all' ? 'All' : n}</option>`).join('')}</select></label>
         <button class="tk-pg" data-tkp="${st.page - 1}" ${st.page <= 1 ? 'disabled' : ''}>‹ Previous</button>${nums.map(n => n === '…' ? '<span class="tk-dots">…</span>' : `<button class="tk-pg ${n === st.page ? 'on' : ''}" data-tkp="${n}">${n}</button>`).join('')}<button class="tk-pg" data-tkp="${st.page + 1}" ${st.page >= pages ? 'disabled' : ''}>Next ›</button></div></div>`;
   }
+  /* The same pager for lists the server pages (rows per page, 1 2 3 … Next). */
+  function tkPager(id, page, per, total) {
+    const pp = per === 'all' ? Math.max(1, total) : +per, pages = Math.max(1, Math.ceil(total / pp)), from = total ? (page - 1) * pp + 1 : 0, to = Math.min(total, page * pp);
+    const nums = []; for (let n = 1; n <= pages; n++) if (n === 1 || n === pages || Math.abs(n - page) <= 2) nums.push(n); else if (nums[nums.length - 1] !== '…') nums.push('…');
+    return `<div class="tk-pager" data-tkpg="${id}"><span class="tk-info">${total ? `Showing <b>${from.toLocaleString('en-GB')}–${to.toLocaleString('en-GB')}</b> of <b>${total.toLocaleString('en-GB')}</b>` : '0 rows'}</span><span style="flex:1"></span>
+      <label class="tk-per">Rows per page <select data-tkper data-ap-skip>${[10, 25, 50, 100, 200, 'all'].map(n => `<option value="${n}" ${String(n) === String(per) ? 'selected' : ''}>${n === 'all' ? 'All' : n}</option>`).join('')}</select></label>
+      <button class="tk-pg" data-tkp="${page - 1}" ${page <= 1 ? 'disabled' : ''}>‹ Previous</button>${nums.map(n => n === '…' ? '<span class="tk-dots">…</span>' : `<button class="tk-pg ${n === page ? 'on' : ''}" data-tkp="${n}">${n}</button>`).join('')}<button class="tk-pg" data-tkp="${page + 1}" ${page >= pages ? 'disabled' : ''}>Next ›</button></div>`;
+  }
+  const reFrame = () => { try { ensureHead(location.hash); pageFrame(location.hash); stickyCols($('#main')); } catch (e) {} };      // an in-page refresh keeps the page's top buttons (Back, + Add, Guide)
+  function tkPagerBind(root, id, go2) { const w = $(`[data-tkpg="${id}"]`, root); if (!w) return; $$('[data-tkp]', w).forEach(b => b.onclick = () => go2(+b.dataset.tkp, null)); const per = $('[data-tkper]', w); if (per) per.onchange = () => go2(1, per.value); }
   function tkBind(root, again, keyOf) {
     $$('[data-tk]', root).forEach(w => { const st = TK[w.dataset.tk]; if (!st) return; const key = r => String(keyOf ? keyOf(w.dataset.tk, r) : st.rows.indexOf(r));
       $$('[data-tkp]', w).forEach(b => b.onclick = () => { st.page = +b.dataset.tkp; again(); });
@@ -7969,7 +7998,7 @@
     { let t; $('#rcQ').oninput = e => { clearTimeout(t); t = setTimeout(() => { RC.q = e.target.value; TK['ref-codes'] && (TK['ref-codes'].page = 1); again().then(() => { const n = $('#rcQ'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }); }, 350); }; }
     $('#rcL').onchange = e => { RC.list = e.target.value; TK['ref-codes'] && (TK['ref-codes'].page = 1); again(); };
     $('#rcS').onchange = e => { RC.sort = e.target.value; again(); };
-    $('#rcClr').onclick = () => { Object.assign(RC, { q: '', list: '', sort: 'list' }); again(); };
+    $('#rcClr').onclick = () => { Object.assign(RC, { q: '', list: '', sort: 'list' }); again(); }; reFrame();
     $$('[data-rcm]').forEach(b => b.onclick = () => { const [src, id] = b.dataset.rcm.split(':');
       miniForm('Meaning of ' + b.dataset.n, 'What this value means, in a few words – shown under the code in the book and as a hint in the dropdowns. The code itself is made by the system.', [{ name: 'meaning', label: 'Meaning', value: b.dataset.m }], async v => { const r = await api(`ref-codes/${src}/${id}`, { method: 'POST', body: { meaning: v.meaning } }); AP.codes = null; AP.codesP = null; setTimeout(again, 50); return r; }); });
   }
@@ -8032,6 +8061,7 @@
     $('#moClear').onclick = clear; if ($('#moClear2')) $('#moClear2').onclick = e => { e.preventDefault(); clear(); };
     $$('[data-mp]').forEach(b => b.onclick = () => { MKO.marketplace = b.dataset.mp ? [b.dataset.mp] : []; MKO.shop = []; again(); });
     $$('[data-sec]').forEach(b => b.onclick = () => { MKO.sec = b.dataset.sec; again(); });
+    reFrame();
   }
   async function pageHubs() {
     busy(true); let d; try { d = await api('hubs'); } finally { busy(false); }

@@ -36,6 +36,11 @@ class InventoryHubTest extends TestCase
         $this->assertSame(15, $x['sold30']); $this->assertSame(84, $x['cover_days'], '(30 available + 12 FBA) ÷ 0.5 a day'); $this->assertGreaterThan(180, $x['age_days']);
         $this->assertCount(2, $x['owners']); $this->assertContains('Company', array_column($x['owners'], 'name'));      // owner 03-12: the partner shows by his code
         $this->assertSame([$p], array_column($this->getJson('/api/inventory?state=aged&q=INV')->json('rows'), 'id'), 'aged filter');
+        // 13.6: several shops / owners ticked, rows per page, more sorts
+        $this->assertEqualsCanonicalizing([$p, $q], array_column($this->getJson("/api/inventory?q=INV&shop=$a,$b")->json('rows'), 'id'));
+        $this->assertSame([$p], array_column($this->getJson("/api/inventory?q=INV&owner=$own")->json('rows'), 'id'));
+        $this->assertSame([$p], array_column($this->getJson("/api/inventory?q=INV&owner=company,$own")->json('rows'), 'id'));
+        $one = $this->getJson('/api/inventory?q=INV&per=10&sort=za')->json(); $this->assertSame(10, $one['per']); $this->assertSame('Other shop only', $one['rows'][0]['name']);
         $s = $this->getJson("/api/inventory/$p")->assertOk()->json(); $this->assertCount(2, $s['where']); $this->assertSame('Inv Shop A', $s['listings'][0]['shop_name']);
         // a person limited to shop B sees only the product of shop B, and not the story of the other
         $va = $this->makeUser('VA'); \App\Services\Perm::setScope($va->id, 'SHOP', [$b], $this->owner->id); $this->actingAs($va); \App\Services\Perm::flush();

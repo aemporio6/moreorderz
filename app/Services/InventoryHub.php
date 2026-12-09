@@ -30,15 +30,16 @@ class InventoryHub
 
     public static function page(int $ent, object $u, array $f): array
     {
-        $scope = self::scope($u, $ent); $per = 50; $pg = max(1, (int) ($f['page'] ?? 1));
+        $scope = self::scope($u, $ent); $per = ($f['per'] ?? '') === 'all' ? 2000 : (in_array((int) ($f['per'] ?? 50), [10, 25, 50, 100, 200], true) ? (int) ($f['per'] ?? 50) : 50); $pg = max(1, (int) ($f['page'] ?? 1));
+        $ids = fn ($v) => array_values(array_filter(array_map('trim', is_array($v) ? $v : explode(',', (string) $v)), fn ($x) => $x !== ''));      // 13.6: one or several (tick-dropdowns)
         $q = DB::table('t_product_vendors as p')->where('p.fk_id_ent', $ent)->where('p.f_active', 1)->whereNull('p.fk_id_merged_into');
         if ($scope !== null) $q->whereIn('p.id', $scope ?: [0]);
         if (($s = trim((string) ($f['q'] ?? ''))) !== '') $q->where(fn ($w) => $w->where('p.SKU_VENDOR', 'like', "%$s%")->orWhere('p.product_name_vendor', 'like', "%$s%")
             ->orWhereIn('p.id', DB::table('t_product_listings')->where('fk_id_ent', $ent)->where(fn ($x) => $x->where('asin', $s)->orWhere('item_id', $s)->orWhere('marketplace_sku', 'like', "%$s%"))->select('fk_id_product')));
-        if (! empty($f['shop'])) $q->where(fn ($w) => $w->whereIn('p.id', DB::table('t_product_listings')->where('fk_id_branch', (int) $f['shop'])->select('fk_id_product'))->orWhereIn('p.id', DB::table('t_product_visibility')->where('fk_id_branch', (int) $f['shop'])->select('fk_id_product')));
-        if (! empty($f['marketplace'])) $q->whereIn('p.id', DB::table('t_product_visibility')->where('fk_id_marketplace', (int) $f['marketplace'])->select('fk_id_product'));
+        if ($sh = array_map('intval', $ids($f['shop'] ?? []))) $q->where(fn ($w) => $w->whereIn('p.id', DB::table('t_product_listings')->whereIn('fk_id_branch', $sh)->select('fk_id_product'))->orWhereIn('p.id', DB::table('t_product_visibility')->whereIn('fk_id_branch', $sh)->select('fk_id_product')));
+        if ($mk = array_map('intval', $ids($f['marketplace'] ?? []))) $q->whereIn('p.id', DB::table('t_product_visibility')->whereIn('fk_id_marketplace', $mk)->select('fk_id_product'));
         if (in_array($f['mode'] ?? '', ['pool', 'private'], true)) $q->where('p.e_product_type', $f['mode']);
-        if (! empty($f['owner'])) $q->whereIn('p.id', DB::table('fin_lots as l')->join('fin_lot_balances as b', 'b.fk_id_lot', '=', 'l.id')->where('b.qty', '>', 0)->where('l.fk_id_owner', $f['owner'] === 'company' ? null : (int) $f['owner'])->select('l.fk_id_product'));
+        if ($ow = $ids($f['owner'] ?? [])) $q->whereIn('p.id', DB::table('fin_lots as l')->join('fin_lot_balances as b', 'b.fk_id_lot', '=', 'l.id')->where('b.qty', '>', 0)->where(fn ($w) => $w->when(in_array('company', $ow, true), fn ($x) => $x->orWhereNull('l.fk_id_owner'))->orWhereIn('l.fk_id_owner', array_map('intval', array_diff($ow, ['company'])) ?: [-1]))->select('l.fk_id_product'));
         if (! empty($f['investor'])) $q->whereIn('p.id', array_keys(PartnerView::products($ent, (int) $f['investor'])) ?: [0]);      // a partner's products (Each partner › his stock)
         $state = (string) ($f['state'] ?? '');
         if ($state === 'in') $q->where('p.stock', '>', 0); elseif ($state === 'out') $q->where('p.stock', '<=', 0); elseif ($state === 'low') $q->where('p.stock', '>', 0)->whereColumn('p.stock', '<=', 'p.min_level')->where('p.min_level', '>', 0);
@@ -46,7 +47,7 @@ class InventoryHub
         elseif ($state === 'aged') $q->whereIn('p.id', DB::table('fin_lots as l')->join('fin_lot_balances as b', 'b.fk_id_lot', '=', 'l.id')->where('b.qty', '>', 0)->where('l.received_date', '<', now()->subDays(180)->toDateString())->select('l.fk_id_product'));
         if (empty($f['children'])) $q->where(fn ($w) => $w->whereNull('p.f_id_parent')->orWhere('p.f_id_parent', 0)->orWhere('p.f_parent', '<>', 3));
         $total = (clone $q)->count();
-        $sort = ['stock' => 'p.stock DESC', 'sku' => 'p.SKU_VENDOR', 'name' => 'p.product_name_vendor', 'order' => "FIELD(p.icc_status,'RED','YELLOW') DESC, p.stock DESC"][$f['sort'] ?? 'stock'] ?? 'p.stock DESC';
+        $sort = ['stock' => 'p.stock DESC', 'least' => 'p.stock ASC', 'sku' => 'p.SKU_VENDOR', 'sku_za' => 'p.SKU_VENDOR DESC', 'name' => 'p.product_name_vendor', 'za' => 'p.product_name_vendor DESC', 'newest' => 'p.id DESC', 'oldest' => 'p.id ASC', 'order' => "FIELD(p.icc_status,'RED','YELLOW') DESC, p.stock DESC"][$f['sort'] ?? 'stock'] ?? 'p.stock DESC';
         $rows = $q->orderByRaw($sort)->orderBy('p.id')->forPage($pg, $per)->get(['p.id', 'p.SKU_VENDOR as sku', 'p.product_name_vendor as name', 'p.product_img', 'p.f_parent', 'p.f_id_parent', 'p.e_product_type as mode', 'p.stock', 'p.min_level', 'p.sale_price', 'p.landing_price', 'p.raw_price', 'p.icc_status', 'p.icc_stock_out']);
         $out = ['rows' => self::fill($rows->all(), $ent, $scope !== null ? (Perm::shops($u) ?: [0]) : null), 'total' => $total, 'page' => $pg, 'per' => $per, 'summary' => $pg === 1 ? self::summary($ent, $scope) : null, 'filters' => self::filters($ent, $u)];
         if (! Mask::money($u)) {      // THE BIG PLAN 1.2: units, places and owners – never the value of the stock – for a person without the money right
