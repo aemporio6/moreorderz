@@ -493,6 +493,9 @@ class StockController extends Controller
             'reasons' => DB::table('cat_price_change_reasons')->where('f_active', 1)->get(['id', 'reason_name as name'])];
     }
 
+    public function variationAxes() { return ['axes' => \App\Services\VariationBuilder::axes()]; }      // Phase 14.4
+    public function variationPreview(Request $r, int $id) { return $this->run(fn () => \App\Services\VariationBuilder::preview($id, (array) $r->input('picks', []), $r->user())); }
+    public function variationValue(Request $r, string $axis) { return $this->run(fn () => \App\Services\VariationBuilder::addValue($r->user(), $axis, (string) $r->input('label'))); }
     public function variations(Request $r, int $id) { return $this->run(fn () => \App\Services\Variations::grid($id, $r->user())); }
     public function variationsSave(Request $r, int $id) { return $this->run(fn () => \App\Services\Variations::save($id, (array) $r->input('cards', []), $r->user())); }
     public function variationsCopy(Request $r, int $id) { return $this->run(fn () => \App\Services\Variations::copyParentPrices($id, $r->user())); }

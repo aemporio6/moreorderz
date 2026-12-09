@@ -385,6 +385,9 @@ class AppController extends Controller
         return RecordService::list($key, $r->query());
     }
 
+    /** Phase 14.5: hints on the boxes of an open form (what looks wrong + the fix as one click). Reads only. */
+    public function formHints(Request $r, string $key) { return ['hints' => \App\Services\FormHints::check($key, (array) $r->input('values', []), $r->input('id') ? (int) $r->input('id') : null)]; }
+
     /** Phase 14.1: the top filters of a list, from the filter centre (back end), with live options and counts. */
     public function listFilters(Request $r, string $key)
     {

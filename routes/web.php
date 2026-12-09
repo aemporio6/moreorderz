@@ -193,6 +193,7 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::post('people/{id}/shops/{aid}/delete', [AppController::class, 'personShopRemove'])->whereNumber('id')->whereNumber('aid');
         Route::get('options/{key}/{field}/saved', [AppController::class, 'savedLabels']);
         Route::get('options/{key}/{field}', [AppController::class, 'options']);
+        Route::post('form-hints/{key}', [AppController::class, 'formHints']);      // Phase 14.5
         Route::get('pick-map', fn (\Illuminate\Http\Request $r) => \App\Services\PickMap::map((string) $r->query('route', ''), (array) $r->query('names', [])));      // owner 26-11 22:28 the one dropdown on hand-built screens
         Route::post('options/{key}/{field}', [AppController::class, 'addOption']);
         Route::get('lookalike/{key}', [AppController::class, 'lookalike']);
@@ -518,6 +519,9 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::get('product-imports/staged/{job}', [StockController::class, 'stagedPreview'])->whereNumber('job');
         Route::post('product-imports/staged/{job}/confirm', [StockController::class, 'stagedConfirm'])->whereNumber('job');
         Route::get('variations/{id}/panel', [StockController::class, 'variationsPanel'])->whereNumber('id');      // R-D-6
+        Route::get('variation-axes', [StockController::class, 'variationAxes']);      // Phase 14.4 builder
+        Route::post('variations/{id}/preview', [StockController::class, 'variationPreview'])->whereNumber('id');
+        Route::post('variation-axes/{axis}/value', [StockController::class, 'variationValue'])->where('axis', '[A-Za-z0-9_]+');
         Route::post('variations/{id}', [StockController::class, 'variationsSave'])->whereNumber('id');
         Route::post('variations/{id}/copy-parent', [StockController::class, 'variationsCopy'])->whereNumber('id');
         Route::post('variations/{id}/{child}/remove', [StockController::class, 'variationRemove'])->whereNumber('id')->whereNumber('child');
