@@ -472,3 +472,11 @@ mark.ap-mk{background:color-mix(in srgb,var(--accent,#0E6E6A) 18%,transparent);c
 #pgTools button:hover{background:var(--accent-soft,#E5F1F0);color:var(--accent-ink,#0A5250)}
 #pgTools .pt-z{font-size:10.5px;font-weight:600;color:var(--accent-ink,#0A5250)}
 @media (max-width:900px){#pgTools{display:none}}
+/* 13.5 (owner 07-12): easier to read everywhere – the small grey lines, the dropdown boxes and their lists one step bigger; phones keep their own sizes */
+@media (min-width:701px){
+  #main .small{font-size:13.5px}
+  #main .ap-box,#main .mo-filters .q,#main .list-bar .q,#main .list-bar select{font-size:15px}
+  .ap-panel,.ap-panel .q{font-size:15px}
+  #main table.t td,#main table.t th{font-size:15px}
+  #main .chip{font-size:13px}
+}

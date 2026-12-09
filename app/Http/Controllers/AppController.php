@@ -236,6 +236,11 @@ class AppController extends Controller
         }
         if (Auth::user()) { $routes = []; foreach (self::menu($role) as $sec) foreach ($sec['items'] as $it) if (empty($it['soon'])) $routes[(string) $it['route']] = (string) $sec['name'];
             foreach (self::SCREEN_MAKES as $route => $makes) if (isset($routes[$route])) foreach ($makes as [$title, $go]) if (! in_array(mb_strtolower($title), $have, true)) { $out[] = ['key' => 'screen:' . $go . '#' . count($out), 'title' => $title, 'dept' => $routes[$route], 'quick' => false, 'screen' => $go]; $have[] = mb_strtolower($title); } }
+        // owner 09-12 23:23 ("+ Add mein cheezein nahi"): a new value for each kind of variation (colour, pack, weight …) and a new kind – from the central list VARIANT_AXIS, so a new kind shows here by itself
+        if (($u = Auth::user()) && \App\Services\Perm::has($u, 'stock.variations')) {
+            try { foreach (\App\Services\VariationBuilder::axes() as $ax) { $t = 'Variation value – ' . $ax['label']; if (! in_array(mb_strtolower($t), $have, true)) { $out[] = ['key' => 'screen:#/variation-value/' . $ax['axis'], 'title' => $t, 'dept' => 'Inventory', 'quick' => true, 'screen' => '#/variation-value/' . $ax['axis']]; $have[] = mb_strtolower($t); } }
+                $out[] = ['key' => 'screen:#/variation-value/AXIS', 'title' => 'Kind of variation (new)', 'dept' => 'Inventory', 'quick' => false, 'screen' => '#/variation-value/AXIS']; } catch (\Throwable $e) { report($e); }
+        }
         // owner 07-12 00:33: and every "Add / New / Upload / Book / Import …" button any screen showed – reported by the screen itself the first time it opens (sys_create_harvest). Nothing to remember.
         if (Auth::user() && \Illuminate\Support\Facades\Schema::hasTable('sys_create_harvest')) { $routes = []; foreach (self::menu($role) as $sec) foreach ($sec['items'] as $it) if (empty($it['soon'])) $routes[strtok((string) $it['route'], '?')] = [(string) $sec['name'], (string) $it['name']];
             foreach (\Illuminate\Support\Facades\DB::table('sys_create_harvest')->where('f_active', 1)->orderBy('route')->get() as $h) { if (preg_match('/[?›»▾…]|\bguide\b/iu', $h->label) || mb_strlen($h->label) > 40) continue; $base = strtok($h->route, '?'); $m = $routes[$base] ?? null;

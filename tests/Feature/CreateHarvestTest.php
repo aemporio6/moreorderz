@@ -24,4 +24,17 @@ class CreateHarvestTest extends TestCase
         $this->assertNull(collect($this->getJson('/api/boot')->json('create'))->firstWhere('title', 'Add file – Shop month file'));      // not on a VA's menu
         $js = (string) file_get_contents(public_path('app/app.js')); $this->assertStringContainsString('crHarvest(want)', $js); $this->assertStringContainsString("api('create-harvest'", $js);
     }
+
+    /** Owner 09-12 23:23: + Add has a value for every kind of variation (from the central list) and a new kind; the small screen adds it once. */
+    public function test_add_has_variation_values_from_the_central_list(): void
+    {
+        $this->actingAs($this->owner);
+        $titles = array_column(\App\Http\Controllers\AppController::createCatalogue('OWNER'), 'screen', 'title');
+        $axes = \App\Services\VariationBuilder::axes(); $this->assertNotEmpty($axes);
+        foreach ($axes as $a) $this->assertSame('#/variation-value/' . $a['axis'], $titles['Variation value – ' . $a['label']] ?? null, $a['label']);
+        $this->assertSame('#/variation-value/AXIS', $titles['Kind of variation (new)'] ?? null);
+        $ax = $axes[0]['axis'];
+        $this->postJson("/api/variation-axes/$ax/value", ['label' => 'Zz Test Shade'])->assertOk()->assertJsonPath('message', 'Added to the list');
+        $this->postJson("/api/variation-axes/$ax/value", ['label' => 'zz test shade'])->assertOk()->assertJsonPath('message', 'Already in the list – chosen');
+    }
 }

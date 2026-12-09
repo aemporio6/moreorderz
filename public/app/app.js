@@ -959,6 +959,7 @@
       if ((mt = r.match(/^#\/list\/([\w-]+)(?:\?(.*))?/))) { const f = {}, u = {}; new URLSearchParams(mt[2] || '').forEach((v, k) => { const m2 = k.match(/^f\[(\w+)\](\[\])?$/); if (m2) { if (m2[2]) (f[m2[1]] = Array.isArray(f[m2[1]]) ? f[m2[1]] : []).push(v); else f[m2[1]] = v; } else if (['q', 'page', 'sort', 'dir'].includes(k)) u[k] = k === 'page' ? +v : v; else if (k === 'where') { try { u.where = JSON.parse(v); } catch (e) {} } });
         return await pageList(mt[1], Object.keys(f).length ? { ...u, filter: f, _url: 1 } : { ...u, ...(Object.keys(u).length ? { _url: 1 } : {}) }); }      // R-G_CORE-101: the list state lives in the address, so Back returns with its filters
       if ((mt = r.match(/^#\/rec\/([\w-]+)\/(\d+)/))) return await pageRecord(mt[1], +mt[2]);
+      if (r.startsWith('#/variation-value/')) return await pageVarValue(r.split('/')[2].split('?')[0]);      /* owner 09-12 23:23: + Add a value for a kind of variation */
       if (r.startsWith('#/variations/')) { const vid = +r.split('/')[2].split('?')[0]; await pageVariations(vid); if (r.includes('make=1') && $('#vaMany')) $('#vaMany').click(); return; }
       if (r.startsWith('#/fee-check')) { const u = new URLSearchParams(r.split('?')[1] || ''); return await pageFeeCheck(u.get('ym') || '', u.get('shop') || ''); }
       if (r === '#/mytool-link') return await pageMyToolLink();
@@ -8175,6 +8176,18 @@
         const csv = lines().map(l => l.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n'), a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv' })); a.download = `${w.dataset.tk}-${new Date().toISOString().slice(0, 10)}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }); });
   }
   const RC = { q: '', list: '', sort: 'list' };
+  async function pageVarValue(axis) {      /* a new value of one kind of variation (or a new kind) – the central list, so every product's variation maker has it at once */
+    busy(true); let d; try { d = await api('variation-axes'); } finally { busy(false); }
+    const isAxis = axis === 'AXIS', ax = isAxis ? { label: 'Kinds of variation', values: d.axes.map(a => ({ label: a.label, code: '' })) } : d.axes.find(a => a.axis === axis);
+    if (!ax) { $('#main').innerHTML = `<div class="card"><div class="empty">${ic('alert')}<div>This kind of variation is not in the list.</div></div></div>`; return; }
+    $('#main').innerHTML = `<div class="page-head"><div><div class="crumb"><a href="#/inventory">Inventory</a> ›</div><h1>${isAxis ? 'New kind of variation' : 'New value – ' + esc(ax.label)}</h1><div class="sub">It goes into the central list – every product's variation maker has it at once, with its own short code made by the system.</div></div></div>
+      <div class="card" style="padding:14px"><div class="list-bar"><input class="q" id="vvIn" placeholder="${isAxis ? 'e.g. Fragrance' : 'e.g. ' + esc((ax.values[0] || {}).label || 'Navy blue')}" style="flex:1;min-width:200px" maxlength="60"><button class="btn primary" id="vvAdd">${ic('plus')} Add</button></div><div class="small muted" id="vvMsg" style="margin-top:6px"></div>
+      <div style="margin-top:12px;display:flex;flex-wrap:wrap;gap:6px" id="vvList">${ax.values.map(v => `<span class="chip plain">${v.code ? `<b class="rc-code">${esc(v.code)}</b> ` : ''}${esc(v.label)}</span>`).join('')}</div></div>`;
+    const inp = $('#vvIn'); inp.focus();
+    inp.oninput = () => { const t = inp.value.trim().toLowerCase(); const same = ax.values.find(v => v.label.toLowerCase() === t); $('#vvMsg').textContent = same ? `"${same.label}" is already in the list – nothing to add.` : ''; };
+    const add = async () => { const v = inp.value.trim(); if (!v) return inp.focus(); try { const r = await api(`variation-axes/${axis}/value`, { method: 'POST', body: { label: v } }); toast(r.message || 'Added'); pageVarValue(axis); } catch (e) { toast(e.message, 'err'); } };
+    $('#vvAdd').onclick = add; inp.onkeydown = e => { if (e.key === 'Enter') add(); };
+  }
   async function pageRefCodes() {      // Phase 13.7 the reference-code book: every value of every list with its system code and meaning
     busy(true); let d; try { d = await api('ref-codes?' + new URLSearchParams({ q: RC.q, list: RC.list })); } finally { busy(false); }
     const again = () => pageRefCodes();
