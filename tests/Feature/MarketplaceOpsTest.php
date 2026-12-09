@@ -26,13 +26,16 @@ class MarketplaceOpsTest extends TestCase
         $this->assertSame(['Ebay One'], array_column($e['rows'], 'shop')); $this->assertSame(2, $e['kpis']['orders']); $this->assertEquals(40, $e['kpis']['sales']); $this->assertEquals(-5, $e['kpis']['refunds']);
         $this->assertSame(['Ebay One'], array_column($e['filters']['shops'], 'name'));      // the account dropdown follows the marketplace
         $this->assertSame([], $this->getJson("/api/marketplace-ops?marketplace=EBAY&shop=$s2")->json('rows'));
-        $this->assertSame(['Amazon One'], array_column($this->getJson('/api/marketplace-ops?q=amazon')->json('rows'), 'shop'));
+        $this->assertSame(['Amazon One'], array_column($this->getJson('/api/marketplace-ops?q=amazon')->assertOk()->json('rows'), 'shop'));
         // 13.6: several choices with ticks, and search anything (an order number finds its account and the line)
         $both = $this->getJson('/api/marketplace-ops?marketplace=EBAY,AMAZON')->assertOk()->json('rows'); $this->assertEqualsCanonicalizing(['Ebay One', 'Amazon One'], array_column($both, 'shop'));
         $this->assertCount(2, $this->getJson("/api/marketplace-ops?shop[]=$s1&shop[]=$s2")->json('rows'));
         $o = $this->getJson('/api/marketplace-ops?q=O2')->assertOk()->json();
         $this->assertSame(['Ebay One'], array_column($o['rows'], 'shop')); $this->assertSame('Order', $o['found'][0]['kind']); $this->assertStringContainsString('O2', $o['found'][0]['what']);
         $this->assertStringContainsString('function apMulti(', (string) file_get_contents(public_path('app/app.js')));
+        // any words, any order: the shop's order by part of its number and the account name
+        $w = $this->getJson('/api/marketplace-ops?q=' . rawurlencode('O1 Refund'))->json('found'); $this->assertContains('Money line', array_column($w, 'kind'));
+        $this->assertStringContainsString('function apMatch(', (string) file_get_contents(public_path('app/app.js')));
         // a VA sees only his own accounts
         $va = $this->makeUser('VA'); \App\Services\Perm::setScope($va->id, 'SHOP', [$s2], $this->owner->id); \App\Services\Perm::setUser($va->id, 'connect.hubs', 'GRANTED', 'test', null, $this->owner->id); \App\Services\Perm::flush();
         $this->actingAs(\App\Models\User::find($va->id));

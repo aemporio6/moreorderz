@@ -231,6 +231,10 @@
   async function apDefaults() { if (AP.defs) return AP.defs; try { AP.defs = (((await api('prefs/pick')).list) || {}).defaults || {}; } catch (e) { AP.defs = {}; } return AP.defs; }
   function apClose() { if (AP.panel) { AP.panel.remove(); AP.panel = null; } const f = AP.multiFire; AP.multiFire = null; if (f) f(); }      // a multiple dropdown tells its page when it closes
   document.addEventListener('mousedown', e => { if (AP.panel && !AP.panel.contains(e.target) && !e.target.closest('.ap-box,.ap-tg,[data-ap-text]')) apClose(); });
+  /* Owner 09-12 19:17 – find anything by any word: case, spaces, dashes and word order do not matter; a code (SEA) finds its value; the typed words are marked in the list. */
+  const apNorm = t => String(t || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9؀-ۿऀ-ॿ一-鿿]+/g, ' ').trim();
+  function apMatch(text, q, code) { const t = apNorm(q); if (!t) return true; const hay = apNorm(text), flat = hay.replace(/ /g, ''); if (code && apNorm(code) === t) return true; return t.split(' ').every(w => hay.includes(w) || flat.includes(w)); }
+  function apHi(text, q) { const ws = apNorm(q).split(' ').filter(w => w.length > 0).sort((a, b) => b.length - a.length); let h = esc(text); if (!ws.length) return h; const rx = new RegExp('(' + ws.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'gi'); return h.replace(/(<[^>]*>)|([^<]+)/g, (m, tag, txt) => tag || txt.replace(rx, '<mark class="ap-mk">$1</mark>')); }
   async function rcMap() { if (AP.codes) return AP.codes; if (!AP.codesP) AP.codesP = api('ref-codes/map').then(m => (AP.codes = m || {})).catch(() => (AP.codes = {})); return AP.codesP; }      // Phase 13.7 one code book for every dropdown
   const rcOf = t => (AP.codes || {})[String(t || '').trim().toLowerCase()];
   async function autoPick(root) {
@@ -274,11 +278,11 @@
       const load = async () => { const my = ++seq, t = q.value.trim().toLowerCase(); let o = local();
         if (isText && mp) { try { const r = await api(`options/${mp.form}/${mp.field}?` + new URLSearchParams(t ? { q: t } : {})); if (my !== seq) return; srvRecent = (r.recent || []).map(String); const seen = new Set(o.map(x => x[1].toLowerCase()));
           r.options.forEach(x => { if (!seen.has(String(x[1]).toLowerCase())) o.push([String(x[1]), String(x[1]), String(x[0])]); }); } catch (e) {} }
-        if (t) o = o.filter(x => String(x[1]).toLowerCase().includes(t) || ((rcOf(x[1]) || [])[0] || '').toLowerCase() === t);
+        if (t) o = o.filter(x => apMatch(x[1], t, (rcOf(x[1]) || [])[0]));
         const rec = (AP.recent[key] || []), isRec = x => rec.includes(String(x[0])) || (x[2] && srvRecent.includes(x[2]));
         opts = o.filter(isRec).concat(o.filter(x => !isRec(x))); cur = 0; draw(t, o.filter(isRec).length); };
       const draw = (t, nRec) => {
-        list.innerHTML = opts.length ? opts.slice(0, 300).map((x, i) => `${i === 0 && nRec ? '<div class="ap-h">Used lately</div>' : ''}${i === nRec && nRec ? '<div class="ap-h">All</div>' : ''}<div class="ap-o ${i === cur ? 'on' : ''} ${String(isText ? el.value : el.value) === String(x[0]) ? 'sel' : ''}" data-i="${i}">${esc(x[1])}${rcOf(x[1]) ? ` <span class="rc-code" title="${esc(rcOf(x[1])[1] || 'Reference code')}">${esc(rcOf(x[1])[0])}</span>` : ''}</div>`).join('')
+        list.innerHTML = opts.length ? opts.slice(0, 300).map((x, i) => `${i === 0 && nRec ? '<div class="ap-h">Used lately</div>' : ''}${i === nRec && nRec ? '<div class="ap-h">All</div>' : ''}<div class="ap-o ${i === cur ? 'on' : ''} ${String(isText ? el.value : el.value) === String(x[0]) ? 'sel' : ''}" data-i="${i}">${apHi(x[1], t)}${rcOf(x[1]) ? ` <span class="rc-code" title="${esc(rcOf(x[1])[1] || 'Reference code')}">${esc(rcOf(x[1])[0])}</span>` : ''}</div>`).join('')
           : `<div class="ap-h">${t ? 'Nothing called “' + esc(t) + '”' : 'Nothing in this list yet'}</div>`;
         const curV = isText ? el.value : el.value, curL = isText ? el.value : ((el.options[el.selectedIndex] || {}).text || '');
         foot.innerHTML = `${mp && mp.add ? `<a href="#" class="ap-new">+ Add ${t && !opts.some(x => String(x[1]).toLowerCase() === t) ? '“' + esc(q.value.trim()) + '”' : 'a new one'}</a>` : ''}${curV ? `<a href="#" class="ap-mkdef" title="Filled in by itself next time this box is empty">★ Make “${esc(String(curL).slice(0, 30))}” my default here</a>` : ''}${mp && mp.help ? `<div class="ap-help">${esc(mp.help)}</div>` : ''}`;
@@ -300,24 +304,36 @@
     paint();
   }
   /* owner 09-12: a dropdown where several can be chosen – search, tick, All / None; the real <select multiple> keeps the values (forms and filters read it as before) */
-  function apMulti(el) {
+  function apMulti(el) {      // the tick-dropdown: chosen ones as chips in the box (× each), a search that finds by any word or code, All / None / Done
     el.dataset.ap = '1'; el.style.display = 'none';
     const wrap = document.createElement('span'); wrap.className = 'ap-wrap'; el.parentNode.insertBefore(wrap, el); wrap.appendChild(el);
-    const box = document.createElement('span'); box.className = 'ap-box'; box.tabIndex = 0; box.style.minWidth = '170px'; wrap.appendChild(box);
+    const box = document.createElement('span'); box.className = 'ap-box ap-mbox'; box.tabIndex = 0; box.style.minWidth = '170px'; wrap.appendChild(box);
     const all = () => [...el.options].filter(o => o.value !== ''), chosen = () => all().filter(o => o.selected);
-    const paint = () => { const c = chosen(), none = el.dataset.none || 'All'; box.innerHTML = `<span class="ap-v">${esc(!c.length ? none : c.length === 1 ? c[0].text : c.length + ' chosen: ' + c.slice(0, 2).map(o => o.text).join(', ') + (c.length > 2 ? '…' : ''))}</span><span class="ap-car">▾</span>`; };
     const fire = () => el.dispatchEvent(new Event('change', { bubbles: true }));
-    const open = () => { apClose(); const before = chosen().map(o => o.value).join('|'); const p = document.createElement('div'); p.className = 'ap-panel'; AP.panel = p; document.body.appendChild(p); AP.multiFire = () => { if (chosen().map(o => o.value).join('|') !== before) fire(); };
-      const r = box.getBoundingClientRect(); p.style.left = Math.max(8, Math.min(r.left, innerWidth - 360)) + 'px'; p.style.top = Math.min(r.bottom + 4, innerHeight - 380) + 'px'; p.style.minWidth = Math.max(r.width, 300) + 'px';
-      p.innerHTML = `<input class="q ap-q" placeholder="Search…"><div style="display:flex;gap:6px;margin:4px 0 6px"><button type="button" class="btn sm" data-x="all">All</button><button type="button" class="btn sm" data-x="none">None</button><span class="small muted" style="margin-left:auto;align-self:center" data-n></span></div><div class="ap-list" style="max-height:300px;overflow:auto"></div><div style="text-align:right;margin-top:6px"><button type="button" class="btn sm primary" data-x="ok">Done</button></div>`;
-      const list = $('.ap-list', p), q = $('.ap-q', p), cnt = $('[data-n]', p);
-      const draw = () => { const t = q.value.trim().toLowerCase(); list.innerHTML = all().filter(o => !t || o.text.toLowerCase().includes(t) || ((rcOf(o.text) || [])[0] || '').toLowerCase() === t).map(o => `<label class="ap-mo"><input type="checkbox" data-v="${esc(o.value)}" ${o.selected ? 'checked' : ''}> <span style="flex:1">${esc(o.text)}</span>${rcOf(o.text) ? `<span class="rc-code">${esc(rcOf(o.text)[0])}</span>` : ''}</label>`).join('') || '<div class="muted small" style="padding:8px">Nothing matches.</div>'; cnt.textContent = chosen().length + ' of ' + all().length;
-        $$('[data-v]', list).forEach(c => c.onchange = () => { const o = all().find(x => x.value === c.dataset.v); if (o) o.selected = c.checked; cnt.textContent = chosen().length + ' of ' + all().length; paint(); }); };
-      q.oninput = draw; draw(); setTimeout(() => q.focus(), 20);
-      $('[data-x=all]', p).onclick = () => { const t = q.value.trim().toLowerCase(); all().filter(o => !t || o.text.toLowerCase().includes(t)).forEach(o => o.selected = true); draw(); paint(); };
-      $('[data-x=none]', p).onclick = () => { all().forEach(o => o.selected = false); draw(); paint(); };
+    const paint = () => { const c = chosen(), none = el.dataset.none || 'All';
+      box.innerHTML = (!c.length ? `<span class="ap-v ap-ph">${esc(none)}</span>` : `<span class="ap-chips">${c.slice(0, 2).map(o => `<span class="ap-chip" title="${esc(o.text)}">${esc(o.text)}<b data-unx="${esc(o.value)}" title="Remove">×</b></span>`).join('')}${c.length > 2 ? `<span class="ap-chip ap-more">+${c.length - 2}</span>` : ''}</span>`)
+        + (c.length ? '<b class="ap-clr" title="Clear all">×</b>' : '') + '<span class="ap-c">▾</span>';
+      $$('[data-unx]', box).forEach(x => x.onclick = e => { e.stopPropagation(); const o = all().find(z => z.value === x.dataset.unx); if (o) { o.selected = false; paint(); fire(); } });
+      const cl = $('.ap-clr', box); if (cl) cl.onclick = e => { e.stopPropagation(); all().forEach(o => o.selected = false); paint(); fire(); }; };
+    const open = () => { apClose(); const before = chosen().map(o => o.value).join('|'); const p = document.createElement('div'); p.className = 'ap-panel ap-mpanel'; AP.panel = p; document.body.appendChild(p); AP.multiFire = () => { if (chosen().map(o => o.value).join('|') !== before) fire(); };
+      const r = box.getBoundingClientRect(); p.style.left = Math.max(8, Math.min(r.left, innerWidth - 380)) + 'px'; p.style.top = Math.min(r.bottom + 4, innerHeight - 400) + 'px'; p.style.minWidth = Math.max(r.width, 320) + 'px';
+      p.innerHTML = `<div class="ap-sw"><span class="ap-si">⌕</span><input class="q ap-q" placeholder="Search by any word or code…" autocomplete="off"></div><div class="ap-tools"><button type="button" class="ap-lnk" data-x="all">Select all</button><button type="button" class="ap-lnk" data-x="none">Clear</button><span class="small muted" style="margin-left:auto" data-n></span></div><div class="ap-list ap-mlist"></div><div class="ap-mfoot"><button type="button" class="btn sm primary" data-x="ok">Done</button></div>`;
+      const list = $('.ap-list', p), q = $('.ap-q', p), cnt = $('[data-n]', p); let cur = 0;
+      const shown = () => all().filter(o => apMatch(o.text, q.value, (rcOf(o.text) || [])[0]));
+      const draw = () => { const sh = shown(), on = sh.filter(o => o.selected), off = sh.filter(o => !o.selected), rows = q.value.trim() ? sh : on.concat(off); cur = Math.min(cur, Math.max(0, rows.length - 1));
+        list.innerHTML = (rows.length ? (!q.value.trim() && on.length ? '<div class="ap-h">Chosen</div>' : '') + rows.map((o, i) => `${!q.value.trim() && on.length && i === on.length ? '<div class="ap-h">All</div>' : ''}<label class="ap-mo ${i === cur ? 'on' : ''}" data-i="${i}"><input type="checkbox" data-v="${esc(o.value)}" ${o.selected ? 'checked' : ''}> <span style="flex:1">${apHi(o.text, q.value)}</span>${rcOf(o.text) ? `<span class="rc-code">${esc(rcOf(o.text)[0])}</span>` : ''}</label>`).join('') : `<div class="muted small" style="padding:10px">Nothing matches “${esc(q.value)}”.</div>`);
+        cnt.textContent = chosen().length + ' of ' + all().length + ' chosen';
+        $$('[data-v]', list).forEach(c => c.onchange = () => { const o = all().find(x => x.value === c.dataset.v); if (o) o.selected = c.checked; cnt.textContent = chosen().length + ' of ' + all().length + ' chosen'; paint(); });
+        const c = $$('.ap-mo', list)[cur]; c && c.scrollIntoView({ block: 'nearest' }); };
+      q.oninput = () => { cur = 0; draw(); }; draw(); setTimeout(() => q.focus(), 20);
+      $('[data-x=all]', p).onclick = () => { shown().forEach(o => o.selected = true); draw(); paint(); };
+      $('[data-x=none]', p).onclick = () => { (q.value.trim() ? shown() : all()).forEach(o => o.selected = false); draw(); paint(); };
       $('[data-x=ok]', p).onclick = () => apClose();
-      q.onkeydown = e => { if (e.key === 'Escape') apClose(); }; };
+      q.onkeydown = e => { const n = $$('.ap-mo', list).length;
+        if (e.key === 'Escape' || (e.key === 'Enter' && e.ctrlKey)) { e.preventDefault(); apClose(); }
+        else if (e.key === 'ArrowDown') { e.preventDefault(); cur = Math.min(n - 1, cur + 1); draw(); }
+        else if (e.key === 'ArrowUp') { e.preventDefault(); cur = Math.max(0, cur - 1); draw(); }
+        else if (e.key === 'Enter') { e.preventDefault(); const c = $$('.ap-mo input', list)[cur]; if (c) { c.checked = !c.checked; c.onchange(); draw(); } } }; };
     box.onclick = open; box.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown') { e.preventDefault(); open(); } };
     paint();
   }
@@ -8016,8 +8032,9 @@
     if (MKO.sec === 'found' && !(d.found || []).length) MKO.sec = 'accounts';
     const secs = [...((d.found || []).length ? [['found', `Search results (${d.found.length})`]] : []), ['accounts', `Accounts (${rows.length})`], ['files', `Money files (${d.files.length})`], ['refunds', `Refunds waiting (${d.refunds.length})`], ['tasks', `Open tasks (${d.tasks.length})`]];
     let body = '';
-    if (MKO.sec === 'found') body = tkTable('mko-found', [['What'], ['Found'], ['Account'], ['Date'], ['Status'], ['Amount', 'num'], ['']], d.found,
-      x => `<td><span class="chip plain">${esc(x.kind)}</span></td><td>${esc(x.what)}</td><td>${lg(x.shop)}${esc(x.shop)}</td><td class="small">${esc(x.date || '')}</td><td class="small">${esc(x.status || '')}</td><td class="num">${x.amount === null ? '' : mon(x.amount)}</td><td><a class="btn sm" href="${esc(x.link)}">Open</a></td>`,
+    const kinds = [...new Set((d.found || []).map(x => x.kind))], fk = kinds.includes(MKO.fk) ? MKO.fk : '';
+    if (MKO.sec === 'found') body = `<div class="mo-kinds"><button class="mo-kind ${fk ? '' : 'on'}" data-fk="">All <b>${d.found.length}</b></button>${kinds.map(k => `<button class="mo-kind ${fk === k ? 'on' : ''}" data-fk="${esc(k)}">${esc(k)} <b>${d.found.filter(x => x.kind === k).length}</b></button>`).join('')}<span class="small muted">for “${esc(MKO.q)}” – every word, in any order</span></div>` + tkTable('mko-found', [['What'], ['Found'], ['Account'], ['Date'], ['Status'], ['Amount', 'num'], ['']], d.found.filter(x => !fk || x.kind === fk),
+      x => `<td><span class="chip plain">${esc(x.kind)}</span></td><td>${apHi(x.what, MKO.q)}${x.more ? `<div class="small muted">${apHi(x.more, MKO.q)}</div>` : ''}</td><td>${lg(x.shop)}${esc(x.shop)}</td><td class="small">${esc(x.date || '')}</td><td class="small">${esc(x.status || '')}</td><td class="num">${x.amount === null ? '' : mon(x.amount)}</td><td><a class="btn sm" href="${esc(x.link)}">Open</a></td>`,
       { empty: 'Nothing found.', csv: x => [x.kind, x.what, x.shop, x.date, x.status, x.amount, ''] });
     if (MKO.sec === 'accounts') body = tkTable('mko-acc', [['Account (shop)'], ['Company'], ['Orders', 'num'], ['Sales', 'num'], ['Fees', 'num'], ['Refunds', 'num'], ['Payout', 'num'], ['Last order'], ['Last money file'], ['Health'], ['Month file'], ['Tasks', 'num'], ['What waits'], ['']], rows,
       r => `<td><b>${lg(r.marketplace + ' ' + r.shop)}${esc(r.shop)}</b>${mpOne ? '' : `<div class="small muted">${esc(r.marketplace)}</div>`}${r.connection ? `<div class="small muted">${esc(r.connection.adapter)} · ${esc(String(r.connection.status).toLowerCase())}</div>` : ''}</td><td class="small">${esc(r.company)}</td>
@@ -8061,6 +8078,7 @@
     $('#moClear').onclick = clear; if ($('#moClear2')) $('#moClear2').onclick = e => { e.preventDefault(); clear(); };
     $$('[data-mp]').forEach(b => b.onclick = () => { MKO.marketplace = b.dataset.mp ? [b.dataset.mp] : []; MKO.shop = []; again(); });
     $$('[data-sec]').forEach(b => b.onclick = () => { MKO.sec = b.dataset.sec; again(); });
+    $$('[data-fk]').forEach(b => b.onclick = () => { MKO.fk = b.dataset.fk; if (TK['mko-found']) TK['mko-found'].page = 1; again(); });
     reFrame();
   }
   async function pageHubs() {
