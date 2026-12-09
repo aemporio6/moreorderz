@@ -208,3 +208,8 @@ _Phase 12 ✅ LIVE 06-12 23:15 (checked: #/shop-month list, Vzopeseller Nov 2026
 - [x] (09-12) **14.10 Forms complete (owner 21:17):** product "What varies" → variation maker opens after save; builder "Make them now"; shop: brands sold, supervisor dropdown, fuller Quick; Marketplace page add = new shop. NEXT: sweep every big form's Quick (supplier, PO, person, company, bank, listing).
 - [x] (10-12) **14.11 More filters (owner 23:41):** Account health untouched; Inventory 7 extra filters; Date + Amount bands on every generic list.
 - [ ] **14.12 Whole system (owner 23:46):** every hand-made screen's own filters from the centre – Sales/Orders → Money → Buying → Listings → Tasks → People. 10-12 LIVE: one engine (RowFilters + rfBar) – Sales, Expenses, Payouts, Refunds, Tasks, Customers, Suppliers, Listing readiness, Bank lines (account, in/out, category, month, amount, matched, counterparty). People: tab bar + 12 back-end list filters (live).
+- [x] ✅ LIVE 10-12 413be7e **14.13 Record face + agent recognition (owner 10-12 02:23):** RecordFace (auto face from columns, every dropdown / title / search / agent), ShipmentMatch (shipping & freight papers by their figures, "Looks new" with a filled form).
+- [x] ✅ LIVE 10-12 **14.14 Add stays, Setup keeps it (owner 02:47):** AddLock grace time (ADD_GRACE) then only Setup; FieldSuggest pick-or-type text boxes learn new values; status lists full (migration 000292); dropdown audit command.
+- [x] ✅ LIVE 10-12 **14.15 Both Owners everywhere (owner 03:07):** every Owner login is an Owner person; approved-by lists Owners first.
+- [x] ✅ LIVE 10-12 **14.16 Team FB-1 Shops filters** (VA, supervisor, shop, listings, orders lately, brands) – ticket left open for the owner.
+
