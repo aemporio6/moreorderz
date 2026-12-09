@@ -345,6 +345,7 @@
      in it, with how many), plus a search over the whole row and "showing x of y". Nothing to write per screen; a new column brings its filter. */
   function autoTableFilter(root) {
     root = root || $('#main'); if (!root || /^#\/list\//.test(location.hash)) return;
+    if ($$('select, .mo-filters:not(.af-bar), .pa-bar, .inv-bar, .list-bar, .month-tabs', root).some(x => !x.closest('table, .af-bar, .modal, .page-head'))) return;      /* owner 09-12 23:38: a screen that has its own filters (Account health …) is never touched – only screens with none get the bar */
     $$('table.t', root).forEach(t => {
       if (t.dataset.af || t.closest('.tk, .modal, .ov, form, .lf-bar, [data-no-af]') || t.closest('.tbl-wrap') && t.closest('.tbl-wrap').previousElementSibling && t.closest('.tbl-wrap').previousElementSibling.classList.contains('af-bar')) return;
       const body = t.tBodies[0], head = t.tHead; if (!body || !head) return; const rows = [...body.rows].filter(r => r.cells.length > 1); if (rows.length < 6) return;
@@ -4117,14 +4118,15 @@
 
   /* Owner 26-11 23:14 – the Inventory screen (approved design): one line per product with every state of its stock, who owns it, where it may be
      sold, its listings, sales and cover; a product opens its whole story. Reads only – every change goes through the ledger screens. */
-  const INV = { q: '', shop: [], marketplace: [], mode: '', owner: [], investor: '', state: '', sort: 'stock', page: 1, per: 50, children: '', open: {}, sel: new Set() };      // 13.6: shop / marketplace / owner tick one or several
+  const INV = { q: '', shop: [], marketplace: [], mode: '', owner: [], investor: '', state: '', sort: 'stock', page: 1, per: 50, children: '', open: {}, sel: new Set(), brand: [], category: [], supplier: [], kind: [], added: [], price: [], listed: [], more: false };      // 13.6: shop / marketplace / owner tick one or several
   async function pageInventory() {
-    busy(true); let d; try { d = await api('inventory?' + new URLSearchParams(Object.entries(INV).filter(([k, v]) => !['open', 'sel', 'sum'].includes(k) && String(v) !== '').map(([k, v]) => [k, String(v)]))); } finally { busy(false); }
+    busy(true); let d; try { d = await api('inventory?' + new URLSearchParams(Object.entries(INV).filter(([k, v]) => !['open', 'sel', 'sum', 'more'].includes(k) && String(v) !== '').map(([k, v]) => [k, String(v)]))); } finally { busy(false); }
     if (d.summary) INV.sum = d.summary; const sm = INV.sum || {}, F = d.filters;
     const n = v => (+v || 0).toLocaleString('en-GB'), opt = (list, val, first) => `<option value="">${first}</option>` + list.map(o => `<option value="${o.id}" ${String(o.id) === String(val) ? 'selected' : ''}>${esc(o.mp ? o.mp + ' · ' + o.name : o.name)}</option>`).join('');
     const selI = (id, label, list, val) => `<label class="pa-f"><span>${esc(label)}</span><select class="q" id="${id}">${list.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(val) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
     const mselI = (id, label, list, vals, none) => `<label class="pa-f"><span>${esc(label)}</span><select class="q" multiple id="${id}" data-none="${esc(none)}">${list.map(([v, l]) => `<option value="${esc(v)}" ${vals.map(String).includes(String(v)) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
-    const nF = INV.shop.length + INV.marketplace.length + INV.owner.length + (INV.q ? 1 : 0) + (INV.mode ? 1 : 0) + (INV.state ? 1 : 0);
+    const XF = ['brand', 'category', 'supplier', 'kind', 'added', 'price', 'listed'], nX = XF.reduce((a, k) => a + (INV[k].length ? 1 : 0), 0);
+    const nF = INV.shop.length + INV.marketplace.length + INV.owner.length + (INV.q ? 1 : 0) + (INV.mode ? 1 : 0) + (INV.state ? 1 : 0) + nX, showMore = INV.more || nX > 0;
     const stockCell = (v, cls, tip) => `<td class="num ${v ? cls || '' : 'muted'}" title="${esc(tip)}">${v ? n(v) : '–'}</td>`;
     const row = (x, child, no) => `<tr class="inv-r ${child ? 'inv-child' : ''} ${INV.sel.has(String(x.id)) ? 'tk-on' : ''}" data-inv="${x.id}">
       <td class="tk-c" data-nogo><input type="checkbox" data-invt="${x.id}" ${INV.sel.has(String(x.id)) ? 'checked' : ''}></td><td class="num">${no ? `<b>${no}</b>` : ''}</td>
@@ -4149,7 +4151,16 @@
         ${selI('invMode', 'Pool / Private', [['', 'Pool + Private'], ['pool', 'Pool'], ['private', 'Private']], INV.mode)}
         ${selI('invState', 'Stock', [['', 'Any stock'], ['in', 'In stock'], ['out', 'Out of stock'], ['low', 'Low'], ['order', 'To order'], ['aged', 'Aged > 180 days']], INV.state)}
         ${selI('invSort', 'Sort', [['stock', 'Most stock'], ['least', 'Least stock'], ['order', 'Order first'], ['name', 'Name A → Z'], ['za', 'Name Z → A'], ['sku', 'SKU A → Z'], ['sku_za', 'SKU Z → A'], ['newest', 'Newest'], ['oldest', 'Oldest']], INV.sort)}
-        <button class="btn" id="invClr2">Clear</button></div></div>
+        <button class="btn" id="invClr2">Clear</button></div>
+        <div class="small" style="margin-top:6px"><a href="#" id="invMore">${showMore ? 'Fewer filters' : 'More filters (7): brand, category, supplier, single / parent / child, added, price, listed'}</a></div>
+        ${showMore ? `<div class="pa-bar" style="margin-top:6px">
+        ${mselI('invBrand', 'Brand', (F.brands || []).map(o => [o.id, `${o.name} (${o.n})`]), INV.brand, 'All brands')}
+        ${mselI('invCat', 'Category', (F.categories || []).map(o => [o.id, `${o.name} (${o.n})`]), INV.category, 'All categories')}
+        ${mselI('invSup', 'Supplier', (F.suppliers || []).map(o => [o.id, `${o.name} (${o.n})`]), INV.supplier, 'All suppliers')}
+        ${mselI('invKind', 'Single / variations', [['single', 'Single product'], ['parent', 'Parent (has variations)'], ['child', 'Variation (child)']], INV.kind, 'All')}
+        ${mselI('invAdded', 'Added', [['7', 'Last 7 days'], ['30', 'Last 30 days'], ['90', 'Last 90 days'], ['old', 'Older than 90 days']], INV.added, 'Any time')}
+        ${mselI('invPrice', 'Sale price', [['0-10', 'Under 10'], ['10-25', '10 – 25'], ['25-50', '25 – 50'], ['50-100', '50 – 100'], ['100-', '100 and more'], ['none', 'No price']], INV.price, 'Any price')}
+        ${mselI('invListed', 'Listed', [['yes', 'Listed somewhere'], ['no', 'Not listed anywhere'], ['fba', 'On Amazon FBA']], INV.listed, 'All')}</div>` : ''}</div>
       <div class="tk-bulk" id="invBulk" ${INV.sel.size ? '' : 'hidden'}><b>${INV.sel.size}</b> ticked <button class="btn sm" data-ivx="copy">Copy</button><button class="btn sm" data-ivx="csv">${ic('download')} Download (CSV)</button><button class="btn sm ghost" data-ivx="clear">Clear ticks</button></div>
       <div class="card"><div class="tbl-wrap"><table class="t inv-t tk-t"><thead><tr><th class="tk-c"><input type="checkbox" id="invAll" title="Tick every row on this page"></th><th class="num">No.</th><th></th><th>Product</th><th class="num" title="Can be sold now">Available</th><th class="num">FBA</th><th class="num">On the way</th><th class="num">Inbound</th><th class="num">Reserved</th><th class="num">Damaged</th><th>Owner</th><th>Pool / Private</th><th>Listings</th><th class="num">Sold 30 d</th><th class="num">Cover</th>${d.no_money ? '' : '<th class="num">Value</th>'}<th class="num">Age</th></tr></thead>
         <tbody>${d.rows.length ? d.rows.map((x, i) => row(x, false, (d.page - 1) * d.per + i + 1)).join('') : '<tr><td colspan="17" class="muted" style="padding:18px">No product matches these filters.</td></tr>'}</tbody></table></div>
@@ -4157,9 +4168,10 @@
     const set = (k, v) => { INV[k] = v; INV.page = 1; pageInventory(); };
     if ($('#invClr')) $('#invClr').onclick = e => { e.preventDefault(); INV.investor = ''; go('#/inventory'); };
     let tm; $('#invQ').oninput = e => { clearTimeout(tm); tm = setTimeout(() => { INV.q = e.target.value.trim(); INV.page = 1; pageInventory().then(() => { const i = $('#invQ'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }); }, 350); };
-    [['#invShop', 'shop'], ['#invMp', 'marketplace'], ['#invMode', 'mode'], ['#invOwner', 'owner'], ['#invState', 'state'], ['#invSort', 'sort']].forEach(([sel, k]) => $(sel).onchange = e => set(k, e.target.multiple ? [...e.target.selectedOptions].map(o => o.value) : e.target.value));
+    $('#invMore').onclick = e => { e.preventDefault(); INV.more = !showMore; if (!INV.more) XF.forEach(k => { INV[k] = []; }); pageInventory(); };
+    [['#invShop', 'shop'], ['#invMp', 'marketplace'], ['#invMode', 'mode'], ['#invOwner', 'owner'], ['#invState', 'state'], ['#invSort', 'sort'], ['#invBrand', 'brand'], ['#invCat', 'category'], ['#invSup', 'supplier'], ['#invKind', 'kind'], ['#invAdded', 'added'], ['#invPrice', 'price'], ['#invListed', 'listed']].filter(([sel]) => $(sel)).forEach(([sel, k]) => $(sel).onchange = e => set(k, e.target.multiple ? [...e.target.selectedOptions].map(o => o.value) : e.target.value));
     tkPagerBind($('#main'), 'inv', (pg, per) => { if (per) INV.per = per; INV.page = pg; pageInventory(); }); reFrame();
-    const clearAll = () => { Object.assign(INV, { q: '', shop: [], marketplace: [], owner: [], mode: '', state: '', sort: 'stock', page: 1 }); pageInventory(); };
+    const clearAll = () => { Object.assign(INV, { q: '', shop: [], marketplace: [], owner: [], mode: '', state: '', sort: 'stock', page: 1, brand: [], category: [], supplier: [], kind: [], added: [], price: [], listed: [] }); pageInventory(); };
     $('#invClr2').onclick = clearAll; if ($('#invClrAll')) $('#invClrAll').onclick = e => { e.preventDefault(); clearAll(); };
     const ivBulk = () => { const b = $('#invBulk'); if (!b) return; b.hidden = !INV.sel.size; $('b', b).textContent = INV.sel.size; };
     $$('#main [data-invt]').forEach(c => { c.onclick = e => e.stopPropagation(); c.onchange = () => { c.checked ? INV.sel.add(c.dataset.invt) : INV.sel.delete(c.dataset.invt); c.closest('tr').classList.toggle('tk-on', c.checked); ivBulk(); }; });
@@ -9126,7 +9138,7 @@
   // owner 07-12 00:33: every button that makes something is pulled into + Add by itself – each screen reports its own "Add / New / Upload / Book / Import …" buttons when it opens
   const CR_MAKE = /^(new|add|create|import|record|book|upload|load|request|make|start|receive|raise|send|enter|invite|count|bulk|move|transfer)\b/i;
   const crBtns = () => [...document.querySelectorAll('#main button, #main a.btn, #main label.btn')].filter(b => !b.closest('.modal, .emo-panel, #pfAddMenu, .pf-add, nav, .ap-wrap') && !['pfAdd', 'pfAddMore', 'pfNew', 'pfFresh', 'pfFile', 'pfShort'].includes(b.id) && b.offsetParent !== null);
-  const crText = b => (b.textContent || '').replace(/\s+/g, ' ').replace(/^[+\s]+/, '').trim();
+  const crText = b => (b.textContent || '').replace(/\s+/g, ' ').replace(/^[^\p{L}\p{N}]+/u, '').trim();      /* "✦ Make many at once", "+ Add …", "🎯 …" – the words after any sign count */
   function crFind(k) { return document.getElementById(k) || crBtns().find(b => crText(b) === k) || crBtns().find(b => crText(b).startsWith(k + ' ')) || null; }
   let crSent = {}; try { crSent = JSON.parse(localStorage.getItem('mo_cr_sent') || '{}'); } catch (e) {}
   // Phase 11.10: each screen opened counts once a day as use of its area (for the monthly access review)

@@ -42,6 +42,16 @@ class InventoryHub
         if (in_array($f['mode'] ?? '', ['pool', 'private'], true)) $q->where('p.e_product_type', $f['mode']);
         if ($ow = $ids($f['owner'] ?? [])) $q->whereIn('p.id', DB::table('fin_lots as l')->join('fin_lot_balances as b', 'b.fk_id_lot', '=', 'l.id')->where('b.qty', '>', 0)->where(fn ($w) => $w->when(in_array('company', $ow, true), fn ($x) => $x->orWhereNull('l.fk_id_owner'))->orWhereIn('l.fk_id_owner', array_map('intval', array_diff($ow, ['company'])) ?: [-1]))->select('l.fk_id_product'));
         if (! empty($f['investor'])) $q->whereIn('p.id', array_keys(PartnerView::products($ent, (int) $f['investor'])) ?: [0]);      // a partner's products (Each partner › his stock)
+        /* owner 09-12 23:41: more filters, each from the back end – brand, category, supplier, single / parent / child, when added, price, listed or not, FBA */
+        if ($b = array_map('intval', $ids($f['brand'] ?? []))) $q->whereIn('p.fk_id_brand', $b);
+        if ($c = array_map('intval', $ids($f['category'] ?? []))) $q->whereIn('p.fk_id_product_type', $c);
+        if ($sp = array_map('intval', $ids($f['supplier'] ?? []))) $q->whereIn('p.fk_id_default_supplier', $sp);
+        if ($k = $ids($f['kind'] ?? [])) $q->where(function ($w) use ($k) { foreach ($k as $x) { if ($x === 'parent') $w->orWhere('p.f_parent', 2); if ($x === 'child') $w->orWhere('p.f_parent', 3); if ($x === 'single') $w->orWhere(fn ($z) => $z->whereNull('p.f_parent')->orWhereNotIn('p.f_parent', [2, 3])); } });
+        if ($k && in_array('child', $k, true)) $f['children'] = 1;
+        if ($ad = $ids($f['added'] ?? [])) $q->where(function ($w) use ($ad) { foreach ($ad as $x) { if ($x === 'old') $w->orWhere('p.d_created', '<', now()->subDays(90)); else $w->orWhere('p.d_created', '>=', now()->subDays((int) $x)); } });
+        if ($pb = $ids($f['price'] ?? [])) $q->where(function ($w) use ($pb) { foreach ($pb as $v) { if ($v === 'none') { $w->orWhereNull('p.sale_price')->orWhere('p.sale_price', 0); continue; } [$lo, $hi] = array_pad(explode('-', $v), 2, ''); $w->orWhere(fn ($x) => $x->where('p.sale_price', '>=', (float) $lo)->when($hi !== '', fn ($y) => $y->where('p.sale_price', '<', (float) $hi))); } });
+        if ($ls = $ids($f['listed'] ?? [])) $q->where(function ($w) use ($ls, $ent) { $sub = DB::table('t_product_listings')->where('fk_id_ent', $ent)->where('f_active', 1)->select('fk_id_product');
+            foreach ($ls as $x) { if ($x === 'yes') $w->orWhereIn('p.id', $sub); if ($x === 'no') $w->orWhereNotIn('p.id', $sub); if ($x === 'fba') $w->orWhereIn('p.id', DB::table('t_product_listings')->where('fk_id_ent', $ent)->where(fn ($z) => $z->where('fulfilment', 'FBA')->orWhere('fulfilment_channel', 'FBA'))->select('fk_id_product')); } });
         $state = (string) ($f['state'] ?? '');
         if ($state === 'in') $q->where('p.stock', '>', 0); elseif ($state === 'out') $q->where('p.stock', '<=', 0); elseif ($state === 'low') $q->where('p.stock', '>', 0)->whereColumn('p.stock', '<=', 'p.min_level')->where('p.min_level', '>', 0);
         elseif ($state === 'order') $q->whereIn('p.icc_status', ['RED', 'YELLOW']);
@@ -127,6 +137,9 @@ class InventoryHub
         return ['shops' => DB::table('t_branches as b')->leftJoin('cat_marketplaces as m', 'm.id', '=', 'b.fk_id_marketplace')->where('b.fk_id_ent', $ent)->where('b.f_active', 1)->when($shops !== null, fn ($q) => $q->whereIn('b.id', $shops ?: [0]))
                 ->orderBy('m.marketplace_short')->orderBy('b.shop_name')->get(['b.id', 'b.shop_name as name', 'm.marketplace_short as mp']),
             'marketplaces' => DB::table('cat_marketplaces')->where('f_active', 1)->orderBy('marketplace_short')->get(['id', 'marketplace_short as name']),
+            'brands' => DB::table('t_product_vendors as p')->join('cat_brands as b', 'b.id', '=', 'p.fk_id_brand')->where('p.fk_id_ent', $ent)->where('p.f_active', 1)->groupBy('b.id')->orderByRaw('MIN(b.' . (Registry::labelColumn('cat_brands') ?: 'id') . ')')->selectRaw('b.id, MIN(b.' . (Registry::labelColumn('cat_brands') ?: 'id') . ') name, COUNT(*) n')->get(),
+            'categories' => DB::table('t_product_vendors as p')->join('cat_product_type as c', 'c.id', '=', 'p.fk_id_product_type')->where('p.fk_id_ent', $ent)->where('p.f_active', 1)->groupBy('c.id')->selectRaw('c.id, MIN(c.' . (Registry::labelColumn('cat_product_type') ?: 'id') . ') name, COUNT(*) n')->orderBy('name')->get(),
+            'suppliers' => DB::table('t_product_vendors as p')->join('t_src_suppliers as s', 's.id', '=', 'p.fk_id_default_supplier')->where('p.fk_id_ent', $ent)->where('p.f_active', 1)->groupBy('s.id')->selectRaw('s.id, MIN(s.' . (Registry::labelColumn('t_src_suppliers') ?: 'id') . ') name, COUNT(*) n')->orderBy('name')->get(),
             'owners' => DB::table('fin_lots')->where('company_id', $ent)->whereNotNull('fk_id_owner')->distinct()->pluck('fk_id_owner')->map(fn ($o) => ['id' => (int) $o, 'name' => PartnerService::name((int) $o)])->values()];
     }
 

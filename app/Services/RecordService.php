@@ -514,6 +514,9 @@ class RecordService
 
     // ---- helpers ----
 
+    /** The stored boxes of a form (what a list shows), for the filter centre. */
+    public static function allStored(string $formKey): array { $table = Registry::table($formKey) ?? abort(404); return self::storedFields($formKey, $table); }
+
     /** Phase 14.1: the boxes of a list that can be a top filter (dropdowns, ticks, status words) – what the person may see. */
     public static function filterable(string $formKey): array
     {

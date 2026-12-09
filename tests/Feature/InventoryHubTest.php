@@ -41,6 +41,13 @@ class InventoryHubTest extends TestCase
         $this->assertSame([$p], array_column($this->getJson("/api/inventory?q=INV&owner=$own")->json('rows'), 'id'));
         $this->assertSame([$p], array_column($this->getJson("/api/inventory?q=INV&owner=company,$own")->json('rows'), 'id'));
         $one = $this->getJson('/api/inventory?q=INV&per=10&sort=za')->json(); $this->assertSame(10, $one['per']); $this->assertSame('Other shop only', $one['rows'][0]['name']);
+        // owner 09-12 23:41: more filters from the back end – brand, single / parent / child, listed or not
+        $br = DB::table('cat_brands')->insertGetId(\App\Services\RecordService::fillNotNull('cat_brands', ['fk_id_ent' => 1, \App\Services\Registry::labelColumn('cat_brands') => 'InvBrand']));
+        DB::table('t_product_vendors')->where('id', $p)->update(['fk_id_brand' => $br]);
+        $this->assertSame([$p], array_column($this->getJson("/api/inventory?q=INV&brand=$br")->assertOk()->json('rows'), 'id'));
+        $this->assertContains('InvBrand', array_column($this->getJson('/api/inventory?q=INV')->json('filters.brands'), 'name'));
+        $this->assertNotEmpty($this->getJson('/api/inventory?q=INV&kind=single')->assertOk()->json('rows'));
+        $this->getJson('/api/inventory?q=INV&listed=no&added=30&price=0-10')->assertOk();
         $s = $this->getJson("/api/inventory/$p")->assertOk()->json(); $this->assertCount(2, $s['where']); $this->assertSame('Inv Shop A', $s['listings'][0]['shop_name']);
         // a person limited to shop B sees only the product of shop B, and not the story of the other
         $va = $this->makeUser('VA'); \App\Services\Perm::setScope($va->id, 'SHOP', [$b], $this->owner->id); $this->actingAs($va); \App\Services\Perm::flush();

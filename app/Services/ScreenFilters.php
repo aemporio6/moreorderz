@@ -57,7 +57,7 @@ class ScreenFilters
     public static function related(string $formKey): array
     {
         $T = Registry::table($formKey);
-        if ($T !== 't_product_listings') return [];
+        if ($T !== 't_product_listings') return self::generic($formKey);
         $pv = fn ($q) => $q;
         $prodIn = fn ($col, $vals) => fn ($q, $t) => $q->whereIn("$t.fk_id_product", DB::table('t_product_vendors')->whereIn($col, array_map('intval', $vals))->select('id'));
         $cnt = fn ($sql, $lab) => DB::table('t_product_listings as l')->join('t_product_vendors as p', 'p.id', '=', 'l.fk_id_product')->where('l.fk_id_ent', Context::ent())->selectRaw("$sql v, COUNT(*) n")->groupBy('v')->get();
@@ -70,7 +70,22 @@ class ScreenFilters
             'v_stock' => ['Stock', fn () => [['in', 'In stock', null], ['out', 'Out of stock', null], ['low', 'Under 10', null]], null],
             'v_price' => ['Price', fn () => [['0-10', 'Under 10', null], ['10-25', '10 – 25', null], ['25-50', '25 – 50', null], ['50-100', '50 – 100', null], ['100-', '100 and more', null], ['none', 'No price', null]], null],
             'v_listed' => ['Listed', fn () => [['7', 'Last 7 days', null], ['30', 'Last 30 days', null], ['90', 'Last 90 days', null], ['old', 'Older than 90 days', null], ['never', 'No date', null]], null],
-        ];
+        ] + self::generic($formKey);
+    }
+
+    public const DATE_BANDS = [['today', 'Today'], ['7', 'Last 7 days'], ['30', 'Last 30 days'], ['90', 'Last 90 days'], ['month', 'This month'], ['lastmonth', 'Last month'], ['old', 'Older than 90 days'], ['none', '(no date)']];
+    public const AMOUNT_BANDS = [['0', 'Zero / empty'], ['0-10', 'Under 10'], ['10-50', '10 – 50'], ['50-100', '50 – 100'], ['100-500', '100 – 500'], ['500-', '500 and more']];
+
+    /** Owner 09-12 23:46 – every list in the whole system: each date box and the main amount box become filters by themselves (when, how much). */
+    public static function generic(string $formKey): array
+    {
+        $out = []; $d = 0; $m = 0;
+        foreach (RecordService::allStored($formKey) as $f) {
+            if (! empty($f['secret'])) continue;
+            if (in_array($f['type'], ['date', 'datetime'], true) && $d < 2) { $out['d_' . $f['column_name']] = [$f['label'], fn () => array_map(fn ($x) => [$x[0], $x[1], null], self::DATE_BANDS), null]; $d++; }
+            if ($f['type'] === 'money' && $m < 1) { $out['a_' . $f['column_name']] = [$f['label'], fn () => array_map(fn ($x) => [$x[0], $x[1], null], self::AMOUNT_BANDS), null]; $m++; }
+        }
+        return $out;
     }
 
     private static function named($rows, string $table): array
@@ -86,6 +101,10 @@ class ScreenFilters
     {
         $rel = self::related($formKey); if (! $rel) return;
         foreach ((array) ($p['filter'] ?? []) as $k => $vals) {
+            if (preg_match('/^(d|a)_([A-Za-z0-9_]+)$/', (string) $k, $mm) && isset($rel[$k])) { unset($p['filter'][$k]); $col = "$t." . $mm[2]; $vals = array_values(array_filter((array) $vals, fn ($v) => $v !== '' && $v !== null)); if (! $vals) continue;
+                if ($mm[1] === 'd') $q->where(function ($w) use ($vals, $col) { foreach ($vals as $v) match ($v) { 'today' => $w->orWhereDate($col, now()->toDateString()), 'month' => $w->orWhere($col, '>=', now()->startOfMonth()), 'lastmonth' => $w->orWhereBetween($col, [now()->subMonthNoOverflow()->startOfMonth(), now()->startOfMonth()]), 'old' => $w->orWhere($col, '<', now()->subDays(90)), 'none' => $w->orWhereNull($col), default => $w->orWhere($col, '>=', now()->subDays((int) $v)) }; });
+                else $q->where(function ($w) use ($vals, $col) { foreach ($vals as $v) { if ($v === '0') { $w->orWhereNull($col)->orWhere($col, 0); continue; } [$lo, $hi] = array_pad(explode('-', $v), 2, ''); $w->orWhere(fn ($x) => $x->where($col, '>=', (float) $lo)->when($hi !== '', fn ($y) => $y->where($col, '<', (float) $hi))); } });
+                continue; }
             if (! str_starts_with((string) $k, 'v_')) continue; unset($p['filter'][$k]); $vals = array_values(array_filter((array) $vals, fn ($v) => $v !== '' && $v !== null)); if (! $vals || ! isset($rel[$k])) continue;
             $prod = fn ($col) => $q->whereIn("$t.fk_id_product", DB::table('t_product_vendors')->whereIn($col, array_map('intval', $vals))->select('id'));
             match ($k) {

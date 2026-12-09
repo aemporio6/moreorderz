@@ -41,5 +41,9 @@ class ScreenFiltersTest extends TestCase
         $this->assertSame(['SFL-' . $pa], $one("filter[v_brand][]=$br"));
         $this->assertSame(['SFL-' . $pb], $one('filter[v_stock][]=out'));
         $this->assertSame(['SFL-' . $pb], $one('filter[v_price][]=50-100'));
+        // the whole system: every list with a date / amount box gets "when" and "how much" filters by itself
+        $ex = RecordService::formOfTable('fin_expenses'); $keys = array_column($this->getJson("/api/list/$ex/filters")->assertOk()->json('filters'), 'key');
+        $this->assertNotEmpty(preg_grep('/^d_/', $keys), json_encode($keys)); $this->assertNotEmpty(preg_grep('/^a_/', $keys));
+        $dk = array_values(preg_grep('/^d_/', $keys))[0]; $this->getJson("/api/list/$ex?filter[$dk][]=30&filter[$dk][]=none")->assertOk();
     }
 }

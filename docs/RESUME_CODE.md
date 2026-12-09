@@ -16,6 +16,9 @@ Owner 21:17 asked: check every big form's Quick has what makes the thing work (s
 
 **09-12 22:10 LIVE 27ef979 (checked live):** Focus window (Shops 44 · Marketplaces 8 · Our companies 20 · People 25 · Brands 30), #/hubs button "Add shop on a marketplace", Variations page "✦ Make many at once" → TBR-Parent: Black + Pack of 2 correctly found the hand-made child "TBR - Black - 2pcs" (0 new), P100 code, "Make them now". The builder lives on the product's Variations page (#/variations/{id}); the product form's "What varies" opens it after Save. NEXT: sweep Quick of the remaining big forms by hand where the automatic rule is not enough; 13.4 filters on hand-built pages; 13.5 fonts; 13.1c.
 
+**READ FIRST, EVERY SESSION: docs/STANDARD_EVERY_SCREEN.md** (owner 09-12 23:18 – the Definition of Done for every screen / form / list; nothing is finished until every line holds). Owner rules 23:18–23:29: menu windows open on CLICK only; replies in Roman Urdu; if he presses Stop by mistake he writes "chalu rakho" – continue where it stopped.
+**09-12 23:45 LIVE a2d158e (checked: Account health = page tools + automatic filter bar):** menu click-only again, page tools, auto filter bar on every hand-made table, listings related filters, expected + exact landed cost, search index hourly catch-up (live: 494 missing records indexed). NEXT: + Add audit (harvest now takes buttons that start with a sign), then old checklist 13.5 fonts, 13.1c.
+
 **Open checklist, in this order:**
 1. ✅ Done and live 07-12: Feedback window v2.
 2. **13.3** Marketplace operations = one big tab per marketplace; dropdowns on top chained Company → Marketplace → Account; everything of that marketplace (shops, health, orders, money files, payouts, refunds, fees, listings, tasks, shop month file). Fix the broken menu line "Marketplace operations hubs" (#/ops/{profile} opens nothing). Later: its selling dashboard.
