@@ -77,6 +77,8 @@ class ScreenFiltersTest extends TestCase
         foreach (['v_va' => 'VA', 'v_shop' => 'Shop', 'v_listings' => 'Active listings', 'v_orders' => 'Orders lately'] as $k => $l) $this->assertSame($l, $keys[$k] ?? null, $k);
         $names = fn (string $qs) => array_column($this->getJson("/api/list/$sf?q=ZShop&$qs")->assertOk()->json('rows'), 'shop_name');
         $this->assertSame(['ZShop Z1'], $names("filter[v_va][]=$va"));
+        DB::table('t_branches')->where('id', $s2)->update(['fk_id_seller' => $va]);      // the shop's own seller counts too
+        $this->assertEqualsCanonicalizing(['ZShop Z1', 'ZShop Z2'], $names("filter[v_va][]=$va"));
         $this->assertSame(['ZShop Z2'], $names('filter[v_orders][]=7'));
         $this->assertSame(['ZShop Z1'], $names('filter[v_orders][]=none30'));
         $this->assertSame(['ZShop Z2'], $names("filter[v_shop][]=$s2"));

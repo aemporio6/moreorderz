@@ -101,10 +101,14 @@ class ScreenFilters
         $ent = (int) Context::ent(); $today = date('Y-m-d');
         $asg = fn (array $roles) => DB::table('t_account_branches as a')->join('t_branches as b', 'b.id', '=', 'a.fk_id_branch')->where('b.fk_id_ent', $ent)->whereIn(DB::raw('UPPER(a.role_code)'), $roles)
             ->where(fn ($w) => $w->whereNull('a.f_active')->orWhere('a.f_active', 1))->where(fn ($w) => $w->whereNull('a.d_to')->orWhere('a.d_to', '>=', $today))->selectRaw('a.fk_id_account v, COUNT(DISTINCT a.fk_id_branch) n')->groupBy('v')->get();
-        $lab = Registry::labelColumn('t_branches') ?: 'shop_name';
+        $mix = function ($rows, string $col) use ($ent) {      /* people counted from the shop's own column and from the assignments, each shop once */
+            $n = []; foreach ($rows as $r) $n[(int) $r->v] = (int) $r->n;
+            if (Registry::hasColumn('t_branches', $col)) foreach (DB::table('t_branches')->where('fk_id_ent', $ent)->where($col, '>', 0)->groupBy($col)->selectRaw("$col v, COUNT(*) n")->get() as $r) $n[(int) $r->v] = max($n[(int) $r->v] ?? 0, (int) $r->n);
+            return collect($n)->map(fn ($c, $v) => (object) ['v' => $v, 'n' => $c])->values();
+        };
         $out = [
-            'v_va' => ['VA', fn () => self::named($asg(['VA', 'SELLER']), 't_account'), null],
-            'v_lead' => ['Supervisor / team lead', fn () => self::named($asg(['SUPERVISOR', 'TL', 'TEAM_LEAD', 'MANAGER']), 't_account'), null],
+            'v_va' => ['VA', fn () => self::named($mix($asg(['VA', 'SELLER']), 'fk_id_seller'), 't_account'), null],      /* the shop's own seller + dated assignments */
+            'v_lead' => ['Supervisor / team lead', fn () => self::named($mix($asg(['SUPERVISOR', 'TL', 'TEAM_LEAD', 'MANAGER']), 'fk_id_supervisor'), 't_account'), null],
             'v_shop' => ['Shop', fn () => DB::table('t_branches')->where('fk_id_ent', $ent)->orderBy('shop_name')->get(['id', 'shop_no', 'shop_name'])->map(fn ($b) => [(string) $b->id, trim($b->shop_no . ' ' . $b->shop_name), 1])->all(), null],
             'v_listings' => ['Active listings', fn () => [['yes', 'Has active listings', null], ['no', 'No active listing', null]], null],
             'v_orders' => ['Orders lately', fn () => [['7', 'Orders in the last 7 days', null], ['30', 'Orders in the last 30 days', null], ['none30', 'No order in 30 days', null]], null],
@@ -159,7 +163,7 @@ class ScreenFilters
                     foreach ($vals as $v) { if ($v === 'never') { $w->orWhereNotIn("$t.id", DB::table('t_src_po')->where('f_active', 1)->where('fk_id_supplier', '>', 0)->select('fk_id_supplier')); continue; }
                         [$lo, $hi] = ['30' => [0, 30], '90' => [31, 90], '365' => [91, 365], 'old' => [366, 100000]][$v] ?? [null, null]; if ($lo === null) continue;
                         $w->orWhereIn("$t.id", DB::query()->fromSub($last, 'x')->whereRaw('DATEDIFF(CURDATE(), x.d) BETWEEN ? AND ?', [$lo, $hi])->select('x.fk_id_supplier')); } }),
-                'v_va', 'v_lead' => $q->whereIn("$t.id", DB::table('t_account_branches')->whereIn('fk_id_account', array_map('intval', $vals))->whereIn(DB::raw('UPPER(role_code)'), $k === 'v_va' ? ['VA', 'SELLER'] : ['SUPERVISOR', 'TL', 'TEAM_LEAD', 'MANAGER'])->where(fn ($w) => $w->whereNull('f_active')->orWhere('f_active', 1))->where(fn ($w) => $w->whereNull('d_to')->orWhere('d_to', '>=', date('Y-m-d')))->select('fk_id_branch')),
+                'v_va', 'v_lead' => $q->where(fn ($w) => $w->when(Registry::hasColumn('t_branches', $k === 'v_va' ? 'fk_id_seller' : 'fk_id_supervisor'), fn ($x) => $x->orWhereIn("$t." . ($k === 'v_va' ? 'fk_id_seller' : 'fk_id_supervisor'), array_map('intval', $vals)))->orWhereIn("$t.id", DB::table('t_account_branches')->whereIn('fk_id_account', array_map('intval', $vals))->whereIn(DB::raw('UPPER(role_code)'), $k === 'v_va' ? ['VA', 'SELLER'] : ['SUPERVISOR', 'TL', 'TEAM_LEAD', 'MANAGER'])->where(fn ($w) => $w->whereNull('f_active')->orWhere('f_active', 1))->where(fn ($w) => $w->whereNull('d_to')->orWhere('d_to', '>=', date('Y-m-d')))->select('fk_id_branch'))),
                 'v_shop' => $q->whereIn("$t.id", array_map('intval', $vals)),
                 'v_brands' => $q->where(function ($w) use ($vals, $t) { foreach ($vals as $v) $w->orWhereRaw("FIND_IN_SET(?, REPLACE($t.brand_ids, ' ', ''))", [(int) $v]); }),
                 'v_listings' => (in_array('yes', $vals) xor in_array('no', $vals)) ? (in_array('yes', $vals) ? $q->whereIn("$t.id", DB::table('t_product_listings')->where('f_active', 1)->select('fk_id_branch')) : $q->whereNotIn("$t.id", DB::table('t_product_listings')->where('f_active', 1)->whereNotNull('fk_id_branch')->select('fk_id_branch'))) : null,
