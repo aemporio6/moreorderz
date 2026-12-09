@@ -19,7 +19,18 @@ class ShopMonthController extends Controller
 
     private function ent(): int { return (int) Context::ent(); }
 
-    public function overview(Request $r) { Perm::need($r->user(), 'close.SEE'); return ShopMonth::overview($this->ent(), 6); }
+    public function overview(Request $r)
+    {
+        Perm::need($r->user(), 'close.SEE'); $d = ShopMonth::overview($this->ent(), 6);
+        /* owner 10-12 02:34: on the one filter engine – red watch checks, papers missing, words (shop name) */
+        $num = fn ($s, $k) => array_sum(array_map(fn ($c) => (int) ($c[$k] ?? 0), (array) ($s->cells ?? [])));
+        [$rows, $d['filters']] = \App\Services\RowFilters::apply(collect($d['shops'])->map(fn ($x) => (object) $x), $r->query(), [
+            'red' => ['Watch checks', fn ($x) => $num($x, 'red') > 0 ? 'red' : 'ok', fn ($x) => $num($x, 'red') > 0 ? 'Has red checks' : 'No red checks'],
+            'docs' => ['Papers', fn ($x) => $num($x, 'docs_missing') > 0 ? 'missing' : 'ok', fn ($x) => $num($x, 'docs_missing') > 0 ? 'Papers missing' : 'Papers complete'],
+        ], ['name']);
+        $d['shops'] = $rows->map(fn ($x) => (array) $x)->all();
+        return $d;
+    }
 
     public function page(Request $r, int $shop, string $month)
     {

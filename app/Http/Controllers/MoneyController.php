@@ -237,7 +237,17 @@ class MoneyController extends Controller
     public function supplierSchedule(Request $r)
     {
         $this->can($r, 'money.forecast');
-        return \App\Services\SupplierSchedule::view((int) Context::ent(), $r->only(['status', 'supplier']));
+        $d = \App\Services\SupplierSchedule::view((int) Context::ent(), $r->only(['status', 'supplier']));
+        /* owner 10-12 02:34: on the one filter engine – supplier (several), currency, due month, milestone, amount, words */
+        [$rows, $d['filters']] = \App\Services\RowFilters::apply(collect($d['rows'])->map(fn ($x) => (object) $x), $r->query(), [
+            'sup' => ['Supplier', fn ($x) => $x->supplier_id, fn ($x) => $x->supplier],
+            'cur' => ['Currency', fn ($x) => (string) $x->currency],
+            'dmonth' => ['Due month', fn ($x) => (string) $x->due_date, null, 'month'],
+            'milestone' => ['Milestone', fn ($x) => (string) $x->milestone, fn ($x) => $x->milestone ?: 'Not given'],
+            'amt' => ['Amount', fn ($x) => $x->remaining > 0 ? $x->remaining : $x->amount, null, 'amount'],
+        ], ['supplier', 'po_number', 'milestone', 'currency', 'amount']);
+        $d['rows'] = $rows->map(fn ($x) => (array) $x)->all();
+        return $d;
     }
 
     public function forecast(Request $r)

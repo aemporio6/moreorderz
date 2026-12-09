@@ -41,8 +41,18 @@ class OrdersController extends Controller
     {
         $this->can($r, 'orders.SEE');
         $ent = (int) Context::ent(); $rows = Dispatch::board($ent);
+        /* owner 10-12 02:34: Orders to dispatch on the one filter engine – shop, step, when it must go out, carrier service, order month, words; the step counts follow */
+        $today = date('Y-m-d');
+        [$fr, $filters] = \App\Services\RowFilters::apply(collect($rows)->map(fn ($x) => (object) $x), $r->query(), [
+            'shop' => ['Shop', fn ($x) => (int) $x->fk_id_branch, fn ($x) => $x->shop ?: 'Shop ' . $x->fk_id_branch],
+            'step' => ['Step', fn ($x) => (string) ($x->wh_status ?: 'NEW'), fn ($x) => ['RESERVED' => 'To pick', 'SHORT' => 'Short', 'PICKING' => 'Picking', 'PICKED' => 'Picked – to pack', 'PACKED' => 'Packed', 'PUTBACK' => 'Put back', 'NEW' => 'Not reserved yet'][$x->wh_status ?: 'NEW'] ?? ucfirst(strtolower((string) $x->wh_status))],
+            'due' => ['Must go out', fn ($x) => ! $x->dispatch_by ? 'none' : (substr((string) $x->dispatch_by, 0, 10) < $today ? 'late' : (substr((string) $x->dispatch_by, 0, 10) === $today ? 'today' : 'later')), fn ($x) => ['late' => 'Late', 'today' => 'Today', 'later' => 'Later', 'none' => 'No date'][! $x->dispatch_by ? 'none' : (substr((string) $x->dispatch_by, 0, 10) < $today ? 'late' : (substr((string) $x->dispatch_by, 0, 10) === $today ? 'today' : 'later'))]],
+            'svc' => ['Carrier service', fn ($x) => trim((string) $x->carrier_service_text) ?: '-', fn ($x) => trim((string) $x->carrier_service_text) ?: 'Not given'],
+            'omonth' => ['Order month', fn ($x) => (string) $x->d_order, null, 'month'],
+        ], ['order_no', 'sku', 'shop', 'ship_to_name', 'carrier_service_text']);
+        $rows = $fr->map(fn ($x) => (array) $x)->all();
         $count = fn (array $st) => count(array_filter($rows, fn ($x) => in_array($x['wh_status'], $st, true)));
-        return ['rows' => $rows, 'counts' => ['to_pick' => $count(['RESERVED']), 'short' => $count(['SHORT']), 'picking' => $count(['PICKING']), 'picked' => $count(['PICKED']), 'packed' => $count(['PACKED'])],
+        return ['filters' => $filters, 'rows' => $rows, 'counts' => ['to_pick' => $count(['RESERVED']), 'short' => $count(['SHORT']), 'picking' => $count(['PICKING']), 'picked' => $count(['PICKED']), 'packed' => $count(['PACKED'])],
             'shops' => \App\Services\Perm::mine(DB::table('t_branches'), 'id')->where('fk_id_ent', $ent)->where('f_active', 1)->orderBy('shop_name')->get(['id', 'shop_name as name']),
             'carriers' => DB::table('t_carriers')->where('fk_id_ent', $ent)->where('f_active', 1)->orderBy('carrier_name')->get(['id', 'carrier_name as name']),
             'boxes' => DB::table('wh_box_sizes')->whereIn('fk_id_ent', [$ent, 0])->where('f_active', 1)->get(['id', 'box_code as name']),
@@ -362,8 +372,19 @@ class OrdersController extends Controller
     public function returns(Request $r)
     {
         $this->can($r, 'orders.SEE');
-        return ['rows' => \App\Services\Perm::mine(DB::table('wh_return_intakes as i'), 's.fk_id_branch')->leftJoin('t_sales as s', 's.id', '=', 'i.fk_id_sale')->leftJoin('t_users as u', 'u.id', '=', 'i.received_by')->where('i.fk_id_ent', Context::ent())->orderByDesc('i.id')->limit(200)
-            ->get(['i.id', 'i.intake_code', 'i.scanned_code', 'i.status', 'i.qty', 'i.grade', 'i.received_at', 's.order_no', 's.sku', 'u.display_name as by']), 'rights' => $this->rights($r)];
+        $rows = \App\Services\Perm::mine(DB::table('wh_return_intakes as i'), 's.fk_id_branch')->leftJoin('t_sales as s', 's.id', '=', 'i.fk_id_sale')->leftJoin('t_users as u', 'u.id', '=', 'i.received_by')->leftJoin('t_branches as b', 'b.id', '=', 's.fk_id_branch')->leftJoin('cat_marketplaces as m', 'm.id', '=', 's.fk_id_marketplace')->where('i.fk_id_ent', Context::ent())
+            ->orderByDesc('i.id')->limit(5000)->get(['i.id', 'i.intake_code', 'i.scanned_code', 'i.status', 'i.qty', 'i.grade', 'i.received_at', 's.order_no', 's.sku', 'u.display_name as by', 'i.received_by', 's.fk_id_branch', DB::raw("TRIM(CONCAT_WS(' ', b.shop_no, b.shop_name)) as shop"), 's.fk_id_marketplace', DB::raw("COALESCE(NULLIF(m.marketplace_short,''), m.marketplace_descr) as marketplace")]);
+        /* owner 10-12 02:34: Returns on the one filter engine – marketplace, shop, month, condition, status, matched to an order, who booked it, words */
+        [$rows, $filters] = \App\Services\RowFilters::apply($rows, $r->query(), [
+            'mp' => ['Marketplace', fn ($x) => (int) $x->fk_id_marketplace, fn ($x) => $x->marketplace ?: 'Not known'],
+            'shop' => ['Shop', fn ($x) => (int) $x->fk_id_branch, fn ($x) => $x->shop ?: 'Not matched yet'],
+            'month' => ['Month', fn ($x) => $x->received_at, null, 'month'],
+            'grade' => ['Condition', fn ($x) => (string) $x->grade, fn ($x) => Dispatch::GRADES[$x->grade] ?? ($x->grade ? ucfirst(strtolower(str_replace('_', ' ', $x->grade))) : 'Not given')],
+            'status' => ['Status', fn ($x) => (string) $x->status, fn ($x) => ucfirst(strtolower(str_replace('_', ' ', (string) $x->status))) ?: 'Not given'],
+            'matched' => ['Matched to an order', fn ($x) => $x->order_no ? 'yes' : 'no', fn ($x) => $x->order_no ? 'Matched' : 'Not matched'],
+            'by' => ['Booked by', fn ($x) => (int) $x->received_by, fn ($x) => $x->by ?: 'Not known'],
+        ], ['intake_code', 'scanned_code', 'order_no', 'sku', 'shop', 'by']);
+        return ['rows' => $rows->take(500)->values(), 'count' => $rows->count(), 'filters' => $filters, 'rights' => $this->rights($r)];
     }
 
     public function receiveReturn(Request $r)
