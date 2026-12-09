@@ -427,3 +427,14 @@ mark.ap-mk{background:color-mix(in srgb,var(--accent,#0E6E6A) 18%,transparent);c
 .mo-kinds{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
 .mo-kind{border:1px solid var(--line,#d9e1e5);background:var(--surface,#fff);color:inherit;border-radius:8px;padding:4px 10px;font:inherit;font-size:13px;cursor:pointer}
 .mo-kind b{color:var(--muted,#5D6B76);font-weight:600;margin-left:2px}.mo-kind.on{border-color:var(--accent,#0E6E6A);background:var(--accent-soft,#E5F1F0);color:var(--accent-ink,#0A5250)}
+/* Phase 14.1 list filter bar (from the filter centre) */
+.lf-bar{margin:0 0 10px}
+.lf-edit{display:flex;flex-wrap:wrap;gap:6px 14px;padding:8px;margin-bottom:8px;border-radius:10px;background:var(--surface,#fff);border:1px dashed var(--accent-line,#B9D9D6)}
+.lf-ed{display:flex;gap:6px;align-items:center;font-size:13px}.lf-ed .tk-pg{min-width:26px;height:24px;padding:0 6px}
+/* 14.2 code first (like a bank's payment reference list), meaning under the name */
+.rc-row{display:flex;gap:10px;align-items:flex-start;min-width:0}
+.rc-code.rc-l{margin:1px 0 0;min-width:42px;text-align:center;flex:none}
+.rc-t{display:flex;flex-direction:column;min-width:0}.rc-n{overflow:hidden;text-overflow:ellipsis}
+.rc-m{font-size:12px;color:var(--muted,#5D6B76);line-height:1.3}
+/* owner 09-12 20:06: form sections are real tabs – the open one is marked */
+#fNav .btn.on{background:var(--accent-soft,#E5F1F0);color:var(--accent-ink,#0A5250);border-color:var(--accent-line,#B9D9D6);font-weight:700}

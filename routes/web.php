@@ -198,6 +198,8 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::get('lookalike/{key}', [AppController::class, 'lookalike']);
         Route::get('suggest/{key}/{field}', [AppController::class, 'suggest']);
         Route::get('list/{key}', [AppController::class, 'list']);
+        Route::get('list/{key}/filters', [AppController::class, 'listFilters']);      // Phase 14.1 filter centre
+        Route::post('screen-filters', [AppController::class, 'saveScreenFilter']);
         Route::get('record/{key}/{id}', [AppController::class, 'record'])->whereNumber('id');
         Route::post('record/{key}/draft', [AppController::class, 'draft']);
         Route::post('record/{key}/{id?}', [AppController::class, 'save'])->whereNumber('id');

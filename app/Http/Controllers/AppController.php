@@ -385,6 +385,19 @@ class AppController extends Controller
         return RecordService::list($key, $r->query());
     }
 
+    /** Phase 14.1: the top filters of a list, from the filter centre (back end), with live options and counts. */
+    public function listFilters(Request $r, string $key)
+    {
+        Rights::check('VIEW', $key);
+        return ['filters' => \App\Services\ScreenFilters::forList($key, $r->query(), $r->boolean('all') && \App\Services\Perm::has($r->user(), 'admin.registry')), 'can_edit' => \App\Services\Perm::has($r->user(), 'admin.registry')];
+    }
+
+    public function saveScreenFilter(Request $r)
+    {
+        try { return \App\Services\ScreenFilters::save($r->user(), (string) $r->input('screen'), (string) $r->input('key'), $r->only(['active', 'sort', 'label'])); }
+        catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); }
+    }
+
     /** The different values of one column under the list's other filters (for the filter's "is any of" picker). */
     public function listValues(Request $r, string $key)
     {

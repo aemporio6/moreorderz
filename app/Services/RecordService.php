@@ -280,6 +280,7 @@ class RecordService
             $t = array_values(array_unique(array_filter(array_map('intval', is_array($data['tag_ids']) ? $data['tag_ids'] : explode(',', (string) $data['tag_ids'])))));
             $data['tag_ids'] = implode(',', $t); foreach ([1, 2, 3] as $i) $data["f_tag$i"] = $t[$i - 1] ?? 0;
         }
+        $data = Units::beforeSave($table, $data, $old);      /* Phase 14.3 grams / millimetres from the typed value and its unit */
         try { $data = Fx::fillRow($table, $data, $old, (int) Context::ent()); } catch (\RuntimeException $e) { throw ValidationException::withMessages(['exchange_rate' => $e->getMessage()]); }      /* R-B_SOURCING-32 */
         if ($table === 't_account_banks') $data = array_merge($data, SupplierBanks::beforeSave($data, $old, $id));      /* SUP_BANK: a new or changed supplier / forwarder bank waits for the phone check and the Owner */
         if ($table === 'drp_items') foreach (['ship_address', 'ship_phone'] as $mc) if (isset($data[$mc]) && Vault::isMasked($data[$mc])) unset($data[$mc]);      // a masked value shown to the person is never saved back over the real one
@@ -511,6 +512,14 @@ class RecordService
     }
 
     // ---- helpers ----
+
+    /** Phase 14.1: the boxes of a list that can be a top filter (dropdowns, ticks, status words) – what the person may see. */
+    public static function filterable(string $formKey): array
+    {
+        $table = Registry::table($formKey) ?? abort(404);
+        return array_values(array_filter(self::storedFields($formKey, $table), fn ($f) => empty($f['secret']) && (in_array($f['type'], ScreenFilters::KINDS, true) || preg_match('/(^|_)(status|state|kind|stage|e_[a-z_]+)$/', (string) $f['column_name']))
+            && ! in_array($f['type'], ['money', 'number', 'date', 'datetime', 'textarea', 'file'], true)));
+    }
 
     private static function storedFields(string $formKey, string $table, bool $forWrite = false): array
     {
