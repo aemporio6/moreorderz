@@ -35,7 +35,8 @@ class PartnerView
     public static function list(int $ent, object $u): array
     {
         $only = self::only($u); $rows = [];
-        foreach (self::accounts($ent) as $acc) { if ($only && $acc !== $only) continue; $rows[] = self::summary($ent, $acc); }
+        $lim = Perm::scopeIds($u, 'PARTNER');      /* 13.1c: only the partners on his access card */
+        foreach (self::accounts($ent) as $acc) { if ($only && $acc !== $only) continue; if ($lim !== null && ! in_array((int) $acc, $lim, true)) continue; $rows[] = self::summary($ent, $acc); }
         usort($rows, fn ($a, $b) => $b['stock_value'] <=> $a['stock_value']);
         return ['rows' => $rows, 'base' => Fx::base($ent), 'own' => $only !== null];
     }

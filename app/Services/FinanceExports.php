@@ -48,7 +48,7 @@ class FinanceExports
         $base = FinanceSettings::appUrl();
         $form = RecordService::formOfTable('fin_bank_transactions') ?: 'fin_bank_line';
         $cats = DB::table('fin_categories')->pluck('name', 'code'); $users = DB::table('t_users')->pluck('display_name', 'id');
-        $rows = DB::table('fin_bank_transactions as t')->leftJoin('fin_bank_accounts as b', 'b.id', '=', 't.bank_account_id')->whereIn('t.company_id', $cos ?: [0])->whereBetween('t.txn_date', [$from, $to])
+        $rows = DB::table('fin_bank_transactions as t')->leftJoin('fin_bank_accounts as b', 'b.id', '=', 't.bank_account_id')->whereIn('t.company_id', $cos ?: [0])->whereBetween('t.txn_date', [$from, $to])->tap(fn ($q) => Perm::bankScope($q, 'fin_bank_transactions', $u, 't'))
             ->orderBy('t.txn_date')->orderBy('t.id')->get(['t.*', 'b.bank_name', 'b.account_label'])
             ->map(fn ($l) => [$l->txn_date, trim($l->bank_name . ' ' . $l->account_label), $l->description, $l->counterparty, $l->category_code ? ($cats[$l->category_code] ?? $l->category_code) : '',
                 $l->reference_no ?: $l->bank_txn_id, round((float) $l->amount, 2), $l->currency, $l->amount_gbp === null ? '' : round((float) $l->amount_gbp, 2), $l->matched_to_type ? trim($l->matched_to_type . ' ' . $l->matched_to_id) : '',
@@ -100,7 +100,7 @@ class FinanceExports
             foreach ([['SETTLEMENT', $st->d ?? null, $st->at ?? null], ['ORDERS', $orD, $or->at ?? null]] as [$type, $d, $at])
                 $rows[] = ['shop' => trim($s->shop_no . ' ' . $s->shop_name), 'shop_id' => (int) $s->id, 'type' => $type, 'data_until' => $d ? substr((string) $d, 0, 10) : null, 'last_import' => $at ? substr((string) $at, 0, 16) : null, 'days' => $age($d), 'state' => $state($type, $d)];
         }
-        foreach (DB::table('fin_bank_accounts')->where('company_id', $ent)->where('is_active', 1)->get(['id', 'bank_name', 'account_label']) as $b) {
+        foreach (DB::table('fin_bank_accounts')->where('company_id', $ent)->where('is_active', 1)->tap(fn ($q) => Perm::bankScope($q, 'fin_bank_accounts', \Illuminate\Support\Facades\Auth::user()))->get(['id', 'bank_name', 'account_label']) as $b) {
             $x = DB::table('fin_bank_transactions')->where('bank_account_id', $b->id)->selectRaw('MAX(txn_date) d')->first();
             $rows[] = ['shop' => trim($b->bank_name . ' ' . $b->account_label), 'shop_id' => null, 'type' => 'BANK', 'data_until' => $x->d ?? null, 'last_import' => null, 'days' => $age($x->d ?? null), 'state' => $state('BANK', $x->d ?? null)];
         }

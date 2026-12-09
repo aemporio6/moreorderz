@@ -22,6 +22,7 @@ class FinanceArea
         if (! preg_match('/^\d{4}-\d{2}$/', $month)) throw new \InvalidArgumentException('Month must be YYYY-MM.');
         $from = "$month-01"; $to = date('Y-m-t', strtotime($from)); [$y, $mo] = array_map('intval', explode('-', $month));
         $act = DB::table('fin_bank_transactions')->where('company_id', $ent)->whereBetween('txn_date', [$from, $to])->where(fn ($w) => $w->whereNull('match_status')->orWhere('match_status', '<>', 'IGNORED'))
+            ->tap(fn ($q) => Perm::bankScope($q, 'fin_bank_transactions', \Illuminate\Support\Facades\Auth::user()))      /* 13.1c: only his bank accounts, from when he may see them */
             ->selectRaw("COALESCE(NULLIF(category_code, ''), 'UNCATEGORISED') c, SUM(amount_gbp) s")->groupBy('c')->pluck('s', 'c');
         $bud = DB::table('fin_budgets')->where('company_id', $ent)->where('year', $y)->where('month', $mo)->pluck('amount', 'category_code');
         $rows = [];
@@ -53,8 +54,9 @@ class FinanceArea
     public static function home(int $ent, ?string $asOf = null): array
     {
         $asOf = $asOf && preg_match('/^\d{4}-\d{2}-\d{2}$/', $asOf) ? $asOf : date('Y-m-d');
-        $bankAsOf = self::m(DB::table('fin_bank_accounts as a')->where('a.company_id', $ent)->where('a.is_active', 1)->sum('a.opening_balance')
-            + (float) DB::table('fin_bank_transactions')->where('company_id', $ent)->where('txn_date', '<=', $asOf)->sum('amount_gbp'));      // bank lines up to the as-of date
+        $me = \Illuminate\Support\Facades\Auth::user();      /* 13.1c: the bank figure counts only his bank accounts */
+        $bankAsOf = self::m(DB::table('fin_bank_accounts as a')->where('a.company_id', $ent)->where('a.is_active', 1)->tap(fn ($q) => Perm::bankScope($q, 'fin_bank_accounts', $me, 'a'))->sum('a.opening_balance')
+            + (float) DB::table('fin_bank_transactions')->where('company_id', $ent)->where('txn_date', '<=', $asOf)->tap(fn ($q) => Perm::bankScope($q, 'fin_bank_transactions', $me))->sum('amount_gbp'));      // bank lines up to the as-of date
         $fc = CashForecast::build($ent, 13); $bal = fn (int $days) => (float) (collect($fc['rows'])->first(fn ($r) => $r['week'] >= (int) ceil($days / 7))['balance'] ?? $fc['bank_now']);
         $free = FinanceAlerts::freeCash($ent);
         $prof = ProfitService::view($ent, 'shop', date('Y-m-01', strtotime('first day of last month')), date('Y-m-t', strtotime('last day of last month')));

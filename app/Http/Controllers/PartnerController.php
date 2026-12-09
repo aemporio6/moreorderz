@@ -40,10 +40,12 @@ class PartnerController extends Controller
         $this->can($r, 'partners.SEE');
         $ent = (int) Context::ent(); $own = $this->own($r); $today = date('Y-m-d'); $tot = [];
         if (! $own) foreach (Partners::scopeTotals($ent, $today) as $k => $t) $tot[] = ['scope' => Partners::scopeName($ent, $k), 'pct' => $t, 'over' => $t > 100.0001];
-        $out = ['partners' => Partners::partners($ent, $own), 'totals' => $tot, 'base' => Fx::base($ent), 'own' => $own, 'rights' => ['edit' => \App\Services\Perm::has($r->user(), 'partners.EDIT'), 'money' => \App\Services\Perm::has($r->user(), 'partners.MONEY')]];
+        $lim = \App\Services\Perm::scopeIds($r->user(), 'PARTNER');      /* 13.1c: a person limited to some partners sees only those */
+        $plist = Partners::partners($ent, $own); if ($lim !== null) $plist = array_values(array_filter($plist, fn ($p) => in_array((int) $p['id'], $lim, true)));
+        $out = ['partners' => $plist, 'totals' => $lim !== null ? [] : $tot, 'base' => Fx::base($ent), 'own' => $own, 'rights' => ['edit' => \App\Services\Perm::has($r->user(), 'partners.EDIT'), 'money' => \App\Services\Perm::has($r->user(), 'partners.MONEY')]];
         if (! $own) $out += ['accounts' => DB::table('t_account')->where('f_active', 1)->orderBy('first_name')->limit(500)->get(['id', 'first_name', 'sur_name', 'account_code'])->map(fn ($a) => ['id' => $a->id, 'name' => trim(($a->first_name ?? '') . ' ' . ($a->sur_name ?? '')) ?: $a->account_code]),
             'shops' => \App\Services\Perm::mine(DB::table('t_branches'), 'id')->where('fk_id_ent', $ent)->where('f_active', 1)->orderBy('shop_name')->get(['id', 'shop_name as name']), 'pos' => DB::table('t_src_po')->where('fk_id_ent', $ent)->where('f_active', 1)->orderByDesc('id')->limit(200)->get(['id', 'po_number as name']),
-            'banks' => DB::table('fin_bank_accounts')->where('company_id', $ent)->where('is_active', 1)->get(['id', 'account_label as name'])];
+            'banks' => DB::table('fin_bank_accounts')->where('company_id', $ent)->where('is_active', 1)->when(($b = \App\Services\Perm::banks($r->user())) !== null, fn ($q) => $q->whereIn('id', $b))->get(['id', 'account_label as name'])];
         return $out;
     }
 
@@ -51,12 +53,13 @@ class PartnerController extends Controller
     {
         $this->can($r, 'partners.SEE');
         $ent = (int) Context::ent(); $own = $this->own($r); abort_if($own && $own !== $id, 403, 'You can only see your own partner account.');
+        abort_if(($lim = \App\Services\Perm::scopeIds($r->user(), 'PARTNER')) !== null && ! in_array($id, $lim, true), 403, 'This partner is not on your access card.');      /* 13.1c */
         $p = Partners::partners($ent, $id)[0] ?? abort(404);
         return ['partner' => $p, 'base' => Fx::base($ent), 'own' => (bool) $own, 'statements' => Partners::statements($ent, $id), 'files' => Waterfall::statementFiles($ent, $id),
             'annual' => Partners::annualReturn($ent, $id, $r->query('as_of') ?: null), 'onboarding' => \App\Services\PartnerOnboarding::refresh($id),
             'ledger' => DB::table('fin_investor_ledger')->where('company_id', $ent)->where('investor_id', $id)->orderByDesc('entry_date')->orderByDesc('id')->limit(300)->get(['id', 'entry_date', 'type', 'amount', 'reference_no', 'note']),
             'withdrawals' => DB::table('fin_withdrawals')->where('company_id', $ent)->where('investor_id', $id)->orderByDesc('id')->limit(50)->get(['id', 'amount', 'status', 'requested_at', 'paid_at', 'note']),
-            'banks' => DB::table('fin_bank_accounts')->where('company_id', $ent)->where('is_active', 1)->get(['id', 'account_label as name']),
+            'banks' => DB::table('fin_bank_accounts')->where('company_id', $ent)->where('is_active', 1)->when(($b = \App\Services\Perm::banks($r->user())) !== null, fn ($q) => $q->whereIn('id', $b))->get(['id', 'account_label as name']),
             'rights' => ['edit' => \App\Services\Perm::has($r->user(), 'partners.EDIT'), 'money' => \App\Services\Perm::has($r->user(), 'partners.MONEY'), 'withdraw' => \App\Services\Perm::has($r->user(), 'partners.show_may')]];
     }
 
