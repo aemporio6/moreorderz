@@ -476,6 +476,15 @@ class SaleLines
         if (! empty($f['ds_platform'])) $q->whereIn('s.fk_drp_item', DB::table('drp_items')->where('fk_platform', (int) $f['ds_platform'])->select('id'));
         if (! empty($f['carrier'])) { [$k, $v] = array_pad(explode(':', (string) $f['carrier'], 2), 2, '');
             if ($k === 'svc') $q->where('s.fk_id_car_pkg_svc', (int) $v); elseif ($k === 'car') $q->whereIn('s.fk_id_car_pkg_svc', DB::table('t_carrier_pkg_svc')->where('fk_id_carrier', (int) $v)->select('id')); }
+        /* owner 09-12 23:41 / 23:46: more filters, each from the back end – brand, category, product family (parent + its variations), fulfilment, amount, quantity; one value or a comma list */
+        $ids = fn ($v) => array_values(array_filter(array_map('intval', is_array($v) ? $v : explode(',', (string) $v))));
+        $prod = fn (string $col, array $v) => DB::table('t_product_vendors')->whereIn($col, $v)->select('id');
+        if ($b = $ids($f['brand'] ?? '')) $q->where(fn ($w) => $w->whereIn('s.fk_product_id', $prod('fk_id_brand', $b))->orWhereIn('s.fk_product_id', DB::table('t_product_vendors')->whereIn('f_id_parent', $prod('fk_id_brand', $b))->select('id')));
+        if ($c = $ids($f['category'] ?? '')) $q->where(fn ($w) => $w->whereIn('s.fk_product_id', $prod('fk_id_product_type', $c))->orWhereIn('s.fk_product_id', DB::table('t_product_vendors')->whereIn('f_id_parent', $prod('fk_id_product_type', $c))->select('id')));
+        if ($fa = $ids($f['family'] ?? '')) $q->where(fn ($w) => $w->whereIn('s.fk_product_id', $fa)->orWhereIn('s.fk_product_id', $prod('f_id_parent', $fa)));
+        if (($ff = trim((string) ($f['fulfilment'] ?? ''))) !== '') $ff === '-' ? $q->where(fn ($w) => $w->whereNull('s.fulfilment_channel')->orWhere('s.fulfilment_channel', '')) : $q->whereIn('s.fulfilment_channel', explode(',', $ff));
+        if (($a = (string) ($f['amount'] ?? '')) !== '' && preg_match('/^(\d*)-(\d*)$/', $a, $m)) { if ($m[1] !== '') $q->where('s.total_amount', '>=', (float) $m[1]); if ($m[2] !== '') $q->where('s.total_amount', '<', (float) $m[2]); }
+        if (($n = (string) ($f['qty'] ?? '')) !== '') { if ($n === '1') $q->where('s.qty', 1); elseif ($n === '2-4') $q->whereBetween('s.qty', [2, 4]); elseif ($n === '5-') $q->where('s.qty', '>=', 5); }
         if (($t = trim((string) ($f['q'] ?? ''))) !== '') { $like = '%' . addcslashes($t, '%_\\') . '%'; $q->where(fn ($w) => $w->where('s.order_no', 'like', $like)->orWhere('s.sku', 'like', $like)->orWhere('s.cust_name', 'like', $like)->orWhere('s.product_info', 'like', $like)); }
         return $q;
     }
@@ -492,7 +501,23 @@ class SaleLines
             'vendors' => DB::table('t_account as a')->whereIn('a.id', DB::table('t_sales')->where('fk_id_ent', $ent)->whereNotNull('fk_id_vendor')->where('fk_id_vendor', '>', 0)->distinct()->select('fk_id_vendor'))->orderByRaw($name)->limit(300)->get(['a.id', DB::raw("$name as name")])->all(),
             'investors' => DB::table('t_account as a')->whereIn('a.id', DB::table('t_product_investors')->distinct()->select('fk_id_account'))->where('a.fk_id_ent', $ent)->orderByRaw($name)->limit(300)->get(['a.id', DB::raw("$name as name")])->all(),
             'companies' => DB::table('t_enterprise')->whereIn('id', DB::table('t_branches')->where('fk_id_ent', $ent)->whereNotNull('fk_id_company')->distinct()->select('fk_id_company'))->orWhere('id', $ent)->orderBy('ent_name')->get(['id', 'ent_name as name'])->all(),
-            'ds_platforms' => DB::table('drp_platforms')->orderBy('platform_name')->get(['id', DB::raw("CONCAT(platform_name, IF(f_active = 1, '', ' (inactive)')) as name")])->all()];
+            'ds_platforms' => DB::table('drp_platforms')->orderBy('platform_name')->get(['id', DB::raw("CONCAT(platform_name, IF(f_active = 1, '', ' (inactive)')) as name")])->all()] + self::productLists($ent);
+    }
+
+    /** Brand, category, product family and fulfilment of the lines sold – each with how many lines (owner 09-12 23:46: every filter from the centre). */
+    public static function productLists(int $ent): array
+    {
+        $sold = DB::table('t_sales as s')->join('t_product_vendors as p', 'p.id', '=', 's.fk_product_id')->leftJoin('t_product_vendors as pp', 'pp.id', '=', 'p.f_id_parent')->where('s.fk_id_ent', $ent)->where('s.sale_source', '<>', 'history');
+        Perm::mine($sold, 's.fk_id_branch');
+        $by = function (string $col, string $tbl) use ($sold) { return (clone $sold)->join($tbl . ' as x', 'x.id', '=', DB::raw("COALESCE(NULLIF(p.$col,0), pp.$col)"))->groupBy('x.id')->selectRaw('x.id, MIN(x.' . (Registry::labelColumn($tbl) ?: 'id') . ') name, COUNT(*) n')->orderBy('name')->limit(300)->get()->map(fn ($r) => ['id' => $r->id, 'name' => $r->name . ' (' . $r->n . ')'])->all(); };
+        return [
+            'brands' => $by('fk_id_brand', 'cat_brands'),
+            'categories' => $by('fk_id_product_type', 'cat_product_type'),
+            'families' => (clone $sold)->selectRaw("MIN(COALESCE(NULLIF(p.f_id_parent,0), p.id)) id, MIN(COALESCE(pp.SKU_VENDOR, p.SKU_VENDOR)) sku, MIN(COALESCE(pp.product_name_vendor, p.product_name_vendor)) nm, COUNT(*) n")->groupByRaw('COALESCE(NULLIF(p.f_id_parent,0), p.id)')->orderBy('sku')->limit(400)->get()->map(fn ($r) => ['id' => $r->id, 'name' => trim($r->sku . ' · ' . mb_substr((string) $r->nm, 0, 50)) . ' (' . $r->n . ')'])->all(),
+            'fulfilment' => DB::table('t_sales')->where('fk_id_ent', $ent)->where('sale_source', '<>', 'history')->groupBy('fulfilment_channel')->selectRaw("COALESCE(NULLIF(fulfilment_channel,''),'-') id, COUNT(*) n")->get()->map(fn ($r) => ['id' => $r->id, 'name' => ($r->id === '-' ? 'Not given' : (['SELF' => 'Sent by us', 'FBA' => 'Amazon FBA', 'AFN' => 'Amazon FBA', 'MFN' => 'Sent by us (MFN)'][strtoupper($r->id)] ?? $r->id)) . ' (' . $r->n . ')'])->all(),
+            'amounts' => [['id' => '-10', 'name' => 'Under 10'], ['id' => '10-25', 'name' => '10 – 25'], ['id' => '25-50', 'name' => '25 – 50'], ['id' => '50-100', 'name' => '50 – 100'], ['id' => '100-', 'name' => '100 and more']],
+            'qtys' => [['id' => '1', 'name' => '1 unit'], ['id' => '2-4', 'name' => '2 – 4 units'], ['id' => '5-', 'name' => '5 or more']],
+        ];
     }
 
     public static function list(array $f, ?object $u): array

@@ -333,11 +333,13 @@ class MoneyController extends Controller
         $ent = (int) Context::ent(); $month = preg_match('/^\d{4}-\d{2}$/', (string) $r->query('month')) ? $r->query('month') : date('Y-m');
         $rows = DB::table('fin_expenses as e')->leftJoin('fin_bank_accounts as b', 'b.id', '=', 'e.fk_id_paid_from')->leftJoin('t_users as u', 'u.id', '=', 'e.created_by')
             ->leftJoin('sys_approvals as a', fn ($j) => $j->on('a.entity_id', '=', 'e.id')->where('a.entity_table', 'fin_expenses'))->where('e.fk_id_ent', $ent)->whereRaw("DATE_FORMAT(e.d_expense, '%Y-%m') = ?", [$month])->orderByDesc('e.d_expense')->orderByDesc('e.id')
-            ->get(['e.id', 'e.d_expense', 'e.category_code', 'e.amount', 'b.currency', 'e.amount_gbp', 'b.account_label as bank', 'e.note', 'e.source', 'e.f_active', 'e.fk_id_bank_line', 'a.status as approval', 'u.display_name as by']);
+            ->leftJoin('t_branches as sh', 'sh.id', '=', 'e.fk_id_branch')
+            ->get(['e.id', 'e.d_expense', 'e.category_code', 'e.amount', 'b.currency', 'e.amount_gbp', 'b.account_label as bank', 'e.fk_id_paid_from', 'e.fk_id_branch', DB::raw("TRIM(CONCAT_WS(' ', sh.shop_no, sh.shop_name)) as shop"), 'e.created_by', 'e.note', 'e.source', 'e.f_active', 'e.fk_id_bank_line', 'a.status as approval', 'u.display_name as by']);
         $names = DB::table('fin_categories')->pluck('name', 'code');
         foreach ($rows as $x) $x->category = $names[$x->category_code] ?? $x->category_code;
         foreach ($rows as $x) $x->status = $x->approval === 'PENDING' ? 'WAITING' : ($x->approval === 'REJECTED' ? 'REJECTED' : ($x->f_active ? ($x->fk_id_bank_line ? 'ON_BANK' : 'BOOKED') : 'CANCELLED'));
-        return ['rows' => $rows, 'month' => $month, 'total' => round((float) $rows->whereIn('status', ['BOOKED', 'ON_BANK'])->sum('amount_gbp'), 2), 'base' => Fx::base($ent), 'limit' => Approvals::limit($ent, 'EXPENSE', 250),
+        [$rows, $filters, $f] = \App\Services\ExpenseFilters::apply($rows, $r->query());
+        return ['rows' => $rows, 'filters' => $filters, 'f' => $f, 'month' => $month, 'total' => round((float) $rows->whereIn('status', ['BOOKED', 'ON_BANK'])->sum('amount_gbp'), 2), 'base' => Fx::base($ent), 'limit' => Approvals::limit($ent, 'EXPENSE', 250),
             'banks' => DB::table('fin_bank_accounts')->where('company_id', $ent)->where('is_active', 1)->get(['id', 'account_label as name', 'currency']), 'can_add' => \App\Services\Perm::has($r->user(), 'money.EXPENSE'), 'vat' => \App\Services\Choices::get('VAT_REGISTERED', $ent) === '1'] + $this->lists($ent);
     }
 

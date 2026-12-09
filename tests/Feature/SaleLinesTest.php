@@ -99,6 +99,32 @@ class SaleLinesTest extends TestCase
         $this->assertSame(['VI-2'], $nos(['visibility' => 'PRIVATE'], $this->owner)); $this->assertSame([], $nos(['visibility' => 'POOL'], $this->owner));
     }
 
+    public function test_brand_category_family_fulfilment_amount_and_quantity_filters_from_the_back_end(): void
+    {
+        $this->world();
+        $brand = DB::table('cat_brands')->insertGetId($this->fill('cat_brands', ['fk_id_ent' => 1, \App\Services\Registry::labelColumn('cat_brands') => 'BYMO']));
+        $cat = DB::table('cat_product_type')->insertGetId($this->fill('cat_product_type', ['fk_id_ent' => 1, \App\Services\Registry::labelColumn('cat_product_type') => 'Bowls']));
+        DB::table('t_product_vendors')->where('id', $this->product)->update(['fk_id_brand' => $brand, 'fk_id_product_type' => $cat, 'f_parent' => 1]);
+        $row = (array) DB::table('t_product_vendors')->where('id', $this->product)->first(); unset($row['id']); $row['SKU_VENDOR'] = 'BOWL-01-RED'; $row['f_parent'] = 0; $row['f_id_parent'] = $this->product; $row['fk_id_brand'] = 0; $row['fk_id_product_type'] = 0;
+        DB::table('t_product_vendors')->insert($row);
+        $other = (array) DB::table('t_product_vendors')->where('id', $this->product)->first(); unset($other['id']); $other['SKU_VENDOR'] = 'MUG-01'; $other['f_parent'] = 0; $other['fk_id_brand'] = 0; $other['fk_id_product_type'] = 0;
+        DB::table('t_product_vendors')->insert($other);
+        $this->order('F-1', 8.00, 1, null, 'BOWL-01-RED'); $this->order('F-2', 30.00, 3, null, 'MUG-01');
+        DB::table('t_sales')->where('order_no', 'F-2')->update(['fulfilment_channel' => 'FBA']);
+        $f = ['marketplace' => $this->mp, 'from' => '2000-01-01', 'to' => '2100-01-01']; $nos = fn (array $x) => array_column(SaleLines::list($f + $x, $this->owner)['rows'], 'order_no');
+        $this->assertSame(['F-1'], $nos(['brand' => $brand]), 'a variation sold finds its parent brand');
+        $this->assertSame(['F-1'], $nos(['category' => (string) $cat]));
+        $this->assertSame(['F-1'], $nos(['family' => $this->product]), 'the family = the parent and every variation');
+        $this->assertSame(['F-2'], $nos(['fulfilment' => 'FBA']));
+        $this->assertSame(['F-1'], $nos(['amount' => '-10'])); $this->assertSame(['F-2'], $nos(['amount' => '50-100']));
+        $this->assertSame(['F-2'], $nos(['qty' => '2-4'])); $this->assertSame(['F-1'], $nos(['qty' => '1']));
+        $l = json_decode(json_encode(SaleLines::filterLists($f, $this->owner)), true);
+        $this->assertSame('BYMO (1)', $l['brands'][0]['name']); $this->assertSame('Bowls (1)', $l['categories'][0]['name']);
+        $this->assertContains((int) $this->product, array_map('intval', array_column($l['families'], 'id')));
+        $this->assertContains('Amazon FBA (1)', array_column($l['fulfilment'], 'name'));
+        $this->getJson('/api/sales?marketplace=' . $this->mp . '&from=2000-01-01&to=2100-01-01&brand=' . $brand)->assertOk()->assertJsonPath('total', 1);
+    }
+
     public function test_a_variation_child_reads_its_own_marketplace_price_and_shipping(): void
     {
         $this->world(); $row = (array) DB::table('t_product_vendors')->where('id', $this->product)->first(); unset($row['id']); foreach (array_keys($row) as $k) { if (strtolower($k) === 'sku_vendor') $row[$k] = 'BOWL-01-RED'; if (strtolower($k) === 'f_parent') $row[$k] = 3; if (strtolower($k) === 'f_id_parent') $row[$k] = $this->product; }
