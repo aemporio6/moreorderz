@@ -48,7 +48,7 @@ class Customers
     {
         $per = 50; $pg = max(1, (int) ($f['page'] ?? 1));
         $agg = DB::table('t_sales as s')->where('s.fk_id_ent', $ent)->whereNotNull('s.fk_id_customer')->where('s.status', '<>', 'Cancelled'); if ($u) $agg = Perm::mine($agg, 's.fk_id_branch');
-        $agg->groupBy('s.fk_id_customer')->selectRaw('s.fk_id_customer cid, COUNT(DISTINCT s.order_no) orders, SUM(s.qty) units, SUM(COALESCE(s.total_amount_gbp, s.total_amount)) spent, SUM(s.profit) profit, SUM(s.refunded_at IS NOT NULL) refunds, COUNT(*) line_n, MAX(s.d_order) last_order');
+        $agg->groupBy('s.fk_id_customer')->selectRaw('s.fk_id_customer cid, COUNT(DISTINCT s.order_no) orders, SUM(s.qty) units, SUM(COALESCE(s.total_amount_gbp, s.total_amount)) spent, SUM(s.profit) profit, SUM(s.refunded_at IS NOT NULL) refunds, COUNT(*) line_n, MAX(s.d_order) last_order, MAX(s.fk_id_marketplace) mp');
         $q = DB::table('crm_customers as c')->joinSub($agg, 'a', 'a.cid', '=', 'c.id')->leftJoin('mp_profiles as m', 'm.id', '=', 'c.fk_id_mp_profile')->where('c.fk_id_ent', $ent);
         if (($s = trim((string) ($f['q'] ?? ''))) !== '') $q->where(fn ($w) => $w->where('c.display_name', 'like', '%' . addcslashes($s, '%_\\') . '%')->orWhere('c.buyer_ref', 'like', '%' . addcslashes(mb_strtolower($s), '%_\\') . '%'));
         $only = (string) ($f['only'] ?? ''); if ($only === 'repeat') $q->where('a.orders', '>', 1); elseif ($only === 'flagged') $q->where('c.f_flagged', 1); elseif ($only === 'refunds') $q->where('a.refunds', '>', 0);
@@ -58,7 +58,7 @@ class Customers
         $filters = [];
         foreach ($exprs as $k => $e) {
             $n = $apply(clone $base, $k)->selectRaw("$e v, COUNT(*) n")->groupBy('v')->pluck('n', 'v')->all();
-            $lab = $k === 'mp' ? DB::table('mp_profiles')->whereIn('id', array_keys($n))->pluck('name', 'id')->all() : self::FILTER_LABELS[$k];
+            $lab = $k === 'mp' ? DB::table('cat_marketplaces')->whereIn('id', array_keys($n))->pluck(DB::raw("COALESCE(NULLIF(marketplace_short,''), marketplace_descr)"), 'id')->all() : self::FILTER_LABELS[$k];
             $order = $k === 'mp' ? array_keys($n) : array_keys(self::FILTER_LABELS[$k]);
             $opts = []; foreach ($order as $v) if (isset($n[$v])) $opts[] = [(string) $v, (string) ($lab[$v] ?? ($v ?: 'Not known')), (int) $n[$v]];
             if ($k === 'mp') usort($opts, fn ($a, $b) => strnatcasecmp($a[1], $b[1]));
@@ -79,7 +79,7 @@ class Customers
 
     public const FILTER_NAMES = ['mp' => 'Marketplace', 'orders' => 'Orders', 'spent' => 'Spent', 'last' => 'Last order'];
     public const FILTER_EXPR = [
-        'mp' => 'COALESCE(c.fk_id_mp_profile, 0)',
+        'mp' => 'COALESCE(a.mp, 0)',      /* the marketplace the buyer bought on (from the sales) */
         'orders' => "CASE WHEN a.orders <= 1 THEN '1' WHEN a.orders <= 3 THEN '2-3' ELSE '4-' END",
         'spent' => "CASE WHEN a.spent < 10 THEN '0-10' WHEN a.spent < 50 THEN '10-50' WHEN a.spent < 250 THEN '50-250' ELSE '250-' END",
         'last' => "CASE WHEN a.last_order >= CURDATE() - INTERVAL 30 DAY THEN '30' WHEN a.last_order >= CURDATE() - INTERVAL 90 DAY THEN '90' WHEN a.last_order >= CURDATE() - INTERVAL 365 DAY THEN '365' ELSE 'old' END",

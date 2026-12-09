@@ -59,7 +59,7 @@ class StockController extends Controller
         return response($csv, 200, ['Content-Type' => 'text/csv; charset=UTF-8', 'Content-Disposition' => 'attachment; filename="' . $name . '"']);
     }
     // owner 03-12: what each product still needs before it can be listed – filled on the screen
-    public function listingReady(Request $r) { \App\Services\Perm::need($r->user(), 'stock.notListed'); return \App\Services\ListingReady::page((int) Context::ent(), $r->only(['brand', 'q', 'need'])) + ['can_edit' => \App\Services\Perm::has($r->user(), 'form:t_product_vendor:EDIT')]; }
+    public function listingReady(Request $r) { \App\Services\Perm::need($r->user(), 'stock.notListed'); return \App\Services\ListingReady::page((int) Context::ent(), $r->only(['brand', 'q', 'need', 'cat', 'sup', 'stock', 'kind', 'missing'])) + ['can_edit' => \App\Services\Perm::has($r->user(), 'form:t_product_vendor:EDIT')]; }
     public function listingReadySave(Request $r, int $id)
     {
         \App\Services\Perm::need($r->user(), 'form:t_product_vendor:EDIT');

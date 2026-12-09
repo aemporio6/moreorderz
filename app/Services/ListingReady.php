@@ -25,7 +25,7 @@ class ListingReady
 
     private static function rows(int $ent, array $f): array
     {
-        $ps = self::base($ent, $f)->orderBy('p.SKU_VENDOR')->limit(1500)->get(['p.id', 'p.SKU_VENDOR as sku', 'p.product_name_vendor as name', 'p.ean', 'p.upc', 'p.sale_price', 'p.stock', 'p.pack_weight_g', 'p.pack_l_mm', 'p.pack_w_mm', 'p.pack_h_mm', 'p.product_description as descr', 'p.f_id_parent', 'p.fk_id_brand']);
+        $ps = self::base($ent, $f)->orderBy('p.SKU_VENDOR')->limit(1500)->get(['p.id', 'p.SKU_VENDOR as sku', 'p.product_name_vendor as name', 'p.ean', 'p.upc', 'p.sale_price', 'p.stock', 'p.pack_weight_g', 'p.pack_l_mm', 'p.pack_w_mm', 'p.pack_h_mm', 'p.product_description as descr', 'p.f_id_parent', 'p.fk_id_brand', 'p.fk_id_product_type', 'p.fk_id_default_supplier']);
         $ids = $ps->pluck('id')->all(); $pic = ProductPhoto::map($ids);
         $bul = DB::table('t_product_marketplace_values as v')->join('cat_marketplace_fields as fl', 'fl.id', '=', 'v.fk_id_field')->whereIn('v.fk_id_product', $ids ?: [0])->where('fl.field_name', 'like', 'bullet_%')->where('v.field_value', '<>', '')->groupBy('v.fk_id_product')->selectRaw('v.fk_id_product p, COUNT(*) n')->pluck('n', 'p');
         $size = DB::table('t_product_marketplace_values as v')->join('cat_marketplace_fields as fl', 'fl.id', '=', 'v.fk_id_field')->whereIn('v.fk_id_product', $ids ?: [0])->where('fl.field_name', 'size')->pluck('v.field_value', 'v.fk_id_product');
@@ -35,7 +35,7 @@ class ListingReady
                 ! (float) $p->pack_l_mm || ! (float) $p->pack_w_mm || ! (float) $p->pack_h_mm ? 'size' : null, trim((string) $p->descr) === '' && ! ($bul[$p->id] ?? 0) ? 'text' : null]));
             $out[] = ['id' => (int) $p->id, 'sku' => $p->sku, 'name' => $p->name, 'picture' => $pic[$p->id] ?? null, 'ean' => $p->ean ?: $p->upc, 'price' => (float) $p->sale_price ?: null, 'stock' => (int) $p->stock, 'weight_g' => (float) $p->pack_weight_g ? (int) $p->pack_weight_g : null,
                 'l_mm' => (float) $p->pack_l_mm ? (int) $p->pack_l_mm : null, 'w_mm' => (float) $p->pack_w_mm ? (int) $p->pack_w_mm : null, 'h_mm' => (float) $p->pack_h_mm ? (int) $p->pack_h_mm : null, 'text' => trim((string) $p->descr) !== '' || ($bul[$p->id] ?? 0) > 0,
-                'parent' => (int) $p->f_id_parent ?: null, 'variant' => $size[$p->id] ?? null, 'need' => $need];
+                'parent' => (int) $p->f_id_parent ?: null, 'variant' => $size[$p->id] ?? null, 'need' => $need, 'cat' => (int) $p->fk_id_product_type, 'sup' => (int) $p->fk_id_default_supplier];
         }
         return $out;
     }
@@ -46,8 +46,18 @@ class ListingReady
         $ready = count(array_filter($rows, fn ($r) => ! $r['need'])); $all = count($rows);
         if (! empty($f['need']) && isset(self::NEEDS[$f['need']])) $rows = array_values(array_filter($rows, fn ($r) => in_array($f['need'], $r['need'], true)));
         elseif (($f['need'] ?? '') === 'ready') $rows = array_values(array_filter($rows, fn ($r) => ! $r['need']));
+        /* owner 09-12 23:46: more filters from the back end (RowFilters) – category, supplier, stock, single / variation, how much is missing */
+        $cats = DB::table('cat_product_type')->pluck(Registry::labelColumn('cat_product_type') ?: 'id', 'id')->all(); $sups = DB::table('t_src_suppliers')->where('fk_id_ent', $ent)->pluck('supplier_name', 'id')->all();
+        [$objs, $filters, $ff] = RowFilters::apply(collect($rows)->map(fn ($r) => (object) $r), $f, [
+            'cat' => ['Category', fn ($r) => $r->cat, fn ($r) => $cats[$r->cat] ?? 'No category'],
+            'sup' => ['Supplier', fn ($r) => $r->sup, fn ($r) => $sups[$r->sup] ?? 'No supplier'],
+            'stock' => ['Stock', fn ($r) => $r->stock > 0 ? 'in' : 'out', fn ($r) => $r->stock > 0 ? 'In stock' : 'Out of stock'],
+            'kind' => ['Single / variation', fn ($r) => $r->parent ? 'child' : 'single', fn ($r) => $r->parent ? 'A variation' : 'Single product'],
+            'missing' => ['Missing', fn ($r) => (string) min(3, count($r->need)), fn ($r) => [0 => 'Nothing – ready', 1 => '1 thing', 2 => '2 things', 3 => '3 or more'][min(3, count($r->need))]],
+        ]);
+        $rows = $objs->map(fn ($o) => (array) $o)->all();
         usort($rows, fn ($a, $b) => ($b['stock'] > 0) <=> ($a['stock'] > 0) ?: count($b['need']) <=> count($a['need']) ?: strcmp((string) $a['sku'], (string) $b['sku']));      // what we can sell today first
-        return ['rows' => array_slice($rows, 0, 300), 'count' => count($rows), 'all' => $all, 'ready' => $ready, 'totals' => $tot, 'needs' => self::NEEDS,
+        return ['filters' => $filters, 'f' => $ff, 'rows' => array_slice($rows, 0, 300), 'count' => count($rows), 'all' => $all, 'ready' => $ready, 'totals' => $tot, 'needs' => self::NEEDS,
             'brands' => DB::table('cat_brands')->where('fk_id_ent', $ent)->where('f_active', 1)->whereIn('id', DB::table('t_product_vendors')->where('fk_id_ent', $ent)->where('f_active', 1)->whereNotNull('fk_id_brand')->select('fk_id_brand'))->orderByDesc('f_own')->orderBy('brand_name')->get(['id', 'brand_name', 'f_own'])->map(fn ($b) => ['id' => (int) $b->id, 'name' => trim((string) $b->brand_name), 'own' => (bool) $b->f_own])->all(),
             'family' => count(self::familyFill($ent, true, $f)['rows'])];
     }

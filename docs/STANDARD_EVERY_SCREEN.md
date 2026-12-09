@@ -25,6 +25,11 @@ Claude reads this file at the start of every session (RESUME_CODE.md points here
 10. Search over the whole row; No. column; Sort (A→Z, Z→A, newest, oldest + the list's own); tick boxes with
     Copy / CSV; rows per page; page 1 2 3 … Next; "showing x of y".
 11. Wide list: floating side scrollbar; page tools (part n/N, ▲ ▼, zoom) on every screen.
+11b. HOW (developer): a generic list gets its filters from ScreenFilters (form dropdowns + related + date / amount bands).
+    A hand-built screen gives its rows to **RowFilters::apply($rows, $query, $spec, $words)** and draws them with
+    **rfBar / rfBind** in app.js – every value with its count, counted under the OTHER filters; several values at once;
+    words in any order; the KPI tiles follow the filters. Never write a filter's values in the page.
+    Done this way (10-12): Sales, Expenses, Payouts & settlements, Refunds, Tasks, Customers, Suppliers, Listing readiness.
 
 ## D. Every form
 12. Quick holds what makes the thing work (its name always, ≥ 5 boxes); Full holds everything; tabs show only

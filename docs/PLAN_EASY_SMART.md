@@ -206,4 +206,4 @@ _Phase 12 ✅ LIVE 06-12 23:15 (checked: #/shop-month list, Vzopeseller Nov 2026
 - [x] ✅ (09-12) **14.9 Wide lists (owner 20:34):** floating side scrollbar at the bottom of the window + ◀ ▶ + Shift + wheel.
 - [x] (09-12) **14.10 Forms complete (owner 21:17):** product "What varies" → variation maker opens after save; builder "Make them now"; shop: brands sold, supervisor dropdown, fuller Quick; Marketplace page add = new shop. NEXT: sweep every big form's Quick (supplier, PO, person, company, bank, listing).
 - [x] (10-12) **14.11 More filters (owner 23:41):** Account health untouched; Inventory 7 extra filters; Date + Amount bands on every generic list.
-- [ ] **14.12 Whole system (owner 23:46):** every hand-made screen's own filters from the centre – Sales/Orders → Money → Buying → Listings → Tasks → People.
+- [ ] **14.12 Whole system (owner 23:46):** every hand-made screen's own filters from the centre – Sales/Orders → Money → Buying → Listings → Tasks → People. 10-12 LIVE: one engine (RowFilters + rfBar) – Sales, Expenses, Payouts, Refunds, Tasks, Customers, Suppliers; Listing readiness next; then Bank, People.

@@ -24,6 +24,10 @@ class ListingReadyTest extends TestCase
         $this->assertSame([3, 1, 1], [$d['all'], $d['ready'], $d['family']], 'the parent is not a listing; one sister can be filled'); $this->assertSame('LR-GREY-2', $d['rows'][0]['sku'], 'what has stock comes first');
         $this->assertSame([], $rows['LR-GREY-2']['need']); $this->assertSame(['ean', 'price', 'weight', 'size', 'text'], $rows['LR-BLACK-2']['need'], 'its picture comes from its sister');
         $this->assertSame(2, $this->getJson("/api/listing-ready?brand=$brand&need=weight")->json('count'));
+        /* owner 09-12 23:46: more filters from the back end */
+        $fk = array_column($d['filters'], 'label', 'key'); $this->assertSame(['Stock', 'Single / variation', 'Missing'], array_values(array_intersect_key($fk, array_flip(['stock', 'kind', 'missing']))));
+        $kind = collect($d['filters'])->firstWhere('key', 'kind')['options']; $child = collect($kind)->firstWhere(0, 'child');
+        $this->assertNotNull($child); $this->assertSame($child[2], $this->getJson("/api/listing-ready?brand=$brand&kind=child")->json('count'));
         $this->postJson("/api/listing-ready/$sis", ['ean' => '12'])->assertStatus(422); $this->postJson("/api/listing-ready/$sis", ['ean' => '5060000000059'])->assertStatus(422);
         $r = $this->postJson("/api/listing-ready/$sis", ['ean' => '5060000000066', 'price' => '8.5'])->assertOk()->json(); $this->assertSame([2, ['weight', 'size', 'text']], [$r['saved'], $r['row']['need']]);
         $dry = $this->postJson('/api/listing-ready/family', ['brand' => $brand])->assertOk()->json(); $this->assertSame([true, 'LR-BLACK-2', 'LR-GREY-2'], [$dry['dry'], $dry['rows'][0]['sku'], $dry['rows'][0]['from']]); $this->assertNull(DB::table('t_product_vendors')->where('id', $sis)->value('pack_weight_g'));
