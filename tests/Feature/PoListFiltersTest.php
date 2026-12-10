@@ -21,10 +21,13 @@ class PoListFiltersTest extends TestCase
         DB::table('t_src_shipments')->insert(['fk_id_ent' => 1, 'shipment_code' => 'SH-ZZ', 'fk_id_po' => $po, 'fk_id_forwarder' => $fw, 'shipping_mode' => 'SEA', 'eta' => date('Y-m-d', strtotime('-2 days')), 'f_active' => 1]);
         $form = 't_src_po';
         $list = RecordService::list($form, ['q' => 'PO-ZZFACE']);
-        $this->assertSame('face', $list['columns'][0]['name']);
-        $this->assertStringContainsString('Zz Face Supplier', $list['rows'][0]['face']);
-        $this->assertStringContainsString('9,193', $list['rows'][0]['face']);
-        $this->assertStringContainsString('Zz-Ref-13Jun2024', $list['rows'][0]['face']);      // the order's own reference
+        $this->assertSame('po_card', $list['columns'][0]['name']);      // 07:21: the PO row says what it is, what is next, the money
+        $c = $list['rows'][0]['po_card'];
+        $this->assertStringContainsString('Zz Face Supplier', $c['meta']); $this->assertStringContainsString('Zz-Ref-13Jun2024', $c['meta']);
+        $this->assertSame(247, $c['units']); $this->assertStringContainsString('ZZ-FACE-SKU', $c['goods']); $this->assertStringContainsString('Wait for it to arrive', $c['next']); $this->assertTrue($c['late']);
+        $this->assertSame(0, $list['rows'][0]['po_money']['pct']); $this->assertEquals(9193, $list['rows'][0]['po_money']['left']);
+        $this->assertContains('On the way', $list['rows'][0]['po_chips']); $this->assertContains('Late', $list['rows'][0]['po_chips']);
+        $this->assertStringContainsString('Zz-Ref-13Jun2024', \App\Services\RecordFace::of('t_src_po', $po));      // the dropdown face carries it too
         $idle = DB::table('t_src_suppliers')->insertGetId(['fk_id_ent' => 1, 'supplier_name' => 'Zz Idle Supplier']);
         $keys = array_column(ScreenFilters::forList($form), null, 'key');
         foreach (['v_product', 'v_forwarder', 'v_shipping', 'v_eta', 'v_paid', 'v_received'] as $k) $this->assertArrayHasKey($k, $keys, $k);

@@ -50,4 +50,53 @@ class PoStage
         return DB::table('t_src_po as p')->whereIn('p.id', $ids)->selectRaw('p.id, ' . self::stageSql('p') . ' st, ' . self::paidStateSql('p') . ' ps, ' . self::paidSql('p') . ' pa')->get()
             ->mapWithKeys(fn ($r) => [(int) $r->id => [$r->st, $r->ps, (float) $r->pa]])->all();
     }
+
+    /**
+     * Owner 10-12 07:19 / 07:21 (MY TOOL as a reference only – ours goes further): each PO row tells, without opening it, what was bought, what is next
+     * and where the money stands – [order card, money card, chips] per id. Everything read from the PO's own lines, payments, shipments and receipts.
+     */
+    public static function cards(array $ids, bool $money = true): array
+    {
+        if (! $ids) return [];
+        $rows = DB::table('t_src_po as p')->leftJoin('t_src_suppliers as s', 's.id', '=', 'p.fk_id_supplier')->leftJoin('cat_currency as c', 'c.id', '=', 'p.fk_id_currency')->whereIn('p.id', $ids)
+            ->selectRaw('p.id, p.po_number, p.po_code, p.po_date, p.po_total, p.exchange_rate, p.fk_id_ent, p.expected_production_date, p.notes, p.status, s.supplier_name, c.currency_code cur, '
+                . self::stageSql('p') . ' st, ' . self::paidSql('p') . ' paid')->get();
+        $lines = DB::table('t_src_po_lines as l')->leftJoin('t_product_vendors as v', 'v.id', '=', 'l.fk_id_product')->whereIn('l.fk_id_po', $ids)->where('l.f_active', 1)->whereRaw("COALESCE(l.line_type,'PRODUCT') = 'PRODUCT'")
+            ->orderBy('l.id')->get(['l.fk_id_po', 'l.qty_ordered', 'l.sku', 'v.product_name_vendor', 'v.SKU_VENDOR'])->groupBy('fk_id_po');
+        $ships = DB::table('t_src_shipments as s')->leftJoin('t_src_shipment_po_link as k', 'k.fk_id_shipment', '=', 's.id')->where('s.f_active', 1)
+            ->where(fn ($w) => $w->whereIn('s.fk_id_po', $ids)->orWhereIn('k.fk_id_po', $ids))->orderByDesc('s.id')->get(['s.fk_id_po', 'k.fk_id_po as kpo', 's.shipment_code', 's.eta', 's.actual_arrival', 's.shipping_mode', 's.container_number']);
+        $shipOf = []; foreach ($ships as $x) foreach (array_filter([(int) $x->fk_id_po, (int) $x->kpo]) as $po) $shipOf[$po] ??= $x;
+        $base = Fx::base(); $today = date('Y-m-d'); $out = [];
+        foreach ($rows as $r) {
+            $id = (int) $r->id; $ls = $lines[$id] ?? collect(); $units = (int) $ls->sum('qty_ordered');
+            $first = $ls->first(); $name = $first ? trim((string) ($first->product_name_vendor ?: $first->SKU_VENDOR ?: $first->sku)) : '';
+            $goods = $name !== '' ? mb_strimwidth($name, 0, 90, '…') . ($ls->count() > 1 ? ' + ' . ($ls->count() - 1) . ' more' : '') : 'No goods on the PO yet';
+            $ref = preg_match('/^Order ref:\s*([^\r\n]+)/i', (string) $r->notes, $m) ? trim($m[1]) : null;
+            $cur = $r->cur ?: $base; $total = round((float) $r->po_total, 2); $paid = round((float) $r->paid, 2); $left = max(0, round($total - $paid, 2));
+            $pct = $total > 0 ? (int) min(100, floor($paid / $total * 100)) : ($paid > 0 ? 100 : 0);
+            $rate = (float) $r->exchange_rate; if ($rate <= 0 && $cur !== $base) { try { $rate = Fx::rate($cur, (string) ($r->po_date ?: $today), (int) $r->fk_id_ent); } catch (\RuntimeException $e) { $rate = 0; } }
+            $inBase = $cur === $base ? null : ($rate > 0 ? round($total * $rate, 0) : null);
+            $sh = $shipOf[$id] ?? null; $amt = fn ($v) => number_format($v, 2) . ' ' . $cur;
+            $toPay = $left > 0.009 ? ($money ? $amt($left) . ' is still to pay to the supplier' : 'money still to pay') : 'the supplier is paid in full';
+            $next = match ($r->st) {
+                'Draft' => 'Confirm the PO with the supplier',
+                'Cancelled' => 'Cancelled – nothing to do',
+                'Closed' => 'Closed',
+                'Received' => $left > 0.009 ? 'Pay the balance — ' . $toPay : 'Done – received and paid',
+                'Partly received' => 'Receive the rest — some units are still to come',
+                'Arrived' => 'Receive it into stock — ' . ($sh->shipment_code ?? 'the shipment') . ' has arrived',
+                'On the way' => 'Wait for it to arrive — ' . ($sh ? ($sh->shipment_code ?: 'shipment') . ($sh->eta ? ($sh->eta < $today ? ' was due ' : ' is due ') . date('d M y', strtotime($sh->eta)) . ($sh->eta < $today ? ' (late)' : '') : ' (no ETA yet)') : 'no shipment booked'),
+                'In production' => ($paid <= 0 && $total > 0 ? 'Pay the deposit — ' : 'In production — ') . ($r->expected_production_date ? 'ready ' . date('d M y', strtotime($r->expected_production_date)) . ' · ' : '') . $toPay,
+                default => ($paid <= 0 && $total > 0 ? 'Pay the deposit — ' . $toPay : 'Book the shipment — ' . $toPay),
+            };
+            $late = $r->st === 'On the way' && $sh && $sh->eta && $sh->eta < $today;
+            $out[$id] = [
+                'order' => ['no' => $r->po_number ?: $r->po_code, 'units' => $units, 'goods' => $goods, 'next' => $next, 'late' => $late,
+                    'meta' => implode(' · ', array_filter([$r->supplier_name, $r->po_date ? date('d M y', strtotime($r->po_date)) : null, $ref ? 'Ref ' . $ref : null, $sh && $sh->shipping_mode ? ucfirst(strtolower($sh->shipping_mode)) : null, $sh->container_number ?? null]))],
+                'money' => $money ? ['total' => $total, 'cur' => $cur, 'base' => $inBase, 'base_cur' => $base, 'pct' => $pct, 'left' => $left] : null,
+                'chips' => array_values(array_filter([$r->st, $pct >= 100 ? 'Paid' : ($pct > 0 ? ($r->st === 'Confirmed' || $r->st === 'In production' ? 'Deposit paid' : 'Part paid') : ($total > 0 ? 'Not paid' : null)), $late ? 'Late' : null])),
+            ];
+        }
+        return $out;
+    }
 }

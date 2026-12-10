@@ -24,13 +24,23 @@ class RecordFace
     private static array $cache = [];
 
     /** The face of a table as SQL on alias t, or null when its own label is already a name (lists, people, products …). */
-    public static function expr(string $table): ?string
+    public static function expr(string $table, bool $money = true): ?string
     {
-        if (array_key_exists($table, self::$cache)) return self::$cache[$table];
-        return self::$cache[$table] = self::build($table);
+        $k = $table . ($money ? '' : '|nomoney');
+        if (array_key_exists($k, self::$cache)) return self::$cache[$k];
+        return self::$cache[$k] = self::build($table, $money);
     }
 
-    private static function build(string $table): ?string
+    /** False when the signed-in person may not see a money box this face would show (Phase 9.1 switches, 1.2 money right). */
+    public static function moneyFor(string $formKey, string $table, $u): bool
+    {
+        if (! $u) return true; $cols = array_values(array_intersect(self::MONEY, Registry::columns($table)));
+        if (! $cols) return true;
+        $hidden = array_merge(Mask::hidden($formKey, $u), Hide::columns($u, $table, array_column(Registry::fields($formKey), 'column_name')));
+        return ! array_intersect($cols, $hidden);
+    }
+
+    private static function build(string $table, bool $money = true): ?string
     {
         if (preg_match('/^(cat_|sys_|t_account|t_inv_parties|t_src_investors|label_print_log|imp_batches|aud_)/', $table) || ! Registry::columns($table)) return null;      /* people's own details and logs keep their short label */
         $cols = Registry::columns($table); $lc = Registry::labelColumn($table);
@@ -54,7 +64,7 @@ class RecordFace
         foreach (self::COUNT as [$c, $unit]) if ($has($c)) { $parts[] = "IF(COALESCE(t.$c,0) > 0, CONCAT(FORMAT(t.$c, 0), ' $unit'), NULL)"; break; }
         if ($has('total_gross_weight')) $parts[] = "IF(COALESCE(t.total_gross_weight,0) > 0, CONCAT(FORMAT(t.total_gross_weight, 0), ' kg'), NULL)";
         if ($has('total_cbm')) $parts[] = "IF(COALESCE(t.total_cbm,0) > 0, CONCAT(FORMAT(t.total_cbm, 1), ' CBM'), NULL)";
-        foreach (self::MONEY as $c) if ($has($c)) {
+        foreach ($money ? self::MONEY : [] as $c) if ($has($c)) {
             $cur = $has('fk_id_currency') ? "(SELECT cu.currency_code FROM cat_currency cu WHERE cu.id = t.fk_id_currency)" : ($has('currency') ? 't.currency' : "''");
             $parts[] = "IF(COALESCE(t.$c,0) <> 0, TRIM(CONCAT(FORMAT(t.$c, 2), ' ', COALESCE($cur, ''))), NULL)"; break;
         }

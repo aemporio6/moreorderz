@@ -81,7 +81,7 @@ class Registry
     }
 
     /** The one way a record is named everywhere: a hand-made label, else its face worked out by itself (RecordFace), else null (= its label column). */
-    public static function labelExpr(string $table): ?string { return self::LABELS[$table] ?? RecordFace::expr($table); }
+    public static function labelExpr(string $table): ?string { if (isset(self::LABELS[$table])) return self::LABELS[$table]; $f = RecordService::formOfTable($table); return RecordFace::expr($table, ! $f || RecordFace::moneyFor($f, $table, \Illuminate\Support\Facades\Auth::user())); }      /* a face never shows money the person may not see */
 
     public static function labelColumn(string $table): ?string
     {
