@@ -57,7 +57,7 @@ class DqScore
     /** Nightly: every record of every master form (or of one form); tasks for the low ones, closed when they rise. */
     public static function run(?string $onlyForm = null, int $perForm = 5000): array
     {
-        $n = 0; $opened = 0; $closed = 0; $master = self::masterForms(); $titles = [];
+        $n = 0; $opened = 0; $closed = 0; $master = self::masterForms(); $titles = []; $piled = ($pr = TaskEngine::rule('DQ_ITEM_NOTE')) && TaskEngine::pileCap($pr, 1) > 0;
         foreach ($master as $form => $t) {
             if ($onlyForm !== null && $form !== $onlyForm) continue; if (! \Illuminate\Support\Facades\Schema::hasTable($t)) continue; $pk = Registry::pk($t); $lc = Registry::labelColumn($t);
             foreach (DB::table($t)->orderBy($pk)->limit($perForm)->get() as $row) {
@@ -65,13 +65,14 @@ class DqScore
                 $r = self::put($form, $id, $row); if (! $r) continue; $n++;
                 $ent = $r['ent'] ?: 1; $limit = (int) Choices::get('DQ_TASK_BELOW_PCT', $ent);
                 if ($limit > 0 && $r['score'] < $limit) {
-                    if (! TaskEngine::isOpen('DQ_ITEM_NOTE', ['score', $form, $id]) && $opened < self::TASK_CAP) {
+                    if (! TaskEngine::isOpen('DQ_ITEM_NOTE', ['score', $form, $id]) && ($piled || $opened < self::TASK_CAP)) {      /* with a pile limit on the rule every one is reported: the limit keeps the list short and counts the rest */
                         $titles[$form] ??= (string) (Registry::fields($form)[0]['form_title'] ?? $form);
                         TaskEngine::open('DQ_ITEM_NOTE', ['score', $form, $id], "{$titles[$form]} \"" . mb_substr((string) ($lc ? ($row[$lc] ?? "#$id") : "#$id"), 0, 80) . "\" is {$r['score']} % complete – fill: " . mb_substr(implode(', ', $r['missing']), 0, 150), ['ent' => $ent, 'module' => $t, 'record_id' => $id, 'fix_url' => "#/rec/$form/$id", 'owner_user_id' => (int) ($row['created_by'] ?? 0) ?: null /* the record owner; when that person is gone the rule's own owner order applies */]); $opened++;
                     }
                 } elseif (TaskEngine::close('DQ_ITEM_NOTE', ['score', $form, $id], 'The record is complete enough now')) $closed++;
             }
         }
+        TaskEngine::pilesFlush($onlyForm === null, 'score:');      /* the score part only: sale/audit lines are swept by DataQuality */
         return ['scored' => $n, 'opened' => $opened, 'closed' => $closed];
     }
 }

@@ -79,7 +79,7 @@ class ShopMonth
             'MONEY_REPORT' => $sts->count() || $lines ? [$sts->count() . ' statement(s), ' . $lines . ' money line(s) in the tool', '#/settlements?shop=' . $branchId] : null,
             'ORDERS_REPORT' => $imp ? ["$imp orders file(s) imported", '#/sales-import'] : null,
             'PAYOUT_PROOF' => $toPay && $paid >= $toPay ? ["All $paid payout(s) matched to the bank", '#/bank'] : ($paid ? ["$paid of $toPay payout(s) matched to the bank", '#/bank'] : null),
-            'VA_STATEMENT' => $va ? ['Statement #' . $va->id . ' (' . strtolower((string) $va->status) . ')', '#/list/va-statements'] : null,
+            'VA_STATEMENT' => $va ? ['Statement #' . $va->id . ' (' . strtolower((string) $va->status) . ')', '#/va-statements'] : null,
         ];
         $req = ['MONEY_REPORT' => Profiles::required($branchId, 'MONEY'), 'ORDERS_REPORT' => Profiles::required($branchId, 'ORDERS')];
         $out = [];
@@ -211,7 +211,7 @@ class ShopMonth
             $wo = DB::table('fin_lot_consumption')->where('fk_id_sale', $s->id)->where('qty', '>', 0)->exists() && DB::table('t_stock_movements')->where('movement_type', 'written_off')->where('source_id', $s->id)->exists();
             if ($back < (int) $s->qty && ! $wo) $noRet[] = ['order' => $s->order_no, 'sku' => $s->sku, 'qty' => (int) $s->qty, 'back' => $back, 'cost' => $r2($s->cost_gbp), 'who' => $s->refunded_by_name];
         }
-        $set('REFUND_NO_RETURN', $noRet, array_sum(array_column($noRet, 'cost')), $noRet ? count($noRet) . ' refunded sale(s) from own stock: the item is neither back in stock nor written off. Ask for the return or book the loss.' : 'Every refunded own-stock item is back or written off.', '#/part/3/returns');
+        $set('REFUND_NO_RETURN', $noRet, array_sum(array_column($noRet, 'cost')), $noRet ? count($noRet) . ' refunded sale(s) from own stock: the item is neither back in stock nor written off. Ask for the return or book the loss.' : 'Every refunded own-stock item is back or written off.', '#/returns');
 
         // 5: stock that left without a sale – products this shop sells
         $prods = (clone $sales)->where('d_order', '>=', date('Y-m-d', strtotime($from . ' -6 months')))->whereNotNull('fk_product_id')->distinct()->pluck('fk_product_id');

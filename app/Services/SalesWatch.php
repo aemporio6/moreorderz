@@ -38,6 +38,7 @@ class SalesWatch
             self::task('LST_STATUS', [$l->id], mb_substr("Listing $name $why", 0, 250), ['ent' => $ent, 'module' => 't_product_listings', 'record_id' => (int) $l->id, 'fix_url' => '#/rec/listing/' . $l->id]);
         }
         foreach (DB::table('tasks')->where('fk_id_ent', $ent)->where('rule_code', 'LST_STATUS')->where(fn ($w) => $w->whereNotIn('status', ['DONE', 'APPROVED', 'CANCELLED'])->orWhere(fn ($x) => $x->where('status', 'DONE')->whereNull('approved_at')))->pluck('dedupe_key') as $k) if (! isset($open[$k])) TaskEngine::close('LST_STATUS', array_slice(explode(':', $k), 1), 'Status agrees with the stock');
+        TaskEngine::pileCheck('LST_STATUS', $ent);
         return $n;
     }
 

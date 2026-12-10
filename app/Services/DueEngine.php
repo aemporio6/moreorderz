@@ -27,7 +27,10 @@ class DueEngine
     {
         $person = isset($row->fk_id_account) ? (string) DB::table('t_account')->where('id', $row->fk_id_account)->selectRaw("TRIM(CONCAT_WS(' ', first_name, sur_name)) n")->value('n') : '';
         $mp = isset($row->fk_id_marketplace) && $row->fk_id_marketplace ? (string) DB::table('cat_marketplaces')->where('id', $row->fk_id_marketplace)->value('marketplace_short') : '';
-        return mb_substr(preg_replace_callback('/\{(\w+)\}/', fn ($m) => match ($m[1]) { 'person' => $person ?: '#' . ($row->fk_id_account ?? ''), 'marketplace' => $mp ?: '—', default => (string) ($row->{$m[1]} ?? '') }, (string) $src->title_template), 0, 200);
+        $t = preg_replace_callback('/(\b(?:ending|of|for|no\.?)\s+)?\{(\w+)\}/i', function ($m) use ($person, $mp, $row) { $v = match ($m[2]) { 'person' => $person ?: '#' . ($row->fk_id_account ?? ''), 'marketplace' => $mp ?: '—', default => trim((string) ($row->{$m[2]} ?? '')) }; return $v === '' ? '' : $m[1] . $v; }, (string) $src->title_template);
+        $t = trim(preg_replace('/\s{2,}/', ' ', $t));      /* audit 10-12: an empty value ("Bank card ending  expires") – the gap goes, and the person says whose it is */
+        if ($person && ! str_contains((string) $src->title_template, '{person}') && preg_match('/\{\w+\}/', (string) $src->title_template) && preg_match_all('/\{(\w+)\}/', (string) $src->title_template, $mm) && array_filter($mm[1], fn ($k) => trim((string) ($row->{$k} ?? '')) === '')) $t .= ' · ' . $person;
+        return mb_substr($t, 0, 200);
     }
 
     /** The rows of one source: active by its where rule, scoped to the company. */
@@ -73,6 +76,9 @@ class DueEngine
                     if ($src->copy_role) foreach (DB::table('t_users')->where('role_code', $src->copy_role)->where('f_active', 1)->where('fk_id_ent', $ent)->pluck('id') as $u) if ((int) $u !== $owner) Notify::push((int) $u, 'DUE', "$title – due $date", '#/due');
                     EventBus::fire('DUE_SOON', $src->source_table, (int) $row->id, ['due_item' => $id, 'date' => $date, 'title' => $title], $ent);
                     $item = DB::table('sys_due_items')->where('id', $id)->first(); $n['new']++; $n['reminded']++;
+                }
+                elseif (str_contains((string) $item->title, '  ')) {      /* audit 10-12: an old title with an empty value ("ending  expires") is written again, on its task too */
+                    $t2 = self::title($src, $row); DB::table('sys_due_items')->where('id', $item->id)->update(['title' => $t2]); if ($item->fk_id_task) DB::table('tasks')->where('id', $item->fk_id_task)->where('title', 'like', '%  %')->update(['title' => mb_substr($t2, 0, 255)]); $item->title = $t2;
                 }
                 if ($date <= $today && ! $item->fk_id_task && ($src->code ?? '') === 'CASE_REPLY') { if ($item->status !== 'OVERDUE') DB::table('sys_due_items')->where('id', $item->id)->update(['status' => 'OVERDUE', 'updated_at' => now()]); continue; }      /* R-A_SALES-90 a case has its own task (SALE_QUERY) – the due item only shows it, no new task code */
                 if ($date <= $today && ! $item->fk_id_task) {      // on the date and not done: the task

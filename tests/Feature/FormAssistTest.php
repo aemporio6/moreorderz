@@ -112,6 +112,7 @@ class FormAssistTest extends TestCase
         $this->assertSame([], $m('Steel bottle')); $this->assertSame([], $m('Ba'));
         $this->assertSame([], $m('Bamboo Cutlery Set', $id));                                       // editing the record itself is not a duplicate
         $this->assertSame([], $this->getJson('/api/lookalike/src_research?field=keywords&value=Bamboo')->json('matches') ?: []);
+        $this->getJson('/api/lookalike/party?field=email&value=someone%40example.com')->assertOk();      // audit 10-12: a field kept in another table – no 500
         // the save answers with the label and the code, so the dropdown that opened "+ Add" can select it
         $r = $this->postJson('/api/record/src_research', ['values' => ['title' => 'Silicone lids'], 'quick' => true])->assertOk()->json();
         $this->assertSame('Silicone lids', $r['label']); $this->assertNotEmpty($r['code']); $this->assertStringContainsString($r['code'], $r['message']); $this->assertStringStartsWith('#/rec/src_research/', $r['open_record']);

@@ -21,7 +21,9 @@ class DashCards
     {
         try {
             if (app()->runningUnitTests() && in_array($card, self::$break, true)) throw new \RuntimeException("SQLSTATE[42S22]: Column not found (test break of $card)");
-            return ['card' => $card, 'label' => $label, 'ok' => true, 'data' => ReadCache::remember("dash:$ent:$card", 300, $fn)];      // live 26-11 'slow': kept until the next save (max 5 minutes)
+            $data = ReadCache::remember("dash:$ent:$card", 300, $fn);
+            try { foreach (DB::table('tasks')->where('rule_code', 'SYS_ERROR')->where('dedupe_key', 'like', 'SYS_ERROR:dash:' . $card . ':%')->whereNotIn('status', ['DONE', 'APPROVED', 'CANCELLED'])->pluck('dedupe_key') as $k) TaskEngine::close('SYS_ERROR', array_slice(explode(':', (string) $k), 1), 'The card loads again'); } catch (\Throwable $x) { }      /* audit 10-12: the alert goes when the card works */
+            return ['card' => $card, 'label' => $label, 'ok' => true, 'data' => $data];      // live 26-11 'slow': kept until the next save (max 5 minutes)
         } catch (\Throwable $e) {
             report($e);
             $day = date('Y-m-d'); $fp = sha1("dash|$card|" . get_class($e) . "|$day");

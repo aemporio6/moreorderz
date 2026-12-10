@@ -82,7 +82,7 @@ class HomeCards
         });
         self::register(['OWNER', 'MANAGER', 'FINANCE'], function ($ent) {
             $n = DB::table('sys_approvals')->where('status', 'PENDING')->count();
-            return ['label' => 'Waiting for approval', 'value' => $n, 'foot' => 'money and stock changes above the limit', 'tone' => $n ? 'warn' : 'done', 'go' => '#/list/sys_approvals'];
+            return ['label' => 'Waiting for approval', 'value' => $n, 'foot' => 'money and stock changes above the limit', 'tone' => $n ? 'warn' : 'done', 'go' => '#/approvals'];
         });
         self::register(['OWNER', 'MANAGER', 'FINANCE', 'PARTNER'], function ($ent) {      // MR-1443 … 1450 the decision engine on Home
             $d = ReadCache::remember("decisions:$ent", 300, fn () => Decisions::all($ent)); $n = count($d['items']); if (! $n) return null;

@@ -220,6 +220,7 @@ class FormAssist
         $f = self::field($formKey, $name); $table = Registry::table($formKey); $value = trim($value);
         if (! $f || ! $table || ! $f['column_name'] || $f['secret'] || mb_strlen($value) < 3 || ! in_array($f['type'], ['text', 'email', 'phone'], true)) return [];
         $col = $f['column_name']; $pk = Registry::pk($table); $n = self::norm($value); if ($n === '') return [];
+        if (! Registry::hasColumn($table, $col)) return [];      /* audit 10-12: a field kept in another table (party e-mail) – no look-alike check, never a 500 */
         $q = DB::table($table)->whereNotNull($col)->where($col, '<>', '');
         if (Registry::hasColumn($table, 'fk_id_ent') && Context::ent()) $q->where(fn ($w) => $w->where('fk_id_ent', Context::ent())->orWhere('fk_id_ent', 0)->orWhereNull('fk_id_ent'));      // 8.2h: a shared list (countries…) is checked too
         if ($exceptId) $q->where($pk, '<>', $exceptId);

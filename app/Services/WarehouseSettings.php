@@ -137,7 +137,7 @@ class WarehouseSettings
             $tabs[] = ['name' => $tab, 'rows' => $rows];
         }
         return ['tabs' => $tabs, 'loc_preview' => LocationGenerator::preview($ent) /* R-H-4 live preview */, 'history' => TypedSettings::history($ent, array_keys(self::defs()), 'WAREHOUSE_SETTING'),
-            'profiles' => [['label' => 'Channels (per marketplace profile)', 'url' => '#/list/mp_profile'], ['label' => 'Carriers (per carrier profile)', 'url' => '#/list/t_carriers'], ['label' => 'Bank holidays', 'url' => '#/list/non_working_day'], ['label' => 'Printers and routes', 'url' => '#/settings/printer'], ['label' => 'Roles and rights', 'url' => '#/permissions']]];
+            'profiles' => [['label' => 'Channels (per marketplace profile)', 'url' => '#/list/mp_profile'], ['label' => 'Carriers (per carrier profile)', 'url' => '#/list/t_carriers'], ['label' => 'Bank holidays', 'url' => '#/list/non_working_day'], ['label' => 'Printers and routes', 'url' => '#/printers'], ['label' => 'Roles and rights', 'url' => '#/permissions']]];
     }
 
     public static function save(int $ent, string $key, $value): array

@@ -99,3 +99,10 @@ Claude reads this file at the start of every session (RESUME_CODE.md points here
 - What is history is not a task: an old job line, an old payment whose bank statement is not loaded, an old (HISTORICAL) cycle. The old record is never changed – only what is asked of the person.
 - What the engines watch is a back-end setting the Owner changes in the tool (Due dates › What is watched), never a number in the code.
 - What floats (Guide me, Feedback, page tools) is a small mark at the edge and never covers a row's own buttons. A helper that opens by itself does so only for THIS screen, once, and stays shut after ✕.
+
+
+## Audit rule (10-12)
+- A tab bar must SHOW a different part per tab – never only scroll one long page. Check with tools/dev/audit-press.cjs (flags "SAME content").
+- A sweep rule must not flood: mark it in sys_rules.pile_cap – only TASK_PILE_CAP open, the rest in one "N more waiting" line.
+- A dropdown made while hidden is made again when its part is shown (autoPick on show).
+- A link to the screen already open re-opens it fresh.

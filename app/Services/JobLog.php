@@ -65,6 +65,7 @@ class JobLog
         try {
             $n = $fn();
             DB::table('sys_job_runs')->where('id', $id)->update(['finished_at' => now(), 'run_status' => 'OK', 'items_done' => is_numeric($n) ? (int) $n : 0]);
+            try { TaskEngine::close('SYS_ERROR', ['job', $code], 'The job ran fine again'); } catch (\Throwable $x) { }      /* audit 10-12: the alert of a failed run went away by itself only never – now the next good run closes it */
             return ['id' => $id, 'status' => 'OK', 'items' => is_numeric($n) ? (int) $n : 0];
         } catch (\Throwable $e) {
             DB::table('sys_job_runs')->where('id', $id)->update(['finished_at' => now(), 'run_status' => 'FAILED', 'error_text' => mb_substr($e->getMessage(), 0, 1000)]);

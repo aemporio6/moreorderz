@@ -65,7 +65,7 @@ class TrackingPush
         $a = TaskEngine::sync('LBL_TRACKING_UPLOAD', array_values($late), null, $ent);
         $nh = []; foreach (self::base($ent)->where('p.status', 'READY')->get(['p.id', 'p.parcel_code', 'p.packed_at', 'p.created_at', 'c.carrier_name', 'c.collection_cutoff_time']) as $p) {
             $day = substr((string) ($p->packed_at ?: $p->created_at), 0, 10); $cut = $p->collection_cutoff_time ?: '23:59:59';
-            if ($day < $today || $time > $cut) $nh[] = ['key' => [$p->parcel_code], 'title' => "Parcel {$p->parcel_code} is Ready but not handed over to " . ($p->carrier_name ?: 'the carrier') . ' – cut-off passed', 'opt' => ['module' => 'wh_parcels', 'record_id' => $p->id, 'fix_url' => '#/dispatch']]; }
+            if ($day < $today || $time > $cut) $nh[] = ['key' => [$p->parcel_code], 'title' => "Parcel {$p->parcel_code} is Ready but not handed over to " . ($p->carrier_name ?: 'the carrier') . ' – cut-off passed', 'opt' => ['module' => 'wh_parcels', 'record_id' => $p->id, 'fix_url' => '#/work?tab=handover']]; }
         $b = TaskEngine::sync('WH_NOT_HANDED_OVER', $nh, null, $ent);
         return ['tracking' => $a, 'handover' => $b];
     }

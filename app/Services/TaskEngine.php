@@ -27,6 +27,7 @@ class TaskEngine
         $key = $ruleCode . ':' . implode(':', $keyParts);
         $open = DB::table('tasks')->where('dedupe_key', $key)->first();
         if ($open && ! in_array($open->status, ['DONE', 'APPROVED', 'CANCELLED'], true)) return $open->id;
+        if (self::pileFull($rule, (int) $ent, $key)) return null;      /* audit 10-12: a sweep rule keeps only pile_cap tasks open; the rest wait in ONE task and open by themselves as these get done */
         $follows = null;      // R-G_CORE-97: a Partner closed it with a reason – quiet for rule_snooze_days, then a new task that links to the closed one
         if ($open && $open->status === 'CANCELLED' && str_contains((string) $open->flags, 'SNOOZED')) {
             if (TaskActions::snoozedUntil($open)) return null;
@@ -60,12 +61,90 @@ class TaskEngine
     }
 
     /** A closing reason that says the task was never the person's to do. */
-    public static function neverHis(string $why): bool { return (bool) preg_match('/kept as history|a newer line of the same|no longer due \\(inactive or removed\\)/i', $why); }
+    public static function neverHis(string $why): bool { return (bool) preg_match('/kept as history|a newer line of the same|no longer due \\(inactive or removed\\)|waits in one task|nothing more is waiting/i', $why); }
+
+    /* ---- the pile guard (audit 10-12) ----
+     * A sweep rule (a listing whose status disagrees, a record that is not complete, stock without a cost …) can find thousands of the same problem.
+     * Thousands of open tasks help nobody: sys_rules.pile_cap says how many stay open at one time. The rest wait in ONE task
+     * "N more waiting · …" and open by themselves as the open ones get done. 0 = no limit (every event rule). */
+    private static array $pileOpen = [];
+    private static array $pileHeld = [];
+    private static bool $pileHook = false;
+
+    private static function pileFull(object $rule, int $ent, string $key): bool
+    {
+        if (str_contains($key, ':PILE:')) return false;
+        $cap = self::pileCap($rule, $ent); if ($cap <= 0) return false;
+        $code = (string) $rule->rule_code; $k = $code . '|' . $ent;
+        if (! isset(self::$pileOpen[$k])) { self::$pileOpen[$k] = self::pileOpenCount($code, $ent); self::$pileHeld[$k] ??= []; }
+        if (! self::$pileHook) { self::$pileHook = true; try { app()->terminating(fn () => self::pilesFlush()); } catch (\Throwable $e) { } }
+        if (self::$pileOpen[$k] < $cap) { self::$pileOpen[$k]++; DB::table('task_pile_waiting')->where('dedupe_key', $key)->delete(); return false; }
+        self::$pileHeld[$k][$key] = 1;
+        return true;
+    }
+
+    /** How many of this rule may be open at one time: only rules marked in sys_rules.pile_cap; the number is Settings › Choices TASK_PILE_CAP (0 = no limit). */
+    public static function pileCap(object $rule, int $ent): int
+    {
+        if ((int) ($rule->pile_cap ?? 0) <= 0) return 0;
+        try { $c = Choices::get('TASK_PILE_CAP', $ent ?: 1); return $c === null || $c === '' ? (int) $rule->pile_cap : max(0, (int) $c); } catch (\Throwable $e) { return (int) $rule->pile_cap; }
+    }
+
+    private static function pileOpenCount(string $code, int $ent): int
+    {
+        return DB::table('tasks')->where('rule_code', $code)->where('fk_id_ent', $ent)->whereNotIn('status', ['DONE', 'APPROVED', 'CANCELLED'])->where('dedupe_key', 'not like', $code . ':PILE:%')->count();
+    }
+
+    /** Write what was held back in this run and bring every touched "N more waiting" line up to date. Runs at the end of a sweep and of the request. */
+    public static function pilesFlush(bool $full = false, ?string $prefix = null): void
+    {
+        $held = self::$pileHeld; self::$pileHeld = []; self::$pileOpen = [];
+        foreach ($held as $k => $keys) { [$code, $ent] = explode('|', $k); try { self::pileCheck($code, (int) $ent, array_keys($keys), $full, $prefix); } catch (\Throwable $e) { } }
+    }
+
+    /** The end of a sweep of one rule: note the held-back problems (seen now), forget the ones not seen for two days, and set the one task to the count – or take it away when nothing waits. */
+    public static function pileCheck(string $code, int $ent, ?array $keys = null, bool $full = true, ?string $prefix = null): void
+    {
+        $k = $code . '|' . $ent;
+        if ($keys === null) { $keys = array_keys(self::$pileHeld[$k] ?? []); unset(self::$pileHeld[$k], self::$pileOpen[$k]); }
+        $rule = self::rule($code); $cap = $rule ? self::pileCap($rule, $ent) : 0; $pile = $code . ':PILE:' . $ent;
+        if (! $rule || $cap <= 0) { DB::table('task_pile_waiting')->where('rule_code', $code)->where('fk_id_ent', $ent)->delete(); self::close($code, ['PILE', $ent], 'Nothing more is waiting'); return; }
+        foreach (array_chunk($keys, 500) as $part) DB::table('task_pile_waiting')->upsert(array_map(fn ($x) => ['rule_code' => $code, 'fk_id_ent' => $ent, 'dedupe_key' => mb_substr((string) $x, 0, 190), 'seen_at' => now()], $part), ['dedupe_key'], ['seen_at']);
+        if ($full) DB::table('task_pile_waiting')->where('rule_code', $code)->where('fk_id_ent', $ent)->when($prefix !== null, fn ($q) => $q->where('dedupe_key', 'like', $code . ':' . $prefix . '%'))->whereNotIn('dedupe_key', $keys ?: ['-'])->delete();      /* a whole sweep: what it did not hold back is solved or open now */
+        else DB::table('task_pile_waiting')->where('rule_code', $code)->where('fk_id_ent', $ent)->where('seen_at', '<', now()->subDays(2))->delete();
+        $n = DB::table('task_pile_waiting')->where('rule_code', $code)->where('fk_id_ent', $ent)->count();
+        if ($n <= 0) { if (self::pileOpenCount($code, $ent) < $cap || ! $keys) self::close($code, ['PILE', $ent], 'Nothing more is waiting'); return; }
+        $title = mb_substr(number_format($n) . ' more waiting · ' . (trim((string) $rule->name) ?: $code), 0, 255);
+        $t = DB::table('tasks')->where('dedupe_key', $pile)->first();
+        if (! $t || in_array($t->status, ['DONE', 'APPROVED', 'CANCELLED'], true)) self::open($code, ['PILE', $ent], $title, ['ent' => $ent, 'description' => "Only $cap of this kind stay open at one time, so the list stays readable. Nothing is lost: as the open ones get done, the next ones open by themselves. This line goes away when none is waiting."]);
+        DB::table('tasks')->where('dedupe_key', $pile)->update(['title' => $title, 'priority' => 'LOW', 'due_at' => now()->addDays(30)->toDateString()]);      /* a note, not a job: never late */
+    }
+
+    /** A rule got a limit (or a smaller one): the tasks above it are taken away without a score and wait in the one task. Returns how many. */
+    public static function pileTrim(string $code): int
+    {
+        $rule = self::rule($code); if (! $rule || (int) ($rule->pile_cap ?? 0) <= 0) return 0;
+        $moved = 0; $q = fn () => DB::table('tasks')->where('rule_code', $code)->whereNotIn('status', ['DONE', 'APPROVED', 'CANCELLED'])->where('dedupe_key', 'not like', $code . ':PILE:%');
+        foreach ($q()->distinct()->pluck('fk_id_ent') as $ent) {
+            $rows = $q()->where('fk_id_ent', $ent)->orderByRaw("CASE status WHEN 'TODO' THEN 1 ELSE 0 END")->orderByRaw("FIELD(priority, 'URGENT', 'HIGH', 'NORMAL', 'LOW')")->orderBy('id')->get(['id', 'dedupe_key'])->all();      /* work already started stays; then the urgent, then the oldest */
+            $cap = self::pileCap($rule, (int) $ent); if ($cap <= 0) continue;
+            $extra = array_slice($rows, $cap); if (! $extra) continue;
+            foreach (array_chunk($extra, 500) as $part) {
+                $ids = array_map(fn ($r) => $r->id, $part);
+                DB::table('tasks')->whereIn('id', $ids)->update(['status' => 'CANCELLED', 'done_at' => now(), 'last_update_at' => now()]);
+                DB::table('task_history')->insert(array_map(fn ($id) => ['task_id' => $id, 'at' => now(), 'user_id' => 0, 'field' => 'status', 'old_value' => null, 'new_value' => 'AUTO_CLOSED', 'reason' => "Waits in one task with the others of its kind (only $cap stay open at one time) – taken away by the system, not counted in anybody's score"], $ids));
+            }
+            $moved += count($extra);
+            self::pileCheck($code, (int) $ent, array_map(fn ($r) => (string) $r->dedupe_key, $extra), false);
+        }
+        return $moved;
+    }
 
     /** Close the task of a rule when its problem is gone. */
     public static function close(string $ruleCode, array $keyParts, string $why = 'Problem is gone'): bool
     {
         $key = $ruleCode . ':' . implode(':', $keyParts);
+        if (($keyParts[0] ?? null) === 'PILE' && $why !== 'Nothing more is waiting') return false;      /* the one "N more waiting" task is closed only by the pile guard, never by a sweep's own closer */
         $t = DB::table('tasks')->where('dedupe_key', $key)->whereNotIn('status', ['DONE', 'APPROVED', 'CANCELLED'])->first();
         if (! $t) {      /* owner 10-12 07:56: done by a person and the system now SEES the problem is gone – approved by itself, nobody has to press Approve */
             $d = DB::table('tasks')->where('dedupe_key', $key)->where('status', 'DONE')->whereNull('approved_at')->first();
@@ -100,13 +179,9 @@ class TaskEngine
     {
         $opened = 0;
         $keys = [];
-        foreach ($problems as $p) {
-            $keys[] = $ruleCode . ':' . implode(':', $p['key']);
-            $before = self::isOpen($ruleCode, $p['key']);
-            self::open($ruleCode, $p['key'], $p['title'], ($p['opt'] ?? []) + ['ent' => $ent]);
-            $opened += $before ? 0 : 1;
-        }
-        $q = DB::table('tasks')->where('rule_code', $ruleCode)->whereNotIn('status', ['DONE', 'APPROVED', 'CANCELLED'])->whereNotIn('dedupe_key', $keys ?: ['-']);
+        foreach ($problems as $p) $keys[] = $ruleCode . ':' . implode(':', $p['key']);
+        /* audit 10-12: what is gone closes FIRST, so a rule with a pile limit has room for the waiting ones in the same run */
+        $q = DB::table('tasks')->where('rule_code', $ruleCode)->whereNotIn('status', ['DONE', 'APPROVED', 'CANCELLED'])->whereNotIn('dedupe_key', $keys ?: ['-'])->where('dedupe_key', 'not like', $ruleCode . ':PILE:%');
         if ($scopePrefix !== null) $q->where('dedupe_key', 'like', $ruleCode . ':' . $scopePrefix . '%');
         if ($ent) $q->where('fk_id_ent', $ent);
         $closed = 0;
@@ -116,6 +191,12 @@ class TaskEngine
             TaskScore::system((int) $t->id);
             $closed++;
         }
+        foreach ($problems as $p) {
+            $before = self::isOpen($ruleCode, $p['key']);
+            self::open($ruleCode, $p['key'], $p['title'], ($p['opt'] ?? []) + ['ent' => $ent]);
+            $opened += $before ? 0 : 1;
+        }
+        self::pileCheck($ruleCode, (int) ($ent ?? Context::ent() ?? 0), null, true, $scopePrefix);      /* a scoped sweep (sale: / audit:) only answers for its own part */
         return ['opened' => $opened, 'closed' => $closed];
     }
 
@@ -141,6 +222,6 @@ class TaskEngine
 
     public static function reset(): void
     {
-        self::$checks = [];
+        self::$checks = []; self::$pileOpen = []; self::$pileHeld = [];
     }
 }

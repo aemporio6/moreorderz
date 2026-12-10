@@ -43,7 +43,7 @@ class PersonKind
     public static function rows(): array
     {
         return self::$rows ??= DB::table('sys_form_sections')->whereNotNull('visible_kind')->orderByRaw("form_key <> 't_account'")->orderBy('title')->orderBy('section_no')->get(['id', 'form_key', 'section_no', 'title', 'visible_kind'])
-            ->map(fn ($r) => ['id' => (int) $r->id, 'form_key' => $r->form_key, 'section_no' => (int) $r->section_no, 'title' => $r->title, 'visible_kind' => $r->visible_kind, 'what' => $r->form_key === 't_account' ? 'Section of the person form' : 'Tab', 'table' => $r->form_key === 't_account' ? null : Registry::table($r->form_key)])->all();
+            ->map(fn ($r) => ['id' => (int) $r->id, 'form_key' => $r->form_key, 'section_no' => (int) $r->section_no, 'title' => $r->title, 'visible_kind' => $r->visible_kind, 'what' => $r->form_key === 't_account' ? 'Section of the person form' : 'Tab', 'fixed' => $r->form_key === 't_account' && in_array($r->title, self::E_SECTIONS, true), 'table' => $r->form_key === 't_account' ? null : Registry::table($r->form_key)])->all();
     }
 
     private static function shows(string $visible, string $kind): bool { return $visible === 'ALL' || $visible === $kind; }

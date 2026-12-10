@@ -128,7 +128,7 @@ class Why
         ['#/health', '^records in search', 'Records the universal search can find (put in every night).', self::BELOW],
         ['#/health', '^active users', 'Logins switched on.', '#/users'],
         ['#/old-tool-check', '.', 'Counted from the old-tool check table – each line below.', self::BELOW],
-        ['#/accounts', '^secrets in the vault', 'Passwords and keys kept sealed in the vault (only counted – never shown).', '#/shop-kit'],
+        ['#/accounts', '^secrets in the vault', 'Passwords and keys kept sealed in the vault (only counted – never shown).', '#/shop-health'],
         ['#/messages', '^e-mail', 'E-mails sent or received through the tool.', self::BELOW],
         ['#/messages', '^waiting', 'Messages waiting to be sent (queue).', self::BELOW],
         ['#/mytool-link', '.', 'The state of the link with MY TOOL.', self::BELOW],

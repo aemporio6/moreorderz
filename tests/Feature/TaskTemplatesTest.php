@@ -104,4 +104,17 @@ class TaskTemplatesTest extends TestCase
         $this->assertSame('GRN_SAVED_GRN', DB::table('tm_trigger_seen')->where('record_id', $grn)->value('event'), 'old memory key');
         $this->assertNotEmpty(array_filter(TaskTemplates::health(), fn ($w) => str_contains($w, "GRN_SAVED_GRN #$grn made no tasks")), 'a refusal shows on System › Health');
     }
+
+    /** Audit 10-12 (live): a template kept under a retired event name fires under the new one; a template linked to a kind of record that does not exist makes its tasks without a link instead of refusing every month. */
+    public function test_audit_retired_trigger_and_unknown_link_do_not_stop_a_template(): void
+    {
+        $this->assertContains('GRN_SAVED', array_keys(\App\Services\EventCatalogue::RETIRED, 'GRN_POSTED', true));
+        $tpl = $this->template('Shipment arrived'); DB::table('task_templates')->where('id', $tpl)->update(['trigger_event' => 'GRN_SAVED', 'is_active' => 1]);
+        $this->assertStringNotContainsString('Shipment arrived', implode(' | ', TaskTemplates::health()), 'no warning – it fires under GRN_POSTED');
+        $rf = new \ReflectionMethod(TaskTemplates::class, 'recordFor'); $rf->setAccessible(true);
+        $this->assertNull($rf->invoke(null, 'FIN_PERIOD', 'PERIOD_OPENED', 'aud_runs', (object) ['id' => 5, 'fk_id_branch' => 3]), 'unknown kind → no link, not a refusal');
+        $this->assertSame(3, $rf->invoke(null, 'SHOP', 'PERIOD_OPENED', 'aud_runs', (object) ['id' => 5, 'fk_id_branch' => 3]));
+        (include base_path('database/migrations/2026_12_10_000301_retired_triggers.php'))->up();
+        $this->assertSame('GRN_POSTED', DB::table('task_templates')->where('id', $tpl)->value('trigger_event'));
+    }
 }

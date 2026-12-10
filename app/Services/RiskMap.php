@@ -74,7 +74,7 @@ class RiskMap
     public static function setLevel(string $key, ?string $level, object $by): array
     {
         if (! SecretLock::realOwner($by)) throw new \Illuminate\Auth\Access\AuthorizationException('Only the Owner sets the risk levels.');
-        if (! preg_match('~^#/[a-z0-9_\-/]+$~i', $key)) throw new \InvalidArgumentException('Not a screen address.');
+        if (! preg_match('~^#/[a-z0-9_\-/]+(\?[a-z0-9_\-=&.]*)?$~i', $key))      /* audit 10-12: a screen with a choice in its address (#/connections?setup=whatsapp) was refused */ throw new \InvalidArgumentException('Not a screen address.');
         $o = self::overrides(); $old = $o[$key] ?? null;
         if ($level === null || $level === '') unset($o[$key]); elseif (isset(self::LEVELS[$level])) $o[$key] = $level; else throw new \InvalidArgumentException('Unknown level.');
         Settings::set('RISK_OVERRIDES', json_encode($o), 1);

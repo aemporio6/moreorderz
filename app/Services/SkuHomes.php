@@ -140,6 +140,7 @@ class SkuHomes
         $keep = [];
         foreach (self::page($ent)['no_home'] as $p) { $keep[$p->sku] = true; TaskEngine::open('WH_SKU_NO_HOME', [0, $p->sku], "{$p->sku} has {$p->units} unit(s) in stock but no main home", ['fix_url' => '#/sku-homes', 'ent' => $ent]); $n['no_home']++; }
         foreach (DB::table('tasks')->where('rule_code', 'WH_SKU_NO_HOME')->where('fk_id_ent', $ent)->where(fn ($w) => $w->whereNotIn('status', ['DONE', 'APPROVED', 'CANCELLED'])->orWhere(fn ($x) => $x->where('status', 'DONE')->whereNull('approved_at')))->pluck('dedupe_key') as $k) { $p = explode(':', (string) $k, 3); if (count($p) === 3 && ! isset($keep[$p[2]])) TaskEngine::close('WH_SKU_NO_HOME', [0, $p[2]], 'Main home set or no stock'); }
+        TaskEngine::pileCheck('WH_SKU_NO_HOME', $ent);
         return $n;
     }
 

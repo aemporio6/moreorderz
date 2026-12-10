@@ -45,7 +45,7 @@ class ChoiceRolesTest extends TestCase
         $this->actingAs($owner)->postJson('/api/choices', ['key' => 'HIDDEN_MARGIN_ROLES', 'value' => 'OWNER,PARTNER'])->assertOk();
         $this->assertContains('Hidden margin (period)', $rows('PARTNER'), 'the other option: partners see it');
         $c = collect($this->actingAs($owner)->getJson('/api/choices')->assertOk()->json('choices'))->firstWhere('key', 'HIDDEN_MARGIN_ROLES');
-        $this->assertSame([true, ['OWNER', 'PARTNER'], '#/rights'], [$c['multi'], $c['values'], $c['add_url']]);
+        $this->assertSame([true, ['OWNER', 'PARTNER'], '#/permissions'], [$c['multi'], $c['values'], $c['add_url']]);
         $this->assertSame(['ALL', true], [$c['options'][0]['value'], collect($c['options'])->firstWhere('value', 'OWNER')['recommended']], 'All first, Owner recommended');
         $this->assertStringStartsWith('Recommended: Owner only', $c['why']);
     }

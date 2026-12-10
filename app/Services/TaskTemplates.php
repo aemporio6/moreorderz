@@ -138,7 +138,7 @@ class TaskTemplates
     /** An event arrived: fire its active templates once per record. Returns the stored result text (null when nothing to do). */
     public static function fire(string $event, string $entity, int $recordId, int $ent): ?string
     {
-        $tpls = DB::table('task_templates')->where('is_active', 1)->where('trigger_event', $event)->orderBy('id')->get();
+        $tpls = DB::table('task_templates')->where('is_active', 1)->whereIn('trigger_event', array_merge([$event], array_keys(EventCatalogue::RETIRED, $event, true)))->orderBy('id')->get();      /* audit 10-12: a template kept under a retired event name (GRN_SAVED) never fired – it fires with its new name */
         if ($tpls->isEmpty() || ! $recordId) return null;
         [$table, , $key] = self::EVENTS[$event] ?? [$entity, null, $event];
         if ($table !== $entity) return null;      // a GRN_POSTED of a lot load is no GRN
@@ -163,6 +163,7 @@ class TaskTemplates
     {
         $mod = strtoupper(trim($mod)); if ($mod === '' || $mod === 'NONE') return null;
         if ($mod === (self::EVENTS[$event][1] ?? null)) return (int) $row->id;
+        if (! isset(TaskCreate::MODULES[$mod])) return null;      /* audit 10-12: a template linked to a kind of record that does not exist (FIN_PERIOD) refused every month – its tasks are made without a record link instead of never */
         if ($mod === 'PO' && ! empty($row->fk_id_po)) return (int) $row->fk_id_po;
         if ($mod === 'SHOP' && ! empty($row->fk_id_branch)) return (int) $row->fk_id_branch;      // a shop-month (PERIOD_OPENED) → its shop
         if ($mod === 'CYCLE') { $cy = (int) ($row->fk_id_cycle ?? 0) ?: (! empty($row->fk_id_po) ? (int) DB::table('t_src_po')->where('id', $row->fk_id_po)->value('fk_id_cycle') : 0); return $cy ?: false; }
@@ -193,6 +194,7 @@ class TaskTemplates
         foreach (DB::table('task_templates')->where('is_active', 1)->whereNotIn('trigger_event', ['MANUAL', ''])->get() as $t) {
             $table = self::EVENTS[$t->trigger_event][0] ?? null;
             if ($table && ! Schema::hasTable($table)) $w[] = "Template \"$t->name\" ($t->trigger_event) is switched off: table $table is missing.";
+            if (! $table && isset(EventCatalogue::RETIRED[$t->trigger_event])) continue;      /* fires under its new name */
             if (! $table && ! DB::table('sys_event_types')->where('event_code', $t->trigger_event)->exists()) $w[] = "Template \"$t->name\": event $t->trigger_event is not in the event list.";
         }
         foreach (DB::table('tm_trigger_seen')->where('result', 'like', '%refused:%')->where('created_at', '>=', now()->subDays(7))->orderByDesc('id')->limit(10)->get() as $r)      // an event template that made no tasks is shown, not silent

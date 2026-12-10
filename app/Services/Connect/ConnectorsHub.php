@@ -45,8 +45,8 @@ class ConnectorsHub
         'email' => ['E-mail (SMTP)', 'Messaging', ['SMTP'], 'Your mail account – e.g. Gmail with an app password, typed by you (kept in the vault)', 'Mails the tool sends: invitations and password links, digests, POs, statements', null],
         'royalmail' => ['Royal Mail', 'Carriers', ['ROYALMAIL_CLICKDROP', 'ROYALMAIL_TRACKING'], 'Click & Drop API key (owner)', 'Labels and tracking', '#/tracking-upload'],
         'carriers' => ['Other carriers', 'Carriers', ['TRACK_LINK'], 'Nothing to set', 'Every tracking number opens the carrier\'s own page', null],
-        'printnode' => ['PrintNode', 'Printing', ['PRINTNODE'], 'PrintNode API key (owner)', 'One-click printing to any printer', '#/settings/printer'],
-        'printagent' => ['Print helper', 'Printing', ['PRINT_AGENT'], 'Helper on the packing PC', 'Labels straight to the packing printer', '#/settings/printer'],
+        'printnode' => ['PrintNode', 'Printing', ['PRINTNODE'], 'PrintNode API key (owner)', 'One-click printing to any printer', '#/printers'],
+        'printagent' => ['Print helper', 'Printing', ['PRINT_AGENT'], 'Helper on the packing PC', 'Labels straight to the packing printer', '#/printers'],
         'mytool' => ['MY TOOL', 'Own tools', ['MYTOOL'], 'Link key (owner pastes it)', 'Orders and products both ways with MY TOOL', '#/mytool-link'],
     ];
 

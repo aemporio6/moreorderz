@@ -220,7 +220,7 @@ class AccHubAdmin
         $before = (int) DB::table('tm_messages')->where('rule_code', 'N17')->whereIn('channel', ['EMAIL', 'WHATSAPP'])->count();
         $r = JobLog::run('ACC_REMINDERS', $ent, function () use ($ent, $today) {
             $addr = trim((string) Settings::get('EMAIL_SENDER_ADDRESS', $ent, ''));
-            if ($addr === '' || ! filter_var($addr, FILTER_VALIDATE_EMAIL)) {
+            if (($addr === '' || ! filter_var($addr, FILTER_VALIDATE_EMAIL)) && ! Connect\Messenger::emailReady($ent)) {      /* audit 10-12: the Owner's connected mail account (System › API connections › E-mail) IS a sender – the job failed every night asking for the old setting */
                 TaskEngine::open('SYS_ERROR', ['acc_reminders_sender', $ent], 'Filing reminders stopped: no e-mail sender is set (Tax & filings › Settings)', ['ent' => $ent, 'description' => 'The sender name and address come from the settings, never from a file. Set them and the next run sends.']);
                 throw new \RuntimeException('No e-mail sender in the settings – nothing was sent.');
             }

@@ -98,4 +98,12 @@ class DueEngineTest extends TestCase
         $this->postJson('/api/due-sources/' . $src->id, ['history_days' => null])->assertOk(); $this->assertNull(DB::table('sys_due_sources')->where('id', $src->id)->value('history_days'));
         $this->actingAs($this->makeUser('FINANCE')); $this->getJson('/api/due-sources')->assertStatus(403); $this->postJson('/api/due-sources/' . $src->id, ['on' => false])->assertStatus(422);
     }
+
+    public function test_an_empty_value_in_a_title_leaves_no_gap(): void
+    {
+        $src = (object) ['title_template' => 'Bank card ending {card_last4} expires', 'source_table' => 't_account_banks'];
+        $t = (new \ReflectionMethod(\App\Services\DueEngine::class, 'title'))->invoke(null, $src, (object) ['card_last4' => '']);
+        $this->assertSame('Bank card expires', $t);
+        $this->assertSame('Bank card ending 4242 expires', (new \ReflectionMethod(\App\Services\DueEngine::class, 'title'))->invoke(null, $src, (object) ['card_last4' => '4242']));
+    }
 }
