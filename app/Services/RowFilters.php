@@ -21,6 +21,7 @@ class RowFilters
      */
     public static function apply(Collection $rows, array $q, array $spec, array $words = []): array
     {
+        $spec = self::withMarketplace($spec);
         $list = fn ($v) => array_values(array_filter(array_map('strval', is_array($v) ? $v : explode(',', (string) $v)), fn ($x) => $x !== ''));
         $val = []; foreach ($spec as $k => $s) $val[$k] = match ($s[3] ?? null) { 'amount' => fn ($x) => self::band((float) $s[1]($x)), 'month' => fn ($x) => substr((string) $s[1]($x), 0, 7), default => fn ($x) => (string) $s[1]($x) };
         $lab = []; foreach ($spec as $k => $s) $lab[$k] = match ($s[3] ?? null) { 'amount' => fn ($x) => self::AMOUNTS[self::band((float) $s[1]($x))], 'month' => fn ($x) => ($m = substr((string) $s[1]($x), 0, 7)) ? date('M Y', strtotime($m . '-01')) : 'No date', default => $s[2] ?? fn ($x) => (string) $s[1]($x) };
@@ -39,6 +40,23 @@ class RowFilters
         }
         return [$rows->filter(fn ($x) => $pass($x))->values(), $filters, $f];
     }
+
+    /** 13.4 (owner: "a marketplace filter everywhere"): a screen that filters by shop but not by marketplace gets Marketplace beside Shop by itself –
+     *  worked out from the shop (its id or its name). Nothing to write per screen. */
+    private static ?array $mpOf = null;
+    public static function withMarketplace(array $spec): array
+    {
+        $shopKey = null; foreach ($spec as $k => $s) { $l = strtolower((string) $s[0]); if (str_contains($l, 'marketplace') || str_contains((string) $k, 'market') || $k === 'mp') return $spec; if ($shopKey === null && ($l === 'shop' || $l === 'shops' || in_array($k, ['shop', 'shop_in', 'branch'], true))) $shopKey = $k; }
+        if ($shopKey === null) return $spec;
+        if (self::$mpOf === null) { self::$mpOf = ['id' => [], 'name' => []]; try { foreach (\Illuminate\Support\Facades\DB::table('t_branches as b')->leftJoin('cat_marketplaces as m', 'm.id', '=', 'b.fk_id_marketplace')->get(['b.id', 'b.shop_name', 'b.shop_no', \Illuminate\Support\Facades\DB::raw("COALESCE(NULLIF(m.marketplace_short, ''), m.marketplace_descr, '') as mp")]) as $b) { $mp = trim((string) $b->mp) ?: 'No marketplace'; self::$mpOf['id'][(int) $b->id] = $mp; foreach ([$b->shop_name, $b->shop_no, trim($b->shop_no . ' ' . $b->shop_name)] as $n) if (trim((string) $n) !== '') self::$mpOf['name'][mb_strtolower(trim((string) $n))] = $mp; } } catch (\Throwable $e) { } }
+        $get = $spec[$shopKey][1]; $map = self::$mpOf;
+        $mp = function ($x) use ($get, $map) { $v = $get($x); if (is_int($v) || ctype_digit((string) $v)) return $map['id'][(int) $v] ?? ''; return $map['name'][mb_strtolower(trim((string) $v))] ?? ''; };
+        $out = []; foreach ($spec as $k => $s) { $out[$k] = $s; if ($k === $shopKey) $out['marketplace'] = ['Marketplace', $mp, fn ($x) => $mp($x) ?: 'Not known']; }
+        return $out;
+    }
+
+    /** For tests: forget the shop → marketplace map. */
+    public static function reset(): void { self::$mpOf = null; }
 
     public static function band(float $a): string
     {

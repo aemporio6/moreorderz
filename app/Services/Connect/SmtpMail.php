@@ -16,8 +16,10 @@ class SmtpMail extends Adapter
     /** The connection that sends (not switched off) – of this company or of all companies. */
     public static function connection(?int $ent = null): ?object
     {
-        return DB::table('api_connections')->where('adapter', 'SMTP')->where('status', '<>', 'OFF')
-            ->when($ent, fn ($q) => $q->whereIn('fk_id_ent', [0, $ent]))->orderByRaw("status = 'CONNECTED' DESC")->orderByDesc('id')->first();
+        $q = fn () => DB::table('api_connections')->where('adapter', 'SMTP')->where('status', '<>', 'OFF')->orderByRaw("status = 'CONNECTED' DESC")->orderByDesc('id');
+        if (! $ent) return $q()->first();
+        return $q()->whereIn('fk_id_ent', [0, $ent])->first()
+            ?: $q()->where('status', 'CONNECTED')->first();      /* audit 10-12: the Owner's one mailbox sends for every company of his – filing reminders of the other companies failed every night ("no sender") */
     }
 
     /** Point the mailer at the Owner's mail account for this request. False when there is none (or it is not filled in). */

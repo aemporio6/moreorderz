@@ -40,6 +40,7 @@ class InvitationEmailTest extends TestCase
         $this->actingAs($this->owner); \App\Services\Context::set(1, $this->owner->id);
         Connections::save(['adapter' => 'SMTP', 'label' => 'Gmail', 'settings' => ['host' => 'smtp.gmail.com', 'port' => '587', 'encryption' => 'tls', 'username' => 'owner.test@example.test'], 'secrets' => ['password' => 'app-pass-for-test']]);
         $this->assertTrue(Messenger::emailReady(1));
+        DB::table('api_connections')->where('adapter', 'SMTP')->update(['status' => 'CONNECTED']); $this->assertTrue(Messenger::emailReady(999), 'audit 10-12: the one connected mailbox sends for every company');
         $this->assertSame('smtp', config('mail.default')); $this->assertSame('smtp.gmail.com', config('mail.mailers.smtp.host')); $this->assertSame('owner.test@example.test', config('mail.from.address'));
         $this->assertStringNotContainsString('app-pass-for-test', (string) DB::table('api_connections')->where('adapter', 'SMTP')->value('token_ref'), 'the password only in the vault');
         \Illuminate\Support\Facades\Mail::fake();

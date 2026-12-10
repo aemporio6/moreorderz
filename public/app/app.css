@@ -577,3 +577,7 @@ span.wc-av.in{display:inline-flex;align-items:center;justify-content:center;back
 
 /* audit 10-12: a filter box with several choices shows for a moment as a tall raw list before it becomes a tick-dropdown – kept one line high, so the screen never jumps */
 .pa-f select[multiple]:not([data-ap]), .list-bar select[multiple]:not([data-ap]), .mo-filters select[multiple]:not([data-ap]) { height: 38px; min-height: 38px; max-height: 38px; overflow: hidden; color: transparent; }
+/* 13.4 marketplace filter above a table with a shop column */
+.mpf-bar { display: flex; align-items: flex-end; gap: 10px; margin: 6px 0; flex-wrap: wrap; }
+.mpf-f { min-width: 180px; max-width: 260px; }
+tr.mpf-off { display: none; }
