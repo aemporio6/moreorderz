@@ -62,7 +62,7 @@ class PoStage
             ->selectRaw('p.id, p.po_number, p.po_code, p.po_date, p.po_total, p.exchange_rate, p.fk_id_ent, p.expected_production_date, p.notes, p.status, s.supplier_name, c.currency_code cur, '
                 . self::stageSql('p') . ' st, ' . self::paidSql('p') . ' paid')->get();
         $lines = DB::table('t_src_po_lines as l')->leftJoin('t_product_vendors as v', 'v.id', '=', 'l.fk_id_product')->whereIn('l.fk_id_po', $ids)->where('l.f_active', 1)->whereRaw("COALESCE(l.line_type,'PRODUCT') = 'PRODUCT'")
-            ->orderBy('l.id')->get(['l.fk_id_po', 'l.qty_ordered', 'l.sku', 'v.product_name_vendor', 'v.SKU_VENDOR'])->groupBy('fk_id_po');
+            ->orderBy('l.id')->get(['l.fk_id_po', 'l.qty_ordered', 'l.sku', 'l.line_notes', 'v.product_name_vendor', 'v.SKU_VENDOR'])->groupBy('fk_id_po');
         $ships = DB::table('t_src_shipments as s')->leftJoin('t_src_shipment_po_link as k', 'k.fk_id_shipment', '=', 's.id')->where('s.f_active', 1)
             ->where(fn ($w) => $w->whereIn('s.fk_id_po', $ids)->orWhereIn('k.fk_id_po', $ids))->orderByDesc('s.id')->get(['s.fk_id_po', 'k.fk_id_po as kpo', 's.shipment_code', 's.eta', 's.actual_arrival', 's.shipping_mode', 's.container_number', DB::raw('COALESCE(NULLIF(s.actual_cartons,0), s.planned_cartons, 0) ctn')]);
         $shipOf = []; foreach ($ships as $x) foreach (array_filter([(int) $x->fk_id_po, (int) $x->kpo]) as $po) $shipOf[$po] ??= $x;
@@ -73,7 +73,7 @@ class PoStage
         $drive = DB::table('t_src_po as p')->join('t_src_cycles as c', 'c.id', '=', 'p.fk_id_cycle')->whereIn('p.id', $ids)->whereNotNull('c.drive_folder_url')->where('c.drive_folder_url', '<>', '')->pluck('c.drive_folder_url', 'p.id');
         foreach ($rows as $r) {
             $id = (int) $r->id; $ls = $lines[$id] ?? collect(); $units = (int) $ls->sum('qty_ordered');
-            $first = $ls->first(); $name = $first ? trim((string) ($first->product_name_vendor ?: $first->SKU_VENDOR ?: $first->sku)) : '';
+            $first = $ls->first(fn ($x) => trim((string) ($x->product_name_vendor ?: $x->SKU_VENDOR ?: $x->sku ?: $x->line_notes)) !== "") ?? $ls->first(); $name = $first ? trim((string) ($first->product_name_vendor ?: $first->SKU_VENDOR ?: $first->sku ?: $first->line_notes)) : '';      /* an old MY TOOL line carries its goods in its note */
             $goods = $name !== '' ? mb_strimwidth($name, 0, 90, '…') . ($ls->count() > 1 ? ' + ' . ($ls->count() - 1) . ' more' : '') : 'No goods on the PO yet';
             $ref = preg_match('/^Order ref:\s*([^\r\n]+)/i', (string) $r->notes, $m) ? trim($m[1]) : null;
             $cur = $r->cur ?: $base; $total = round((float) $r->po_total, 2); $paid = round((float) $r->paid, 2); $left = max(0, round($total - $paid, 2));

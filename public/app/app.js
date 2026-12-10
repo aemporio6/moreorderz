@@ -6524,6 +6524,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
     if (ids) PP.ids = ids.map(Number); PP.at = PP.ids.indexOf(+id);
     let d; try { d = await api('po/' + id + '/panel'); } catch (e) { return toast(e.message, 'err'); }
     let el = $('#poPanel'); if (!el) { el = document.createElement('div'); el.id = 'poPanel'; el.className = 'po-panel'; document.body.appendChild(el); }
+    const n = v => (+v || 0).toLocaleString('en-GB');      /* local: the page helpers are not in this scope */
     const h = d.head, M = h.total !== null && h.total !== undefined, fm = v => (+v).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const sec = (title, n, body) => body ? `<div class="pp-sec"><div class="pp-h">${esc(title)}${n !== null && n !== undefined ? ` <span class="pp-n">${n}</span>` : ''}</div>${body}</div>` : '';
     const tbl = (cols, rows) => rows.length ? `<div class="tbl-wrap"><table class="t pp-t"><thead><tr>${cols.map(c => `<th class="${c[2] || ''}">${esc(c[0])}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${cols.map(c => `<td class="${c[2] || ''}">${c[1](r)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '<div class="small muted">None yet.</div>';
