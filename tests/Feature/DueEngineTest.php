@@ -90,6 +90,7 @@ class DueEngineTest extends TestCase
         DB::table('sys_due_sources')->where('id', $src->id)->update(['one_per' => 'fk_id_account', 'history_days' => 730]); DueEngine::run(1, '2026-12-10', ['t_account_job_history']);
         $this->assertFalse(TaskEngine::isOpen('ACC_DUE_ITEM', [$k])); $this->assertFalse(TaskEngine::isOpen('ACC_DUE_ITEM', ['t_account_job_history:' . $a . ':d_contract_renewal_date:2026-10-01']));
         $this->assertSame('older than 730 days – kept as history', DB::table('sys_due_items')->where('source_key', $k)->value('done_how'));
+        $tk = DB::table('tasks')->where('dedupe_key', 'ACC_DUE_ITEM:' . $k)->first(); $this->assertSame('CANCELLED', $tk->status, 'taken away, not "done late"'); $this->assertFalse(DB::table('task_scores')->where('task_id', $tk->id)->exists(), 'nobody loses points for history');
         $this->assertSame('2023-09-01', substr((string) DB::table('t_account_job_history')->where('id', $old2)->value('d_contract_renewal_date'), 0, 10), 'the old record itself is not touched');
         /* set in the tool by the Owner, nobody else */
         $row = collect($this->getJson('/api/due-sources')->assertOk()->json('sources'))->firstWhere('id', (int) $src->id); $this->assertSame([730, 'only the latest date of each person'], [$row['history_days'], $row['one_per']]);

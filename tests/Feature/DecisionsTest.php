@@ -33,6 +33,8 @@ class DecisionsTest extends TestCase
         $this->f('t_sales', ['fk_id_ent' => 1, 'fk_id_branch' => $shop, 'fk_product_id' => $b, 'sku' => 'DC-B', 'qty' => 60, 'd_order' => date('Y-m-d', strtotime('-5 days')), 'order_no' => 'O-B']);
         // PAUSE_LISTING: margin after fees under the floor (20 × 0.72 − 19 − 1.4 < 0)
         $c = $p('DC-C', ['landing_price' => 19]); $this->icc($c, ['status' => 'GREEN', 'monthly_used' => 50, 'cover_days' => 60, 'cycle_days' => 60, 'lost_profit' => 0, 'order_by' => date('Y-m-d', strtotime('+200 days'))]);
+        // owner 10-12 (ease): a product with nothing to order gets NO "ship by … instead" card, however the modes compare
+        $z = $p('DC-Z'); $this->icc($z, ['status' => 'GREEN', 'order_qty' => 0, 'lost_profit' => 0, 'compare_json' => json_encode([['mode' => 'TRUCK', 'freight' => 150, 'lost_profit' => 0, 'total' => 150], ['mode' => 'SEA', 'freight' => 180, 'lost_profit' => 0, 'total' => 180]])]);
         // LOWER_PRICE: 400 days of cover
         $d = $p('DC-D'); $this->icc($d, ['status' => 'GREEN', 'monthly_used' => 30, 'daily' => 1, 'avail' => 400, 'cover_days' => 400, 'cycle_days' => 60, 'lost_profit' => 0, 'order_by' => date('Y-m-d', strtotime('+300 days'))]);
         // CHASE_PAYMENT: an invoice 10 days past due
@@ -45,6 +47,7 @@ class DecisionsTest extends TestCase
         $this->assertSame([], $all['skipped'], json_encode($all['skipped']));
         $o = $by['ORDER_NOW']->firstWhere('title', 'Order 900 × DC-A · Item DC-A');
         $this->assertNotNull($o); $this->assertSame(1500.0, $o['amount']); $this->assertSame("#/direct-po?product=$a&qty=900", $o['go']); $this->assertStringContainsString('2,700.00 cash needed', $o['money']);
+        $this->assertCount(1, $by['SWITCH_MODE'], 'only where there is something to order now'); $this->assertStringNotContainsString('DC-Z', json_encode($by['SWITCH_MODE']));
         $s = $by['SWITCH_MODE']->first(); $this->assertSame(800.0, $s['amount']); $this->assertSame("#/icc/$a?mode=AIR", $s['go']);
         $r = $by['RAISE_PRICE']->first(); $this->assertStringContainsString('DC-B', $r['title']); $this->assertSame(60.0, $r['amount']);      // 60 units × 20 × 5 %
         $this->assertStringContainsString('DC-C', $by['PAUSE_LISTING']->first()['title']);

@@ -59,6 +59,9 @@ class TaskEngine
         return $id;
     }
 
+    /** A closing reason that says the task was never the person's to do. */
+    public static function neverHis(string $why): bool { return (bool) preg_match('/kept as history|a newer line of the same|no longer due \\(inactive or removed\\)/i', $why); }
+
     /** Close the task of a rule when its problem is gone. */
     public static function close(string $ruleCode, array $keyParts, string $why = 'Problem is gone'): bool
     {
@@ -68,6 +71,11 @@ class TaskEngine
             $d = DB::table('tasks')->where('dedupe_key', $key)->where('status', 'DONE')->whereNull('approved_at')->first();
             if (! $d) return false;
             try { TaskScore::approve((int) $d->id, (object) ['id' => 0], 'GOOD', null, true); self::history((int) $d->id, 'AUTO_APPROVED', 'The system checked it: ' . $why); return true; } catch (\Throwable $e) { return false; }
+        }
+        if (self::neverHis($why)) {      /* owner 10-12 (ease): the task should never have stood (history, a newer line counts, the record is gone) – it is taken away, not "done late": no score, nothing to approve */
+            DB::table('tasks')->where('id', $t->id)->update(['status' => 'CANCELLED', 'done_at' => now(), 'last_update_at' => now()]);
+            self::history($t->id, 'AUTO_CLOSED', $why . ' – taken away by the system, not counted in anybody\'s score');
+            return true;
         }
         DB::table('tasks')->where('id', $t->id)->update(['status' => 'DONE', 'done_at' => now(), 'last_update_at' => now()]);
         self::history($t->id, 'AUTO_CLOSED', $why);

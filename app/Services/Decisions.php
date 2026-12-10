@@ -71,6 +71,7 @@ class Decisions
     {
         $o = []; $modes = DB::table('icc_inputs')->pluck('ship_mode', 'fk_id_product');
         foreach (self::latestIcc($ent) as $r) {
+            if (! in_array($r->status, ['RED', 'YELLOW'], true) || (int) $r->order_qty <= 0) continue;      /* owner 10-12 (ease): how to ship is a decision only when there is something to order now – not a card for every product the board ever ran on */
             $cmp = json_decode((string) $r->compare_json, true) ?: []; if (count($cmp) < 2) continue;
             $cur = strtoupper((string) ($modes[$r->fk_id_product] ?? '') ?: 'SEA'); $now = collect($cmp)->firstWhere('mode', $cur); $best = $cmp[0];
             if (! $now || $best['mode'] === $cur) continue;
