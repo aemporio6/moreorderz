@@ -399,7 +399,10 @@ class AdminController extends Controller
     /** Phase 9.8: every export and download – the real Owner only. */
     public function exports(Request $r) { $this->realOwner($r); return \App\Services\ExportLog::list($r->only(['user', 'kind', 'from', 'to', 'unusual', 'id'])); }
 
-    public function backups(Request $r) { $this->realOwner($r); return \App\Services\BackupSet::status() + ['restore_asked' => \App\Services\BackupRestore::asked(), 'dumps' => \App\Services\Backups::status(), 'drive' => \App\Services\DriveBackup::state(), 'drive_sets' => \App\Services\DriveBackup::of()]; }
+    public function backups(Request $r) { $this->realOwner($r); return \App\Services\BackupSet::status() + ['restore_asked' => \App\Services\BackupRestore::asked(), 'dumps' => \App\Services\Backups::status(), 'drive' => \App\Services\DriveBackup::state(), 'drive_sets' => \App\Services\DriveBackup::of(), 'archive' => \App\Services\DriveArchive::state()]; }
+
+    /** Owner 10-12 22:53: his own Drive folder for backups, code and documents (a pasted link). */
+    public function backupFolder(Request $r) { $this->realOwner($r); try { return \App\Services\DriveArchive::setRoot((string) $r->input('folder', ''), (int) $r->user()->id); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); } }
 
     /** Phase 10.4: Connect Google Drive – off to Google's own sign-in page; back with a code that becomes the lasting sign-in (vault). */
     private function driveRedirect(): string { return rtrim((string) config('app.url'), '/') . '/connect/google-drive/back'; }

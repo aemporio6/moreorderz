@@ -57,17 +57,18 @@ class DriveBackup
         foreach ($sets as $s) DB::table('sys_backup_drive')->insertOrIgnore(['backup_set' => $s['set'], 'status' => 'WAITING', 'created_at' => now(), 'updated_at' => now()]);
         if (! $st['signed_in']) { DB::table('sys_backup_drive')->where('status', 'WAITING')->update(['why' => $st['why'], 'updated_at' => now()]); $out['waiting'] = count($sets); return $out; }
         $c = self::conn() ?? (object) ['id' => 0, 'fk_id_ent' => 0]; $ad = self::$adapter ?? Connections::adapter($c);
+        $root = DriveArchive::root();      // owner 10-12 22:53: his own folder holds everything – "1 Backups / year / month / day / time"
         try {
             foreach ($sets as $s) {
-                $row = DB::table('sys_backup_drive')->where('backup_set', $s['set'])->first(); if ($row && $row->status === 'DONE') continue;
+                $row = DB::table('sys_backup_drive')->where('backup_set', $s['set'])->first(); if ($row && $row->status === 'DONE' && (string) ($row->dest ?? '') === (string) ($root ?? '')) continue;
                 try {
-                    $path = array_merge([self::ROOT], explode('/', $s['folder'])); $fid = self::folder($ad, $c, $path); $bytes = 0;
+                    $fid = $root ? DriveArchive::folder($ad, $root, DriveArchive::backupPath($s)) : self::folder($ad, $c, array_merge([self::ROOT], explode('/', $s['folder']))); $bytes = 0;
                     foreach (glob(BackupSet::dirOf($s['set']) . '/*') ?: [] as $f) {
                         $up = $ad->uploadFile($fid, basename($f), $f);
                         if ($up['md5'] !== '' && $up['md5'] !== md5_file($f)) throw new ApiError(basename($f) . ' arrived different from the server copy (checksum) – it is sent again next time.');
                         $bytes += filesize($f);
                     }
-                    DB::table('sys_backup_drive')->where('backup_set', $s['set'])->update(['status' => 'DONE', 'why' => null, 'folder_id' => $fid, 'bytes' => $bytes, 'done_at' => now(), 'tries' => DB::raw('tries + 1'), 'updated_at' => now()]);
+                    DB::table('sys_backup_drive')->where('backup_set', $s['set'])->update(['status' => 'DONE', 'why' => null, 'folder_id' => $fid, 'dest' => $root, 'bytes' => $bytes, 'done_at' => now(), 'tries' => DB::raw('tries + 1'), 'updated_at' => now()]);
                     $out['done']++;
                 } catch (\Throwable $e) {
                     DB::table('sys_backup_drive')->where('backup_set', $s['set'])->update(['status' => 'FAILED', 'why' => mb_substr(self::clean($e->getMessage()), 0, 250), 'tries' => DB::raw('tries + 1'), 'updated_at' => now()]);
@@ -81,6 +82,7 @@ class DriveBackup
                     catch (\Throwable $e) {}
                 }
             }
+            if ($root) { try { $a = DriveArchive::run($ad); $out['code'] = $a['code']; $out['documents'] = $a['documents']; $out['failed'] += $a['failed']; } catch (\Throwable $e) { $out['failed']++; } }      // the program and every document go with it
         } finally { if (! self::$adapter && ! empty($c->id)) Connections::keepRenewed($c, $ad); }
         return $out;
     }

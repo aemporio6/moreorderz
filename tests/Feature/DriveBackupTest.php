@@ -112,4 +112,33 @@ class DriveBackupTest extends TestCase
         $this->actingAs($this->makeUser('MANAGER'))->get('/connect/google-drive/start')->assertRedirect('/#/backups?drive=owner');
         $js = (string) file_get_contents(public_path('app/app.js')); $this->assertStringContainsString('/connect/google-drive/start', $js); $this->assertStringContainsString('<th>Google Drive</th>', $js);
     }
+
+    public function test_the_owners_own_folder_gets_backups_code_and_documents_folder_inside_folder(): void
+    {
+        $d = $this->fake(); DriveBackup::$adapter = $d;
+        DriveBackup::run();      // first into the tool's own folder
+        mkdir("$this->tmp/up/private/invoices/2026", 0777, true); file_put_contents("$this->tmp/up/private/invoices/2026/inv-1.pdf", 'INVOICE');
+        $zip = "$this->tmp/code.zip"; file_put_contents($zip, 'PK-code'); \App\Services\DriveArchive::$codeZip = $zip;
+        $r = \App\Services\DriveArchive::setRoot('https://drive.google.com/drive/folders/1THDP4-TestFolderId_xyz?usp=sharing', $this->owner->id);
+        $this->assertSame('1THDP4-TestFolderId_xyz', $r['folder']);
+        $d->files = [];
+        $out = DriveBackup::run();
+        $names = array_column($d->folders, 0); $parentOf = fn ($n) => collect($d->folders)->first(fn ($f) => $f[0] === $n)[1] ?? null;
+        foreach ([\App\Services\DriveArchive::BACKUPS, \App\Services\DriveArchive::CODE, \App\Services\DriveArchive::DOCS] as $top) $this->assertSame('1THDP4-TestFolderId_xyz', $parentOf($top), "$top sits right in his folder");
+        $this->assertContains('Invoices', $names); $this->assertContains('2026', $names);
+        $sent = array_column($d->files, 1);
+        $this->assertContains('inv-1.pdf', $sent); $this->assertContains('a.pdf', $sent, 'every uploaded file goes');
+        $this->assertContains('HOW TO PUT THE TOOL BACK.txt', $sent); $this->assertContains(\App\Services\DriveArchive::README, $sent);
+        $this->assertTrue((bool) collect($names)->first(fn ($n) => str_contains($n, 'night backup') && str_ends_with($n, 'MB')), 'a backup folder says what it is and how big');
+        $this->assertTrue((bool) collect($sent)->first(fn ($n) => str_ends_with($n, 'MoreOrderz program code.zip')), 'the program goes too');
+        $this->assertSame(2, collect($sent)->filter(fn ($n) => $n === 'manifest.json')->count(), 'both sets go into the new folder as well');
+        $this->assertSame(1, $out['code']); $this->assertGreaterThanOrEqual(2, $out['documents']);
+        // the next run sends nothing again; a changed document goes again as a new version
+        $d->files = []; DriveBackup::run(); $this->assertSame([], $d->files);
+        file_put_contents("$this->tmp/up/private/invoices/2026/inv-1.pdf", 'INVOICE v2'); DriveBackup::run();
+        $this->assertCount(1, $d->files); $this->assertStringStartsWith('inv-1.pdf (changed ', $d->files[0][1]);
+        $this->assertSame([], $d->deleted, 'nothing is ever deleted there');
+        \App\Services\DriveArchive::$codeZip = null;
+        $this->assertSame(['Invoices', ['2026']], \App\Services\DriveArchive::kindOf('private/invoices/2026/x.pdf'));
+    }
 }
