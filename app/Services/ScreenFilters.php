@@ -21,6 +21,18 @@ class ScreenFilters
         'Shipping' => ['v_shipping', 'v_eta', 'v_forwarder', 'v_received', 'd_required_ship_date', 'fk_id_incoterm', 'v_stage'],
         'Money' => ['v_paid', 'a_po_total', 'a_deposit_amount', 'a_balance_amount', 'fk_id_currency', 'fk_id_payment_term'],
         'Goods' => ['v_product', 'v_received', 'v_qc', 'fk_id_supplier'],
+    ], 't_src_shipments' => [
+        'Where it is' => ['status', 'd_eta', 'd_etd', 'd_actual_arrival', 'd_actual_departure', 'd_cargo_ready_date'],
+        'Who and how' => ['fk_id_supplier', 'fk_id_forwarder', 'shipping_mode', 'fcl_lcl', 'container_type', 'fk_id_port_loading', 'fk_id_port_discharge', 'fk_id_warehouse'],
+        'Order' => ['fk_id_po', 'fk_id_cycle', 'fk_id_country_origin'],
+    ], 't_src_payments' => [
+        'Status' => ['status', 'payment_type', 'paid_via', 'd_payment_date'],
+        'Who' => ['fk_id_supplier', 'fk_id_po', 'fk_id_cycle', 'approved_by'],
+        'Money' => ['a_payment_amount', 'a_base_amount', 'fk_id_currency', 'payment_method'],
+    ], 't_src_cycles' => [
+        'Status' => ['status', 'priority', 'cycle_type', 'approval_status'],
+        'Who' => ['requested_by', 'approved_by', 'fk_id_owner', 'fk_id_main_branch', 'brand'],
+        'When' => ['d_sourcing_date', 'd_required_delivery_date'],
     ]];
     public const FIRST = ['t_src_po' => ['v_stage', 'v_paid', 'fk_id_supplier', 'd_po_date', 'a_po_total', 'v_shipping', 'v_eta', 'v_product', 'approved_by', 'fk_id_payment_term', 'fk_id_currency', 'v_received']];      // the first ones show in the bar, the rest under "More filters"
 

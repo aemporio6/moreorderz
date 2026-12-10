@@ -1,0 +1,113 @@
+<?php
+
+namespace App\Services;
+
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Owner 10-12 08:43 / 09:06 ("poore tool mein – dekh kar pata chale kya karna hai"): the same row card the PO list has, for the other
+ * papers of buying – shipments, supplier payments, sourcing cycles. Each row says what it is, what is NEXT and its chips, read from its own
+ * records (never typed, never written). [id => ['card' => [...], 'money' => [...]|null, 'chips' => [...]]]
+ */
+class PaperCards
+{
+    public const TABLES = ['t_src_shipments', 't_src_payments', 't_src_cycles'];
+
+    public static function of(string $table, array $ids, bool $money): array
+    {
+        if (! $ids) return [];
+        return match ($table) { 't_src_shipments' => self::shipments($ids), 't_src_payments' => self::payments($ids, $money), 't_src_cycles' => self::cycles($ids), default => [] };
+    }
+
+    private static function d($v): ?string { return $v ? date('d M y', strtotime((string) $v)) : null; }
+
+    private static function goodsOfPo(array $poIds): array
+    {
+        $out = []; if (! $poIds) return $out;
+        foreach (DB::table('t_src_po_lines as l')->leftJoin('t_product_vendors as v', 'v.id', '=', 'l.fk_id_product')->whereIn('l.fk_id_po', $poIds)->where('l.f_active', 1)->orderBy('l.id')->get(['l.fk_id_po', 'l.sku', 'l.line_notes', 'v.product_name_vendor', 'v.SKU_VENDOR'])->groupBy('fk_id_po') as $po => $ls) {
+            $first = $ls->first(fn ($x) => trim((string) ($x->product_name_vendor ?: $x->SKU_VENDOR ?: $x->sku ?: $x->line_notes)) !== '');
+            $name = $first ? trim((string) ($first->product_name_vendor ?: $first->SKU_VENDOR ?: $first->sku ?: $first->line_notes)) : '';
+            $out[(int) $po] = $name !== '' ? mb_strimwidth($name, 0, 80, '…') . ($ls->count() > 1 ? ' + ' . ($ls->count() - 1) . ' more' : '') : '';
+        }
+        return $out;
+    }
+
+    private static function shipments(array $ids): array
+    {
+        $today = date('Y-m-d'); $out = [];
+        $rows = DB::table('t_src_shipments as s')->leftJoin('t_src_suppliers as su', 'su.id', '=', 's.fk_id_supplier')->leftJoin('t_src_forwarders as f', 'f.id', '=', 's.fk_id_forwarder')->leftJoin('t_src_po as p', 'p.id', '=', 's.fk_id_po')->whereIn('s.id', $ids)
+            ->get(['s.*', 'su.supplier_name', 'f.forwarder_name', 'p.po_number']);
+        $links = DB::table('t_src_shipment_po_link as k')->join('t_src_po as p', 'p.id', '=', 'k.fk_id_po')->whereIn('k.fk_id_shipment', $ids)->get(['k.fk_id_shipment', 'k.fk_id_po', 'p.po_number'])->groupBy('fk_id_shipment');
+        $goods = self::goodsOfPo($rows->pluck('fk_id_po')->merge($links->flatten(1)->pluck('fk_id_po'))->filter()->unique()->values()->all());
+        $grn = DB::table('t_src_grn')->whereIn('fk_id_shipment', $ids)->where('f_active', 1)->get(['fk_id_shipment', 'posting_status', 'grn_code'])->groupBy('fk_id_shipment');
+        foreach ($rows as $s) {
+            $id = (int) $s->id; $pos = collect($links[$id] ?? [])->pluck('po_number', 'fk_id_po')->all(); if ($s->fk_id_po) $pos[(int) $s->fk_id_po] = $s->po_number;
+            $g = ''; foreach (array_keys($pos) as $po) if (($goods[$po] ?? '') !== '') { $g = $goods[$po]; break; }
+            $arrived = $s->actual_arrival || in_array(strtoupper((string) $s->status), ['ARRIVED', 'DELIVERED', 'RECEIVED'], true);
+            $gr = collect($grn[$id] ?? []); $posted = $gr->firstWhere('posting_status', 'POSTED'); $late = ! $arrived && $s->eta && $s->eta < $today;
+            $next = match (true) {
+                (bool) $posted => 'Done – in stock (' . $posted->grn_code . ')',
+                $gr->isNotEmpty() => 'Post the receipt – it is received but not in stock yet',
+                $arrived => 'Receive it into stock (GRN)',
+                ! $s->fk_id_forwarder => 'Choose the forwarder',
+                ! $s->eta => 'Ask for the ETA – none yet',
+                $late => 'Chase it – it was due ' . self::d($s->eta),
+                default => 'Wait for it to arrive – due ' . self::d($s->eta),
+            };
+            $stage = $posted ? 'In stock' : ($arrived ? 'Arrived' : ($s->actual_departure || $s->etd && $s->etd <= $today ? 'On the way' : 'Booked'));
+            $ctn = (int) ((float) $s->actual_cartons ?: (float) $s->planned_cartons);      /* "0.00" is not empty in PHP */
+            $out[$id] = ['card' => ['no' => $s->shipment_code ?: 'Shipment ' . $id, 'units' => (int) ((float) $s->actual_shipped_qty ?: (float) $s->confirmed_qty ?: (float) $s->planned_qty), 'cartons' => $ctn, 'goods' => $g !== '' ? $g : 'No goods linked yet', 'next' => $next, 'late' => (bool) $late,
+                    'amount' => trim(((float) $s->total_gross_weight > 0 ? number_format((float) $s->total_gross_weight) . ' kg' : '') . ((float) $s->total_cbm > 0 ? ' · ' . number_format((float) $s->total_cbm, 1) . ' CBM' : ''), ' ·') ?: null,
+                    'meta' => implode(' · ', array_filter([$s->supplier_name, $s->forwarder_name, $s->shipping_mode ? ucfirst(strtolower($s->shipping_mode)) : null, $s->container_number, $pos ? 'PO ' . implode(', ', array_filter($pos)) : null, $s->etd ? 'left ' . self::d($s->actual_departure ?: $s->etd) : null]))],
+                'money' => null, 'chips' => array_values(array_filter([$stage, $late ? 'Late' : null]))];
+        }
+        return $out;
+    }
+
+    private static function payments(array $ids, bool $money): array
+    {
+        $out = [];
+        $rows = DB::table('t_src_payments as x')->leftJoin('t_src_suppliers as su', 'su.id', '=', 'x.fk_id_supplier')->leftJoin('t_src_po as p', 'p.id', '=', 'x.fk_id_po')->leftJoin('cat_currency as c', 'c.id', '=', 'x.fk_id_currency')->whereIn('x.id', $ids)
+            ->get(['x.*', 'su.supplier_name', 'p.po_number', 'p.po_total', 'p.notes as po_notes', 'c.currency_code as cur']);
+        $goods = self::goodsOfPo($rows->pluck('fk_id_po')->filter()->unique()->values()->all()); $base = Fx::base();
+        $paidOf = DB::table('t_src_payments')->whereIn('fk_id_po', $rows->pluck('fk_id_po')->filter()->unique()->values()->all() ?: [0])->where(fn ($w) => $w->whereNull('f_active')->orWhere('f_active', 1))->groupBy('fk_id_po')->selectRaw('fk_id_po p, SUM(payment_amount) a')->pluck('a', 'p');
+        foreach ($rows as $x) {
+            $id = (int) $x->id; $st = strtoupper((string) $x->status); $cur = $x->cur ?: $base; $amt = round((float) $x->payment_amount, 2);
+            $ref = preg_match('/^Order ref:\s*([^\r\n]+)/i', (string) $x->po_notes, $m) ? trim($m[1]) : null;
+            $poPaid = (float) ($paidOf[$x->fk_id_po] ?? 0); $poTotal = (float) $x->po_total; $left = max(0, round($poTotal - $poPaid, 2));
+            $next = match (true) {
+                in_array($st, ['CANCELLED', 'REJECTED', 'FAILED'], true) => ucfirst(strtolower($st)) . ' – nothing to do',
+                in_array($st, ['PENDING', 'DRAFT', ''], true) => 'Approve and pay it',
+                in_array($st, ['APPROVED', 'SCHEDULED'], true) => 'Pay it at the bank, then mark it paid',
+                $st === 'PAID' && ($x->paid_via ?? '') === 'BANK' && ! $x->fk_id_bank_line => 'Match it to its bank line',
+                $x->fk_id_po && $left > 0.009 => 'Paid – ' . ($money ? number_format($left, 2) . " $cur" : 'a balance') . ' still to pay on this PO',
+                default => 'Done – paid',
+            };
+            $out[$id] = ['card' => ['no' => $x->payment_code ?: 'Payment ' . $id, 'units' => 0, 'goods' => trim(($x->payment_type ?: 'Payment') . ($x->po_number ? ' for ' . $x->po_number : '') . (($goods[(int) $x->fk_id_po] ?? '') !== '' ? ' · ' . $goods[(int) $x->fk_id_po] : '')), 'next' => $next, 'late' => false,
+                    'amount' => $money ? number_format($amt, 2) . ' ' . $cur : null,
+                    'meta' => implode(' · ', array_filter([$x->supplier_name, self::d($x->payment_date), $x->payment_method, $x->txn_ref ? 'Ref ' . $x->txn_ref : null, $ref ? 'Order ' . $ref : null]))],
+                'money' => $money ? ['total' => $amt, 'cur' => $cur, 'base' => $cur !== $base && $x->base_amount !== null ? round((float) $x->base_amount, 0) : null, 'base_cur' => $base, 'pct' => $poTotal > 0 ? (int) min(100, floor($poPaid / $poTotal * 100)) : 100, 'left' => $x->fk_id_po ? $left : 0] : null,
+                'chips' => array_values(array_filter([$x->status ? ucfirst(strtolower((string) $x->status)) : 'Pending', $x->fk_id_bank_line ? 'On the bank' : null]))];
+        }
+        return $out;
+    }
+
+    private static function cycles(array $ids): array
+    {
+        $out = []; CycleAlerts::preload($ids);
+        $sup = DB::table('t_src_po as p')->join('t_src_suppliers as s', 's.id', '=', 'p.fk_id_supplier')->whereIn('p.fk_id_cycle', $ids)->where('p.f_active', 1)->get(['p.fk_id_cycle', 's.supplier_name', 'p.po_number'])->groupBy('fk_id_cycle');
+        foreach (DB::table('t_src_cycles')->whereIn('id', $ids)->get() as $c) {
+            $id = (int) $c->id;
+            try { $pl = CycleAlerts::pipeline($c); } catch (\Throwable $e) { $pl = ['current_name' => null, 'progress_pct' => 0, 'missing' => []]; }
+            $cur = $pl['current_name'] ?? ($pl['current'] ? (CycleAlerts::GROUPS[$pl['current']] ?? $pl['current']) : null);
+            $closed = in_array(strtoupper((string) $c->status), ['CLOSED', 'CANCELLED', 'COMPLETED'], true);
+            $miss = array_map(fn ($k) => CycleAlerts::GROUPS[$k] ?? $k, (array) ($pl['missing'] ?? []));
+            $next = $closed ? ucfirst(strtolower((string) $c->status)) : ($miss ? 'Fill what is missing: ' . implode(', ', array_slice($miss, 0, 3)) : ($cur ? 'Do the next step: ' . $cur : 'Every step has its record – close the cycle'));
+            $pos = collect($sup[$id] ?? []);
+            $out[$id] = ['card' => ['no' => $c->cycle_code ?: 'Cycle ' . $id, 'units' => (int) $c->target_qty, 'goods' => mb_strimwidth(trim((string) ($c->product_name ?: $c->sku ?: 'No product named yet')), 0, 90, '…'), 'next' => $next, 'late' => (bool) $miss, 'drive' => $c->drive_folder_url ?: null, 'docs' => 0,
+                    'meta' => implode(' · ', array_filter([$pos->pluck('supplier_name')->unique()->implode(', ') ?: null, self::d($c->sourcing_date), $c->order_ref ? 'Ref ' . $c->order_ref : null, $pos->count() ? 'PO ' . $pos->pluck('po_number')->filter()->take(2)->implode(', ') : null, $c->priority && strtoupper($c->priority) !== 'NORMAL' ? $c->priority : null]))],
+                'money' => null, 'chips' => array_values(array_filter([$c->status ?: 'Open', (int) ($pl['progress_pct'] ?? 0) . '% done', $miss ? 'Record missing' : null]))];
+        }
+        return $out;
+    }
+}

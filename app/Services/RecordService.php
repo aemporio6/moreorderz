@@ -90,7 +90,7 @@ class RecordService
         ];
         if ($extra) { array_splice($out['columns'], ! empty($extra['first']) ? 0 : min(2, count($out['columns'])), 0, $extra['columns']); foreach ($out['rows'] as &$row) $row += $extra['rows'][$row['id']] ?? []; unset($row); }
         /* owner 10-12 06:48: a paper (PO, shipment, payment, invoice …) is known in the LIST too, without opening it – the same face as its dropdown, first column */
-        if (empty($p['no_face']) && $table !== 't_src_po' && ($fe = RecordFace::expr($table, RecordFace::moneyFor($formKey, $table, \Illuminate\Support\Facades\Auth::user()))) && $out['rows']) {
+        if (empty($p['no_face']) && $table !== 't_src_po' && ! in_array($table, PaperCards::TABLES, true) && ($fe = RecordFace::expr($table, RecordFace::moneyFor($formKey, $table, \Illuminate\Support\Facades\Auth::user()))) && $out['rows']) {
             try { $faces = DB::table($table . ' as t')->whereIn('t.' . $pk, array_column($out['rows'], 'id'))->selectRaw("t.$pk as id, $fe as f")->pluck('f', 'id'); } catch (\Throwable $e) { $faces = collect(); }
             if ($faces->filter()->isNotEmpty()) {
                 foreach ($out['rows'] as &$row) $row['face'] = (string) ($faces[$row['id']] ?? ''); unset($row);
@@ -130,6 +130,12 @@ class RecordService
             $out = []; $st = PoStage::of($ids);
             foreach (PoStage::cards($ids, $money) as $id => $c) $out[$id] = ['po_card' => $c['order'], 'po_money' => $c['money'], 'po_chips' => $c['chips'], 'stage' => $st[$id][0] ?? null, 'paid_state' => $st[$id][1] ?? null];
             return ['columns' => array_values(array_filter([['name' => 'po_card', 'label' => 'Order', 'type' => 'pocard', 'group' => 'text', 'computed' => true], $money ? ['name' => 'po_money', 'label' => 'Total · Paid', 'type' => 'pomoney', 'group' => 'text', 'computed' => true] : null, ['name' => 'po_chips', 'label' => 'Status', 'type' => 'chips', 'group' => 'text', 'computed' => true]])), 'rows' => $out, 'first' => true];
+        }
+        if (in_array($table, PaperCards::TABLES, true) && $ids) {      /* owner 10-12 09:06: the same row card for shipments, supplier payments and cycles */
+            $money = RecordFace::moneyFor(self::formOfTable($table) ?: $table, $table, \Illuminate\Support\Facades\Auth::user());
+            $out = []; foreach (PaperCards::of($table, $ids, $money) as $id => $c) $out[$id] = ['po_card' => $c['card'], 'po_money' => $c['money'], 'po_chips' => $c['chips']];
+            $label = ['t_src_shipments' => 'Shipment', 't_src_payments' => 'Payment', 't_src_cycles' => 'Cycle'][$table];
+            return ['columns' => array_values(array_filter([['name' => 'po_card', 'label' => $label, 'type' => 'pocard', 'group' => 'text', 'computed' => true], $money && $table === 't_src_payments' ? ['name' => 'po_money', 'label' => 'Amount · PO paid', 'type' => 'pomoney', 'group' => 'text', 'computed' => true] : null, ['name' => 'po_chips', 'label' => 'Status', 'type' => 'chips', 'group' => 'text', 'computed' => true]])), 'rows' => $out, 'first' => true];
         }
         if ($table !== 'cat_company_house' || ! $ids) return null;
         $rows = DB::table('cat_company_house')->whereIn('id', $ids)->get(['id', 'fk_director_1', 'director_1_share', 'fk_director_2', 'director_2_share', 'fk_director_3', 'director_3_share']);
