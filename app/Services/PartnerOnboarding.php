@@ -77,6 +77,7 @@ class PartnerOnboarding
     {
         if (strtoupper((string) $user->role_code) !== 'PARTNER') return null;
         if (ApprovalSkips::may($user, 'ONBOARDING')) return null;      // owner 10-12 07:56: the Owner let him in before the papers are complete
+        try { if (strtoupper((string) Choices::get('PARTNER_PAPERS_BEFORE_LOGIN', (int) ($user->fk_id_ent ?: 1))) !== 'YES') { $p0 = PartnerService::partnerOfUser((int) $user->id) ?? self::linkByPerson($user); if ($p0) self::refresh($p0); return null; } } catch (\Throwable $e) { return null; }      /* owner 10-12 18:55: papers never lock a partner out – the Owner decides who gets in; what is missing stays on his partner page as a to-do */
         $p = PartnerService::partnerOfUser((int) $user->id) ?? self::linkByPerson($user);      /* owner 10-12 07:56: Omer's login was never tied to his partner record – the same person is found by his person record */
         if (! $p) return 'Partner Account is blocked until onboarding is complete. Missing: ' . self::ITEMS['login_created'];
         $s = self::refresh($p);

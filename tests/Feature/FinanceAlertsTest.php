@@ -133,6 +133,7 @@ class FinanceAlertsTest extends TestCase
 
     public function test_r3_partner_login_blocked_until_six_items_then_allowed(): void
     {
+        \App\Services\Choices::set('PARTNER_PAPERS_BEFORE_LOGIN', 'YES', 1);      // the old strict way, still there when the Owner chooses it
         $p = $this->f('t_account', ['fk_id_ent' => 1, 'first_name' => 'Gate', 'sur_name' => 'Partner', 'f_active' => 1]);
         $u = $this->makeUser('PARTNER');
         $this->assertSame(1, PartnerOnboarding::refresh($p)['done'], 'the first look already ticks what the records show (master entry)');
@@ -161,5 +162,13 @@ class FinanceAlertsTest extends TestCase
         $this->postJson("/api/partners/$p/onboarding", ['item' => 'id_proof', 'on' => false])->assertOk()->assertJsonPath('complete', false);
         $this->assertTrue(DB::table('sys_audit_log')->where('table_name', 'fin_onboarding')->where('record_id', $p)->exists());
         $this->actingAs($this->makeUser('FINANCE'))->postJson("/api/partners/$p/onboarding", ['item' => 'id_proof', 'on' => true])->assertStatus(403);
+    }
+
+    public function test_papers_never_lock_a_partner_out_by_default(): void
+    {
+        $u = $this->makeUser('PARTNER');      // no agreement, no ID, no capital – nothing
+        $this->assertNull(PartnerOnboarding::blocked($u), 'owner 10-12 18:55: the Owner decides who gets in; papers are a to-do');
+        \App\Services\Choices::set('PARTNER_PAPERS_BEFORE_LOGIN', 'YES', 1);
+        $this->assertNotNull(PartnerOnboarding::blocked($u), 'the strict way still works when chosen');
     }
 }

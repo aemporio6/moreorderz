@@ -12,6 +12,7 @@ class LoginHelpTest extends TestCase
 {
     public function test_a_blocked_partner_is_listed_and_one_press_lets_him_in(): void
     {
+        \App\Services\Choices::set('PARTNER_PAPERS_BEFORE_LOGIN', 'YES', 1);      // only the strict way can block
         $acc = DB::table('t_account')->insertGetId(\App\Services\RecordService::fillNotNull('t_account', ['first_name' => 'Zz', 'sur_name' => 'Blocked']));
         $p = $this->makeUser('PARTNER'); DB::table('t_users')->where('id', $p->id)->update(['fk_id_account' => $acc, 'display_name' => 'Zz Blocked']);
         $row = collect(LoginHelp::problems())->firstWhere('id', (int) $p->id);

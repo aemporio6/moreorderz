@@ -102,6 +102,7 @@ class Choices
         'TASK_DIGEST' => ['Morning WhatsApp of late and urgent tasks?', 'One message a day per person who has late or urgent tasks, to the WhatsApp number of the person.', 'WHATSAPP', [
             'WHATSAPP' => ['Yes, by WhatsApp', 'Each morning, only to people with something late or urgent.'],
             'OFF' => ['No', 'People see their tasks only in the tool.']]],
+        'PARTNER_PAPERS_BEFORE_LOGIN' => ['Must a partner\'s papers be complete before he can sign in?', 'Recommended: No (owner 10-12 18:55) – the Owner decides who gets in; the missing papers (agreement, ID, capital, scope) stay as a to-do on his partner page (Onboarding card, each with its add-it-here button), but never lock him out.', 'NO', ['NO' => ['No – papers are a reminder', 'he signs in as soon as the Owner gives him a login'], 'YES' => ['Yes – no sign-in until complete', 'the old way; "Let him in now" still opens it for one person']]],
         'LOGIN_APPROVAL' => ['Every login needs your approval once?', 'Everyone except the Owner: the first sign-in waits until you approve it (WhatsApp buttons, e-mail, bell – Setup › Login approvals). After that he comes and goes freely until you press Stop. A request lasts 48 hours.', 'ON', [
             'ON' => ['Yes – approve each login once (suggested)', 'Stop a login any time; it needs a new approval.'],
             'OFF' => ['No – the password is enough', 'Anyone with a login and password gets in.']]],
