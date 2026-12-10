@@ -30,6 +30,8 @@ class PoListFiltersTest extends TestCase
         $second = $this->makeUser('OWNER'); DB::table('t_users')->where('id', $second->id)->update(['display_name' => 'Zz Second Owner']);
         $ap = array_column(ScreenFilters::forList($form)[array_search('approved_by', array_column(ScreenFilters::forList($form), 'key'))]['options'] ?? [], 1);
         $this->assertContains('Zz Second Owner', $ap);      // an Owner who approved nothing yet is there
+        $rq = collect(ScreenFilters::forList('t_src_cycles'))->firstWhere('key', 'requested_by');      // 06:52: every person filter has every Owner, by id
+        if ($rq) $this->assertContains([(string) $second->id, 'Zz Second Owner'], array_map(fn ($o) => [$o[0], $o[1]], $rq['options']));
         $ids = fn (array $f) => array_column(RecordService::list($form, ['filter' => $f, 'per_page' => 250])['rows'], 'id');
         $this->assertContains($po, $ids(['v_forwarder' => [(string) $fw]])); $this->assertNotContains($other, $ids(['v_forwarder' => [(string) $fw]]));
         $this->assertContains($po, $ids(['v_eta' => ['late']]));
