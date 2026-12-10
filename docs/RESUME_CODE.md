@@ -2,6 +2,8 @@
 
 ## ▶ START HERE (saved 07-12 04:05 – owner: "limit is ending, nothing may be missed")
 
+**10-12 07:35 LIVE 8cd750b:** PO list = PoStage (stage / paid / cards / next step), ScreenFilters GROUPS + FIRST + whole back-end lists + + Add in filters, people() Owners only, RecordFace order ref + no money when hidden, 15 payment terms (000295), FxLock never writes POs (000294 undo). LESSON 07:23: a python `open(p,'w').write(open(p).read())` EMPTIED app.js and live hung on "Opening…" – AppJsNotEmptyTest guards it; never open a file for writing and reading in one line. NEXT: same row cards + groups for shipments, payments, cycles lists; MY TOOL drive references under the PO number (documents).
+
 **10-12 07:30:** 14.17 FxLock (rates of their own day locked on POs and batches, ECB history fill, mo:fx-history) + 14.18 Owners (every Owner gets Owner tasks). Suite ser314. After deploy run on live: `$P artisan mo:fx-history` once, then check #/supplier-schedule (no ⚠ rate notes) and #/stock lots (rate line).
 **Process for every item:** build + tests → ONE full suite (`MO_TEST_FRESH=1 $S/ser.sh > $S/serNNN.txt`, next = ser274) → commit (`git add -A`, Co-Authored-By + Claude-Session lines) → push → deploy in cPanel Terminal (command in the top of this file) → open it LIVE and check → update PLAN_EASY_SMART.md + this file + project copies → short Roman Urdu report.
 
