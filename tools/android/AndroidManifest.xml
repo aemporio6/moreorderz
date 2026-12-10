@@ -3,7 +3,7 @@
      a screenshot → "send it to MoreOrderz?" at once; copied words → tap MO; selected words → MoreOrderz in the menu; Share → MoreOrderz.
      All of them open a small MoreOrderz window over the same screen (what it is, where it goes, Do it / Keep it) and close back.
      Asked once: Display over other apps (the bubble), Photos (to notice a screenshot), notifications (Android shows the agent is on). -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.moreorderz.capture" android:versionCode="11" android:versionName="8.1">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.moreorderz.capture" android:versionCode="12" android:versionName="9.0">
     <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="28" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />

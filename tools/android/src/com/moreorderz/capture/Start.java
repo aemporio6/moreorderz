@@ -11,7 +11,10 @@ import android.provider.Settings;
 import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.CheckBox;
+import android.widget.CompoundButton;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.TextView;
 
 /** Opening the app: three presses once – Display over other apps · Photos · Start the agent. Then it stays on (also after a restart). */
@@ -36,7 +39,7 @@ public class Start extends Activity {
         String ver = ""; try { ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception e) { }
         TextView h = new TextView(this); h.setText("MoreOrderz agent  v" + ver); h.setTextSize(24); h.setTextColor(Color.parseColor("#0F766E")); h.getPaint().setFakeBoldText(true); l.addView(h);
         TextView t = new TextView(this); t.setTextSize(15); t.setTextColor(Color.parseColor("#1F2933")); t.setPadding(0, dp(8), 0, dp(4));
-        t.setText("Stays on your screen as a small MO bubble.\n\n• Select words anywhere → it asks at once: send them to MoreOrderz? (button 4)\n• Take a screenshot → it asks at once: send it to MoreOrderz?\n• Tap MO → what you copied, or your latest screenshot, is already in.\n• Share a picture → MoreOrderz.\n\nA small window says what it is and where it goes – Do it / Keep it – and you are back where you were.\n\nPress these once:");
+        t.setText("Stays on your screen as the small round MoreOrderz logo (dull when you are not using it).\n\n• Select words anywhere → it asks at once: send them to MoreOrderz? (button 4)\n• Take a screenshot → it asks at once: send it to MoreOrderz?\n• Tap the logo → what you copied, or your latest screenshot, is already in.\n• Share a picture → MoreOrderz.\n\nA small window says what it is and where it goes – Do it / Keep it – and you are back where you were.\n\nPress these once:");
         l.addView(t);
         b1 = btn(l, "1. Allow \"Display over other apps\"", new View.OnClickListener() { public void onClick(View v) {
             try { startActivity(new Intent("android.settings.action.MANAGE_OVERLAY_PERMISSION", Uri.parse("package:" + getPackageName()))); } catch (Exception e) { startActivity(new Intent(Settings.ACTION_SETTINGS)); } } });
@@ -58,7 +61,9 @@ public class Start extends Activity {
         btn(l, "🧪 Test everything (sends a report to the developer)", new View.OnClickListener() { public void onClick(View v) { selfTest(); } });
         Log.e(this, "app_open", true, "");
         state = new TextView(this); state.setTextSize(14); state.setPadding(0, dp(14), 0, 0); l.addView(state);
-        ScrollView sv = new ScrollView(this); sv.addView(l); setContentView(sv);
+        final View lookTop = look(l);
+        final ScrollView sv = new ScrollView(this); sv.addView(l); setContentView(sv);
+        if (getIntent() != null && getIntent().getBooleanExtra("look", false)) sv.post(new Runnable() { public void run() { sv.smoothScrollTo(0, lookTop.getTop()); } });
     }
 
     private void refresh() {
@@ -72,12 +77,47 @@ public class Start extends Activity {
         if (on && ov) startAgent(this);
     }
 
+    /** Owner 10-12 09:31: the settings are inside the agent – the round logo (size · how dull when not in use · hidden) and the asking bar (where · how wide · how long · how large the words). Every change shows at once. */
+    private View look(final LinearLayout l) {
+        TextView h = new TextView(this); h.setText("⚙ How it looks on this phone"); h.setTextSize(19); h.setTextColor(Color.parseColor("#0F766E")); h.getPaint().setFakeBoldText(true); h.setPadding(0, dp(26), 0, 0); l.addView(h);
+        TextView t = new TextView(this); t.setTextSize(13); t.setTextColor(Color.parseColor("#52606D")); t.setText("Move a slider – the round logo and the bar change at once. The logo is bright while you touch it and goes dull 4 seconds later."); l.addView(t);
+        sub(l, "The round logo");
+        slide(l, "Size", "lk_size", 32, 96, Look.size(this), "", false);
+        slide(l, "How much it shows when not in use", "lk_idle", 10, 100, Look.idle(this), "%", false);
+        final CheckBox hide = new CheckBox(this); hide.setText("Hide the round logo (a screenshot or selected words still ask; open this app to show it again)"); hide.setTextSize(15); hide.setChecked(Look.hidden(this));
+        hide.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() { public void onCheckedChanged(CompoundButton b, boolean on) { Look.hide(Start.this, on); Agent.applyLook(); } }); l.addView(hide);
+        sub(l, "The asking bar (“send it to MoreOrderz?”)");
+        final TextView pl = new TextView(this); pl.setTextSize(15); pl.setTextColor(Color.parseColor("#1F2933")); pl.setText("Where it shows"); l.addView(pl);
+        LinearLayout row = new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL); final Button[] at = new Button[3]; final String[] names = { "Top", "Middle", "Bottom" };
+        for (int i = 0; i < 3; i++) { final int k = i; Button b = new Button(this); b.setAllCaps(false); b.setText(names[i]); at[i] = b;
+            b.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { Look.set(Start.this, "lk_bpos", k); mark(at); Agent.sampleBar(); } });
+            row.addView(b, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1)); }
+        l.addView(row); mark(at);
+        slide(l, "How wide", "lk_bw", 55, 100, Look.width(this), "%", true);
+        slide(l, "How long it stays", "lk_bs", 4, 40, Look.secs(this), " s", true);
+        slide(l, "Size of the words", "lk_bt", 12, 22, Look.text(this), "", true);
+        btn(l, "Show the bar now", new View.OnClickListener() { public void onClick(View v) { Agent.sampleBar(); } });
+        btn(l, "Back to the normal look", new View.OnClickListener() { public void onClick(View v) { Look.normal(Start.this); Agent.applyLook(); recreate(); } });
+        return h;
+    }
+    private void sub(LinearLayout l, String s) { TextView t = new TextView(this); t.setText(s); t.setTextSize(16); t.setTextColor(Color.parseColor("#1F2933")); t.getPaint().setFakeBoldText(true); t.setPadding(0, dp(16), 0, dp(2)); l.addView(t); }
+    private void mark(Button[] at) { int on = Look.pos(this); for (int i = 0; i < at.length; i++) { at[i].setTextColor(i == on ? Color.WHITE : Color.parseColor("#1F2933")); at[i].setBackgroundColor(i == on ? Color.parseColor("#0F766E") : Color.parseColor("#E4E7EB")); } }
+    private void slide(LinearLayout l, final String name, final String key, final int lo, int hi, int now, final String unit, final boolean bar) {
+        final TextView t = new TextView(this); t.setTextSize(15); t.setTextColor(Color.parseColor("#1F2933")); t.setPadding(0, dp(10), 0, 0); t.setText(name + ": " + now + unit); l.addView(t);
+        SeekBar s = new SeekBar(this); s.setMax(hi - lo); s.setProgress(now - lo); s.setPadding(dp(14), dp(8), dp(14), dp(8));
+        s.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar b, int v, boolean user) { if (!user) return; Look.set(Start.this, key, lo + v); t.setText(name + ": " + (lo + v) + unit); if (!bar) Agent.applyLook(); }
+            public void onStartTrackingTouch(SeekBar b) { }
+            public void onStopTrackingTouch(SeekBar b) { if (bar) Agent.sampleBar(); } });
+        l.addView(s, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+    }
+
     /** Owner 05-12 03:22: one press checks every part and reports it (✓ / ✗ on the screen, the same to the developer); then the screen test starts. */
     private void selfTest() {
         boolean ov = Agent.canOverlay(this), ph = photos(), on = getSharedPreferences("mo", 0).getBoolean("on", false);
         String acc = Settings.Secure.getString(getContentResolver(), "enabled_accessibility_services"); boolean sel = acc != null && acc.contains(getPackageName());
         boolean bub = Agent.self != null && Agent.self.hasBubble();
-        String r = (ov ? "✓" : "✗") + " Display over other apps\n" + (ph ? "✓" : "✗") + " Photos\n" + (on ? "✓" : "✗") + " Agent switched on\n" + (bub ? "✓" : "✗") + " MO bubble on the screen\n" + (sel ? "✓" : "✗") + " Accessibility (select words / pictures)\n…now the screen test: press \"Start now\" – the small window must open with this screen in the editor.";
+        String r = (ov ? "✓" : "✗") + " Display over other apps\n" + (ph ? "✓" : "✗") + " Photos\n" + (on ? "✓" : "✗") + " Agent switched on\n" + (bub ? "✓" : "✗") + " Round logo on the screen\n" + (sel ? "✓" : "✗") + " Accessibility (select words / pictures)\n…now the screen test: press \"Start now\" – the small window must open with this screen in the editor.";
         state.setText(r); state.setTextColor(Color.parseColor("#1F2933"));
         Log.e(this, "selftest", ov && ph && on && bub && sel, "overlay=" + ov + " photos=" + ph + " on=" + on + " bubble=" + bub + " access=" + sel + " acc_list=" + (acc == null ? "none" : acc.replaceAll("[^/:A-Za-z0-9._]", "").replaceAll(".{0,0}", "")));
         Log.flush(this);

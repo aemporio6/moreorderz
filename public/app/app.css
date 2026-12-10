@@ -551,3 +551,7 @@ mark.ap-mk{background:color-mix(in srgb,var(--accent,#0E6E6A) 18%,transparent);c
 .wc-av{width:26px;height:26px;border-radius:50%;flex:none;object-fit:cover;background:#fff}
 span.wc-av.in{display:inline-flex;align-items:center;justify-content:center;background:#cfd8dc;color:#37474f;font-weight:700;font-size:12px}
 .wc-nm{font-size:11px;font-weight:700;opacity:.75;margin-bottom:2px;display:flex;align-items:center;gap:4px}
+
+/* 15.3 the panel of a shipment / payment / cycle */
+.pp-steps.many{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.pp-steps.many .pp-step{min-width:0}.pp-step.miss i{background:#FBEFD9;color:#8A5A12;border-color:#E8C98F}.pp-step.miss span{color:#8A5A12}
+.pp-allok{margin:10px 0;padding:8px 12px;border-radius:10px;background:var(--done-bg,#EAF5EF);color:var(--done,#1F7A4D);font-size:13px}

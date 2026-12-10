@@ -59,6 +59,10 @@ Claude reads this file at the start of every session (RESUME_CODE.md points here
 ## G. Look
 21. Sober, elegant, the tool's own colours (light green accent); no rainbow; logos small and real.
 22. Roman Urdu to the owner; English inside the tool.
+22a. Every form box says how it stands (owner 10-12): soft green ✓ right · soft amber ● not complete · soft red ✕ wrong; the count is at the top of the form. Never loud colours.
+22b. Waiting is a quiet ring of dots, never the word "Working"; no watermark behind a page.
+22c. Wherever MoreOrderz itself speaks (chat window, WhatsApp, the phone agent) it carries the round seal – who said what is clear at a glance.
+22d. How a thing looks on a person's own device (size, dullness, hidden, where a bar sits) is HIS setting, inside that thing – never fixed in the code.
 
 
 ## H. Records are known by their face (owner 10-12)
@@ -82,3 +86,10 @@ Claude reads this file at the start of every session (RESUME_CODE.md points here
 - Every batch shows currency · cost in that currency · rate · date 🔒; a product with several batches shows the blended (weighted) cost.
 - The system NEVER writes into old records (a PO, a payment, a sale) to fill a rate or a figure – it reads the figure of that day when it shows it.
 - "The Owner" means every Owner login: tasks and approvals reach all Owners (one owns it, the others watch and get the bell).
+
+## K. A paper opens beside its list (owner 10-12, Phase 15)
+- A row press opens the paper on a side panel (Prev / Next, ↑ ↓, Esc) – the list stays where it was.
+- The panel always has, in this order: what it is · its steps · NEXT with the button that does it · what is still open, each with ONE press that fixes it · details · its tables · its documents · "Does it add up?".
+- A button in the panel acts in place (the small form opens over the panel, then the panel reads itself again). A paper named inside a panel opens its own panel with "← Back".
+- A finished paper nags about nothing – old gaps of a closed / in-stock paper are history.
+- New panels use the one shape of PaperPanel (steps, actions, open, fields, sections, folder, checks) – no new JS per list.

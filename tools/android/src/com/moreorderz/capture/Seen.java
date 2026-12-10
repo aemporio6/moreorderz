@@ -102,9 +102,9 @@ public class Seen extends AccessibilityService {
         shownKey = key; hide(); if (wm == null) wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.HORIZONTAL); box.setGravity(Gravity.CENTER_VERTICAL); box.setPadding(dp(14), dp(8), dp(8), dp(8));
         GradientDrawable g = new GradientDrawable(); g.setCornerRadius(dp(16)); g.setColor(Color.WHITE); g.setStroke(dp(2), Color.parseColor("#0F766E")); box.setBackground(g);
-        TextView mo = new TextView(this); mo.setText("MO "); mo.setTextColor(Color.parseColor("#0F766E")); mo.getPaint().setFakeBoldText(true); mo.setTextSize(15); box.addView(mo);
+        android.widget.ImageView mo = new android.widget.ImageView(this); mo.setImageResource(R.drawable.mo_seal); LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(dp(26), dp(26)); ml.rightMargin = dp(8); box.addView(mo, ml);
         TextView t = new TextView(this); String shortW = words == null ? null : (words.length() > 40 ? words.substring(0, 40) + "…" : words);
-        t.setText(title != null ? title : shortW != null ? "Send “" + shortW + "” to MoreOrderz?" : "Send the selected words to MoreOrderz?"); t.setTextColor(Color.parseColor("#1F2933")); t.setTextSize(14); t.setMaxLines(2);
+        t.setText(title != null ? title : shortW != null ? "Send “" + shortW + "” to MoreOrderz?" : "Send the selected words to MoreOrderz?"); t.setTextColor(Color.parseColor("#1F2933")); t.setTextSize(Look.text(this) - 1); t.setMaxLines(2);
         box.addView(t, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         Button no = new Button(this); no.setText("✕"); no.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { hide(); quietUntil = System.currentTimeMillis() + 4000; } });
         Button yes = new Button(this); yes.setText("Send"); yes.setTextColor(Color.WHITE); yes.setBackgroundColor(Color.parseColor("#0F766E"));
@@ -116,9 +116,9 @@ public class Seen extends AccessibilityService {
         box.addView(no); box.addView(yes);
         WindowManager.LayoutParams p = new WindowManager.LayoutParams(getResources().getDisplayMetrics().widthPixels - dp(24), WindowManager.LayoutParams.WRAP_CONTENT,
             2032 /* TYPE_ACCESSIBILITY_OVERLAY */, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
-        p.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL; p.y = dp(110);
+        Look.place(this, p);
         card = box; try { wm.addView(box, p); } catch (Exception x) { card = null; }
-        h.postDelayed(new Runnable() { public void run() { hide(); } }, 10000);
+        h.postDelayed(new Runnable() { public void run() { hide(); } }, Look.secs(Seen.this) * 1000L);
     }
 
     /** A picture / file / message card: Send → the agent presses that app's own Copy image or Share for him; with Share, MoreOrderz is chosen in the list by itself. */

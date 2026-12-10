@@ -1,0 +1,214 @@
+<?php
+
+namespace App\Services;
+
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Phase 15.3 (owner 10-12 09:24, "poore tool mein – har screen"): the side panel the PO has, for the other papers of buying – a shipment,
+ * a supplier payment, a sourcing cycle. One shape for all three, read from the paper's own records (reads only, nothing is written):
+ * title · steps · what is NEXT with its buttons · what is still open with the press that fixes it · details · tables · its folder.
+ * A button "#/create/…" or "#/edit/…" opens its small form over the panel – the person never loses his place in the list.
+ */
+class PaperPanel
+{
+    public static function of(string $table, int $id): array
+    {
+        if (! in_array($table, PaperCards::TABLES, true)) throw new \InvalidArgumentException('This list has no side panel.');
+        $ent = (int) Context::ent();
+        $row = DB::table($table)->where('id', $id)->where('fk_id_ent', $ent)->first() ?? throw new \InvalidArgumentException('Not found.');
+        $money = RecordFace::moneyFor($table, $table, Auth::user());
+        $card = PaperCards::of($table, [$id], $money)[$id] ?? ['card' => [], 'chips' => [], 'money' => null];
+        $out = match ($table) { 't_src_shipments' => self::shipment($row, $money), 't_src_payments' => self::payment($row, $money, $card), default => self::cycle($row, $money) };
+        $c = $card['card'];
+        return $out + [
+            'table' => $table, 'id' => $id, 'no' => $c['no'] ?? ('#' . $id), 'goods' => $c['goods'] ?? '', 'meta' => $c['meta'] ?? '', 'amount' => $c['amount'] ?? null,
+            'units' => (int) ($c['units'] ?? 0), 'cartons' => (int) ($c['cartons'] ?? 0), 'chips' => $card['chips'] ?? [], 'next' => $c['next'] ?? null, 'late' => (bool) ($c['late'] ?? false),
+            'full' => '#/rec/' . $table . '/' . $id,
+        ];
+    }
+
+    private static function d($v): ?string { return $v ? date('d M y', strtotime((string) $v)) : null; }
+    private static function f(array $pairs): array { return array_values(array_filter($pairs, fn ($x) => $x[1] !== null && $x[1] !== '')); }
+
+    /** Documents of a paper, grouped the way the PO's folder is. */
+    private static function folder($q): array
+    {
+        $docs = $q->where('f_active', 1)->orderByDesc('id')->limit(60)->get(['id', 'doc_name', 'doc_type', 'doc_category', 'drive_url', 'created_at']);
+        return $docs->groupBy(fn ($x) => trim((string) ($x->doc_category ?: $x->doc_type ?: 'Other')) ?: 'Other')
+            ->map(fn ($g, $k) => ['kind' => $k, 'n' => $g->count(), 'newest' => self::d($g->first()->created_at), 'items' => $g->take(6)->map(fn ($x) => ['name' => $x->doc_name ?: $x->doc_type, 'url' => $x->drive_url])->values()->all()])->values()->all();
+    }
+
+    private static function shipment(object $s, bool $money): array
+    {
+        $id = (int) $s->id; $today = date('Y-m-d'); $edit = '#/edit/t_src_shipments/' . $id;
+        $fw = $s->fk_id_forwarder ? DB::table('t_src_forwarders')->where('id', $s->fk_id_forwarder)->value('forwarder_name') : null;
+        $sup = $s->fk_id_supplier ? DB::table('t_src_suppliers')->where('id', $s->fk_id_supplier)->value('supplier_name') : null;
+        $links = DB::table('t_src_shipment_po_link as k')->join('t_src_po as p', 'p.id', '=', 'k.fk_id_po')->leftJoin('t_src_suppliers as su', 'su.id', '=', 'p.fk_id_supplier')->where('k.fk_id_shipment', $id)
+            ->where(fn ($w) => $w->whereNull('k.f_active')->orWhere('k.f_active', 1))->groupBy('p.id', 'p.po_number', 'p.po_code', 'su.supplier_name')
+            ->selectRaw('p.id, p.po_number, p.po_code, su.supplier_name, SUM(COALESCE(k.planned_qty,0)) planned, SUM(COALESCE(k.actual_qty,0)) actual')->get()->keyBy('id');
+        if ($s->fk_id_po && ! isset($links[$s->fk_id_po]) && ($p = DB::table('t_src_po as p')->leftJoin('t_src_suppliers as su', 'su.id', '=', 'p.fk_id_supplier')->where('p.id', $s->fk_id_po)->first(['p.id', 'p.po_number', 'p.po_code', 'su.supplier_name'])))
+            $links[$p->id] = (object) ['id' => $p->id, 'po_number' => $p->po_number, 'po_code' => $p->po_code, 'supplier_name' => $p->supplier_name, 'planned' => (float) $s->planned_qty, 'actual' => (float) $s->actual_shipped_qty];
+        $goods = PaperCards::goodsOfPo($links->keys()->all());
+        $grns = DB::table('t_src_grn')->where('f_active', 1)->where('fk_id_shipment', $id)->orderBy('id')->get(['id', 'grn_code', 'grn_date', 'units_received', 'damaged_units', 'missing_units', 'cartons_received', 'posting_status']);
+        $posted = $grns->firstWhere('posting_status', 'POSTED');
+        $arrived = $s->actual_arrival || in_array(strtoupper((string) $s->status), ['ARRIVED', 'DELIVERED', 'RECEIVED'], true);
+        $left = $s->actual_departure || ($s->etd && $s->etd <= $today) || $arrived;
+        $late = ! $arrived && $s->eta && $s->eta < $today;
+        $units = (float) $s->actual_shipped_qty ?: ((float) $s->confirmed_qty ?: (float) $s->planned_qty); $got = (float) $grns->sum('units_received');
+        $steps = [
+            ['Booked', true, self::d($s->created_at)],
+            ['Left', (bool) $left, $s->actual_departure ? self::d($s->actual_departure) : ($s->etd ? 'ETD ' . self::d($s->etd) : 'no date')],
+            ['Arrived', (bool) $arrived, $arrived ? (self::d($s->actual_arrival) ?: 'arrived') : ($s->eta ? 'due ' . self::d($s->eta) . ($late ? ' – late' : '') : 'no ETA')],
+            ['Received', $grns->isNotEmpty(), $grns->isNotEmpty() ? number_format($got) . ' units' : 'not yet'],
+            ['In stock', (bool) $posted, $posted ? $posted->grn_code . ' · ' . self::d($posted->grn_date) : 'not posted'],
+        ];
+        $actions = match (true) {
+            (bool) $posted => [['See the stock it made', '#/stock/ledger']],
+            $grns->isNotEmpty(), (bool) $arrived => [['Receive it (GRN)', '#/inbound'], ['Change the shipment', $edit]],
+            ! $s->fk_id_forwarder => [['Choose the forwarder', $edit . '?focus=fk_id_forwarder'], ['Change the shipment', $edit]],
+            ! $s->eta => [['Put in the ETA', $edit . '?focus=eta'], ['Change the shipment', $edit]],
+            default => [['It has arrived – put in the date', $edit . '?focus=actual_arrival'], ['Change the shipment', $edit]],
+        };
+        $open = [];
+        if ($links->isEmpty()) $open[] = ['po', 'No purchase order is linked to it', ['Link its PO', $edit . '?focus=fk_id_po']];
+        if (! $s->fk_id_forwarder) $open[] = ['fw', 'No forwarder chosen', ['Choose', $edit . '?focus=fk_id_forwarder']];
+        if (! $s->eta && ! $arrived) $open[] = ['eta', 'No ETA – nobody knows when it comes', ['Put it in', $edit . '?focus=eta']];
+        if ($late) $open[] = ['late', 'It was due ' . self::d($s->eta) . ' and has not arrived', ['It has arrived', $edit . '?focus=actual_arrival']];
+        if ($left && ! $arrived && ! $s->container_number && ! $s->booking_number && ! $s->tracking_url) $open[] = ['track', 'On the way without a container, booking or tracking number', ['Add it', $edit . '?focus=container_number']];
+        if ((float) $s->actual_cartons <= 0 && (float) $s->planned_cartons <= 0) $open[] = ['ctn', 'No cartons written', ['Add them', $edit . '?focus=planned_cartons']];
+        if ($grns->isNotEmpty() && $units > 0 && abs($units - $got) > 0.5) $open[] = ['short', number_format($units) . ' were shipped, ' . number_format($got) . ' received', ['Open receiving', '#/inbound']];
+        if ($posted) $open = array_values(array_filter($open, fn ($x) => $x[0] === 'short'));      /* it is in stock – old gaps are history, only a real difference still counts */
+        $port = fn ($pid) => $pid ? rescue(fn () => DB::table('cat_ports')->where('id', $pid)->value('port_name'), null, false) : null;
+        $checks = [
+            ['Shipped = on its POs (units)', $units ?: null, (float) $links->sum(fn ($l) => (float) $l->actual ?: (float) $l->planned) ?: null],
+            ['Shipped = received (units)', $units ?: null, $got ?: null],
+            ['Cartons sent = cartons received', (float) $s->actual_cartons ?: ((float) $s->planned_cartons ?: null), (float) $grns->sum('cartons_received') ?: null],
+        ];
+        return [
+            'steps' => $steps, 'actions' => $actions, 'open' => $open, 'drive' => $s->tracking_url ?: null, 'drive_label' => '🔎 Track it',
+            'fields' => self::f([['Status', $s->status], ['Supplier', $sup], ['Forwarder', $fw], ['How', trim(($s->shipping_mode ?: '') . ' ' . ($s->fcl_lcl ?: '') . ' ' . ($s->container_type ?: '')) ?: null], ['Container', $s->container_number], ['Booking', $s->booking_number],
+                ['From', trim(($s->origin_city ?: '') . ' ' . ($port($s->fk_id_port_loading) ?: '')) ?: null], ['To', $port($s->fk_id_port_discharge)], ['Cargo ready', self::d($s->cargo_ready_date)], ['ETD', self::d($s->etd)], ['Left', self::d($s->actual_departure)], ['ETA', self::d($s->eta)], ['Arrived', self::d($s->actual_arrival)],
+                ['Units', $units ? number_format($units) : null], ['Cartons', (float) $s->actual_cartons ?: ((float) $s->planned_cartons ?: null)], ['Weight', (float) $s->total_gross_weight > 0 ? number_format((float) $s->total_gross_weight, 1) . ' kg' : null], ['Volume', (float) $s->total_cbm > 0 ? number_format((float) $s->total_cbm, 2) . ' CBM' : null]]),
+            'sections' => [
+                ['title' => 'Purchase orders on it', 'cols' => [['no', 'PO', 'link'], ['supplier', 'Supplier', ''], ['goods', 'Goods', ''], ['planned', 'Planned', 'num'], ['actual', 'Shipped', 'num']],
+                    'rows' => $links->values()->map(fn ($l) => ['no' => $l->po_number ?: $l->po_code, '_panel' => ['t_src_po', (int) $l->id], 'supplier' => $l->supplier_name, 'goods' => $goods[(int) $l->id] ?? '', 'planned' => (float) $l->planned, 'actual' => (float) $l->actual])->all()],
+                ['title' => 'Receipts (GRN)', 'cols' => [['code', 'GRN', ''], ['date', 'Date', ''], ['units', 'Units', 'num'], ['damaged', 'Damaged', 'num'], ['missing', 'Missing', 'num'], ['cartons', 'Cartons', 'num'], ['posted', 'In stock', 'tick']],
+                    'rows' => $grns->map(fn ($g) => ['code' => $g->grn_code ?: '#' . $g->id, 'date' => self::d($g->grn_date), 'units' => (float) $g->units_received, 'damaged' => (float) $g->damaged_units, 'missing' => (float) $g->missing_units, 'cartons' => (float) $g->cartons_received, 'posted' => $g->posting_status === 'POSTED'])->all()],
+            ],
+            'folder' => self::folder(DB::table('t_src_documents')->where('fk_id_shipment', $id)),
+            'checks' => array_values(array_map(fn ($c) => ['label' => $c[0], 'is' => $c[1], 'should' => $c[2], 'ok' => $c[1] === null || $c[2] === null || abs((float) $c[1] - (float) $c[2]) < 0.5], $checks)),
+        ];
+    }
+
+    private static function payment(object $x, bool $money, array $card): array
+    {
+        $id = (int) $x->id; $edit = '#/edit/t_src_payments/' . $id; $st = strtoupper((string) $x->status); $base = Fx::base();
+        $cur = ($x->fk_id_currency ? DB::table('cat_currency')->where('id', $x->fk_id_currency)->value('currency_code') : null) ?: $base;
+        $poId = $x->fk_id_po ?: ($x->fk_id_cycle ? DB::table('t_src_po')->where('fk_id_cycle', $x->fk_id_cycle)->where('f_active', 1)->orderBy('id')->value('id') : null);      /* an old payment hangs on its cycle – its PO is the cycle's PO */
+        $po = $poId ? DB::table('t_src_po')->where('id', $poId)->first(['id', 'po_number', 'po_code', 'po_total', 'notes']) : null;
+        $sup = $x->fk_id_supplier ? DB::table('t_src_suppliers')->where('id', $x->fk_id_supplier)->value('supplier_name') : null;
+        $sib = $po ? DB::table('t_src_payments')->where('fk_id_po', $po->id)->where(fn ($w) => $w->whereNull('f_active')->orWhere('f_active', 1))->orderBy('payment_date')->orderBy('id')->get(['id', 'payment_code', 'payment_type', 'payment_amount', 'base_amount', 'payment_date', 'status']) : collect();
+        if ($po && ! $sib->contains('id', $id)) $sib->push((object) ['id' => $id, 'payment_code' => $x->payment_code, 'payment_type' => $x->payment_type, 'payment_amount' => $x->payment_amount, 'base_amount' => $x->base_amount, 'payment_date' => $x->payment_date, 'status' => $x->status]);
+        $terms = $po ? DB::table('t_src_payment_terms')->where('fk_id_po', $po->id)->where('f_active', 1)->orderBy('term_no')->get(['id', 'term_no', 'milestone', 'pct', 'planned_amount', 'paid_amount', 'due_date', 'due_rule', 'status']) : collect();
+        $dead = in_array($st, ['CANCELLED', 'REJECTED', 'FAILED'], true); $paid = $st === 'PAID' || $st === 'COMPLETED' || $st === 'CLEARED'; $approved = $paid || in_array($st, ['APPROVED', 'SCHEDULED'], true) || $x->approved_at;
+        $foreign = $cur !== $base; $rateMissing = $foreign && (float) $x->exchange_rate <= 0 && $x->base_amount === null;
+        $poPaid = round((float) $sib->whereNotIn('status', ['CANCELLED', 'FAILED', 'REJECTED'])->sum('payment_amount'), 2); $poTotal = $po ? round((float) $po->po_total, 2) : 0.0; $left = round($poTotal - $poPaid, 2);
+        $steps = [
+            ['Entered', true, self::d($x->created_at)],
+            ['Approved', (bool) $approved && ! $dead, $x->approved_at ? self::d($x->approved_at) . ($x->approved_by ? ' · ' . $x->approved_by : '') : ($approved && ! $dead ? 'yes' : ($dead ? strtolower($st) : 'waiting'))],
+            ['Paid', $paid, $paid ? (self::d($x->payment_date) ?: 'paid') : ($x->payment_date ? 'planned ' . self::d($x->payment_date) : 'no date')],
+            ['On the bank', (bool) $x->fk_id_bank_line, $x->fk_id_bank_line ? 'matched' : (($x->paid_via ?? '') === 'BANK' || ! $x->paid_via ? 'not matched' : 'paid by ' . strtolower((string) $x->paid_via))],
+        ];
+        $actions = match (true) {
+            $dead => [['Open its PO', '#/panel/t_src_po/' . (int) $poId]],
+            ! $paid => [['Change / mark it paid', $edit . '?focus=status'], ['Supplier schedule', '#/supplier-schedule']],
+            $paid && ! $x->fk_id_bank_line && (($x->paid_via ?? '') === 'BANK' || ! $x->paid_via) => [['Match it on the bank', '#/bank'], ['Change the payment', $edit]],
+            $po && $left > 0.009 => [['Record the next payment', '#/create/t_src_payments?fk_id_po=' . $po->id], ['Change the payment', $edit]],
+            default => [['Change the payment', $edit]],
+        };
+        if ($po && ! $dead) $actions[] = ['Open its PO', '#/panel/t_src_po/' . $po->id];
+        $actions = array_values(array_filter($actions, fn ($a) => ! str_ends_with($a[1], '/0')));
+        $hasDoc = DB::table('t_src_documents')->where('f_active', 1)->where('fk_id_payment', $id)->exists();
+        $open = [];
+        if (! $po) $open[] = ['po', 'It is not tied to a purchase order', ['Tie it', $edit . '?focus=fk_id_po']];
+        if (! $x->payment_date) $open[] = ['date', 'No payment date', ['Put it in', $edit . '?focus=payment_date']];
+        if ($rateMissing && $money) $open[] = ['rate', "Paid in $cur without a rate – its value in $base is not known", ['Put in the rate', $edit . '?focus=exchange_rate']];
+        if ($paid && ! $x->txn_ref) $open[] = ['ref', 'Paid, but no bank / transfer reference', ['Add it', $edit . '?focus=txn_ref']];
+        if ($paid && ! $hasDoc) $open[] = ['doc', 'No receipt / bank slip kept with it', ['Add a document', '#/capture']];
+        if (! $x->payment_method) $open[] = ['how', 'How it was paid is not written', ['Choose', $edit . '?focus=payment_method']];
+        $ref = $po && preg_match('/^Order ref:\s*([^\r\n]+)/i', (string) $po->notes, $m) ? trim($m[1]) : null;
+        $m2 = fn ($v) => $money ? (float) $v : null;
+        return [
+            'steps' => $steps, 'actions' => $actions, 'open' => $open, 'drive' => null,
+            'fields' => self::f([['Status', $x->status], ['Supplier', $sup], ['PO', $po ? ($po->po_number ?: $po->po_code) : null], ['Supplier\'s order ref', $ref], ['Kind', $x->payment_type], ['How', $x->payment_method], ['Paid through', $x->paid_via], ['Date', self::d($x->payment_date)], ['Reference', $x->txn_ref],
+                ['Amount', $money ? number_format((float) $x->payment_amount, 2) . ' ' . $cur : null], ['Rate', $money && $foreign && (float) $x->exchange_rate > 0 ? rtrim(rtrim(number_format((float) $x->exchange_rate, 6), '0'), '.') : null], ['In ' . $base, $money && $foreign && $x->base_amount !== null ? number_format((float) $x->base_amount, 2) : null],
+                ['Approved by', $x->approved_by], ['Note', $x->notes ? mb_strimwidth((string) $x->notes, 0, 160, '…') : null]]),
+            'sections' => $money ? array_values(array_filter([
+                $po ? ['title' => 'Every payment of ' . ($po->po_number ?: $po->po_code), 'note' => number_format($poPaid, 2) . " $cur paid of " . number_format($poTotal, 2) . ($left > 0.009 ? ' · ' . number_format($left, 2) . ' still to pay' : ' · fully paid'),
+                    'cols' => [['code', 'No', 'link'], ['date', 'Date', ''], ['type', 'Kind', ''], ['amount', 'Amount', 'money'], ['base', $base, 'money'], ['status', 'Status', 'chip']],
+                    'rows' => $sib->map(fn ($p) => ['code' => ($p->payment_code ?: '#' . $p->id) . ((int) $p->id === $id ? '  ← this one' : ''), '_panel' => (int) $p->id === $id ? null : ['t_src_payments', (int) $p->id], 'date' => self::d($p->payment_date), 'type' => $p->payment_type, 'amount' => (float) $p->payment_amount, 'base' => $p->base_amount !== null ? (float) $p->base_amount : null, 'status' => $p->status])->values()->all()] : null,
+                $terms->count() ? ['title' => 'Payment schedule of the PO', 'cols' => [['no', '#', ''], ['milestone', 'Milestone', ''], ['pct', '%', 'num'], ['amount', 'Amount', 'money'], ['paid', 'Paid', 'money'], ['due', 'Due', ''], ['status', 'Status', 'chip']],
+                    'rows' => $terms->map(fn ($t) => ['no' => (int) $t->term_no . ((int) $t->id === (int) $x->fk_id_term ? ' ←' : ''), 'milestone' => $t->milestone, 'pct' => (float) $t->pct, 'amount' => (float) $t->planned_amount, 'paid' => (float) $t->paid_amount, 'due' => self::d($t->due_date) ?: $t->due_rule, 'status' => $t->status])->all()] : null,
+            ])) : [],
+            'folder' => self::folder(DB::table('t_src_documents')->where('fk_id_payment', $id)),
+            'checks' => $money && $po ? [
+                ['label' => 'Payments of the PO ≤ PO total', 'is' => $poPaid, 'should' => $poTotal, 'ok' => $poPaid <= $poTotal + 0.01 || $poTotal == 0.0],
+                ['label' => 'Amount × rate = value in ' . $base, 'is' => $foreign && (float) $x->exchange_rate > 0 ? round((float) $x->payment_amount * (float) $x->exchange_rate, 2) : null, 'should' => $foreign && $x->base_amount !== null ? round((float) $x->base_amount, 2) : null,
+                    'ok' => ! $foreign || (float) $x->exchange_rate <= 0 || $x->base_amount === null || abs((float) $x->payment_amount * (float) $x->exchange_rate - (float) $x->base_amount) < max(0.05, abs((float) $x->base_amount) * 0.002)],
+            ] : [],
+        ];
+    }
+
+    private static function cycle(object $c, bool $money): array
+    {
+        $id = (int) $c->id; $edit = '#/edit/t_src_cycles/' . $id;
+        try { $pl = CycleAlerts::pipeline(clone $c); } catch (\Throwable $e) { $pl = ['steps' => [], 'current' => null, 'missing' => [], 'progress_pct' => 0]; }
+        $steps = array_map(fn ($s) => [preg_replace('/\s*[·\/].*$/u', '', (string) $s['name']), in_array($s['state'], ['done', 'skipped'], true), $s['state'] === 'skipped' ? 'skipped' : ($s['count'] ? $s['count'] . ' record' . ($s['count'] > 1 ? 's' : '') : ($s['state'] === 'missing' ? 'missing' : ($s['state'] === 'current' ? 'now' : '—')))], (array) ($pl['steps'] ?? []));
+        $pos = DB::table('t_src_po as p')->leftJoin('t_src_suppliers as s', 's.id', '=', 'p.fk_id_supplier')->leftJoin('cat_currency as cu', 'cu.id', '=', 'p.fk_id_currency')->where('p.fk_id_cycle', $id)->where('p.f_active', 1)->orderBy('p.id')
+            ->get(['p.id', 'p.po_number', 'p.po_code', 'p.po_date', 'p.po_total', 'p.status', 's.supplier_name', 'cu.currency_code as cur']);
+        $poIds = $pos->pluck('id')->all(); $goods = PaperCards::goodsOfPo($poIds);
+        $prods = DB::table('t_src_cycle_products as cp')->leftJoin('t_src_suppliers as s', 's.id', '=', 'cp.fk_id_supplier')->where('cp.fk_id_cycle', $id)->where('cp.f_active', 1)->orderBy('cp.id')->get(['cp.id', 'cp.product_name', 'cp.sku', 'cp.variation', 'cp.target_qty', 'cp.target_unit_cost', 'cp.row_status', 'cp.fk_id_product', 's.supplier_name']);
+        $ships = DB::table('t_src_shipments')->where('f_active', 1)->where(fn ($w) => $w->where('fk_id_cycle', $id)->orWhereIn('fk_id_po', $poIds ?: [0]))->orderBy('id')->get(['id', 'shipment_code', 'shipping_mode', 'etd', 'eta', 'actual_arrival', 'status', 'planned_cartons', 'actual_cartons']);
+        $pays = DB::table('t_src_payments')->where(fn ($w) => $w->whereNull('f_active')->orWhere('f_active', 1))->where(fn ($w) => $w->where('fk_id_cycle', $id)->orWhereIn('fk_id_po', $poIds ?: [0]))->orderBy('payment_date')->orderBy('id')->get(['id', 'payment_code', 'payment_type', 'payment_amount', 'payment_date', 'status']);
+        $closed = in_array(strtoupper((string) $c->status), ['CLOSED', 'CANCELLED', 'COMPLETED'], true);
+        $miss = (array) ($pl['missing'] ?? []); $cur = $pl['current'] ?? null;
+        /* where a step's record is made – its own screen when it has one, else its form */
+        $make = ['rfq' => '#/create/t_src_rfq?fk_id_cycle=' . $id, 'samples' => '#/create/t_src_samples?fk_id_cycle=' . $id, 'po' => '#/direct-po?cycle=' . $id, 'pay' => '#/create/t_src_payments?fk_id_cycle=' . $id . ($poIds ? '&fk_id_po=' . $poIds[0] : ''),
+            'production' => '#/create/t_src_production?fk_id_cycle=' . $id, 'qc' => '#/create/t_src_qc?fk_id_cycle=' . $id . ($poIds ? '&fk_id_po=' . $poIds[0] : ''), 'allocation' => '#/create/t_src_allocations?fk_id_cycle=' . $id,
+            'shipment' => '#/create/t_src_shipments?fk_id_cycle=' . $id . ($poIds ? '&fk_id_po=' . $poIds[0] : ''), 'freight' => '#/create/t_src_freight?fk_id_cycle=' . $id, 'customs' => '#/create/t_src_customs?fk_id_cycle=' . $id, 'grn' => '#/inbound', 'landed_cost' => '#/inbound'];
+        $name = fn ($k) => CycleAlerts::GROUPS[$k] ?? $k;
+        $actions = [];
+        if (! $closed) { foreach (array_slice($miss, 0, 2) as $k) if (isset($make[$k])) $actions[] = ['Add: ' . preg_replace('/\s*[·\/].*$/u', '', $name($k)), $make[$k]];
+            if (! $actions && $cur && isset($make[$cur])) $actions[] = ['Do it: ' . preg_replace('/\s*[·\/].*$/u', '', $name($cur)), $make[$cur]]; }
+        $actions[] = ['Open the whole cycle', '#/rec/t_src_cycles/' . $id];
+        $open = [];
+        foreach ($miss as $k) $open[] = ['miss', 'Step without a record: ' . $name($k), isset($make[$k]) ? ['Add it', $make[$k]] : null];
+        if (! $c->drive_folder_url) $open[] = ['folder', 'No Drive folder on this cycle', ['Fill it in', $edit . '?focus=drive_folder_url']];
+        if (trim((string) ($c->product_name ?: $c->sku)) === '' && $prods->isEmpty() && ! $poIds) $open[] = ['prod', 'No product named', ['Name it', $edit . '?focus=product_name']];
+        if (! $closed && $c->required_delivery_date && $c->required_delivery_date < date('Y-m-d')) $open[] = ['late', 'It was needed by ' . self::d($c->required_delivery_date), ['Change the date', $edit . '?focus=required_delivery_date']];
+        if (! $c->fk_id_owner) $open[] = ['owner', 'Nobody owns this cycle', ['Choose the owner', $edit . '?focus=fk_id_owner']];
+        if ($closed) $open = [];      /* a closed cycle is done – nothing nags */
+        $who = fn ($v) => $v && ctype_digit((string) $v) ? (rescue(fn () => trim((string) DB::table('t_account')->where('id', (int) $v)->selectRaw("CONCAT_WS(' ', first_name, sur_name) n")->value('n')), null, false) ?: (string) $v) : $v;
+        $owner = $c->fk_id_owner ? rescue(fn () => trim((string) DB::table('t_account')->where('id', $c->fk_id_owner)->selectRaw("CONCAT_WS(' ', first_name, sur_name) n")->value('n')) ?: null, null, false) : null;
+        $units = (float) $prods->sum('target_qty') ?: (float) $c->target_qty;
+        return [
+            'steps' => $steps, 'actions' => $actions, 'open' => $open, 'drive' => $c->drive_folder_url ?: null, ...($closed ? ['late' => false] : []), 'drive_label' => '📁 Open the Drive folder', 'progress' => (int) ($pl['progress_pct'] ?? 0),
+            'fields' => self::f([['Status', $c->status], ['Kind', $c->cycle_type], ['Priority', $c->priority], ['Started', self::d($c->sourcing_date)], ['Needed by', self::d($c->required_delivery_date)], ['Asked by', $who($c->requested_by)], ['Owner', $owner], ['Brand', $c->brand],
+                ['Supplier\'s order ref', $c->order_ref], ['Target units', $units ? number_format($units) : null], ['Target unit cost', $money && (float) $c->target_unit_cost > 0 ? number_format((float) $c->target_unit_cost, 4) : null], ['Approval', $c->approval_status], ['Note', $c->notes ? mb_strimwidth((string) $c->notes, 0, 160, '…') : null]]),
+            'sections' => array_values(array_filter([
+                ['title' => 'Products', 'cols' => array_values(array_filter([['name', 'Product', ''], ['sku', 'SKU', ''], ['supplier', 'Supplier', ''], ['qty', 'Target', 'num'], $money ? ['cost', 'Target cost', 'num4'] : null, ['status', 'Status', 'chip']])),
+                    'rows' => $prods->map(fn ($p) => ['name' => trim(($p->product_name ?: '') . ($p->variation ? ' · ' . $p->variation : '')), 'sku' => $p->sku, 'supplier' => $p->supplier_name, 'qty' => (float) $p->target_qty, 'cost' => $money ? (float) $p->target_unit_cost : null, 'status' => $p->row_status])->all()],
+                ['title' => 'Purchase orders', 'cols' => array_values(array_filter([['no', 'PO', 'link'], ['date', 'Date', ''], ['supplier', 'Supplier', ''], ['goods', 'Goods', ''], $money ? ['total', 'Total', 'money'] : null, $money ? ['cur', '', ''] : null, ['status', 'Status', 'chip']])),
+                    'rows' => $pos->map(fn ($p) => ['no' => $p->po_number ?: $p->po_code, '_panel' => ['t_src_po', (int) $p->id], 'date' => self::d($p->po_date), 'supplier' => $p->supplier_name, 'goods' => $goods[(int) $p->id] ?? '', 'total' => $money ? (float) $p->po_total : null, 'cur' => $p->cur, 'status' => $p->status])->all()],
+                ['title' => 'Shipments', 'cols' => [['code', 'No', 'link'], ['mode', 'How', ''], ['cartons', 'Cartons', 'num'], ['etd', 'Left', ''], ['eta', 'ETA', ''], ['arrived', 'Arrived', ''], ['status', 'Status', 'chip']],
+                    'rows' => $ships->map(fn ($s) => ['code' => $s->shipment_code ?: '#' . $s->id, '_panel' => ['t_src_shipments', (int) $s->id], 'mode' => $s->shipping_mode, 'cartons' => (float) $s->actual_cartons ?: (float) $s->planned_cartons, 'etd' => self::d($s->etd), 'eta' => self::d($s->eta), 'arrived' => self::d($s->actual_arrival), 'status' => $s->status])->all()],
+                $money ? ['title' => 'Payments', 'cols' => [['code', 'No', 'link'], ['date', 'Date', ''], ['type', 'Kind', ''], ['amount', 'Amount', 'money'], ['status', 'Status', 'chip']],
+                    'rows' => $pays->map(fn ($p) => ['code' => $p->payment_code ?: '#' . $p->id, '_panel' => ['t_src_payments', (int) $p->id], 'date' => self::d($p->payment_date), 'type' => $p->payment_type, 'amount' => (float) $p->payment_amount, 'status' => $p->status])->all()] : null,
+            ])),
+            'folder' => self::folder(DB::table('t_src_documents')->where('fk_id_cycle', $id)),
+            'checks' => [],
+        ];
+    }
+}
