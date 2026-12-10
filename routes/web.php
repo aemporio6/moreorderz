@@ -594,6 +594,7 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::get('direct-po/supplier-for', [BuyingController::class, 'directPoSupplierFor']);
         Route::post('direct-po', [BuyingController::class, 'directPo']);
         Route::get('po/{id}', [BuyingController::class, 'po'])->whereNumber('id');
+        Route::get('po/{id}/panel', [BuyingController::class, 'poPanel'])->whereNumber('id');      // owner 10-12 07:52: the PO beside its list
         Route::post('po/{id}/confirm', [BuyingController::class, 'confirmPo'])->whereNumber('id');
         Route::post('po/{id}/landed', [BuyingController::class, 'landed'])->whereNumber('id');
         Route::post('po/{id}/landed/preview', [BuyingController::class, 'landedPreview'])->whereNumber('id');

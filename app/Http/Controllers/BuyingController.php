@@ -310,6 +310,9 @@ class BuyingController extends Controller
         });
     }
 
+    /** Owner 10-12 07:52: everything of one PO on a panel beside the list (reads only). */
+    public function poPanel(Request $r, int $id) { $this->can($r, 'buying.SEE'); return $this->run(fn () => \App\Services\PoPanel::of($id)); }
+
     public function po(Request $r, int $id)
     {
         $this->can($r, 'buying.SEE');

@@ -24,7 +24,7 @@ class PoListFiltersTest extends TestCase
         $this->assertSame('po_card', $list['columns'][0]['name']);      // 07:21: the PO row says what it is, what is next, the money
         $c = $list['rows'][0]['po_card'];
         $this->assertStringContainsString('Zz Face Supplier', $c['meta']); $this->assertStringContainsString('Zz-Ref-13Jun2024', $c['meta']);
-        $this->assertSame(247, $c['units']); $this->assertStringContainsString('ZZ-FACE-SKU', $c['goods']); $this->assertStringContainsString('Wait for it to arrive', $c['next']); $this->assertTrue($c['late']);
+        $this->assertSame(247, $c['units']); $this->assertSame('9,193 ' . $list['rows'][0]['po_money']['cur'], $c['amount']);      // 07:44: amount under the number $this->assertStringContainsString('ZZ-FACE-SKU', $c['goods']); $this->assertStringContainsString('Wait for it to arrive', $c['next']); $this->assertTrue($c['late']);
         $this->assertSame(0, $list['rows'][0]['po_money']['pct']); $this->assertEquals(9193, $list['rows'][0]['po_money']['left']);
         $this->assertContains('On the way', $list['rows'][0]['po_chips']); $this->assertContains('Late', $list['rows'][0]['po_chips']);
         $this->assertStringContainsString('Zz-Ref-13Jun2024', \App\Services\RecordFace::of('t_src_po', $po));      // the dropdown face carries it too

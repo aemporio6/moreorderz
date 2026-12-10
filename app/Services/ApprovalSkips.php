@@ -37,7 +37,7 @@ class ApprovalSkips
     public static function may(?object $u, string $code): bool
     {
         if (! $u) return false;
-        if (($u->role_code ?? '') === 'OWNER' && empty($u->custom_role)) return true;
+        /* only an explicit tick counts – an Owner is never ticked, so his own rules (FOUR_EYES_OWNER, his tasks) stay as they are */
         return (string) (DB::table('mo_user_perms')->where('user_id', (int) $u->id)->where('perm_code', 'approval.skip:' . $code)->value('effect') ?? '') === 'GRANTED';
     }
 

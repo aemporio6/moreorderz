@@ -64,9 +64,13 @@ class PoStage
         $lines = DB::table('t_src_po_lines as l')->leftJoin('t_product_vendors as v', 'v.id', '=', 'l.fk_id_product')->whereIn('l.fk_id_po', $ids)->where('l.f_active', 1)->whereRaw("COALESCE(l.line_type,'PRODUCT') = 'PRODUCT'")
             ->orderBy('l.id')->get(['l.fk_id_po', 'l.qty_ordered', 'l.sku', 'v.product_name_vendor', 'v.SKU_VENDOR'])->groupBy('fk_id_po');
         $ships = DB::table('t_src_shipments as s')->leftJoin('t_src_shipment_po_link as k', 'k.fk_id_shipment', '=', 's.id')->where('s.f_active', 1)
-            ->where(fn ($w) => $w->whereIn('s.fk_id_po', $ids)->orWhereIn('k.fk_id_po', $ids))->orderByDesc('s.id')->get(['s.fk_id_po', 'k.fk_id_po as kpo', 's.shipment_code', 's.eta', 's.actual_arrival', 's.shipping_mode', 's.container_number']);
+            ->where(fn ($w) => $w->whereIn('s.fk_id_po', $ids)->orWhereIn('k.fk_id_po', $ids))->orderByDesc('s.id')->get(['s.fk_id_po', 'k.fk_id_po as kpo', 's.shipment_code', 's.eta', 's.actual_arrival', 's.shipping_mode', 's.container_number', DB::raw('COALESCE(NULLIF(s.actual_cartons,0), s.planned_cartons, 0) ctn')]);
         $shipOf = []; foreach ($ships as $x) foreach (array_filter([(int) $x->fk_id_po, (int) $x->kpo]) as $po) $shipOf[$po] ??= $x;
         $base = Fx::base(); $today = date('Y-m-d'); $out = [];
+        /* owner 10-12 07:44: under the number – cartons, amount, the Drive folder and the documents of the order */
+        $ctn = []; foreach ($ships as $x) foreach (array_unique(array_filter([(int) $x->fk_id_po, (int) $x->kpo])) as $po) $ctn[$po] = ($ctn[$po] ?? 0) + (int) ($x->ctn ?? 0);
+        $docs = DB::table('t_src_documents')->whereIn('fk_id_po', $ids)->where('f_active', 1)->groupBy('fk_id_po')->selectRaw('fk_id_po p, COUNT(*) n')->pluck('n', 'p');
+        $drive = DB::table('t_src_po as p')->join('t_src_cycles as c', 'c.id', '=', 'p.fk_id_cycle')->whereIn('p.id', $ids)->whereNotNull('c.drive_folder_url')->where('c.drive_folder_url', '<>', '')->pluck('c.drive_folder_url', 'p.id');
         foreach ($rows as $r) {
             $id = (int) $r->id; $ls = $lines[$id] ?? collect(); $units = (int) $ls->sum('qty_ordered');
             $first = $ls->first(); $name = $first ? trim((string) ($first->product_name_vendor ?: $first->SKU_VENDOR ?: $first->sku)) : '';
@@ -91,7 +95,7 @@ class PoStage
             };
             $late = $r->st === 'On the way' && $sh && $sh->eta && $sh->eta < $today;
             $out[$id] = [
-                'order' => ['no' => $r->po_number ?: $r->po_code, 'units' => $units, 'goods' => $goods, 'next' => $next, 'late' => $late,
+                'order' => ['no' => $r->po_number ?: $r->po_code, 'units' => $units, 'cartons' => (int) ($ctn[$id] ?? 0), 'amount' => $money && $total > 0 ? number_format($total, 0) . ' ' . $cur : null, 'docs' => (int) ($docs[$id] ?? 0), 'drive' => $drive[$id] ?? null, 'goods' => $goods, 'next' => $next, 'late' => $late,
                     'meta' => implode(' · ', array_filter([$r->supplier_name, $r->po_date ? date('d M y', strtotime($r->po_date)) : null, $ref ? 'Ref ' . $ref : null, $sh && $sh->shipping_mode ? ucfirst(strtolower($sh->shipping_mode)) : null, $sh->container_number ?? null]))],
                 'money' => $money ? ['total' => $total, 'cur' => $cur, 'base' => $inBase, 'base_cur' => $base, 'pct' => $pct, 'left' => $left] : null,
                 'chips' => array_values(array_filter([$r->st, $pct >= 100 ? 'Paid' : ($pct > 0 ? ($r->st === 'Confirmed' || $r->st === 'In production' ? 'Deposit paid' : 'Part paid') : ($total > 0 ? 'Not paid' : null)), $late ? 'Late' : null])),
