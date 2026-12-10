@@ -90,7 +90,7 @@ class RecordService
         ];
         if ($extra) { array_splice($out['columns'], ! empty($extra['first']) ? 0 : min(2, count($out['columns'])), 0, $extra['columns']); foreach ($out['rows'] as &$row) $row += $extra['rows'][$row['id']] ?? []; unset($row); }
         /* owner 10-12 06:48: a paper (PO, shipment, payment, invoice …) is known in the LIST too, without opening it – the same face as its dropdown, first column */
-        if (empty($p['no_face']) && $table !== 't_src_po' && ! in_array($table, PaperCards::TABLES, true) && ($fe = RecordFace::expr($table, RecordFace::moneyFor($formKey, $table, \Illuminate\Support\Facades\Auth::user()))) && $out['rows']) {
+        if (empty($p['no_face']) && $table !== 't_src_po' && ! in_array($table, PaperCards::TABLES, true) && ($fe = RecordFace::expr($table, RecordFace::moneyFor($formKey, $table, \Illuminate\Support\Facades\Auth::user())) ?? (in_array($table, ['cat_inventory_locations'], true) ? (Registry::LABELS[$table] ?? null) : null)) && $out['rows']) {      /* 15.11: a place is known by its path (site › zone › bin), not by bare numbers */
             try { $faces = DB::table($table . ' as t')->whereIn('t.' . $pk, array_column($out['rows'], 'id'))->selectRaw("t.$pk as id, $fe as f")->pluck('f', 'id'); } catch (\Throwable $e) { $faces = collect(); }
             if ($faces->filter()->isNotEmpty()) {
                 foreach ($out['rows'] as &$row) $row['face'] = (string) ($faces[$row['id']] ?? ''); unset($row);
@@ -384,6 +384,7 @@ class RecordService
             if ($table === 'cat_inventory_locations' && ! $created) WarehouseSites::afterSave((int) $id, (array) $old);      // R-H-6 rename → one shelf label
             if ($table === 't_src_payments') { PaymentTerms::sync((int) DB::table($table)->where($pk, $id)->value('fk_id_term')); if (! empty($old['fk_id_term']) && (int) $old['fk_id_term'] !== (int) ($data['fk_id_term'] ?? $old['fk_id_term'])) PaymentTerms::sync((int) $old['fk_id_term']); }      /* R-B_SOURCING-30 both terms of a moved payment */
             if ($table === 't_src_payment_terms' && $id) PaymentTerms::sync((int) $id);
+            if ($table === 't_src_shipments' && $id && ($sh = DB::table($table)->where($pk, $id)->first(['fk_id_supplier', 'fk_id_forwarder', 'fk_id_ent'])) && $sh->fk_id_supplier && $sh->fk_id_forwarder && (int) ($old['fk_id_forwarder'] ?? 0) !== (int) $sh->fk_id_forwarder) Learn::note((int) $sh->fk_id_ent, 'ship.forwarder', 'supplier:' . (int) $sh->fk_id_supplier, (string) (int) $sh->fk_id_forwarder);      /* 15.10: which forwarder a supplier's goods usually go with – taught by every choice, offered on the next shipment */
             if ($table === 'tax_periods') AccHubAdmin::periodSaved((int) $id);      // R-ACC-21 / R-TAX-4 a tax period status ticks the matching filing
             if ($table === 't_product_vendors' && $created) ProductFamily::created((int) $id, (int) ($data['fk_id_ent'] ?? $ent ?? 0));      // R-D-1: a 0.00 price row per marketplace
             if ($table === 't_product_vendors' && $created) { try { Icc::run((int) $id); } catch (\Throwable $e) { \Illuminate\Support\Facades\Log::info("ICC on create: " . $e->getMessage()); }      // MR-1324 a new product gets its ICC at once (missing inputs filled by the rules; it never blocks the save)
@@ -520,14 +521,24 @@ class RecordService
     }
 
     /** All rows of a list for export (same filters), max 50,000. Returns [header, rows]. */
+    /** A worked-out cell (row card, money card, chips) as plain words for a file. */
+    private static function flat($v)
+    {
+        if (! is_array($v)) return $v;
+        if (isset($v['no']) || isset($v['goods'])) return implode(' · ', array_filter([$v['no'] ?? null, $v['goods'] ?? null, ! empty($v['units']) ? $v['units'] . ' units' : null, ! empty($v['cartons']) ? $v['cartons'] . ' ctn' : null, $v['amount'] ?? null, ! empty($v['next']) ? 'Next: ' . $v['next'] : null, $v['meta'] ?? null]));
+        if (array_key_exists('total', $v)) return trim(number_format((float) $v['total'], 2) . ' ' . ($v['cur'] ?? '') . (isset($v['pct']) ? ' · ' . (int) $v['pct'] . '% paid' : '') . (! empty($v['left']) ? ' · ' . number_format((float) $v['left'], 2) . ' to pay' : ''));
+        return implode(', ', array_map(fn ($x) => is_scalar($x) ? (string) $x : json_encode($x), $v));
+    }
+
     public static function export(string $formKey, array $p = []): array
     {
         $out = []; $head = [];
         $p['per_page'] = 200; $page = 1; $p['no_totals'] = 1;
         do {
             $d = self::list($formKey, $p + ['page' => $page, 'max_cols' => 60]);
+            if (! empty($p['cols'])) $d['columns'] = array_values(array_filter($d['columns'], fn ($c) => ! in_array($c['type'] ?? '', ['pocard', 'pomoney', 'chips'], true)));      /* a file with chosen columns holds exactly those */
             $head = array_map(fn ($c) => $c['label'], $d['columns']);
-            foreach ($d['rows'] as $r) $out[] = array_map(fn ($c) => $r[$c['name'] . '__label'] ?? $r[$c['name']], $d['columns']);
+            foreach ($d['rows'] as $r) $out[] = array_map(fn ($c) => self::flat($r[$c['name'] . '__label'] ?? ($r[$c['name']] ?? null)), $d['columns']);      /* a row card / money card / chips go into a file as plain words (an exported paper list failed before) */
             $page++;
         } while (count($d['rows']) === 200 && count($out) < 50000);
         Audit::log(Registry::table($formKey), 0, 'EXPORT', ['rows' => count($out), 'form' => $formKey]);

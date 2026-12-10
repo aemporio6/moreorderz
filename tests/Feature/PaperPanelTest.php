@@ -56,6 +56,19 @@ class PaperPanelTest extends TestCase
         $tr = DB::table('t_src_transfers')->insertGetId(RecordService::fillNotNull('t_src_transfers', ['fk_id_ent' => 1, 'transfer_code' => 'TRF-ZZPP', 'sku' => 'ZZ-LAMP', 'qty_requested' => 50, 'qty_confirmed' => 50, 'qty_dispatched' => 50, 'qty_received' => 0, 'qty_missing' => 0, 'qty_damaged' => 0, 'transfer_date' => date('Y-m-d', strtotime('-20 days')), 'expected_arrival' => date('Y-m-d', strtotime('-7 days')), 'status' => 'DISPATCHED', 'f_active' => 1, 'created_at' => now()]));
         $x = $this->getJson("/api/paper/t_src_transfers/$tr/panel")->assertOk()->json(); $this->assertSame(['Asked', 'Confirmed', 'Sent', 'Received'], array_column($x['steps'], 0)); $this->assertStringStartsWith('Chase it', $x['next']); $this->assertTrue($x['late']);
         $this->assertSame("#/edit/t_src_transfers/$tr?focus=qty_received", $x['actions'][0][1]); $this->assertContains('Late', $x['chips']);
+        /* 15.10: the forwarder chosen for a supplier is remembered and offered on his next shipment */
+        $fw = DB::table('t_src_forwarders')->insertGetId(RecordService::fillNotNull('t_src_forwarders', ['fk_id_ent' => 1, 'forwarder_name' => 'Zz Fast Freight', 'f_active' => 1]));
+        \App\Services\Learn::note(1, 'ship.forwarder', 'supplier:' . $sup, (string) $fw);
+        $this->assertStringContainsString('usually Zz Fast Freight', collect($this->getJson("/api/paper/t_src_shipments/$ship/panel")->json('open'))->firstWhere(0, 'fw')[1]);
+        /* a paper list goes into a file with its row card as plain words (it failed with an error before) */
+        $csv = $this->get('/api/export/t_src_shipments')->assertOk()->getContent(); $this->assertStringContainsString('SHP-ZZPP', $csv); $this->assertStringContainsString('Next: ', $csv);
+        $this->get('/api/export/t_src_po')->assertOk();
+        /* product research and a change of owner have their card and panel too */
+        $rs = DB::table('src_research')->insertGetId(RecordService::fillNotNull('src_research', ['fk_id_ent' => 1, 'research_code' => 'RS-ZZPP', 'title' => 'Zz folding lamp', 'status' => 'IDEA', 'target_sell_price' => 20, 'est_unit_cost' => 0, 'est_monthly_units' => 100, 'created_at' => now()]));
+        $rr = $this->getJson("/api/paper/src_research/$rs/panel")->assertOk()->json(); $this->assertSame('Fill in the unit cost', $rr['next']); $this->assertSame("#/edit/src_research/$rs?focus=est_unit_cost", $rr['actions'][0][1]);
+        $this->assertSame('pocard', $this->getJson('/api/list/src_research')->assertOk()->json('columns.0.type'));
+        $ot = DB::table('t_src_ownership_transfers')->insertGetId(RecordService::fillNotNull('t_src_ownership_transfers', ['fk_id_ent' => 1, 'ot_code' => 'OT-ZZPP', 'sku' => 'ZZ-LAMP', 'transfer_qty' => 5, 'transfer_date' => '2026-11-20', 'fk_id_owner_to' => null, 'f_active' => 1, 'created_at' => now()]));
+        $oo = $this->getJson("/api/paper/t_src_ownership_transfers/$ot/panel")->assertOk()->json(); $this->assertSame('Fill in who gets it', $oo['next']); $this->assertTrue($oo['late']);
         /* an old (historical) order is not chased step by step, and cash is never matched on the bank */
         DB::table('t_src_cycles')->where('id', $cy)->update(['cycle_type' => 'HISTORICAL']); DB::table('t_src_payments')->where('id', $pay)->update(['payment_method' => 'Cash']);
         $h = $this->getJson("/api/paper/t_src_cycles/$cy/panel")->json(); $this->assertStringNotContainsString('Step without a record', implode(' | ', array_column($h['open'], 1))); $this->assertSame("#/panel/t_src_po/$po", $h['actions'][0][1]); $this->assertFalse($h['late']);

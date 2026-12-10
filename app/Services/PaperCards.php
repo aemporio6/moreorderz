@@ -11,13 +11,13 @@ use Illuminate\Support\Facades\DB;
  */
 class PaperCards
 {
-    public const TABLES = ['t_src_shipments', 't_src_payments', 't_src_cycles', 't_src_grn', 't_src_transfers'];
-    public const LABEL = ['t_src_shipments' => 'Shipment', 't_src_payments' => 'Payment', 't_src_cycles' => 'Cycle', 't_src_grn' => 'Receipt', 't_src_transfers' => 'Transfer'];
+    public const TABLES = ['t_src_shipments', 't_src_payments', 't_src_cycles', 't_src_grn', 't_src_transfers', 't_src_ownership_transfers', 'src_research'];
+    public const LABEL = ['t_src_shipments' => 'Shipment', 't_src_payments' => 'Payment', 't_src_cycles' => 'Cycle', 't_src_grn' => 'Receipt', 't_src_transfers' => 'Transfer', 't_src_ownership_transfers' => 'Change of owner', 'src_research' => 'Research'];
 
     public static function of(string $table, array $ids, bool $money): array
     {
         if (! $ids) return [];
-        return match ($table) { 't_src_shipments' => self::shipments($ids), 't_src_payments' => self::payments($ids, $money), 't_src_cycles' => self::cycles($ids), 't_src_grn' => self::grns($ids, $money), 't_src_transfers' => self::transfers($ids), default => [] };
+        return match ($table) { 't_src_shipments' => self::shipments($ids), 't_src_payments' => self::payments($ids, $money), 't_src_cycles' => self::cycles($ids), 't_src_grn' => self::grns($ids, $money), 't_src_transfers' => self::transfers($ids), 't_src_ownership_transfers' => self::ownerMoves($ids, $money), 'src_research' => self::research($ids, $money), default => [] };
     }
 
     /** Paid through the bank (so it has a bank line to be matched to) – cash in hand never has one. */
@@ -188,6 +188,55 @@ class PaperCards
             $out[$id] = ['card' => ['no' => $t->transfer_code ?: 'Transfer ' . $id, 'units' => (int) ((float) $t->qty_dispatched ?: (float) $t->qty_confirmed ?: (float) $t->qty_requested), 'cartons' => 0, 'goods' => trim((string) $t->sku) ?: 'No product named', 'next' => $next, 'late' => $late, 'amount' => null,
                     'meta' => implode(' · ', array_filter([trim(($from ?: '?') . ' → ' . ($to ?: '?')), self::d($t->transfer_date), $t->expected_arrival ? 'due ' . self::d($t->expected_arrival) : null]))],
                 'money' => null, 'chips' => array_values(array_filter([$stage, $late ? 'Late' : null]))];
+        }
+        return $out;
+    }
+    public static function person($id): ?string { return $id ? (trim((string) DB::table('t_account')->where('id', (int) $id)->selectRaw("CONCAT_WS(' ', first_name, sur_name) n")->value('n')) ?: null) : null; }
+
+    /** What is still missing on a change of owner, and what is next. */
+    public static function ownerMoveState(object $o): array
+    {
+        $miss = array_values(array_filter([! $o->fk_id_owner_to ? 'who gets it' : null, (float) $o->transfer_qty <= 0 ? 'how many units' : null, ! $o->fk_id_lot && ! trim((string) $o->sku) ? 'which stock' : null, ! $o->transfer_date ? 'the date' : null]));
+        return [$miss ? 'Fill in ' . implode(', ', $miss) : 'Done – recorded', $miss];
+    }
+
+    private static function ownerMoves(array $ids, bool $money): array
+    {
+        $out = [];
+        foreach (DB::table('t_src_ownership_transfers')->whereIn('id', $ids)->get() as $o) {
+            $id = (int) $o->id; [$next, $miss] = self::ownerMoveState($o);
+            $out[$id] = ['card' => ['no' => $o->ot_code ?: 'Change ' . $id, 'units' => (int) (float) $o->transfer_qty, 'cartons' => 0, 'goods' => trim((string) $o->sku) ?: 'No product named', 'next' => $next, 'late' => (bool) $miss,
+                    'amount' => $money && (float) $o->transfer_value > 0 ? number_format((float) $o->transfer_value, 2) : null,
+                    'meta' => implode(' · ', array_filter([(self::person($o->fk_id_owner_from) ?: 'Company') . ' → ' . (self::person($o->fk_id_owner_to) ?: '?'), self::d($o->transfer_date), $o->reason ? mb_strimwidth((string) $o->reason, 0, 50, '…') : null]))],
+                'money' => null, 'chips' => array_values(array_filter([$o->status ?: null, $miss ? 'Not complete' : 'Recorded']))];
+        }
+        return $out;
+    }
+
+    /** Product research in one line: the idea, its numbers, what is next (research → shortlist → decide → buying). */
+    public static function researchState(object $r): array
+    {
+        $st = strtoupper((string) $r->status);
+        $miss = array_values(array_filter([(float) $r->target_sell_price <= 0 ? 'the selling price' : null, (float) $r->est_unit_cost <= 0 ? 'the unit cost' : null, (float) $r->est_monthly_units <= 0 ? 'units a month' : null]));
+        $next = match (true) {
+            $st === 'GO' => 'Done – it went to buying' . ($r->fk_id_cycle ? '' : ' (no cycle made yet)'),
+            in_array($st, ['NO_GO', 'PARKED', 'DROPPED'], true) => 'Nothing to do – ' . strtolower(str_replace('_', ' ', $st)),
+            (bool) $miss => 'Fill in ' . implode(', ', $miss),
+            $st === 'SHORTLIST' => 'Decide: Go (makes the product and its buying cycle) or No-go',
+            default => 'Shortlist it or drop it – the numbers are in',
+        };
+        return [$next, $miss, in_array($st, ['GO', 'NO_GO', 'PARKED', 'DROPPED'], true)];
+    }
+
+    private static function research(array $ids, bool $money): array
+    {
+        $out = [];
+        foreach (DB::table('src_research')->whereIn('id', $ids)->get() as $r) {
+            $id = (int) $r->id; [$next, $miss, $closed] = self::researchState($r);
+            $out[$id] = ['card' => ['no' => $r->research_code ?: 'Research ' . $id, 'units' => (int) (float) $r->est_monthly_units, 'cartons' => 0, 'goods' => mb_strimwidth(trim((string) $r->title) ?: 'No name yet', 0, 90, '…'), 'next' => $next, 'late' => false,
+                    'amount' => $money && (float) $r->target_sell_price > 0 ? 'sell ' . number_format((float) $r->target_sell_price, 2) . ' ' . ($r->currency ?: '') . ((float) $r->est_unit_cost > 0 ? ' · cost ' . number_format((float) $r->est_unit_cost, 2) : '') : null,
+                    'meta' => implode(' · ', array_filter([$r->target_country, $r->keywords ? mb_strimwidth((string) $r->keywords, 0, 50, '…') : null, $r->demand_level ? 'demand ' . strtolower((string) $r->demand_level) : null, $r->competition_level ? 'competition ' . strtolower((string) $r->competition_level) : null, self::d($r->created_at)]))],
+                'money' => null, 'chips' => array_values(array_filter([ucfirst(strtolower(str_replace('_', ' ', (string) ($r->status ?: 'Idea')))), $money && $r->est_margin_pct !== null && (float) $r->est_margin_pct != 0.0 ? round((float) $r->est_margin_pct) . '% margin' : null, ! $closed && $miss ? 'Numbers missing' : null]))];
         }
         return $out;
     }

@@ -111,7 +111,7 @@ class ListStandardTest extends TestCase
         $this->assertSame(['keywords', 'title'], $p['list']['cols']); $this->assertSame(['title' => 300], $p['list']['widths']); $this->assertSame(250, $p['list']['per']); $this->assertSame('compact', $p['all']['density']);
         $this->actingAs($this->makeUser('MANAGER'));
         $this->assertSame([], $this->getJson('/api/prefs/list:src_research')->json('list'));                           // another person has his own
-        $this->assertSame(['keywords', 'title'], array_column($this->actingAs($this->owner)->getJson('/api/list/src_research?cols=keywords,title')->json('columns'), 'name'));   // the order asked is the order shown
+        $this->assertSame(['keywords', 'title'], array_column(array_values(array_filter($this->actingAs($this->owner)->getJson('/api/list/src_research?cols=keywords,title')->json('columns'), fn ($c) => empty($c['computed']))), 'name'));      /* the row card (worked out, Phase 15) stands first on its own; the person's own columns keep the order he asked */   // the order asked is the order shown
     }
 
     public function test_export_in_csv_excel_pdf_follows_columns_order_and_filters(): void

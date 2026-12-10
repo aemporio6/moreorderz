@@ -20,7 +20,7 @@ class PaperPanel
         $row = DB::table($table)->where('id', $id)->where('fk_id_ent', $ent)->first() ?? throw new \InvalidArgumentException('Not found.');
         $money = RecordFace::moneyFor($table, $table, Auth::user());
         $card = PaperCards::of($table, [$id], $money)[$id] ?? ['card' => [], 'chips' => [], 'money' => null];
-        $out = match ($table) { 't_src_shipments' => self::shipment($row, $money), 't_src_payments' => self::payment($row, $money, $card), 't_src_grn' => self::grn($row, $money), 't_src_transfers' => self::transfer($row, $money), default => self::cycle($row, $money) };
+        $out = match ($table) { 't_src_shipments' => self::shipment($row, $money), 't_src_payments' => self::payment($row, $money, $card), 't_src_grn' => self::grn($row, $money), 't_src_transfers' => self::transfer($row, $money), 't_src_ownership_transfers' => self::ownerMove($row, $money), 'src_research' => self::research($row, $money), default => self::cycle($row, $money) };
         $c = $card['card'];
         return $out + [
             'table' => $table, 'id' => $id, 'no' => $c['no'] ?? ('#' . $id), 'goods' => $c['goods'] ?? '', 'meta' => $c['meta'] ?? '', 'amount' => $c['amount'] ?? null,
@@ -76,7 +76,9 @@ class PaperPanel
         };
         $open = [];
         if ($links->isEmpty()) $open[] = ['po', 'No purchase order is linked to it', ['Link its PO', $edit . '?focus=fk_id_po']];
-        if (! $s->fk_id_forwarder) $open[] = ['fw', 'No forwarder chosen', ['Choose', $edit . '?focus=fk_id_forwarder']];
+        $usual = ! $s->fk_id_forwarder && $s->fk_id_supplier ? (Learn::suggest((int) $s->fk_id_ent, 'ship.forwarder', 'supplier:' . (int) $s->fk_id_supplier, 1)[0] ?? null) : null;      /* 15.10: what was chosen for this supplier before */
+        $usualName = $usual ? DB::table('t_src_forwarders')->where('id', (int) $usual['value'])->value('forwarder_name') : null;
+        if (! $s->fk_id_forwarder) $open[] = ['fw', 'No forwarder chosen' . ($usualName ? ' – for this supplier it is usually ' . $usualName . ' (' . $usual['why'] . ')' : ''), ['Choose', $edit . '?focus=fk_id_forwarder']];
         if (! $s->eta && ! $arrived) $open[] = ['eta', 'No ETA – nobody knows when it comes', ['Put it in', $edit . '?focus=eta']];
         if ($late) $open[] = ['late', 'It was due ' . self::d($s->eta) . ' and has not arrived', ['It has arrived', $edit . '?focus=actual_arrival']];
         if ($left && ! $arrived && ! $s->container_number && ! $s->booking_number && ! $s->tracking_url) $open[] = ['track', 'On the way without a container, booking or tracking number', ['Add it', $edit . '?focus=container_number']];
@@ -297,6 +299,46 @@ class PaperPanel
                 ['Cost of moving it', $money && (float) $t->transfer_cost > 0 ? number_format((float) $t->transfer_cost, 2) : null], ['Note', $t->notes ? mb_strimwidth((string) $t->notes, 0, 160, '…') : null]]),
             'sections' => [], 'folder' => [],
             'checks' => [['label' => 'Sent = received + missing (units)', 'is' => $rec + (float) $t->qty_missing ?: null, 'should' => $disp ?: null, 'ok' => ! $disp || ! $rec || abs($disp - $rec - (float) $t->qty_missing) < 0.5]],
+        ];
+    }
+    /** A change of owner of stock: whose it was, whose it is now, how many, from which lot. */
+    private static function ownerMove(object $o, bool $money): array
+    {
+        $id = (int) $o->id; $edit = '#/edit/t_src_ownership_transfers/' . $id; [, $miss] = PaperCards::ownerMoveState($o);
+        $lot = $o->fk_id_lot ? DB::table('fin_lots')->where('id', $o->fk_id_lot)->first(['id', 'lot_code', 'sku', 'qty', 'qty_left', 'unit_cost_gbp']) : null;
+        $focus = ['who gets it' => 'fk_id_owner_to', 'how many units' => 'transfer_qty', 'which stock' => 'sku', 'the date' => 'transfer_date'];
+        return [
+            'steps' => [['Whose it was', true, PaperCards::person($o->fk_id_owner_from) ?: 'Company'], ['Whose it is now', (bool) $o->fk_id_owner_to, PaperCards::person($o->fk_id_owner_to) ?: 'not chosen'], ['How many', (float) $o->transfer_qty > 0, (float) $o->transfer_qty > 0 ? number_format((float) $o->transfer_qty) . ' units' : '—'], ['Recorded', ! $miss, ! $miss ? (self::d($o->transfer_date) ?: 'yes') : 'not complete']],
+            'actions' => $miss ? [['Fill in ' . $miss[0], $edit . '?focus=' . $focus[$miss[0]]], ['Change it', $edit]] : [['Lots & owners', '#/stock/lots'], ['Change it', $edit]],
+            'open' => array_map(fn ($m) => ['miss', ucfirst($m) . ' is not written', ['Fill it in', $edit . '?focus=' . $focus[$m]]], $miss), 'drive' => null,
+            'fields' => self::f([['Kind', $o->status], ['Product', $o->sku], ['Units', (float) $o->transfer_qty > 0 ? number_format((float) $o->transfer_qty) : null], ['Value', $money && (float) $o->transfer_value > 0 ? number_format((float) $o->transfer_value, 2) : null], ['Date', self::d($o->transfer_date)], ['Why', $o->reason]]),
+            'sections' => $lot ? [['title' => 'The lot', 'cols' => array_values(array_filter([['lot', 'Lot', ''], ['sku', 'SKU', ''], ['qty', 'Units', 'num'], ['left', 'Left', 'num'], $money ? ['cost', 'Unit cost', 'num4'] : null])), 'rows' => [['lot' => $lot->lot_code ?: '#' . $lot->id, 'sku' => $lot->sku, 'qty' => (float) $lot->qty, 'left' => (float) $lot->qty_left, 'cost' => $money ? (float) $lot->unit_cost_gbp : null]]]] : [],
+            'folder' => [], 'late' => (bool) $miss,
+            'checks' => $lot ? [['label' => 'Units moved ≤ units of the lot', 'is' => (float) $o->transfer_qty, 'should' => (float) $lot->qty, 'ok' => (float) $o->transfer_qty <= (float) $lot->qty + 0.5]] : [],
+        ];
+    }
+
+    /** Product research: idea → numbers → shortlist → decided; the sums it was judged by. */
+    private static function research(object $r, bool $money): array
+    {
+        $id = (int) $r->id; $edit = '#/edit/src_research/' . $id; $st = strtoupper((string) $r->status); [, $miss, $closed] = PaperCards::researchState($r);
+        $focus = ['the selling price' => 'target_sell_price', 'the unit cost' => 'est_unit_cost', 'units a month' => 'est_monthly_units'];
+        $sell = (float) $r->target_sell_price; $cost = (float) $r->est_unit_cost + (float) $r->est_freight_per_unit; $fees = $sell * ((float) $r->est_fee_pct + (float) $r->est_ad_pct) / 100; $profit = $sell - $cost - $fees;
+        $comp = DB::table('src_research_competitors')->where('fk_id_research', $id)->count(); $sups = DB::table('src_research_suppliers')->where('fk_id_research', $id)->count();
+        $open = array_map(fn ($m) => ['miss', ucfirst($m) . ' is not written', ['Fill it in', $edit . '?focus=' . $focus[$m]]], $closed ? [] : $miss);
+        if (! $closed && ! $comp) $open[] = ['comp', 'No competitor looked at', ['Open the research', '#/rec/src_research/' . $id]];
+        if (! $closed && ! $sups) $open[] = ['sup', 'No supplier found yet', ['Open the research', '#/rec/src_research/' . $id]];
+        if ($st === 'GO' && ! $r->fk_id_cycle) $open[] = ['cycle', 'It is Go, but no buying cycle was made', ['Open the research', '#/rec/src_research/' . $id]];
+        return [
+            'steps' => [['Idea', true, self::d($r->created_at)], ['Numbers', ! $miss, $miss ? count($miss) . ' missing' : 'in'], ['Looked around', $comp > 0 && $sups > 0, $comp . ' competitor(s) · ' . $sups . ' supplier(s)'], ['Decided', $closed, $closed ? strtolower(str_replace('_', ' ', $st)) . ($r->decided_at ? ' · ' . self::d($r->decided_at) : '') : 'not yet']],
+            'actions' => array_values(array_filter([$closed ? null : ($miss ? ['Fill in ' . $miss[0], $edit . '?focus=' . $focus[$miss[0]]] : ['Decide – open the research', '#/rec/src_research/' . $id]), $r->fk_id_cycle ? ['Open its buying cycle', '#/panel/t_src_cycles/' . (int) $r->fk_id_cycle] : null, ['Change it', $edit]])),
+            'open' => $open, 'drive' => null,
+            'fields' => self::f([['Status', $r->status], ['Country', $r->target_country], ['Keywords', $r->keywords], ['Units a month', (float) $r->est_monthly_units > 0 ? number_format((float) $r->est_monthly_units) : null], ['Demand', $r->demand_level], ['Competition', $r->competition_level], ['Season', $r->seasonality], ['Risks', $r->risk_flags],
+                ['Competitors sell at', $money && (float) $r->competitor_price_high > 0 ? number_format((float) $r->competitor_price_low, 2) . ' – ' . number_format((float) $r->competitor_price_high, 2) : null], ['Why decided', $r->decision_reason], ['Note', $r->notes ? mb_strimwidth((string) $r->notes, 0, 160, '…') : null]]),
+            'sections' => $money && $sell > 0 ? [['title' => 'The sum for one unit', 'note' => 'From the numbers on the research – ' . ($r->currency ?: ''), 'cols' => [['what', 'What', ''], ['amount', 'Amount', 'money']],
+                'rows' => [['what' => 'Selling price', 'amount' => $sell], ['what' => 'Cost of the unit', 'amount' => -(float) $r->est_unit_cost], ['what' => 'Freight', 'amount' => -(float) $r->est_freight_per_unit], ['what' => 'Marketplace fees + ads (' . ((float) $r->est_fee_pct + (float) $r->est_ad_pct) . ' %)', 'amount' => -round($fees, 2)], ['what' => 'Left for us', 'amount' => round($profit, 2)]]]] : [],
+            'folder' => [],
+            'checks' => $money && $sell > 0 && $r->est_margin_pct !== null ? [['label' => 'Margin written = margin worked out (%)', 'is' => round((float) $r->est_margin_pct, 1), 'should' => round($profit / $sell * 100, 1), 'ok' => abs((float) $r->est_margin_pct - $profit / $sell * 100) < 1.0]] : [],
         ];
     }
 }
