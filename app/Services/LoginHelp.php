@@ -30,6 +30,7 @@ class LoginHelp
             if ($last && str_contains($why, 'address not allowed')) { $out[] = $row('Refused: he signs in from a network that is not allowed for him.', null, ['Open his access', '#/access/' . $u->id]); continue; }
             if ($f->count() >= 3) { $out[] = $row($f->count() . ' wrong passwords since his last sign-in – he may have forgotten it.', null, ['Send a new sign-in link', '#/access/' . $u->id]); continue; }
         }
+        usort($out, fn ($a, $b) => [(int) ! $a['fix'], -$a['tries']] <=> [(int) ! $b['fix'], -$b['tries']]);      /* what one press fixes, and who is trying right now, first */
         return $out;
     }
 

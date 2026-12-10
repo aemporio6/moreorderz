@@ -141,9 +141,21 @@ class Intake
             $hay = mb_strtoupper($text . ' ' . $r->name);
             $sup = null; if ($text !== '') foreach (DB::table('t_src_suppliers')->where(fn ($q) => $q->where('fk_id_ent', $ent)->orWhereNull('fk_id_ent')->orWhere('fk_id_ent', 0))->where('f_active', 1)->get(['id', 'supplier_name']) as $s)
                 if (mb_strlen(trim((string) $s->supplier_name)) >= 4 && str_contains($hay, mb_strtoupper(trim((string) $s->supplier_name))) && (! $sup || mb_strlen($s->supplier_name) > mb_strlen($sup->supplier_name))) $sup = $s;
+            if (! $sup && $text !== '') {      /* owner 10-12 08:43: the name on the paper is rarely typed like ours ("Joyce Wen" / "JOYACE WEN", a company with Co., Ltd) – every word of our name close to a word of the paper counts */
+                $words = array_values(array_unique(array_filter(preg_split('/[^A-Z0-9]+/u', $hay), fn ($w) => mb_strlen($w) >= 3))); $best = 0;
+                foreach (DB::table('t_src_suppliers')->where(fn ($q) => $q->where('fk_id_ent', $ent)->orWhereNull('fk_id_ent')->orWhere('fk_id_ent', 0))->where('f_active', 1)->get(['id', 'supplier_name']) as $s2) {
+                    $nw = array_values(array_filter(preg_split('/[^A-Z0-9]+/u', mb_strtoupper((string) $s2->supplier_name)), fn ($w) => mb_strlen($w) >= 3 && ! in_array($w, ['LTD', 'LIMITED', 'CO', 'COMPANY', 'TRADING', 'THE', 'AND', 'INC'], true))); if (! $nw) continue; $hit = 0;
+                    foreach ($nw as $w) foreach ($words as $x) if ($x === $w || (mb_strlen($w) >= 4 && abs(mb_strlen($x) - mb_strlen($w)) <= 1 && levenshtein($x, $w) <= 1)) { $hit++; break; }
+                    if ($hit === count($nw) && $hit > $best) { $best = $hit; $sup = $s2; $facts['supplier_like'] = 'name close to the one on the paper'; }
+                }
+            }
             $pos = [];
-            foreach (DB::table('t_src_po')->where('fk_id_ent', $ent)->where('f_active', 1)->orderByDesc('id')->limit(3000)->get(['id', 'po_code', 'po_number', 'fk_id_supplier', 'po_total', 'fk_id_cycle']) as $p)
+            foreach (DB::table('t_src_po')->where('fk_id_ent', $ent)->where('f_active', 1)->orderByDesc('id')->limit(3000)->get(['id', 'po_code', 'po_number', 'fk_id_supplier', 'po_total', 'fk_id_cycle', 'notes']) as $p) {
                 foreach ([$p->po_number, $p->po_code] as $no) if ($no && mb_strlen((string) $no) >= 4 && preg_match('~(?<![A-Z0-9])' . preg_quote(mb_strtoupper((string) $no), '~') . '(?![A-Z0-9])~u', $hay)) { $pos[$p->id] = $p; break; }
+                /* owner 10-12 08:43: a supplier's invoice / PI never carries OUR PO number – it carries the supplier's own reference, kept on the PO ("Order ref: WAP-UK-JW20261103003"); spaces, dashes and line breaks in the PDF do not matter */
+                if (! isset($pos[$p->id]) && preg_match('/^Order ref:\s*([^\r\n]+)/i', (string) $p->notes, $rm)) { $ref = preg_replace('/[^A-Z0-9]/', '', mb_strtoupper($rm[1])); $flat ??= preg_replace('/[^A-Z0-9]/', '', $hay);
+                    if (strlen($ref) >= 6 && preg_match('/\d/', $ref) && str_contains($flat, $ref)) { $pos[$p->id] = $p; $facts['po_by_ref'] = trim($rm[1]); } }
+            }
             if (! $pos && $sup && ($g = SupplierUploads::guessPo($ent, (int) $sup->id, $text))) { $p = DB::table('t_src_po')->where('id', $g[0])->first(); if ($p) { $pos[$p->id] = $p; $facts['po_guess'] = $g[1]; } }
             $skus = []; if ($text !== '') foreach (DB::table('t_product_vendors')->where('fk_id_ent', $ent)->where('f_active', 1)->whereRaw('CHAR_LENGTH(SKU_VENDOR) >= 4')->limit(8000)->pluck('SKU_VENDOR', 'id') as $pid => $sku)
                 if (preg_match('~(?<![A-Z0-9-])' . preg_quote(mb_strtoupper((string) $sku), '~') . '(?![A-Z0-9-])~u', $hay)) { $skus[$pid] = $sku; if (count($skus) >= 30) break; }
