@@ -63,6 +63,7 @@ Claude reads this file at the start of every session (RESUME_CODE.md points here
 - A paper (shipment, PO, payment, freight, invoice, expense, sale …) is never shown by its bare number. RecordFace builds its face BY ITSELF
   from its own columns and the central field list: code · who · parent paper · goods (+N more) · cartons / pcs · kg · CBM · amount · date · status.
 - Registry::labelExpr($table) = the one name of a record everywhere (dropdowns, saved values, titles, the agent). Registry::LABELS wins where hand-made.
+- The list of papers shows the face too (first column "What it is"), so an order is known without opening it.
 - Dropdown search on a face: every word, any order; 9193 finds 9,193.00. The dropdown shows it in two lines (faceRow).
 - The agent recognises papers by their figures (ShipmentMatch: cartons, kg, CBM, container, booking, amount, supplier, date) and says "Looks new" otherwise.
 
@@ -77,4 +78,5 @@ Claude reads this file at the start of every session (RESUME_CODE.md points here
 - A PO, payment, freight cost or batch takes the rate of its own date ONCE and keeps it (locked). A later rate never changes it.
 - Missing old days are filled from the ECB history by themselves; a rate typed by hand always wins.
 - Every batch shows currency · cost in that currency · rate · date 🔒; a product with several batches shows the blended (weighted) cost.
+- The system NEVER writes into old records (a PO, a payment, a sale) to fill a rate or a figure – it reads the figure of that day when it shows it.
 - "The Owner" means every Owner login: tasks and approvals reach all Owners (one owns it, the others watch and get the bell).

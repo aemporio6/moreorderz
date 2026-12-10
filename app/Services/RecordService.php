@@ -89,6 +89,14 @@ class RecordService
             })->all(),
         ];
         if ($extra) { array_splice($out['columns'], min(2, count($out['columns'])), 0, $extra['columns']); foreach ($out['rows'] as &$row) $row += $extra['rows'][$row['id']] ?? []; unset($row); }
+        /* owner 10-12 06:48: a paper (PO, shipment, payment, invoice …) is known in the LIST too, without opening it – the same face as its dropdown, first column */
+        if (empty($p['no_face']) && ($fe = RecordFace::expr($table)) && $out['rows']) {
+            try { $faces = DB::table($table . ' as t')->whereIn('t.' . $pk, array_column($out['rows'], 'id'))->selectRaw("t.$pk as id, $fe as f")->pluck('f', 'id'); } catch (\Throwable $e) { $faces = collect(); }
+            if ($faces->filter()->isNotEmpty()) {
+                foreach ($out['rows'] as &$row) $row['face'] = (string) ($faces[$row['id']] ?? ''); unset($row);
+                array_splice($out['columns'], $coCol ? 1 : 0, 0, [['name' => 'face', 'label' => 'What it is', 'type' => 'text', 'group' => 'text', 'computed' => true]]);
+            }
+        }
         return $out;
     }
 

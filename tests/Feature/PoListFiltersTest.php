@@ -1,0 +1,40 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Services\RecordService;
+use App\Services\ScreenFilters;
+use Illuminate\Support\Facades\DB;
+use Tests\TestCase;
+
+/** Owner 10-12 06:48: the PO list says which order each row is (no opening), every filter is there (product, forwarder, shipping, ETA, paid, received, QC, dates, amounts), and "Approved by" lists every Owner. */
+class PoListFiltersTest extends TestCase
+{
+    public function test_po_list_face_filters_and_approvers(): void
+    {
+        $this->actingAs($this->owner);
+        $sup = DB::table('t_src_suppliers')->insertGetId(['fk_id_ent' => 1, 'supplier_name' => 'Zz Face Supplier']);
+        $po = DB::table('t_src_po')->insertGetId(['fk_id_ent' => 1, 'po_number' => 'PO-ZZFACE', 'po_date' => date('Y-m-d'), 'fk_id_supplier' => $sup, 'po_total' => 9193, 'status' => 'CONFIRMED', 'f_active' => 1, 'approved_by' => 'zz approver']);
+        $other = DB::table('t_src_po')->insertGetId(['fk_id_ent' => 1, 'po_number' => 'PO-ZZOTHER', 'po_date' => date('Y-m-d'), 'fk_id_supplier' => $sup, 'po_total' => 10, 'status' => 'CONFIRMED', 'f_active' => 1]);
+        DB::table('t_src_po_lines')->insert(['fk_id_ent' => 1, 'fk_id_po' => $po, 'sku' => 'ZZ-FACE-SKU', 'qty_ordered' => 247, 'unit_price' => 1, 'line_total' => 247, 'f_active' => 1]);
+        $fw = DB::table('t_src_forwarders')->insertGetId(array_filter(['fk_id_ent' => 1, 'forwarder_name' => 'Zz Forwarder'], fn ($k) => \Illuminate\Support\Facades\Schema::hasColumn('t_src_forwarders', $k), ARRAY_FILTER_USE_KEY));
+        DB::table('t_src_shipments')->insert(['fk_id_ent' => 1, 'shipment_code' => 'SH-ZZ', 'fk_id_po' => $po, 'fk_id_forwarder' => $fw, 'shipping_mode' => 'SEA', 'eta' => date('Y-m-d', strtotime('-2 days')), 'f_active' => 1]);
+        $form = 't_src_po';
+        $list = RecordService::list($form, ['q' => 'PO-ZZFACE']);
+        $this->assertSame('face', $list['columns'][0]['name']);
+        $this->assertStringContainsString('Zz Face Supplier', $list['rows'][0]['face']);
+        $this->assertStringContainsString('9,193', $list['rows'][0]['face']);
+        $keys = array_column(ScreenFilters::forList($form), null, 'key');
+        foreach (['v_product', 'v_forwarder', 'v_shipping', 'v_eta', 'v_paid', 'v_received'] as $k) $this->assertArrayHasKey($k, $keys, $k);
+        $this->assertContains('Zz Forwarder', array_column($keys['v_forwarder']['options'], 1));
+        $second = $this->makeUser('OWNER'); DB::table('t_users')->where('id', $second->id)->update(['display_name' => 'Zz Second Owner']);
+        $ap = array_column(ScreenFilters::forList($form)[array_search('approved_by', array_column(ScreenFilters::forList($form), 'key'))]['options'] ?? [], 1);
+        $this->assertContains('Zz Second Owner', $ap);      // an Owner who approved nothing yet is there
+        $ids = fn (array $f) => array_column(RecordService::list($form, ['filter' => $f, 'per_page' => 250])['rows'], 'id');
+        $this->assertContains($po, $ids(['v_forwarder' => [(string) $fw]])); $this->assertNotContains($other, $ids(['v_forwarder' => [(string) $fw]]));
+        $this->assertContains($po, $ids(['v_eta' => ['late']]));
+        $this->assertContains($other, $ids(['v_shipping' => ['none']])); $this->assertNotContains($po, $ids(['v_shipping' => ['none']]));
+        $this->assertContains($po, $ids(['v_product' => ['sku:ZZ-FACE-SKU']]));
+        $this->assertContains($other, $ids(['v_paid' => ['none']]));
+    }
+}

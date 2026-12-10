@@ -38,18 +38,16 @@ class FxLockTest extends TestCase
         DB::table('fin_fx_rates')->insertOrIgnore(['rate_date' => '2019-02-26', 'currency' => 'CNY', 'rate_to_gbp' => 0.115, 'source' => 'ECB']);
         DB::table('fin_fx_rates')->updateOrInsert(['rate_date' => date('Y-m-d'), 'currency' => 'CNY'], ['rate_to_gbp' => 0.109, 'source' => 'ECB']);
         $po = DB::table('t_src_po')->insertGetId(['fk_id_ent' => 1, 'po_number' => 'PO-FXLOCK', 'po_date' => '2019-02-27', 'fk_id_currency' => $cny, 'status' => 'CONFIRMED', 'f_active' => 1]);
-        $this->assertGreaterThanOrEqual(1, FxLock::lockPos());
-        $this->assertEqualsWithDelta(0.115, (float) DB::table('t_src_po')->where('id', $po)->value('exchange_rate'), 0.0000001);      // its own day, not today
-        DB::table('fin_fx_rates')->where(['rate_date' => '2019-02-26', 'currency' => 'CNY'])->update(['rate_to_gbp' => 0.5]);
-        FxLock::lockPos();
-        $this->assertEqualsWithDelta(0.115, (float) DB::table('t_src_po')->where('id', $po)->value('exchange_rate'), 0.0000001);      // locked: never changes
+        $this->assertFalse(method_exists(FxLock::class, 'lockPos'));      // owner 10-12 06:48: a PO is never written
+        $this->assertNull(DB::table('t_src_po')->where('id', $po)->value('exchange_rate'));
+        $this->assertEqualsWithDelta(0.115, \App\Services\Fx::rate('CNY', '2019-02-27'), 0.0000001);      // its own day's rate, read when shown
         $lot = DB::table('fin_lots')->insertGetId(['company_id' => 1, 'sku' => 'FXL-1', 'po_id' => $po, 'source' => 'GRN', 'received_date' => '2019-04-01', 'qty' => 10, 'qty_left' => 10, 'unit_cost_gbp' => 2.3, 'created_at' => now()]);
         $base = DB::table('fin_lots')->insertGetId(['company_id' => 1, 'sku' => 'FXL-2', 'source' => 'OPENING', 'received_date' => '2019-04-01', 'qty' => 1, 'qty_left' => 1, 'unit_cost_gbp' => 4, 'created_at' => now()]);
         FxLock::lockLots($lot); FxLock::lockLots($base);
         $l = DB::table('fin_lots')->where('id', $lot)->first();
         $this->assertSame('CNY', $l->fx_currency); $this->assertEqualsWithDelta(0.115, (float) $l->fx_rate, 0.0000001); $this->assertSame('2019-02-27', $l->fx_date); $this->assertEqualsWithDelta(20.0, (float) $l->unit_cost_cur, 0.001);
         $this->assertEquals(1.0, (float) DB::table('fin_lots')->where('id', $base)->value('fx_rate'));
-        DB::table('t_src_po')->where('id', $po)->update(['exchange_rate' => 0.3]); FxLock::lockLots($lot);
+        DB::table('fin_fx_rates')->where(['rate_date' => '2019-02-26', 'currency' => 'CNY'])->update(['rate_to_gbp' => 0.5]); FxLock::lockLots($lot);
         $this->assertEqualsWithDelta(0.115, (float) DB::table('fin_lots')->where('id', $lot)->value('fx_rate'), 0.0000001);      // the batch keeps its rate
         $this->artisan('mo:fx-history --lock-only')->assertExitCode(0);
     }

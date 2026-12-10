@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\Http;
 /**
  * Owner 10-12 06:25 – "purani tareekh ka rate wahin lock ho, aage change na ho; har batch mein saaf pata chale us waqt ka rate kya tha".
  * 1. history(): the ECB's whole rate history fills every missing old day (a rate typed by hand or already there is never overwritten).
- * 2. lockPos(): a PO in another currency without its rate takes the rate of its own PO date – once; a locked rate is never changed.
+ * 2. A PO is NEVER written (owner 10-12 06:48 – old POs are his history): its rate is the history's rate of its own date, read when shown; that day's rate never changes.
  * 3. lockLots(): every batch (lot) keeps its currency, the rate of its day and the unit cost in that currency, next to its locked GBP cost.
  * Runs by itself (after each receipt, every hour, and once after a deploy); it never changes a rate or a cost that is already set.
  */
@@ -47,20 +47,6 @@ class FxLock
         return $d ? max('1999-01-04', substr((string) min($d), 0, 10)) : date('Y-m-d', strtotime('-2 years'));
     }
 
-    /** A PO in another currency without its rate takes its own day's rate – once. */
-    public static function lockPos(): int
-    {
-        $n = 0;
-        foreach (DB::table('t_src_po')->where(fn ($w) => $w->whereNull('exchange_rate')->orWhere('exchange_rate', 0))->whereNotNull('fk_id_currency')->get(['id', 'fk_id_ent', 'fk_id_currency', 'po_date', 'created_at']) as $p) {
-            $cur = Fx::code((int) $p->fk_id_currency, (int) $p->fk_id_ent); if ($cur === Fx::base((int) $p->fk_id_ent)) continue;
-            $date = substr((string) ($p->po_date ?: $p->created_at ?: date('Y-m-d')), 0, 10);
-            try { $rate = Fx::rate($cur, $date, (int) $p->fk_id_ent); } catch (\RuntimeException $e) { continue; }
-            DB::table('t_src_po')->where('id', $p->id)->where(fn ($w) => $w->whereNull('exchange_rate')->orWhere('exchange_rate', 0))->update(['exchange_rate' => $rate, 'rate_locked_at' => now()]);
-            Audit::log('t_src_po', (int) $p->id, 'UPDATE', ['exchange_rate' => $rate, 'why' => "rate of $date locked ($cur)"], 'FX lock', (int) $p->fk_id_ent); $n++;
-        }
-        return $n;
-    }
-
     /** Every lot keeps the currency, rate and unit cost of its own day (from its PO; else the base currency at 1). Never overwrites. */
     public static function lockLots(?int $onlyId = null): int
     {
@@ -81,6 +67,6 @@ class FxLock
     public static function run(bool $withHistory = false): array
     {
         $h = $withHistory ? self::history() : null;
-        return ['history' => $h, 'pos' => self::lockPos(), 'lots' => self::lockLots()];
+        return ['history' => $h, 'lots' => self::lockLots()];
     }
 }
