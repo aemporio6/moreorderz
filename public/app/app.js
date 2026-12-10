@@ -6547,7 +6547,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
         ${sec('Inspections', d.qc.length, tbl([['QC', q => esc(q.code || '')], ['Date', q => esc(q.date || '')], ['Kind', q => esc(q.type || '')], ['Result', q => chip(q.result || '')], ['Inspected', q => n(q.inspected), 'num'], ['Failed', q => n(q.failed), 'num']], d.qc))}
         ${d.checks.length ? sec('Does it add up?', null, tbl([['Check', c => esc(c.label)], ['Is', c => c.is === null ? '—' : esc(String(c.is)), 'num'], ['Should be', c => c.should === null ? '—' : esc(String(c.should)), 'num'], ['', c => c.ok ? '<span style="color:var(--done)">✓</span>' : '<span style="color:var(--err)">✗</span>']], d.checks)) : ''}
       </div>`;
-    el.classList.add('open'); document.body.classList.add('pp-on');
+    el.classList.add('open'); document.body.classList.add('pp-on'); { const gx = $('#gnX'); if (gx && $('#gnPanel') && !$('#gnPanel').hidden) gx.click(); }      /* the Guide steps aside while a PO is open */
     $$('[data-pp]', el).forEach(b => b.onclick = () => { const k = b.dataset.pp; if (k === 'x') return poPanelClose(); const j = PP.at + (k === 'next' ? 1 : -1); if (PP.ids[j]) poPanel(PP.ids[j]); });
   }
   function poPanelClose() { const el = $('#poPanel'); if (el) el.classList.remove('open'); document.body.classList.remove('pp-on'); }
