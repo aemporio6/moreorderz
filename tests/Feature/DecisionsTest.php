@@ -49,6 +49,10 @@ class DecisionsTest extends TestCase
         $this->assertNotNull($o); $this->assertSame(1500.0, $o['amount']); $this->assertSame("#/direct-po?product=$a&qty=900", $o['go']); $this->assertStringContainsString('2,700.00 cash needed', $o['money']);
         $this->assertCount(1, $by['SWITCH_MODE'], 'only where there is something to order now'); $this->assertStringNotContainsString('DC-Z', json_encode($by['SWITCH_MODE']));
         $s = $by['SWITCH_MODE']->first(); $this->assertSame(800.0, $s['amount']); $this->assertSame("#/icc/$a?mode=AIR", $s['go']);
+        /* owner 10-12 (ease): on Today the product has ONE line – how to ship is said inside its order line */
+        $td = collect(\App\Services\Today::for($this->owner, 1)['lines'] ?? [])->where('kind', 'decision');
+        $ordA = $td->first(fn ($l) => str_contains($l['title'], 'Order 900 × DC-A')); $this->assertNotNull($ordA); $this->assertStringContainsString('ship by AIR instead of SEA', $ordA['why']);
+        $this->assertNull($td->first(fn ($l) => str_starts_with($l['title'], 'Ship DC-A')), 'no second card for the same product');
         $r = $by['RAISE_PRICE']->first(); $this->assertStringContainsString('DC-B', $r['title']); $this->assertSame(60.0, $r['amount']);      // 60 units × 20 × 5 %
         $this->assertStringContainsString('DC-C', $by['PAUSE_LISTING']->first()['title']);
         $l = $by['LOWER_PRICE']->first(); $this->assertStringContainsString('DC-D', $l['title']); $this->assertSame(37.2, $l['amount']);      // (400 − 90) × 6 × 2 %

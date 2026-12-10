@@ -123,8 +123,18 @@ class Today
     private static function decisions(object $u, int $ent): array
     {
         if (! in_array((string) ($u->role_code ?? ''), ['OWNER', 'PARTNER', 'MANAGER'], true)) return [];
-        $out = [];
-        foreach (array_slice(Decisions::all($ent)['items'] ?? [], 0, 15) as $d)
+        $out = []; $items = Decisions::all($ent)['items'] ?? [];
+        /* owner 10-12 (ease): one line per product on Today – "ship it another way" is said INSIDE its order line, not as a second card (the Decisions page keeps both kinds) */
+        $pid = fn (array $d) => preg_match('~(?:product=|#/icc/)(\d+)~', (string) ($d['go'] ?? ''), $m) ? (int) $m[1] : 0;
+        $ship = []; foreach ($items as $d) if (($d['code'] ?? '') === 'SWITCH_MODE' && ($k = $pid($d))) $ship[$k] = $d;
+        $ordered = []; foreach ($items as $d) if (($d['code'] ?? '') === 'ORDER_NOW' && ($k = $pid($d)) && isset($ship[$k])) $ordered[$k] = true;
+        $items = array_values(array_filter(array_map(function (array $d) use ($pid, $ship, $ordered) {
+            $k = $pid($d);
+            if (($d['code'] ?? '') === 'SWITCH_MODE' && isset($ordered[$k])) return null;
+            if (($d['code'] ?? '') === 'ORDER_NOW' && isset($ship[$k]) && preg_match('~ by (\w+) instead of (\w+)$~', (string) $ship[$k]['title'], $m)) { $d['why'] = trim(($d['why'] ?? '') . ' · ship by ' . $m[1] . ' instead of ' . $m[2] . ' – ' . $ship[$k]['money'], ' ·'); $d['more'] = $ship[$k]['go']; }
+            return $d;
+        }, $items)));
+        foreach (array_slice($items, 0, 15) as $d)
             $out[] = self::line('decision', 'decide', (string) ($d['title'] ?? $d['label'] ?? 'Decision'), trim(($d['why'] ?? '') . (! empty($d['money']) ? ' · ' . $d['money'] : ''), ' ·'), (string) ($d['go'] ?? '#/decisions'), (string) ($d['go_label'] ?? 'Open'), null,
                 55 + min(14, (int) floor(log10(max(1, (float) ($d['amount'] ?? 0)))) * 2), ['money' => (float) ($d['amount'] ?? 0), 'more' => $d['more'] ?? '#/decisions']);
         return $out;

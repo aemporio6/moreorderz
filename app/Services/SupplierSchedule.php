@@ -28,7 +28,10 @@ class SupplierSchedule
                 $st = $rem <= 0.009 ? 'PAID' : (! $t->due_date ? 'NO DATE' : ($t->due_date < $today ? 'OVERDUE' : ($t->due_date <= date('Y-m-d', strtotime("$today +$remind day")) ? 'DUE' : 'PLANNED')));
                 return ['id' => (int) $t->id, 'supplier_id' => (int) $t->fk_id_supplier, 'supplier' => $t->supplier_name ?: 'Supplier ' . $t->fk_id_supplier, 'po' => (int) $t->po, 'po_number' => $t->po_number, 'cycle' => $t->fk_id_cycle ? (int) $t->fk_id_cycle : null,
                     'term' => (int) $t->term_no, 'milestone' => $t->milestone, 'due_date' => $t->due_date, 'due_rule' => $t->due_rule, 'currency' => $cur, 'rate' => $rate, 'rate_day' => $rateNote ? $today : ($t->po_date ?: $today), 'rate_locked' => (float) $t->exchange_rate > 0,
-                    'amount_cur' => round((float) $t->planned_amount, 2), 'rate_note' => $rateNote, 'amount' => $amt, 'paid' => $paid, 'remaining' => $rem, 'status' => $st,
+                    'amount_cur' => round((float) $t->planned_amount, 2), 'remaining_cur' => max(0, round((float) $t->planned_amount - (float) $t->paid_amount, 2)), 'currency_id' => $t->fk_id_currency ? (int) $t->fk_id_currency : null,
+                    /* 15.6: every open line says what is next – and it is done right here */
+                    'next' => $rem <= 0.009 ? null : (! $t->due_date ? 'Pay it, or give it its date' : ($t->due_date < $today ? 'Pay it – it was due ' . date('d M y', strtotime((string) $t->due_date)) : 'Pay it by ' . date('d M y', strtotime((string) $t->due_date)))),
+                    'rate_note' => $rateNote, 'amount' => $amt, 'paid' => $paid, 'remaining' => $rem, 'status' => $st,
                     'task_open' => $rem > 0.009 && TaskEngine::isOpen('SRC_PAY_DUE', CycleAlerts::key('SRC_PAY_DUE', (int) $t->id))];
             });
         $st = strtoupper((string) ($f['status'] ?? 'OPEN'));

@@ -261,6 +261,7 @@ class BuyingTest extends TestCase
         $v = $this->getJson('/api/supplier-schedule')->assertOk()->json();
         $mine = array_values(array_filter($v['rows'], fn ($r) => $r['po'] === $po));
         $this->assertSame([[1200.0, 0.0, 1200.0, true], [2800.0, 0.0, 2800.0, true]], array_map(fn ($r) => [(float) $r['amount'], (float) $r['paid'], (float) $r['remaining'], $r['task_open']], $mine), '1,500 / 3,500 USD at 0.80');
+        $this->assertSame([1500.0, true], [(float) $mine[0]['remaining_cur'], str_starts_with((string) $mine[0]['next'], 'Pay it')], '15.6: an open line says what is next and carries what is left in its own currency for the Pay it form');
         $t = DB::table('t_src_payment_terms')->where('fk_id_po', $po)->orderBy('term_no')->first();
         Buy::pay(['term' => $t->id, 'amount' => 500, 'date' => '2026-08-01', 'bank' => $this->bank]);
         $r = collect(\App\Services\SupplierSchedule::view(1, ['status' => 'ALL'])['rows'])->firstWhere('id', (int) $t->id);
