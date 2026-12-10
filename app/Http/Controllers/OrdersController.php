@@ -50,7 +50,7 @@ class OrdersController extends Controller
             'svc' => ['Carrier service', fn ($x) => trim((string) $x->carrier_service_text) ?: '-', fn ($x) => trim((string) $x->carrier_service_text) ?: 'Not given'],
             'omonth' => ['Order month', fn ($x) => (string) $x->d_order, null, 'month'],
         ], ['order_no', 'sku', 'shop', 'ship_to_name', 'carrier_service_text']);
-        $rows = $fr->map(fn ($x) => (array) $x)->all();
+        $rows = $fr->map(function ($x) { $a = (array) $x; [$a['next'], $a['why'], $a['fix']] = Dispatch::nextOf($a); return $a; })->all();      /* 15.5: every line says what is next; a line that is stuck says why */
         $count = fn (array $st) => count(array_filter($rows, fn ($x) => in_array($x['wh_status'], $st, true)));
         return ['filters' => $filters, 'rows' => $rows, 'counts' => ['to_pick' => $count(['RESERVED']), 'short' => $count(['SHORT']), 'picking' => $count(['PICKING']), 'picked' => $count(['PICKED']), 'packed' => $count(['PACKED'])],
             'shops' => \App\Services\Perm::mine(DB::table('t_branches'), 'id')->where('fk_id_ent', $ent)->where('f_active', 1)->orderBy('shop_name')->get(['id', 'shop_name as name']),
@@ -188,6 +188,9 @@ class OrdersController extends Controller
             return ['code' => $code, 'message' => 'Layout saved. A marketplace profile uses it when its "tracking upload layout" is ' . $code . '.'];
         });
     }
+
+    /** 15.5: "Reserve now" on a line that stands as New. */
+    public function reserveNow(Request $r, int $id) { $this->can($r, 'orders.ENTER'); return $this->run(fn () => Dispatch::reserveNow($id, (int) Context::ent())); }
 
     public function cancel(Request $r, int $id)
     {

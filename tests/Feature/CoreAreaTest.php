@@ -409,6 +409,7 @@ class CoreAreaTest extends TestCase
         $fx = collect($d['items'])->first(fn ($i) => str_contains($i['text'], 'ZZQ'));
         $this->assertSame(['err', '#/list/fin_fx_rate'], [$fx['tone'], $fx['go']], 'wrong → at once, with the button to the place that fixes it');
         $this->assertGreaterThanOrEqual(1, $d['wrong']);
+        $this->assertGreaterThanOrEqual(1, $d['wrong_here'], 'what is wrong on THIS screen opens the guide by itself'); $this->assertLessThanOrEqual($d['wrong'], $d['wrong_here'], 'late tasks and general data health only count on the button');
         $this->assertNotNull(collect($d['items'])->first(fn ($i) => $i['go'] === 'action:new'), 'next step on a list: how to add');
         DB::table('fin_fx_rates')->insert(['rate_date' => '2026-01-01', 'currency' => 'ZZQ', 'rate_to_gbp' => 0.5, 'source' => 'TEST']);
         $this->assertNull(collect($this->getJson('/api/guide-now?route=' . urlencode('#/list/t_src_po'))->json('items'))->first(fn ($i) => str_contains($i['text'], 'ZZQ')), 'gone once put right');

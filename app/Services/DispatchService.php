@@ -539,10 +539,49 @@ class DispatchService
     {
         return \App\Services\Perm::mine(DB::table('t_sales as s'), 's.fk_id_branch')->leftJoin('wh_reservations as r', fn ($j) => $j->on('r.fk_id_sale', '=', 's.id')->whereNotIn('r.status', ['RELEASED'])->whereRaw('r.resend_no = (SELECT MAX(x.resend_no) FROM wh_reservations x WHERE x.fk_id_sale = r.fk_id_sale AND x.status <> "RELEASED")'))->leftJoin('t_branches as b', 'b.id', '=', 's.fk_id_branch')
             ->where('s.fk_id_ent', $ent)->where(fn ($w) => $w->where('s.status', 'Pending')->orWhere('s.wh_status', 'PUTBACK'))->where('s.sale_source', 'active')      /* R-H-17: cancelled lines waiting for a putback stay on the board */->whereRaw("COALESCE(s.wh_status,'') NOT IN ('SHIPPED','RELEASED')")->orderByRaw('s.dispatch_by IS NULL, s.dispatch_by')->orderBy('s.id')->limit(500)
-            ->get(['s.id', 's.order_no', 's.d_order', 's.sku', 's.qty', 's.wh_status', 's.fk_id_branch', 'b.shop_name as shop', 's.ship_to_name', 's.dispatch_by', 's.carrier_service_text', 'r.status as reservation', 'r.qty as reserved', 'r.qty_short', 'r.qty_picked',
+            ->get(['s.id', 's.order_no', 's.d_order', 's.sku', 's.qty', 's.wh_status', 's.fk_product_id', 's.fulfilment_channel', 's.fk_id_branch', 'b.shop_name as shop', 's.ship_to_name', 's.dispatch_by', 's.carrier_service_text', 'r.status as reservation', 'r.qty as reserved', 'r.qty_short', 'r.qty_picked',
                 DB::raw("(SELECT MAX(pl.fk_id_parcel) FROM wh_parcel_lines pl JOIN wh_parcels pp ON pp.id = pl.fk_id_parcel WHERE pl.fk_id_sale = s.id AND pp.status IN ('READY','PACKED')) as parcel_id"),
                 DB::raw("(SELECT pp.label_status FROM wh_parcel_lines pl JOIN wh_parcels pp ON pp.id = pl.fk_id_parcel WHERE pl.fk_id_sale = s.id AND pp.status IN ('READY','PACKED') ORDER BY pp.id DESC LIMIT 1) as label_status")])      /* R-H-32 buttons */
             ->pipe(fn ($c) => DispatchDeadline::sort($c->all()));      // overdue → due before collection → due today → later; express first; order time (R-H-24)
+    }
+
+    /**
+     * Phase 15.5 (ease): no order line stands on the board without saying what is NEXT – and a line that is not reserved says WHY, with the press that puts it right.
+     * [next, why|null, fix|null]; fix = 'reserve' (try again), or a place to go.
+     */
+    public static function nextOf(array $r): array
+    {
+        $st = (string) ($r['wh_status'] ?? ''); $short = (int) ($r['qty_short'] ?? 0);
+        return match (true) {
+            $st === 'RESERVED' => ['Put it on a pick list', null, null],
+            $st === 'SHORT' => ['Get ' . ($short ?: 'the missing') . ' more unit' . ($short === 1 ? '' : 's') . ' – receive, move or cover from the pool', 'Not enough stock on the shelf', ['Stock of this SKU', '#/inventory']],
+            $st === 'PICKING' => ['Pick it – it is on a pick list', null, null],
+            $st === 'PICKED' => ['Pack it', null, null],
+            $st === 'PACKED' => ['Label it and hand it to the courier', null, null],
+            $st === 'PUTBACK' => ['Put the units back on the shelf', 'The line was cancelled after it was picked', null],
+            $st !== '' => [ucfirst(strtolower($st)), null, null],
+            ($r['fulfilment_channel'] ?? null) && $r['fulfilment_channel'] !== 'SELF' => ['Nothing to pick here', 'It is sent by ' . $r['fulfilment_channel'] . ', not from our shelf', null],
+            empty($r['fk_product_id']) => ['Link the SKU to its product, then reserve', 'The SKU ' . ($r['sku'] ?? '') . ' matches no product – stock cannot be reserved', 'reserve'],
+            default => ['Reserve its stock', 'Its stock was not reserved when it came in', 'reserve'],
+        };
+    }
+
+    /** The press behind "Reserve now": a line whose SKU is exactly ONE active product's SKU gets that product, then its stock is reserved. Says plainly why when it cannot. */
+    public static function reserveNow(int $saleId, int $ent): array
+    {
+        $s = DB::table('t_sales')->where('id', $saleId)->where('fk_id_ent', $ent)->first() ?? throw new \RuntimeException('Order line not found.');
+        if ($s->status !== 'Pending' || $s->sale_source !== 'active') throw new \RuntimeException('This line is not an open order of our own stock.');
+        if (($s->fulfilment_channel ?: 'SELF') !== 'SELF') throw new \RuntimeException('It is sent by ' . $s->fulfilment_channel . ' – nothing is reserved here.');
+        if (! $s->fk_product_id) {
+            $p = DB::table('t_product_vendors')->where('fk_id_ent', $ent)->where('SKU_VENDOR', trim((string) $s->sku))->limit(2)->pluck('id');
+            if ($p->count() === 0) throw new \RuntimeException('No product has the SKU ' . $s->sku . '. Add the product (or correct the SKU on the order), then press again.');
+            if ($p->count() > 1) throw new \RuntimeException('More than one product has the SKU ' . $s->sku . ' – keep one, then press again.');
+            DB::table('t_sales')->where('id', $saleId)->update(['fk_product_id' => (int) $p[0]]);
+            Audit::log('t_sales', $saleId, 'UPDATE', ['fk_product_id' => (int) $p[0]], 'Linked by its SKU from Orders to dispatch');
+        }
+        self::reserve($saleId);
+        $now = (string) DB::table('t_sales')->where('id', $saleId)->value('wh_status');
+        return ['wh_status' => $now, 'message' => $now === 'RESERVED' ? 'Stock reserved – it can go on a pick list' : ($now === 'SHORT' ? 'Linked, but there is not enough stock – it shows as Short' : 'Nothing could be reserved for this line')];
     }
 
     /** Sellable bins of a product in walking order with the units a rule may take (oldest lot first inside the stock service). */

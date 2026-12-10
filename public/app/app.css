@@ -555,3 +555,6 @@ span.wc-av.in{display:inline-flex;align-items:center;justify-content:center;back
 /* 15.3 the panel of a shipment / payment / cycle */
 .pp-steps.many{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.pp-steps.many .pp-step{min-width:0}.pp-step.miss i{background:#FBEFD9;color:#8A5A12;border-color:#E8C98F}.pp-step.miss span{color:#8A5A12}
 .pp-allok{margin:10px 0;padding:8px 12px;border-radius:10px;background:var(--done-bg,#EAF5EF);color:var(--done,#1F7A4D);font-size:13px}
+
+/* 15.5 every order line says what is next */
+.or-next{font-size:12px;color:var(--accent-ink,#0F5E63);margin-top:3px;max-width:230px;white-space:normal;line-height:1.3}.or-why{font-size:11.5px;color:#8A5A12;max-width:230px;white-space:normal;line-height:1.3}

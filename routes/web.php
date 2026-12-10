@@ -901,6 +901,7 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::post('labels/batch/{id}/undo', [OrdersController::class, 'labelUndo'])->whereNumber('id');
         Route::get('labels/file/{id}', [OrdersController::class, 'labelFile'])->whereNumber('id');
         Route::post('orders/{id}/cancel', [OrdersController::class, 'cancel'])->whereNumber('id');
+        Route::post('orders/{id}/reserve', [OrdersController::class, 'reserveNow'])->whereNumber('id');      // 15.5
         Route::post('pick-lists', [OrdersController::class, 'buildPick']);
         Route::get('pick-lists/{id}', [OrdersController::class, 'pickList'])->whereNumber('id');
         Route::get('pick-lists', [OrdersController::class, 'pickLists']);      // R-H-28

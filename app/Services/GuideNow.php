@@ -119,6 +119,8 @@ class GuideNow
             }
         } catch (\Throwable $e) {}
         $order = ['err' => 0, 'warn' => 1, 'todo' => 2, 'info' => 3]; usort($items, fn ($a, $b) => $order[$a['tone']] <=> $order[$b['tone']]);
-        return ['where' => $where, 'items' => array_slice($items, 0, 14), 'wrong' => count(array_filter($items, fn ($i) => $i['tone'] === 'err'))];
+        /* owner 10-12 (ease): the guide opens by itself only for what is wrong on THIS screen – his late tasks and the general data health are counted on the button, they do not cover every page */
+        $here = count(array_filter($items, fn ($i) => $i['tone'] === 'err' && ! in_array((string) $i['go'], ['#/tasks'], true) && ! str_starts_with((string) $i['why'], 'Data health ')));
+        return ['where' => $where, 'items' => array_slice($items, 0, 14), 'wrong' => count(array_filter($items, fn ($i) => $i['tone'] === 'err')), 'wrong_here' => $here];
     }
 }
