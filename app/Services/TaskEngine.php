@@ -64,7 +64,11 @@ class TaskEngine
     {
         $key = $ruleCode . ':' . implode(':', $keyParts);
         $t = DB::table('tasks')->where('dedupe_key', $key)->whereNotIn('status', ['DONE', 'APPROVED', 'CANCELLED'])->first();
-        if (! $t) return false;
+        if (! $t) {      /* owner 10-12 07:56: done by a person and the system now SEES the problem is gone – approved by itself, nobody has to press Approve */
+            $d = DB::table('tasks')->where('dedupe_key', $key)->where('status', 'DONE')->whereNull('approved_at')->first();
+            if (! $d) return false;
+            try { TaskScore::approve((int) $d->id, (object) ['id' => 0], 'GOOD', null, true); self::history((int) $d->id, 'AUTO_APPROVED', 'The system checked it: ' . $why); return true; } catch (\Throwable $e) { return false; }
+        }
         DB::table('tasks')->where('id', $t->id)->update(['status' => 'DONE', 'done_at' => now(), 'last_update_at' => now()]);
         self::history($t->id, 'AUTO_CLOSED', $why);
         TaskScore::system((int) $t->id);      // closed by the system: scored as GOOD (R-G_CORE-8 / 25)

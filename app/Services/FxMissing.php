@@ -48,7 +48,7 @@ class FxMissing
     public static function sweep(): int
     {
         $n = 0;
-        foreach (DB::table('tasks')->where('dedupe_key', 'like', 'FIN_FX_MISSING:%')->whereNotIn('status', ['DONE', 'APPROVED', 'CANCELLED'])->pluck('dedupe_key') as $k) {
+        foreach (DB::table('tasks')->where('dedupe_key', 'like', 'FIN_FX_MISSING:%')->where(fn ($w) => $w->whereNotIn('status', ['DONE', 'APPROVED', 'CANCELLED'])->orWhere(fn ($x) => $x->where('status', 'DONE')->whereNull('approved_at')))->pluck('dedupe_key') as $k) {      /* also the done ones waiting for approval (owner 10-12 07:56) */
             [, $ccy, $d] = array_pad(explode(':', (string) $k, 3), 3, '');
             if ($ccy && $d && DB::table('fin_fx_rates')->where('currency', $ccy)->where('rate_date', '<=', $d)->exists() && TaskEngine::close('FIN_FX_MISSING', [$ccy, $d], "Rate $ccy added")) $n++;
         }

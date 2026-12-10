@@ -136,10 +136,10 @@ class SkuHomes
         $n = ['replen' => 0, 'no_home' => 0]; $keep = [];
         foreach (self::refillNeeds($ent) as $r) { if ($r['can_move'] <= 0) continue; $keep[$r['site'] . ':' . $r['sku']] = true;
             TaskEngine::open('WH_REPLEN', [$r['site'], $r['sku']], "Refill {$r['sku']} in {$r['bin_name']}: {$r['in_bin']} there, smallest {$r['min']} – {$r['can_move']} can come from " . implode(', ', array_map(fn ($f) => $f['name'], $r['from'])), ['fix_url' => '#/sku-homes', 'ent' => $ent]); $n['replen']++; }
-        foreach (DB::table('tasks')->where('rule_code', 'WH_REPLEN')->where('fk_id_ent', $ent)->whereNotIn('status', ['DONE', 'APPROVED', 'CANCELLED'])->pluck('dedupe_key') as $k) { $p = explode(':', (string) $k, 3); if (count($p) === 3 && ! isset($keep[$p[1] . ':' . $p[2]])) TaskEngine::close('WH_REPLEN', [$p[1], $p[2]], 'Home is at its smallest quantity again, or no other stock'); }
+        foreach (DB::table('tasks')->where('rule_code', 'WH_REPLEN')->where('fk_id_ent', $ent)->where(fn ($w) => $w->whereNotIn('status', ['DONE', 'APPROVED', 'CANCELLED'])->orWhere(fn ($x) => $x->where('status', 'DONE')->whereNull('approved_at')))->pluck('dedupe_key') as $k) { $p = explode(':', (string) $k, 3); if (count($p) === 3 && ! isset($keep[$p[1] . ':' . $p[2]])) TaskEngine::close('WH_REPLEN', [$p[1], $p[2]], 'Home is at its smallest quantity again, or no other stock'); }
         $keep = [];
         foreach (self::page($ent)['no_home'] as $p) { $keep[$p->sku] = true; TaskEngine::open('WH_SKU_NO_HOME', [0, $p->sku], "{$p->sku} has {$p->units} unit(s) in stock but no main home", ['fix_url' => '#/sku-homes', 'ent' => $ent]); $n['no_home']++; }
-        foreach (DB::table('tasks')->where('rule_code', 'WH_SKU_NO_HOME')->where('fk_id_ent', $ent)->whereNotIn('status', ['DONE', 'APPROVED', 'CANCELLED'])->pluck('dedupe_key') as $k) { $p = explode(':', (string) $k, 3); if (count($p) === 3 && ! isset($keep[$p[2]])) TaskEngine::close('WH_SKU_NO_HOME', [0, $p[2]], 'Main home set or no stock'); }
+        foreach (DB::table('tasks')->where('rule_code', 'WH_SKU_NO_HOME')->where('fk_id_ent', $ent)->where(fn ($w) => $w->whereNotIn('status', ['DONE', 'APPROVED', 'CANCELLED'])->orWhere(fn ($x) => $x->where('status', 'DONE')->whereNull('approved_at')))->pluck('dedupe_key') as $k) { $p = explode(':', (string) $k, 3); if (count($p) === 3 && ! isset($keep[$p[2]])) TaskEngine::close('WH_SKU_NO_HOME', [0, $p[2]], 'Main home set or no stock'); }
         return $n;
     }
 

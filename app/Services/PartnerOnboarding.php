@@ -76,10 +76,22 @@ class PartnerOnboarding
     public static function blocked(object $user): ?string
     {
         if (strtoupper((string) $user->role_code) !== 'PARTNER') return null;
-        $p = PartnerService::partnerOfUser((int) $user->id);
+        $p = PartnerService::partnerOfUser((int) $user->id) ?? self::linkByPerson($user);      /* owner 10-12 07:56: Omer's login was never tied to his partner record – the same person is found by his person record */
         if (! $p) return 'Partner Account is blocked until onboarding is complete. Missing: ' . self::ITEMS['login_created'];
         $s = self::refresh($p);
         return $s['complete'] ? null : 'Partner Account is blocked until onboarding is complete. Missing: ' . implode(' · ', $s['missing']);
+    }
+
+    /** A Partner login and the partner record of the SAME person (t_src_investors.fk_id_account = the login's person) are tied by themselves. */
+    public static function linkByPerson(object $user): ?int
+    {
+        $acc = (int) ($user->fk_id_account ?? 0); if ($acc <= 0) return null;
+        $inv = DB::table('t_src_investors')->where('fk_id_account', $acc)->orderBy('id')->value('id'); if (! $inv) return null;
+        if (DB::table('fin_partner_users')->where('investor_id', $inv)->where('user_id', '<>', $user->id)->exists()) return null;      // another login already holds it – the Owner decides
+        DB::table('fin_partner_users')->insertOrIgnore(['user_id' => (int) $user->id, 'investor_id' => (int) $inv, 'created_at' => now()]);
+        Audit::log('fin_partner_users', (int) $inv, 'INSERT', ['user_id' => (int) $user->id, 'investor_id' => (int) $inv], 'Partner login tied to his own partner record (same person)', (int) ($user->fk_id_ent ?? 0));
+        self::refresh((int) $inv, 'Partner login linked');
+        return (int) $inv;
     }
 
     /** Linking a login as a Partner Account: never a staff login. */

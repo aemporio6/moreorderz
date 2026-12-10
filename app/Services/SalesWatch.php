@@ -21,7 +21,7 @@ class SalesWatch
         foreach ($bad as $r) { $open["SAL_NO_COST:{$r->shop}:{$r->ym}"] = 1;
             if (! DB::table('tasks')->where('dedupe_key', "SAL_NO_COST:{$r->shop}:{$r->ym}")->whereNotIn('status', ['DONE', 'APPROVED', 'CANCELLED'])->exists()) $n++;
             self::task('SAL_NO_COST', [$r->shop, $r->ym], "{$r->n} sale line(s) of {$r->shop_no} " . date('M Y', strtotime($r->ym . '-01')) . ' have no cost', ['ent' => $ent, 'module' => 't_branches', 'record_id' => (int) $r->shop, 'fix_url' => '#/sales']); }
-        foreach (DB::table('tasks')->where('fk_id_ent', $ent)->where('rule_code', 'SAL_NO_COST')->whereNotIn('status', ['DONE', 'APPROVED', 'CANCELLED'])->pluck('dedupe_key') as $k) if (! isset($open[$k])) TaskEngine::close('SAL_NO_COST', array_slice(explode(':', $k), 1), 'No line without cost');
+        foreach (DB::table('tasks')->where('fk_id_ent', $ent)->where('rule_code', 'SAL_NO_COST')->where(fn ($w) => $w->whereNotIn('status', ['DONE', 'APPROVED', 'CANCELLED'])->orWhere(fn ($x) => $x->where('status', 'DONE')->whereNull('approved_at')))->pluck('dedupe_key') as $k) if (! isset($open[$k])) TaskEngine::close('SAL_NO_COST', array_slice(explode(':', $k), 1), 'No line without cost');
         return $n;
     }
 
@@ -37,7 +37,7 @@ class SalesWatch
             if (! DB::table('tasks')->where('dedupe_key', "LST_STATUS:{$l->id}")->whereNotIn('status', ['DONE', 'APPROVED', 'CANCELLED'])->exists()) $n++;
             self::task('LST_STATUS', [$l->id], mb_substr("Listing $name $why", 0, 250), ['ent' => $ent, 'module' => 't_product_listings', 'record_id' => (int) $l->id, 'fix_url' => '#/rec/listing/' . $l->id]);
         }
-        foreach (DB::table('tasks')->where('fk_id_ent', $ent)->where('rule_code', 'LST_STATUS')->whereNotIn('status', ['DONE', 'APPROVED', 'CANCELLED'])->pluck('dedupe_key') as $k) if (! isset($open[$k])) TaskEngine::close('LST_STATUS', array_slice(explode(':', $k), 1), 'Status agrees with the stock');
+        foreach (DB::table('tasks')->where('fk_id_ent', $ent)->where('rule_code', 'LST_STATUS')->where(fn ($w) => $w->whereNotIn('status', ['DONE', 'APPROVED', 'CANCELLED'])->orWhere(fn ($x) => $x->where('status', 'DONE')->whereNull('approved_at')))->pluck('dedupe_key') as $k) if (! isset($open[$k])) TaskEngine::close('LST_STATUS', array_slice(explode(':', $k), 1), 'Status agrees with the stock');
         return $n;
     }
 
@@ -49,7 +49,7 @@ class SalesWatch
             $open["IMP_WAITING:{$b->id}"] = 1; if (! DB::table('tasks')->where('dedupe_key', "IMP_WAITING:{$b->id}")->whereNotIn('status', ['DONE', 'APPROVED', 'CANCELLED'])->exists()) $n++;
             self::task('IMP_WAITING', [$b->id], mb_substr('Import ' . ($b->batch_code ?: '#' . $b->id) . ' (' . ($b->file_name ?: $b->report_type) . ') waits since ' . date('d-m-Y H:i', strtotime((string) $b->created_at)) . ': apply it or discard it', 0, 250), ['ent' => $ent, 'module' => 'imp_batches', 'record_id' => (int) $b->id, 'fix_url' => '#/import-history']);
         }
-        foreach (DB::table('tasks')->where('fk_id_ent', $ent)->where('rule_code', 'IMP_WAITING')->whereNotIn('status', ['DONE', 'APPROVED', 'CANCELLED'])->pluck('dedupe_key') as $k) if (! isset($open[$k])) TaskEngine::close('IMP_WAITING', array_slice(explode(':', $k), 1), 'Batch applied or discarded');
+        foreach (DB::table('tasks')->where('fk_id_ent', $ent)->where('rule_code', 'IMP_WAITING')->where(fn ($w) => $w->whereNotIn('status', ['DONE', 'APPROVED', 'CANCELLED'])->orWhere(fn ($x) => $x->where('status', 'DONE')->whereNull('approved_at')))->pluck('dedupe_key') as $k) if (! isset($open[$k])) TaskEngine::close('IMP_WAITING', array_slice(explode(':', $k), 1), 'Batch applied or discarded');
         return $n;
     }
 

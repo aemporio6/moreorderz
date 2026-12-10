@@ -61,4 +61,14 @@ class FxLockTest extends TestCase
         $this->assertTrue(DB::table('task_watchers')->where('task_id', $id)->where('user_id', $second->id)->exists());
         $this->assertSame(0, Owners::share($id, (int) $this->makeUser('VA')->id, 1, 'x', null));      // a task of someone else: nobody added
     }
+
+    public function test_a_done_rate_task_is_approved_by_itself_once_the_rate_is_there(): void
+    {
+        $id = (int) \App\Services\TaskEngine::open('FIN_FX_MISSING', ['CNY', '2019-05-06'], 'Add rate CNY 2019-05-06', ['ent' => 1, 'owner_user_id' => (int) $this->owner->id]);
+        $this->assertGreaterThan(0, $id);
+        DB::table('tasks')->where('id', $id)->update(['status' => 'DONE', 'done_at' => now()]);      // done by a person, waits for approval
+        DB::table('fin_fx_rates')->insertOrIgnore(['rate_date' => '2019-05-06', 'currency' => 'CNY', 'rate_to_gbp' => 0.113, 'source' => 'ECB']);
+        \App\Services\FxMissing::sweep();
+        $this->assertSame('APPROVED', DB::table('tasks')->where('id', $id)->value('status'));      // owner 07:56: nobody has to press Approve
+    }
 }
