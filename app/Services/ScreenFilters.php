@@ -42,6 +42,11 @@ class ScreenFilters
             $o['options'] = array_map(fn ($x) => [$x['v'], $o['type'] === 'check' ? ((string) $x['v'] === '1' ? 'Yes' : ((string) $x['v'] === '' ? '(empty)' : 'No')) : $x['label'], $x['n'], ($codes[mb_strtolower($x['label'])] ?? [''])[0]], $v['values'] ?? []);
             $o['more'] = (bool) ($v['more'] ?? false);
             foreach ($o['options'] as &$op) if ((string) $op[0] === '0' && (string) $op[1] === '0') $op[1] = '(none)'; unset($op);      /* a bare 0 is "none", never shown as "0" */
+            $src0 = (string) ($fieldsBy[$o['key']]['source'] ?? '');
+            if ($src0 !== '' && preg_match('/^(table|list|ref|own):/', $src0) && ! str_starts_with($src0, 'table:t_users') && $o['type'] !== 'check') {      /* owner 10-12 07:04: the WHOLE list from the back end (every supplier, every status …), not only the values the rows use – unused ones with 0 */
+                try { $all = Registry::options($fieldsBy[$o['key']], (int) Context::ent(), null, 301); } catch (\Throwable $e) { $all = []; }
+                if ($all && count($all) <= 300) { $seen = array_flip(array_map(fn ($x) => (string) $x[0], $o['options'])); foreach ($all as $x) if (! isset($seen[(string) $x[0]]) && (string) $x[0] !== '') $o['options'][] = [(string) $x[0], (string) $x[1], 0, ($codes[mb_strtolower((string) $x[1])] ?? [''])[0]]; }
+            }
             if (str_starts_with((string) ($fieldsBy[$o['key']]['source'] ?? ''), 'table:t_users')) $o['options'] = self::people($o['options'], (bool) preg_match('/approv/i', $o['key']));      /* every person filter: every Owner, real names */
         }
         foreach (self::related($formKey) as $k => [$label, $opts]) {      /* the related ones (brand, supplier, owner, stock, price, date …) after the list's own */
@@ -100,7 +105,7 @@ class ScreenFilters
     }
 
     /** Owner 10-12 06:48 / 06:52: a person filter (requested by, approved by, made by …) lists EVERY Owner login first – Ahmad Sheikh with Mo Sheikh – even before he
-     *  has a row (count 0), then Managers on an approval filter, then the rest. A person who left keeps his own name ("…, switched off"), never "No longer in the list". */
+     *  has a row (count 0), then whoever the rows already name. A person who left keeps his own name ("…, switched off"), never "No longer in the list". */
     private static function people(array $opts, bool $approver = false): array
     {
         $byId = DB::table('t_users')->get(['id', 'display_name', 'login_id', 'role_code', 'f_active'])->keyBy('id');
@@ -110,7 +115,7 @@ class ScreenFilters
             if ($u) $o[1] = trim((string) ($u->display_name ?: $u->login_id)) . ((int) $u->f_active ? '' : ' (switched off)');
             elseif (str_contains((string) $o[1], 'No longer')) $o[1] = 'Login no. ' . $o[0] . ' (removed)';
         } unset($o);
-        $roles = $approver ? ['OWNER', 'MANAGER'] : ['OWNER'];
+        $roles = ['OWNER'];      /* owner 10-12 07:02: only the Owners are added; anybody else shows only when a row already has him */
         $want = $byId->filter(fn ($u) => (int) $u->f_active && in_array($u->role_code, $roles, true) && trim((string) $u->display_name) !== '' && ! preg_match('/^\d+$/', trim((string) $u->display_name)))
             ->sortBy(fn ($u) => [$u->role_code === 'OWNER' ? 0 : 1, mb_strtolower((string) $u->display_name)]);
         $have = []; foreach ($opts as $i => $o) { $have[mb_strtolower(trim((string) $o[1]))] = $i; $have[mb_strtolower(trim((string) $o[0]))] = $i; }

@@ -39,6 +39,9 @@ class RecordFace
         $parts = [];
         $head = $lc ? "NULLIF(t.$lc,'')" : null; if ($table === 't_src_po' && $has('po_number')) $head = "COALESCE(NULLIF(t.po_number,''), NULLIF(t.po_code,''))";
         $parts[] = "COALESCE(" . ($head ? "$head, " : '') . "CONCAT('#', t." . Registry::pk($table) . "))";
+        /* owner 10-12 07:04: the order's own reference (as it came from MY TOOL / the supplier) right after the number – "Order ref: Royaumann-13Jun2024" in the notes, or a ref column */
+        foreach (['order_ref', 'supplier_ref', 'supplier_order_no', 'pi_number', 'supplier_invoice_no'] as $rc) if ($has($rc)) { $parts[] = "NULLIF(t.$rc,'')"; break; }
+        if ($has('notes')) $parts[] = "IF(t.notes LIKE 'Order ref:%', NULLIF(TRIM(SUBSTRING_INDEX(SUBSTRING(t.notes, 11), '\\n', 1)), ''), NULL)";
         // who and which paper – from the central field list: the field says which table it points to
         $form = RecordService::formOfTable($table); $src = [];
         foreach ($form ? Registry::fields($form) : [] as $f) if (preg_match('/^(table|own):([a-z0-9_]+)/', (string) $f['source'], $m) && $has((string) $f['column_name'])) $src[(string) $f['column_name']] = $m[2];
