@@ -311,7 +311,7 @@ class StockController extends Controller
         if (($k = strtoupper((string) $r->query('kind', ''))) !== '') $q->whereExists(fn ($x) => $x->from('fin_lot_balances as fb')->leftJoin('cat_inventory_locations as fc', 'fc.id', '=', 'fb.fk_id_location')->whereColumn('fb.fk_id_lot', 'l.id')->where('fb.qty', '<>', 0)->when($k === 'NONE', fn ($w) => $w->whereNull('fc.id'), fn ($w) => $w->where('fc.kind', $k)));      // R-G_CORE-103 the stock chart's part
         $money = \App\Services\Perm::has($r->user(), 'stock.MONEY');
         $cols = ['l.id', 'l.lot_code', 'l.sku', 'p.id as product_id', 'p.product_name_vendor as name', 'l.source', 'l.received_date', 'l.qty', 'l.qty_left', 'l.visibility', 'l.landed_status', 'l.lot_status', 'l.po_id', 'l.fk_id_cycle', DB::raw("TRIM(CONCAT_WS(' ', a.first_name, a.sur_name)) as owner")];
-        if ($money) $cols[] = 'l.unit_cost_gbp';
+        if ($money) array_push($cols, 'l.unit_cost_gbp', 'l.fx_currency', 'l.fx_rate', 'l.fx_date');      // owner 10-12: each batch shows the rate of its own day
         $noCost = DB::table('fin_lots')->where('company_id', Context::ent())->where('qty_left', '>', 0)->where('unit_cost_gbp', '<=', 0)->count();
         $rows = $q->orderBy('l.received_date')->orderBy('l.id')->limit(500)->get($cols); $qc = \App\Services\SourcingExtras::qcOfPos($rows->pluck('po_id')->filter()->unique()->values()->all());
         foreach ($rows as $l) $l->qc = $l->po_id ? ($qc[$l->po_id] ?? null) : null;   // R-B_SOURCING-65: the lot shows the latest QC of its PO

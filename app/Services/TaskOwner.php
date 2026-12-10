@@ -114,7 +114,7 @@ class TaskOwner
         $role = null;
         foreach ($parts as $a) if (str_starts_with($a, 'role:')) { $role = self::role(substr($a, 5)); for ($r = $role; $r; $r = self::ROLE_NEXT[$r] ?? null) if ($u = self::fewestOpen($r, $ent)) return [$u, null, 'role']; }
         if (! $role && (str_starts_with($assign, 'record.') || str_starts_with($assign, 'shop.'))) { $role = 'VA'; if ($u = self::fewestOpen('VA', $ent)) return [$u, null, 'role']; }
-        $owner = (int) (DB::table('t_users')->where('role_code', 'OWNER')->where('f_active', 1)->orderBy('id')->value('id') ?? 0);
+        $owner = Owners::pick($ent);      // owner 10-12: any Owner login (fewest open); the others watch it (TaskEngine::open)
         return [$owner, $role && $role !== 'OWNER' ? "no $role set" : null, 'owner'];
     }
 }

@@ -72,3 +72,9 @@ Claude reads this file at the start of every session (RESUME_CODE.md points here
   a Setup keeper (Owner, or the "Change a Choice" right) changes or removes it. Every change is in the history.
 - Whoever has a login of a role counts as that role in person dropdowns (both Owners appear wherever an Owner is chosen).
 - mo:dropdown-audit (read-only) lists thin lists, text boxes that should be choices, and tables shown by a number.
+
+## J. Money in another currency keeps the rate of its own day (owner 10-12)
+- A PO, payment, freight cost or batch takes the rate of its own date ONCE and keeps it (locked). A later rate never changes it.
+- Missing old days are filled from the ECB history by themselves; a rate typed by hand always wins.
+- Every batch shows currency · cost in that currency · rate · date 🔒; a product with several batches shows the blended (weighted) cost.
+- "The Owner" means every Owner login: tasks and approvals reach all Owners (one owns it, the others watch and get the bell).

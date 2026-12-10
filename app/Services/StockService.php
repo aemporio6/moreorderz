@@ -43,6 +43,7 @@ class StockService
                     'fk_id_cycle' => $l['cycle_id'] ?? null, 'landed_status' => $l['landed_status'] ?? 'PROVISIONAL',
                     'visibility' => $l['visibility'] ?? ProductVisibility::lotDefault((int) $p->id, isset($l['location']) ? (int) $l['location'] : null) ?? (($p->e_product_type ?? 'pool') === 'private' ? 'PRIVATE' : 'POOL'),      // R-D-20
                 ]);
+                FxLock::lockLots($lotId);      // owner 10-12: the batch keeps the rate of its own day
                 $good = $qty - $dmg;
                 if ($good > 0) {
                     self::addBalance($lotId, (int) $l['location'], $good);
@@ -304,7 +305,8 @@ class StockService
             if ($qty > $lot->qty_left) throw new \RuntimeException("Only {$lot->qty_left} unit(s) are left in this lot.");
             $newId = DB::table('fin_lots')->insertGetId(['company_id' => $ent, 'sku' => $lot->sku, 'po_id' => $lot->po_id, 'source' => 'SPLIT', 'source_id' => $lot->id, 'received_date' => $lot->received_date,
                 'qty' => $qty, 'qty_left' => $qty, 'unit_cost_gbp' => $lot->unit_cost_gbp, 'created_at' => now(), 'lot_code' => Numbering::next('LOT', $ent, $lot->received_date), 'fk_id_product' => $lot->fk_id_product,
-                'fk_id_owner' => $toOwner, 'fk_id_cycle' => $lot->fk_id_cycle, 'landed_status' => $lot->landed_status, 'visibility' => $lot->visibility]);
+                'fk_id_owner' => $toOwner, 'fk_id_cycle' => $lot->fk_id_cycle, 'landed_status' => $lot->landed_status, 'visibility' => $lot->visibility, 'fx_currency' => $lot->fx_currency ?? null, 'fx_rate' => $lot->fx_rate ?? null, 'fx_date' => $lot->fx_date ?? null, 'unit_cost_cur' => $lot->unit_cost_cur ?? null]);
+            if (empty($lot->fx_rate)) FxLock::lockLots($newId);
             $left = $qty;
             foreach (DB::table('fin_lot_balances')->where('fk_id_lot', $lotId)->where('qty', '>', 0)->orderBy('id')->lockForUpdate()->get() as $b) {
                 if ($left <= 0) break;

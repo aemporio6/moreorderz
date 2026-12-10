@@ -41,7 +41,7 @@ class CycleAlerts
         return DB::table('t_src_cycles')->where('fk_id_ent', $ent)->where('f_active', 1)->whereNotIn('status', ['CANCELLED', 'Cancelled'])->when($only, fn ($q) => $q->where('id', $only))->get(['id', 'cycle_code', 'cycle_type', 'skipped_steps', 'created_by'])->keyBy('id');
     }
 
-    private static function manager(int $ent): int { return TaskEngine::fewestOpen('MANAGER', $ent) ?: (int) DB::table('t_users')->where('role_code', 'OWNER')->where('f_active', 1)->value('id'); }
+    private static function manager(int $ent): int { return TaskEngine::fewestOpen('MANAGER', $ent) ?: Owners::pick($ent); }
 
     private static function poIds(array $cycleIds): array { return DB::table('t_src_po')->whereIn('fk_id_cycle', $cycleIds ?: [0])->where('f_active', 1)->pluck('fk_id_cycle', 'id')->all(); }
 

@@ -1,6 +1,8 @@
 # How to resume MoreOrderz – exactly as it runs now (updated 06-12 21:05)
 
 ## ▶ START HERE (saved 07-12 04:05 – owner: "limit is ending, nothing may be missed")
+
+**10-12 07:30:** 14.17 FxLock (rates of their own day locked on POs and batches, ECB history fill, mo:fx-history) + 14.18 Owners (every Owner gets Owner tasks). Suite ser314. After deploy run on live: `$P artisan mo:fx-history` once, then check #/supplier-schedule (no ⚠ rate notes) and #/stock lots (rate line).
 **Process for every item:** build + tests → ONE full suite (`MO_TEST_FRESH=1 $S/ser.sh > $S/serNNN.txt`, next = ser274) → commit (`git add -A`, Co-Authored-By + Claude-Session lines) → push → deploy in cPanel Terminal (command in the top of this file) → open it LIVE and check → update PLAN_EASY_SMART.md + this file + project copies → short Roman Urdu report.
 
 **State right now:** live = feedback window v2 (checked live 07-12 04:35). Next item = 2 (13.3 marketplace tabs).

@@ -23,3 +23,5 @@ Schedule::command('mo:backup --drill')->monthlyOn(2, '04:00')->withoutOverlappin
 Schedule::command('mo:fx-live')->cron('20 6,15,17 * * 1-5')->withoutOverlapping(30);      // owner 27-11 09:33: live exchange rates (ECB publishes about 16:00 CET)
 Schedule::command('mo:bank-holidays')->monthlyOn(2, '05:20')->withoutOverlapping(30);      // MR-1434: UK bank holidays from gov.uk into the working-day calendar
 Schedule::command('mo:logos')->dailyAt('05:40')->withoutOverlapping(120);      // owner 27-11 09:26: logos – missing ones daily, each refreshed monthly
+Schedule::command('mo:fx-history')->dailyAt('06:50')->withoutOverlapping(120);      // owner 10-12 06:25: every old day's rate filled from the ECB history (never overwrites), then POs and batches locked to their own day
+Schedule::command('mo:fx-history --lock-only')->hourlyAt(47)->withoutOverlapping(30);      // a new PO or batch takes its own day's rate within the hour
