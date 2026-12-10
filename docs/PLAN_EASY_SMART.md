@@ -222,3 +222,25 @@ _Phase 12 ✅ LIVE 06-12 23:15 (checked: #/shop-month list, Vzopeseller Nov 2026
 - [x] ✅ LIVE 10-12 **14.24 Easy fixes in one place (owner 08:41–08:43):** LoginHelp – Security › "🚪 Cannot get in" (reason + one-press fix: let a partner in, 1 more year, un-stop; links: approve, send sign-in link), bell to Owners when a sign-in is refused, Today line; Approvals page › "Who works without approval" (Set approvals, Approve his tasks by themselves, Never ask … again on a request); "What he did" per person (#/audit?user_id=); no watermark behind the screens. Live: Zone 1 (= Farooq) tasks / lot cost / price floor without approval, bank hidden. Suite ser323 OK 1239.
 - [x] (10-12) **14.25 Invoice recognition (owner 08:43):** Intake finds the PO by the SUPPLIER'S own reference kept on the PO ("Order ref: …", spaces / dashes ignored) and the supplier by a name typed a little differently (each word within 1 letter). InvoiceRecogniseTest. Scanned PDFs are read by the browser's OCR – check with the owner's real file.
 
+## Phase 15 – Ease everywhere (owner 10-12 08:43 / 09:24: "poore tool mein – har screen, har line, har field; cheezein Done ki taraf jayein, atkein nahi")
+
+**The six marks every screen must pass (checked screen by screen, live):**
+1. **Says what it is** – a row is known without opening it (row card / face).
+2. **Says what is NEXT** – one line "Next: …" and the button that does it.
+3. **A problem shows its reason and ONE press that fixes it** (never a dead end, never "ask the developer").
+4. **Filters in groups** from the back end, whole lists, + Add.
+5. **Opens beside the list** (side panel, Prev / Next, keys) – no losing the place.
+6. **Learns** – what a person corrects once is remembered (Learning centre #/learned: Learn::note / habits) and offered next time.
+
+**Order (one batch = build + tests + full suite + live check + this list ticked):**
+- [x] ✅ LIVE 10-12 **15.1 Buying papers:** Purchase orders (card, Next, money, chips, groups, panel), Shipments, Supplier payments, Sourcing cycles (card, Next, chips, groups). One goods rule (PaperCards::goodsOfPo). Live: 58 POs, 37 shipments, 58 payments named; 3 of 58 cycles have no product anywhere.
+- [x] ✅ LIVE 10-12 **15.2 Access:** Sign-in help (reason + one press), Approvals in one place, What he did.
+- [ ] **15.3 Buying panels:** the side panel for shipments, payments, cycles (as the PO has); "Next" buttons act in place (book shipment / record payment as a small form in the panel).
+- [ ] **15.4 Receiving & stock:** GRN, inbound, lots, stock counts, transfers – card + Next (post it, put away, count, set cost) + fix buttons (lot without cost, negative stock).
+- [ ] **15.5 Selling:** orders / dispatch (late first, Next: label, pack, hand over), listings (not live → why → fix), returns and refunds (Next: decide, restock), customers.
+- [ ] **15.6 Money:** bank lines (Next: match – with the learned suggestion), payouts, expenses, supplier schedule (Pay now), month close (what blocks the lock → fix).
+- [ ] **15.7 Partners & people:** partner page (missing papers → add here), person record, companies, bank accounts.
+- [ ] **15.8 Tasks & Today:** every rule task carries its fix button and closes / approves by itself; Today groups by "one press" first.
+- [ ] **15.9 Setup & imports:** every import says what it understood, what it will do, and Undo; every list value "+ Add" in place.
+- [ ] **15.10 Learning centre everywhere:** every correction a person makes on 15.3 – 15.9 (a changed match, a chosen place, a renamed thing) is taught (Learn) and shown in #/learned with Forget.
+- [ ] **15.11 Sweep tool:** tools/dev/audit-ease.cjs – opens every menu screen and scores the six marks; the list of failures is the work list until it is empty.
