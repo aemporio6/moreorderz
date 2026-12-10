@@ -374,7 +374,9 @@ class AdminController extends Controller
     }
 
     /** Phase 9.9: the security page – the real Owner only. */
-    public function security(Request $r) { $this->realOwner($r); return \App\Services\SecurityPage::page($r->user()); }
+    public function security(Request $r) { $this->realOwner($r); return \App\Services\SecurityPage::page($r->user()) + ['login_help' => \App\Services\LoginHelp::problems()]; }
+    /** Owner 10-12 08:41: one press fixes a login that cannot get in. */
+    public function loginFix(Request $r, int $id) { $this->realOwner($r); $d = $r->validate(['fix' => 'required|string|max:20']); return $this->guard(fn () => ['ok' => true, 'message' => \App\Services\LoginHelp::fix($id, $d['fix'], $r->user())]); }
     public function securitySignOut(Request $r, int $id) { $this->realOwner($r); return $this->guard(fn () => ['ok' => true, 'ended' => $n = \App\Services\SecurityPage::signOutAll($id, $r->user()), 'message' => $n ? "$n sign-in(s) ended" : 'Nothing was signed in']); }
     public function securityLogin(Request $r, int $id) { $this->realOwner($r); $on = (bool) $r->boolean('on'); return $this->guard(fn () => ['ok' => true, 'message' => \App\Services\SecurityPage::switchLogin($id, $on, $r->user())]); }
 

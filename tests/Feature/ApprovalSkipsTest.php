@@ -26,6 +26,12 @@ class ApprovalSkipsTest extends TestCase
         $key = DB::table('tasks')->where('id', $id)->value('dedupe_key'); [$rule, $rest] = explode(':', $key, 2);
         TaskEngine::close($rule, [$rest], 'fixed');
         $this->assertSame('APPROVED', DB::table('tasks')->where('id', $id)->value('status'));      // her finished task needs no approval
+        $this->actingAs($this->owner);      // 08:41: the Approvals page lists who works without approval; one press stops a kind of request
+        $row = collect($this->getJson('/api/approval-skips')->assertOk()->json('rows'))->firstWhere('id', (int) $f->id);
+        $this->assertContains('Tasks he finishes', $row['on']);
+        $v = $this->makeUser('VA'); $t2 = (int) DB::table('tasks')->insertGetId(\App\Services\RecordService::fillNotNull('tasks', ['fk_id_ent' => 1, 'title' => 'waits', 'owner_user_id' => $v->id, 'status' => 'DONE', 'done_at' => now(), 'created_at' => now(), 'due_at' => now()]));
+        $this->postJson('/api/approval-skips', ['user' => $v->id, 'code' => 'TASK_DONE'])->assertOk();
+        $this->assertSame('APPROVED', DB::table('tasks')->where('id', $t2)->value('status'));      // what already waited is approved too
         AccessCards::save((int) $f->id, ['approvals' => ['LOT_COST' => false]], $this->owner);
         $this->assertFalse(ApprovalSkips::may(DB::table('t_users')->where('id', $f->id)->first(), 'LOT_COST'));
         $this->assertNotEmpty(AccessCards::risky((int) $f->id, ['approvals' => ['PAYMENT' => true]]));      // money without a second person asks twice

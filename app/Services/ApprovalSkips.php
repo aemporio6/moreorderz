@@ -47,5 +47,27 @@ class ApprovalSkips
         foreach ($in as $k => $on) { if (! isset($items[$k])) continue;
             Perm::setUser($userId, 'approval.skip:' . $k, $on ? 'GRANTED' : null, 'Access card – Approvals: ' . $items[$k][0] . ($on ? ' – no approval needed' : ' – waits for approval'), null, (int) $by->id); }
         Perm::flush();
+        if (! empty($in['TASK_DONE'])) foreach (DB::table('tasks')->where('owner_user_id', $userId)->where('status', 'DONE')->whereNull('approved_at')->limit(500)->pluck('id') as $tid) TaskScore::autoIfAllowed((int) $tid);      /* what already waits is approved too */
+    }
+
+    /** Owner 10-12 08:41: the whole picture in one place – every person and what he may do without approval (the Approvals page shows it; one press opens his card). */
+    public static function overview(): array
+    {
+        $out = [];
+        foreach (DB::table('t_users')->where('f_active', 1)->orderBy('display_name')->get() as $u) {
+            if ($u->role_code === 'OWNER' && ! $u->custom_role) continue;
+            $on = array_values(array_filter(self::card($u), fn ($x) => $x['on']));
+            $out[] = ['id' => (int) $u->id, 'name' => $u->display_name ?: $u->login_id, 'role' => $u->custom_role ?: $u->role_code, 'on' => array_column($on, 'label'), 'waiting' => (int) DB::table('tasks')->where('owner_user_id', $u->id)->where('status', 'DONE')->whereNull('approved_at')->count()];
+        }
+        return $out;
+    }
+
+    /** The tick that answers a waiting request – so "never ask him for this again" is one press on the request itself. */
+    public static function codeOf(object $approval): ?string
+    {
+        $a = (string) $approval->action_code;
+        if ($a === MasterChanges::ACTION) return (string) ((is_array($approval->change ?? null) ? $approval->change : (json_decode((string) ($approval->change_json ?? '[]'), true) ?: []))['rule'] ?? '') ?: null;
+        $a = preg_replace('/^FORM_/', '', $a);
+        return in_array($a, array_merge(['LOT_COST'], array_column(FourEyes::FORMS, 0)), true) ? $a : null;
     }
 }

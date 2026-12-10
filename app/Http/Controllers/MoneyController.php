@@ -391,11 +391,22 @@ class MoneyController extends Controller
     }
 
     // ---- approvals ----
+    /** Owner 10-12 08:41: who may do what without approval – one list; and one press that stops a kind of request for a person. */
+    public function approvalSkips(Request $r) { if (! \App\Services\SecretLock::realOwner($r->user())) abort(403, 'Only the Owner.'); return ['rows' => \App\Services\ApprovalSkips::overview()]; }
+    public function approvalSkip(Request $r)
+    {
+        if (! \App\Services\SecretLock::realOwner($r->user())) abort(403, 'Only the Owner.');
+        $d = $r->validate(['user' => 'required|integer', 'code' => 'required|string|max:40', 'on' => 'nullable|boolean']);
+        \App\Services\ApprovalSkips::save((int) $d['user'], [$d['code'] => $d['on'] ?? true], $r->user());
+        return ['ok' => true, 'message' => 'Saved – ' . (($d['on'] ?? true) ? 'no approval is asked for this any more.' : 'it waits for approval again.')];
+    }
+
     public function approvals(Request $r)
     {
         $this->can($r, 'money.SEE');
         $rows = Approvals::pending((int) Context::ent()); $me = (int) $r->user()->id; $ok = \App\Services\Perm::has($r->user(), 'money.approve');
         foreach ($rows as $a) $a->can_decide = $ok && $a->status === 'PENDING' && (int) $a->requested_by !== $me;
+        $boss = \App\Services\SecretLock::realOwner($r->user()); foreach ($rows as $a) $a->skip = $boss && $a->status === 'PENDING' && $a->requested_by ? \App\Services\ApprovalSkips::codeOf($a) : null;      /* owner 10-12 08:41: "never ask him for this again" on the request itself */
         foreach ($rows as $a) if ($a->action_code === 'SUP_BANK' && $a->status === 'PENDING') {      /* SUP_BANK: the phone check of a second person comes first, then the Owner */
             $b = DB::table('t_account_banks')->where('id', $a->entity_id)->first(['id', 'bank_changed_by', 'phone_checked_at', 'phone_check_note', 'beneficiary_name']);
             $a->bank = $b ? ['id' => (int) $b->id, 'beneficiary' => $b->beneficiary_name, 'phone_checked' => (bool) $b->phone_checked_at, 'note' => $b->phone_check_note, 'can_phone' => ! $b->phone_checked_at && (int) $b->bank_changed_by !== $me] : null;

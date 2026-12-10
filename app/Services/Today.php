@@ -33,7 +33,8 @@ class Today
         $add('control', fn ($u, $ent) => ControlRoom::todayLines($u, $ent));
         $add('capture', fn ($u, $ent) => CaptureLog::todayLines($u, $ent));
         $add('alarms', fn ($u, $ent) => Alarms::todayLines($u, $ent));
-        $add('exports', fn ($u, $ent) => ExportLog::todayLines($u, $ent));      // Phase 9.8
+        $add('exports', fn ($u, $ent) => ExportLog::todayLines($u, $ent));
+        $add('loginhelp', fn ($u, $ent) => LoginHelp::todayLines($u, $ent));      /* owner 10-12 08:41 */      // Phase 9.8
         $add('forecast', fn ($u, $ent) => Forecasts::todayLines($u, $ent));      // THE BIG PLAN 5.2      // THE BIG PLAN 3.3      // THE BIG PLAN 2.4: captured money waits for a person to book it      // THE BIG PLAN 1.5: red / amber self-checks to the people who fix them
         foreach (self::$sources as $k => $fn) $add($k, $fn);
         usort($lines, fn ($a, $b) => [$b['weight'], $a['due'] ?? '9999'] <=> [$a['weight'], $b['due'] ?? '9999']);

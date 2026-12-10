@@ -408,7 +408,10 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::post('backups/sets/{set}/verify', [AdminController::class, 'backupVerify'])->where('set', '[0-9_\-]+');
         Route::get('backups', [AdminController::class, 'backups']);      // Phase 10.3
         Route::get('exports', [AdminController::class, 'exports']);      // Phase 9.8
-        Route::get('security', [AdminController::class, 'security']);      // Phase 9.9
+        Route::get('approval-skips', [\App\Http\Controllers\MoneyController::class, 'approvalSkips']);      // owner 10-12 08:41
+        Route::post('approval-skips', [\App\Http\Controllers\MoneyController::class, 'approvalSkip']);
+        Route::get('security', [AdminController::class, 'security']);
+        Route::post('security/{id}/login-fix', [AdminController::class, 'loginFix'])->whereNumber('id');      // owner 10-12 08:41      // Phase 9.9
         Route::post('security/{id}/sign-out', [AdminController::class, 'securitySignOut'])->whereNumber('id');
         Route::post('security/{id}/login', [AdminController::class, 'securityLogin'])->whereNumber('id');
         Route::get('backups/size', [AdminController::class, 'backupSize']);

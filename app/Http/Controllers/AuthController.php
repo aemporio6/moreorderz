@@ -31,11 +31,11 @@ class AuthController extends Controller
             return back()->withErrors(['login' => 'Login or password is not right.'])->onlyInput('login');
         }
         if (! \App\Services\Access::ipAllowed((int) $u->fk_id_ent, (int) $u->id, $u->role_code, $r->ip())) {
-            \App\Services\Access::attempt($data['login'], $r->ip(), false); Audit::log('t_users', $u->id, 'LOGIN_FAIL', ['reason' => 'address not allowed', 'ip' => $r->ip()], null, $u->fk_id_ent ?? 0);
+            \App\Services\Access::attempt($data['login'], $r->ip(), false); Audit::log('t_users', $u->id, 'LOGIN_FAIL', ['reason' => 'address not allowed', 'ip' => $r->ip()], null, $u->fk_id_ent ?? 0); \App\Services\LoginHelp::tell($u, 'his network is not allowed');
             return back()->withErrors(['login' => 'Signing in from this network is not allowed for your login. Ask the Owner.'])->onlyInput('login');
         }
         if ($why = \App\Services\PartnerOnboarding::blocked($u)) {      // R-FIN-3 onboarding gate
-            \App\Services\Access::attempt($data['login'], $r->ip(), false); Audit::log('t_users', $u->id, 'LOGIN_FAIL', ['reason' => 'partner onboarding'], $why, $u->fk_id_ent ?? 0);
+            \App\Services\Access::attempt($data['login'], $r->ip(), false); Audit::log('t_users', $u->id, 'LOGIN_FAIL', ['reason' => 'partner onboarding'], $why, $u->fk_id_ent ?? 0); \App\Services\LoginHelp::tell($u, 'partner papers are not complete');
             return back()->withErrors(['login' => $why])->onlyInput('login');
         }
         RateLimiter::clear($key);
