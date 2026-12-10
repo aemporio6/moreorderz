@@ -43,6 +43,19 @@ class PaperPanelTest extends TestCase
         $this->assertStringContainsString('No Drive folder', implode(' | ', array_column($c['open'], 1)));
         $this->assertSame('Open the whole cycle', end($c['actions'])[0]);
 
+        /* 15.4 a receipt: counted, not posted → "Post it"; the shipment now points to its receipt */
+        $grn = DB::table('t_src_grn')->insertGetId(RecordService::fillNotNull('t_src_grn', ['fk_id_ent' => 1, 'grn_code' => 'GRN-ZZPP', 'fk_id_cycle' => $cy, 'fk_id_shipment' => $ship, 'grn_date' => '2026-11-21', 'expected_units' => 200, 'units_received' => 190, 'damaged_units' => 4, 'missing_units' => 10, 'posting_status' => 'DRAFT', 'f_active' => 1, 'created_at' => now()]));
+        $g = $this->getJson("/api/paper/t_src_grn/$grn/panel")->assertOk()->json();
+        $this->assertSame('GRN-ZZPP', $g['no']); $this->assertSame(['Arrived', 'Counted', 'In stock', 'Cost set', 'Claim'], array_column($g['steps'], 0)); $this->assertFalse($g['steps'][2][1]);
+        $this->assertStringContainsString('Post it', $g['next']); $this->assertStringContainsString('not posted', implode(' | ', array_column($g['open'], 1))); $this->assertStringContainsString('nothing claimed', implode(' | ', array_column($g['open'], 1)));
+        $this->assertTrue(collect($g['checks'])->firstWhere('label', 'Expected = received + missing (units)')['ok']);
+        $s2 = $this->getJson("/api/paper/t_src_shipments/$ship/panel")->json(); $this->assertSame("#/panel/t_src_grn/$grn", $s2['actions'][0][1]);
+        $l = $this->getJson('/api/list/t_src_grn')->assertOk()->json(); $this->assertSame('pocard', $l['columns'][0]['type']); $this->assertStringContainsString('Post it', collect($l['rows'])->firstWhere('id', $grn)['po_card']['next']);
+        /* an old (historical) order is not chased step by step, and cash is never matched on the bank */
+        DB::table('t_src_cycles')->where('id', $cy)->update(['cycle_type' => 'HISTORICAL']); DB::table('t_src_payments')->where('id', $pay)->update(['payment_method' => 'Cash']);
+        $h = $this->getJson("/api/paper/t_src_cycles/$cy/panel")->json(); $this->assertStringNotContainsString('Step without a record', implode(' | ', array_column($h['open'], 1))); $this->assertSame("#/panel/t_src_po/$po", $h['actions'][0][1]); $this->assertFalse($h['late']);
+        $pc = $this->getJson("/api/paper/t_src_payments/$pay/panel")->json(); $this->assertStringNotContainsString('bank line', (string) $pc['next']); $this->assertTrue($pc['steps'][3][1]);
+        DB::table('t_src_cycles')->where('id', $cy)->update(['cycle_type' => $before[2]->cycle_type]); DB::table('t_src_payments')->where('id', $pay)->update(['payment_method' => $before[1]->payment_method]);
         $this->assertEquals($before, [DB::table('t_src_shipments')->where('id', $ship)->first(), DB::table('t_src_payments')->where('id', $pay)->first(), DB::table('t_src_cycles')->where('id', $cy)->first()], 'a panel only reads');
         $this->getJson("/api/paper/t_src_po/$po/panel")->assertStatus(404);
         $va = $this->makeUser('VA'); $this->actingAs($va); $this->getJson("/api/paper/t_src_shipments/$ship/panel")->assertStatus(403);

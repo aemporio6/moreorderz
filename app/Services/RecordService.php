@@ -134,7 +134,7 @@ class RecordService
         if (in_array($table, PaperCards::TABLES, true) && $ids) {      /* owner 10-12 09:06: the same row card for shipments, supplier payments and cycles */
             $money = RecordFace::moneyFor(self::formOfTable($table) ?: $table, $table, \Illuminate\Support\Facades\Auth::user());
             $out = []; foreach (PaperCards::of($table, $ids, $money) as $id => $c) $out[$id] = ['po_card' => $c['card'], 'po_money' => $c['money'], 'po_chips' => $c['chips']];
-            $label = ['t_src_shipments' => 'Shipment', 't_src_payments' => 'Payment', 't_src_cycles' => 'Cycle'][$table];
+            $label = PaperCards::LABEL[$table];
             return ['columns' => array_values(array_filter([['name' => 'po_card', 'label' => $label, 'type' => 'pocard', 'group' => 'text', 'computed' => true], $money && $table === 't_src_payments' ? ['name' => 'po_money', 'label' => 'Amount · PO paid', 'type' => 'pomoney', 'group' => 'text', 'computed' => true] : null, ['name' => 'po_chips', 'label' => 'Status', 'type' => 'chips', 'group' => 'text', 'computed' => true]])), 'rows' => $out, 'first' => true];
         }
         if ($table !== 'cat_company_house' || ! $ids) return null;

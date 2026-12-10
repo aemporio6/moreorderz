@@ -57,7 +57,7 @@ class PoPanel
         $actions = match (true) {
             ! $ship1 && ! in_array(strtoupper((string) $p->status), ['DRAFT', 'CANCELLED'], true) => [['Create the shipment', '#/create/t_src_shipments?fk_id_po=' . $id], ['Record a payment', '#/create/t_src_payments?fk_id_po=' . $id]],
             $ship1 && ! $arrived => [['Open the shipment', '#/rec/t_src_shipments/' . $ship1->id], ['Record a payment', '#/create/t_src_payments?fk_id_po=' . $id]],
-            $arrived && ! $grnPosted => [['Receive it (GRN)', '#/inbound'], ['Record a payment', '#/create/t_src_payments?fk_id_po=' . $id]],
+            $arrived && ! $grnPosted => [['Receive it (GRN)', '#/receive/' . (int) $arrived->id], ['Record a payment', '#/create/t_src_payments?fk_id_po=' . $id]],
             default => [['Record a payment', '#/create/t_src_payments?fk_id_po=' . $id], ['Open the full PO', '#/po/' . $id]],
         };
         $open = [];

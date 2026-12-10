@@ -1034,6 +1034,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
       if ((mt = r.match(/^#\/cycle-extras\/(\d+)/))) { const qp = new URLSearchParams(r.split('?')[1] || ''); S.preCp = qp.get('cp') || ''; await pageCycleExtras(+mt[1]); if (qp.get('add') === '1' && $('#smAdd')) $('#smAdd').click(); S.preCp = ''; return; }      // R-B_SOURCING-42 Next from the products grid: Samples with the product chosen and Add open
       if ((mt = r.match(/^#\/cycle-journey\/(\d+)/))) return await pageCycleJourney(+mt[1]);
       if ((mt = r.match(/^#\/src-landed\/(\d+)/))) return await pageSrcLanded(+mt[1]);
+      if ((mt = r.match(/^#\/receive\/(\d+)/))) { await pageList('t_src_shipments'); PP.stack = []; await ppOpen('t_src_shipments', +mt[1], [+mt[1]]); return receiveForm(+mt[1], () => ppOpen('t_src_shipments', +mt[1])); }
       if ((mt = r.match(/^#\/panel\/(\w+)\/(\d+)/))) { await pageList(mt[1]); PP.stack = []; return ppOpen(mt[1], +mt[2], $$('#main tr[data-id]').map(x => x.dataset.id)); }      // 15.3: a paper's panel by its address
       if ((mt = r.match(/^#\/edit\/(\w+)\/(\d+)/))) { await pageRecord(mt[1], +mt[2]); return openForm(mt[1], +mt[2], { focus: new URLSearchParams(r.split('?')[1] || '').get('focus') || undefined, onSaved: () => pageRecord(mt[1], +mt[2]) }); }
       if ((mt = r.match(/^#\/create\/(\w+)/))) {      // deep audit 04-12: "#/create/<form>" was linked from three menu lines and two buttons but opened nothing
@@ -6581,12 +6582,13 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
   }
   /* Phase 15.3: the same panel for a shipment, a supplier payment, a sourcing cycle – one shape from the back end (PaperPanel). A button inside a panel acts IN PLACE:
      "#/create/…" and "#/edit/…" open their small form over the panel and the panel reads itself again; "#/panel/…" opens that paper's panel with a way back. */
-  const PAPERS = ['t_src_shipments', 't_src_payments', 't_src_cycles'];
+  const PAPERS = ['t_src_shipments', 't_src_payments', 't_src_cycles', 't_src_grn'];
   const ppOpen = (t, id, ids) => t === 't_src_po' ? poPanel(id, ids) : paperPanel(t, id, ids);
   function ppWire(el) {
     if (el._wired) return; el._wired = 1;
     el.addEventListener('click', e => { const a = e.target.closest('a[href]'); if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return; const hr = a.getAttribute('href') || ''; let m; const again = () => PP.cur && ppOpen(PP.cur.t, PP.cur.id);
       if ((m = hr.match(/^#\/panel\/(\w+)\/(\d+)/))) { e.preventDefault(); if (PP.cur) (PP.stack = PP.stack || []).push({ ...PP.cur, ids: PP.ids.slice() }); return ppOpen(m[1], +m[2], [+m[2]]); }
+      if ((m = hr.match(/^#\/receive\/(\d+)/))) { e.preventDefault(); return receiveForm(+m[1], again); }      /* receive the shipment here – count, save, the panel reads itself again */
       if ((m = hr.match(/^#\/edit\/(\w+)\/(\d+)/))) { e.preventDefault(); const f = new URLSearchParams(hr.split('?')[1] || '').get('focus'); return openForm(m[1], +m[2], { focus: f || undefined, onSaved: again }); }
       if ((m = hr.match(/^#\/create\/(\w+)/)) && !FORM_SCREEN[m[1]]) { e.preventDefault(); return openForm(m[1], null, { preset: Object.fromEntries(new URLSearchParams(hr.split('?')[1] || '')), onSaved: again }); } });
   }
@@ -6608,7 +6610,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
       return k === 'link' && r._panel ? `<a href="#/panel/${esc(r._panel[0])}/${r._panel[1]}">${t}</a>` : t; };
     const sec = (title, cnt, body, note) => `<div class="pp-sec"><div class="pp-h">${esc(title)}${cnt !== null && cnt !== undefined ? ` <span class="pp-n">${cnt}</span>` : ''}</div>${note ? `<div class="small muted" style="margin-bottom:4px">${esc(note)}</div>` : ''}${body}</div>`;
     const tbl = S => S.rows.length ? `<div class="tbl-wrap"><table class="t pp-t"><thead><tr>${S.cols.map(c => `<th class="${/num|money/.test(c[2]) ? 'num' : ''}">${esc(c[1])}</th>`).join('')}</tr></thead><tbody>${S.rows.map(r => `<tr>${S.cols.map((c, i) => `<td class="${/num|money/.test(c[2]) ? 'num' : ''}">${cell(r, c, i)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '<div class="small muted">None yet.</div>';
-    const what = { t_src_shipments: 'SHIPMENT', t_src_payments: 'PAYMENT', t_src_cycles: 'CYCLE' }[table] || 'PAPER';
+    const what = { t_src_shipments: 'SHIPMENT', t_src_payments: 'PAYMENT', t_src_cycles: 'CYCLE', t_src_grn: 'RECEIPT' }[table] || 'PAPER';
     el.innerHTML = ppTop(['Open it in full', d.full]) + `<div class="pp-body">
         <div class="pp-title">${esc(d.no)} · ${esc(d.goods || '')}${d.cartons ? ` · ${n(d.cartons)} ctn` : ''}${d.amount ? ` · ${esc(d.amount)}` : ''}</div>
         <div class="small muted">${esc(d.meta || '')}${d.units ? ` · ${n(d.units)} units` : ''}</div>

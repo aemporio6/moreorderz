@@ -20,7 +20,7 @@ class PaperPanel
         $row = DB::table($table)->where('id', $id)->where('fk_id_ent', $ent)->first() ?? throw new \InvalidArgumentException('Not found.');
         $money = RecordFace::moneyFor($table, $table, Auth::user());
         $card = PaperCards::of($table, [$id], $money)[$id] ?? ['card' => [], 'chips' => [], 'money' => null];
-        $out = match ($table) { 't_src_shipments' => self::shipment($row, $money), 't_src_payments' => self::payment($row, $money, $card), default => self::cycle($row, $money) };
+        $out = match ($table) { 't_src_shipments' => self::shipment($row, $money), 't_src_payments' => self::payment($row, $money, $card), 't_src_grn' => self::grn($row, $money), default => self::cycle($row, $money) };
         $c = $card['card'];
         return $out + [
             'table' => $table, 'id' => $id, 'no' => $c['no'] ?? ('#' . $id), 'goods' => $c['goods'] ?? '', 'meta' => $c['meta'] ?? '', 'amount' => $c['amount'] ?? null,
@@ -30,6 +30,8 @@ class PaperPanel
     }
 
     private static function d($v): ?string { return $v ? date('d M y', strtotime((string) $v)) : null; }
+    /** A person kept as a number is shown by his name. */
+    private static function who($v) { return $v && ctype_digit((string) $v) ? (rescue(fn () => trim((string) DB::table('t_account')->where('id', (int) $v)->selectRaw("CONCAT_WS(' ', first_name, sur_name) n")->value('n')), null, false) ?: (string) $v) : $v; }
     private static function f(array $pairs): array { return array_values(array_filter($pairs, fn ($x) => $x[1] !== null && $x[1] !== '')); }
 
     /** Documents of a paper, grouped the way the PO's folder is. */
@@ -66,7 +68,8 @@ class PaperPanel
         ];
         $actions = match (true) {
             (bool) $posted => [['See the stock it made', '#/stock/ledger']],
-            $grns->isNotEmpty(), (bool) $arrived => [['Receive it (GRN)', '#/inbound'], ['Change the shipment', $edit]],
+            $grns->isNotEmpty() => [['Open the receipt', '#/panel/t_src_grn/' . (int) $grns->first()->id], ['Change the shipment', $edit]],
+            (bool) $arrived => [['Receive it (GRN)', '#/receive/' . $id], ['Change the shipment', $edit]],
             ! $s->fk_id_forwarder => [['Choose the forwarder', $edit . '?focus=fk_id_forwarder'], ['Change the shipment', $edit]],
             ! $s->eta => [['Put in the ETA', $edit . '?focus=eta'], ['Change the shipment', $edit]],
             default => [['It has arrived – put in the date', $edit . '?focus=actual_arrival'], ['Change the shipment', $edit]],
@@ -78,7 +81,7 @@ class PaperPanel
         if ($late) $open[] = ['late', 'It was due ' . self::d($s->eta) . ' and has not arrived', ['It has arrived', $edit . '?focus=actual_arrival']];
         if ($left && ! $arrived && ! $s->container_number && ! $s->booking_number && ! $s->tracking_url) $open[] = ['track', 'On the way without a container, booking or tracking number', ['Add it', $edit . '?focus=container_number']];
         if ((float) $s->actual_cartons <= 0 && (float) $s->planned_cartons <= 0) $open[] = ['ctn', 'No cartons written', ['Add them', $edit . '?focus=planned_cartons']];
-        if ($grns->isNotEmpty() && $units > 0 && abs($units - $got) > 0.5) $open[] = ['short', number_format($units) . ' were shipped, ' . number_format($got) . ' received', ['Open receiving', '#/inbound']];
+        if ($grns->isNotEmpty() && $units > 0 && abs($units - $got) > 0.5) $open[] = ['short', number_format($units) . ' were shipped, ' . number_format($got) . ' received', ['Open the receipt', '#/panel/t_src_grn/' . (int) $grns->first()->id]];
         if ($posted) $open = array_values(array_filter($open, fn ($x) => $x[0] === 'short'));      /* it is in stock – old gaps are history, only a real difference still counts */
         $port = fn ($pid) => $pid ? rescue(fn () => DB::table('cat_ports')->where('id', $pid)->value('port_name'), null, false) : null;
         $checks = [
@@ -94,8 +97,8 @@ class PaperPanel
             'sections' => [
                 ['title' => 'Purchase orders on it', 'cols' => [['no', 'PO', 'link'], ['supplier', 'Supplier', ''], ['goods', 'Goods', ''], ['planned', 'Planned', 'num'], ['actual', 'Shipped', 'num']],
                     'rows' => $links->values()->map(fn ($l) => ['no' => $l->po_number ?: $l->po_code, '_panel' => ['t_src_po', (int) $l->id], 'supplier' => $l->supplier_name, 'goods' => $goods[(int) $l->id] ?? '', 'planned' => (float) $l->planned, 'actual' => (float) $l->actual])->all()],
-                ['title' => 'Receipts (GRN)', 'cols' => [['code', 'GRN', ''], ['date', 'Date', ''], ['units', 'Units', 'num'], ['damaged', 'Damaged', 'num'], ['missing', 'Missing', 'num'], ['cartons', 'Cartons', 'num'], ['posted', 'In stock', 'tick']],
-                    'rows' => $grns->map(fn ($g) => ['code' => $g->grn_code ?: '#' . $g->id, 'date' => self::d($g->grn_date), 'units' => (float) $g->units_received, 'damaged' => (float) $g->damaged_units, 'missing' => (float) $g->missing_units, 'cartons' => (float) $g->cartons_received, 'posted' => $g->posting_status === 'POSTED'])->all()],
+                ['title' => 'Receipts (GRN)', 'cols' => [['code', 'GRN', 'link'], ['date', 'Date', ''], ['units', 'Units', 'num'], ['damaged', 'Damaged', 'num'], ['missing', 'Missing', 'num'], ['cartons', 'Cartons', 'num'], ['posted', 'In stock', 'tick']],
+                    'rows' => $grns->map(fn ($g) => ['code' => $g->grn_code ?: '#' . $g->id, '_panel' => ['t_src_grn', (int) $g->id], 'date' => self::d($g->grn_date), 'units' => (float) $g->units_received, 'damaged' => (float) $g->damaged_units, 'missing' => (float) $g->missing_units, 'cartons' => (float) $g->cartons_received, 'posted' => $g->posting_status === 'POSTED'])->all()],
             ],
             'folder' => self::folder(DB::table('t_src_documents')->where('fk_id_shipment', $id)),
             'checks' => array_values(array_map(fn ($c) => ['label' => $c[0], 'is' => $c[1], 'should' => $c[2], 'ok' => $c[1] === null || $c[2] === null || abs((float) $c[1] - (float) $c[2]) < 0.5], $checks)),
@@ -119,12 +122,12 @@ class PaperPanel
             ['Entered', true, self::d($x->created_at)],
             ['Approved', (bool) $approved && ! $dead, $x->approved_at ? self::d($x->approved_at) . ($x->approved_by ? ' · ' . $x->approved_by : '') : ($approved && ! $dead ? 'yes' : ($dead ? strtolower($st) : 'waiting'))],
             ['Paid', $paid, $paid ? (self::d($x->payment_date) ?: 'paid') : ($x->payment_date ? 'planned ' . self::d($x->payment_date) : 'no date')],
-            ['On the bank', (bool) $x->fk_id_bank_line, $x->fk_id_bank_line ? 'matched' : (($x->paid_via ?? '') === 'BANK' || ! $x->paid_via ? 'not matched' : 'paid by ' . strtolower((string) $x->paid_via))],
+            ['On the bank', (bool) $x->fk_id_bank_line || ($paid && ! PaperCards::viaBank($x)), $x->fk_id_bank_line ? 'matched' : (PaperCards::viaBank($x) ? 'not matched' : 'not needed – ' . strtolower((string) ($x->payment_method ?: $x->paid_via ?: 'cash')))],
         ];
         $actions = match (true) {
             $dead => [['Open its PO', '#/panel/t_src_po/' . (int) $poId]],
             ! $paid => [['Change / mark it paid', $edit . '?focus=status'], ['Supplier schedule', '#/supplier-schedule']],
-            $paid && ! $x->fk_id_bank_line && (($x->paid_via ?? '') === 'BANK' || ! $x->paid_via) => [['Match it on the bank', '#/bank'], ['Change the payment', $edit]],
+            $paid && ! $x->fk_id_bank_line && PaperCards::viaBank($x) => [['Match it on the bank', '#/bank'], ['Change the payment', $edit]],
             $po && $left > 0.009 => [['Record the next payment', '#/create/t_src_payments?fk_id_po=' . $po->id], ['Change the payment', $edit]],
             default => [['Change the payment', $edit]],
         };
@@ -144,7 +147,7 @@ class PaperPanel
             'steps' => $steps, 'actions' => $actions, 'open' => $open, 'drive' => null,
             'fields' => self::f([['Status', $x->status], ['Supplier', $sup], ['PO', $po ? ($po->po_number ?: $po->po_code) : null], ['Supplier\'s order ref', $ref], ['Kind', $x->payment_type], ['How', $x->payment_method], ['Paid through', $x->paid_via], ['Date', self::d($x->payment_date)], ['Reference', $x->txn_ref],
                 ['Amount', $money ? number_format((float) $x->payment_amount, 2) . ' ' . $cur : null], ['Rate', $money && $foreign && (float) $x->exchange_rate > 0 ? rtrim(rtrim(number_format((float) $x->exchange_rate, 6), '0'), '.') : null], ['In ' . $base, $money && $foreign && $x->base_amount !== null ? number_format((float) $x->base_amount, 2) : null],
-                ['Approved by', $x->approved_by], ['Note', $x->notes ? mb_strimwidth((string) $x->notes, 0, 160, '…') : null]]),
+                ['Approved by', self::who($x->approved_by)], ['Note', $x->notes ? mb_strimwidth((string) $x->notes, 0, 160, '…') : null]]),
             'sections' => $money ? array_values(array_filter([
                 $po ? ['title' => 'Every payment of ' . ($po->po_number ?: $po->po_code), 'note' => number_format($poPaid, 2) . " $cur paid of " . number_format($poTotal, 2) . ($left > 0.009 ? ' · ' . number_format($left, 2) . ' still to pay' : ' · fully paid'),
                     'cols' => [['code', 'No', 'link'], ['date', 'Date', ''], ['type', 'Kind', ''], ['amount', 'Amount', 'money'], ['base', $base, 'money'], ['status', 'Status', 'chip']],
@@ -190,11 +193,17 @@ class PaperPanel
         if (! $closed && $c->required_delivery_date && $c->required_delivery_date < date('Y-m-d')) $open[] = ['late', 'It was needed by ' . self::d($c->required_delivery_date), ['Change the date', $edit . '?focus=required_delivery_date']];
         if (! $c->fk_id_owner) $open[] = ['owner', 'Nobody owns this cycle', ['Choose the owner', $edit . '?focus=fk_id_owner']];
         if ($closed) $open = [];      /* a closed cycle is done – nothing nags */
+        $hist = strtoupper((string) $c->cycle_type) === 'HISTORICAL';
+        if ($hist && ! $closed) {      /* an old order kept for the record: its empty steps are not chased – its PO says what is still to pay / to come */
+            $open = array_values(array_filter($open, fn ($x) => ! in_array($x[0], ['miss', 'owner', 'late'], true)));
+            $actions = array_values(array_filter([$poIds ? ['Open its PO', '#/panel/t_src_po/' . $poIds[0]] : null, ['Open the whole cycle', '#/rec/t_src_cycles/' . $id]]));
+            $steps = array_map(fn ($s) => $s[2] === 'missing' || $s[2] === 'now' ? [$s[0], $s[1], '—'] : $s, $steps);
+        }
         $who = fn ($v) => $v && ctype_digit((string) $v) ? (rescue(fn () => trim((string) DB::table('t_account')->where('id', (int) $v)->selectRaw("CONCAT_WS(' ', first_name, sur_name) n")->value('n')), null, false) ?: (string) $v) : $v;
         $owner = $c->fk_id_owner ? rescue(fn () => trim((string) DB::table('t_account')->where('id', $c->fk_id_owner)->selectRaw("CONCAT_WS(' ', first_name, sur_name) n")->value('n')) ?: null, null, false) : null;
         $units = (float) $prods->sum('target_qty') ?: (float) $c->target_qty;
         return [
-            'steps' => $steps, 'actions' => $actions, 'open' => $open, 'drive' => $c->drive_folder_url ?: null, ...($closed ? ['late' => false] : []), 'drive_label' => '📁 Open the Drive folder', 'progress' => (int) ($pl['progress_pct'] ?? 0),
+            'steps' => $steps, 'actions' => $actions, 'open' => $open, 'drive' => $c->drive_folder_url ?: null, ...($closed || $hist ? ['late' => false] : []), 'drive_label' => '📁 Open the Drive folder', 'progress' => (int) ($pl['progress_pct'] ?? 0),
             'fields' => self::f([['Status', $c->status], ['Kind', $c->cycle_type], ['Priority', $c->priority], ['Started', self::d($c->sourcing_date)], ['Needed by', self::d($c->required_delivery_date)], ['Asked by', $who($c->requested_by)], ['Owner', $owner], ['Brand', $c->brand],
                 ['Supplier\'s order ref', $c->order_ref], ['Target units', $units ? number_format($units) : null], ['Target unit cost', $money && (float) $c->target_unit_cost > 0 ? number_format((float) $c->target_unit_cost, 4) : null], ['Approval', $c->approval_status], ['Note', $c->notes ? mb_strimwidth((string) $c->notes, 0, 160, '…') : null]]),
             'sections' => array_values(array_filter([
@@ -209,6 +218,59 @@ class PaperPanel
             ])),
             'folder' => self::folder(DB::table('t_src_documents')->where('fk_id_cycle', $id)),
             'checks' => [],
+        ];
+    }
+    /** 15.4: a goods receipt – counted → in stock → cost set → damage claimed; its lines, the lots it made, its claim. */
+    private static function grn(object $g, bool $money): array
+    {
+        $id = (int) $g->id; $edit = '#/edit/t_src_grn/' . $id; $posted = strtoupper((string) $g->posting_status) === 'POSTED';
+        $ship = $g->fk_id_shipment ? DB::table('t_src_shipments')->where('id', $g->fk_id_shipment)->first(['id', 'shipment_code', 'fk_id_po', 'actual_arrival', 'eta', 'planned_qty', 'actual_shipped_qty', 'confirmed_qty']) : null;
+        $lines = DB::table('t_src_grn_lines as l')->leftJoin('t_product_vendors as v', 'v.id', '=', 'l.fk_id_product')->leftJoin('cat_inventory_locations as loc', 'loc.id', '=', 'l.fk_id_location')->where('l.fk_id_grn', $id)->orderBy('l.id')
+            ->get(['l.id', 'l.sku', 'l.expected_qty', 'l.received_qty', 'l.accepted_qty', 'l.damaged_qty', 'l.missing_qty', 'l.fk_id_product', 'v.product_name_vendor as name', 'v.SKU_VENDOR', 'loc.location_code as place']);
+        $lots = DB::table('fin_lots')->where('source', 'GRN')->where('source_id', $id)->whereNull('voided_at')->orderBy('id')->get(['id', 'lot_code', 'sku', 'qty', 'qty_left', 'unit_cost_gbp', 'landed_status', 'fx_currency', 'unit_cost_cur']);
+        $noCost = $lots->filter(fn ($l) => (float) $l->qty_left > 0 && (float) $l->unit_cost_gbp <= 0)->count();
+        $bad = (float) $g->damaged_units + (float) $g->missing_units; $claim = strtoupper((string) $g->claim_status); $claimDone = in_array($claim, ['SETTLED', 'CLOSED', 'WAIVED', 'REJECTED'], true);
+        $exp = (float) $g->expected_units ?: (float) $lines->sum('expected_qty'); $got = (float) $g->units_received ?: (float) $lines->sum('received_qty');
+        $steps = [
+            ['Arrived', true, self::d($g->arrival_date ?: ($ship->actual_arrival ?? null)) ?: 'yes'],
+            ['Counted', $lines->isNotEmpty() || $got > 0, $got > 0 ? number_format($got) . ' units' : 'no count'],
+            ['In stock', $posted, $posted ? (self::d($g->grn_date) ?: 'posted') : 'not posted'],
+            ['Cost set', $posted && $lots->isNotEmpty() && $noCost === 0, ! $posted ? '—' : ($lots->isEmpty() ? 'no lot' : ($noCost ? $noCost . ' without' : 'every lot'))],
+        ];
+        if ($bad > 0) $steps[] = ['Claim', $claimDone, $claim !== '' ? strtolower($claim) : 'not claimed'];
+        $cyc = $g->fk_id_cycle ? '#/cycle/' . (int) $g->fk_id_cycle : null;
+        $actions = array_values(array_filter(match (true) {
+            ! $posted => [$cyc ? ['Post it on its cycle', $cyc] : null, ['Change the receipt', $edit]],
+            $noCost > 0 => [['Set the cost of its lots', '#/stock/lots'], $cyc ? ['Landed cost on its cycle', $cyc] : null],
+            $bad > 0 && ! $claimDone => [$cyc ? ['Open the claim on its cycle', $cyc] : null, ['Change the receipt', $edit]],
+            default => [['See the stock it made', '#/stock/lots'], $ship ? ['Open its shipment', '#/panel/t_src_shipments/' . (int) $ship->id] : null],
+        }));
+        $open = [];
+        if (! $posted) $open[] = ['post', 'Counted but not posted – the units are not in stock', $cyc ? ['Post it', $cyc] : null];
+        if (! $g->fk_id_shipment) $open[] = ['ship', 'It is not tied to a shipment', ['Tie it', $edit . '?focus=fk_id_shipment']];
+        if ($posted && $noCost > 0) $open[] = ['cost', $noCost . ' of its lots have no cost – their stock counts as worth 0', ['Set the cost', '#/stock/lots']];
+        if ($bad > 0 && $claim === '') $open[] = ['claim', number_format($bad) . ' units damaged / missing and nothing claimed', $cyc ? ['Open the claim', $cyc] : null];
+        if ($exp > 0 && abs($exp - $got - (float) $g->missing_units) > 0.5 && $got > 0) $open[] = ['diff', number_format($exp) . ' expected, ' . number_format($got) . ' received – the difference is not explained', ['Change the receipt', $edit]];
+        if ($posted && ! $g->fk_id_warehouse && $lines->whereNotNull('place')->isEmpty()) $open[] = ['place', 'Where it was put is not written', ['Put it away', '#/putaway']];
+        $ccur = $g->fk_id_claim_currency ? DB::table('cat_currency')->where('id', $g->fk_id_claim_currency)->value('currency_code') : null;
+        return [
+            'steps' => $steps, 'actions' => $actions, 'open' => $open, 'drive' => "/api/grn/$id/pdf", 'drive_label' => '🖨 Goods receipt note (PDF)',
+            'fields' => self::f([['Status', $posted ? 'In stock (posted)' : ($g->status ?: 'Not posted')], ['Receipt date', self::d($g->grn_date)], ['Arrived', self::d($g->arrival_date)], ['Shipment', $ship->shipment_code ?? null], ['Received by', self::who($g->received_by)], ['Expected', $exp ? number_format($exp) . ' units' : null], ['Received', number_format($got) . ' units'],
+                ['Damaged', (float) $g->damaged_units > 0 ? number_format((float) $g->damaged_units) : null], ['Missing', (float) $g->missing_units > 0 ? number_format((float) $g->missing_units) : null], ['Cartons', (float) $g->cartons_received > 0 ? number_format((float) $g->cartons_received) . ((float) $g->expected_cartons > 0 ? ' of ' . number_format((float) $g->expected_cartons) : '') : null],
+                ['QC on receiving', $g->receiving_qc_status], ['Claim', $claim !== '' ? ucfirst(strtolower($claim)) . ($g->claim_settled_as ? ' as ' . strtolower((string) $g->claim_settled_as) : '') : null], ['Claim amount', $money && (float) $g->claim_amount > 0 ? number_format((float) $g->claim_amount, 2) . ' ' . ($ccur ?: '') : null], ['Claim ref', $g->claim_reference],
+                ['Approved by', self::who($g->approved_by)], ['Note', $g->notes ? mb_strimwidth((string) $g->notes, 0, 160, '…') : null]]),
+            'sections' => [
+                ['title' => 'Lines', 'cols' => [['sku', 'SKU', ''], ['name', 'Product', ''], ['expected', 'Expected', 'num'], ['received', 'Received', 'num'], ['damaged', 'Damaged', 'num'], ['missing', 'Missing', 'num'], ['place', 'Put in', '']],
+                    'rows' => $lines->map(fn ($l) => ['sku' => $l->SKU_VENDOR ?: $l->sku, 'name' => $l->name, 'expected' => (float) $l->expected_qty, 'received' => (float) $l->received_qty, 'damaged' => (float) $l->damaged_qty, 'missing' => (float) $l->missing_qty, 'place' => $l->place])->all()],
+                ['title' => 'Stock lots it made', 'cols' => array_values(array_filter([['lot', 'Lot', ''], ['sku', 'SKU', ''], ['qty', 'Units', 'num'], ['left', 'Left', 'num'], $money ? ['cost', 'Unit cost', 'num4'] : null, ['landed', 'Cost is', 'chip']])),
+                    'rows' => $lots->map(fn ($l) => ['lot' => $l->lot_code ?: '#' . $l->id, 'sku' => $l->sku, 'qty' => (float) $l->qty, 'left' => (float) $l->qty_left, 'cost' => $money ? (float) $l->unit_cost_gbp : null, 'landed' => (float) $l->unit_cost_gbp <= 0 ? 'missing' : ($l->landed_status ?: 'set')])->all()],
+            ],
+            'folder' => self::folder(DB::table('t_src_documents')->where('fk_id_grn', $id)),
+            'checks' => [
+                ['label' => 'Expected = received + missing (units)', 'is' => $got + (float) $g->missing_units ?: null, 'should' => $exp ?: null, 'ok' => ! $exp || abs($exp - $got - (float) $g->missing_units) < 0.5],
+                ['label' => 'Lines add up to the receipt (units)', 'is' => (float) $lines->sum('received_qty') ?: null, 'should' => (float) $g->units_received ?: null, 'ok' => ! (float) $g->units_received || $lines->isEmpty() || abs((float) $lines->sum('received_qty') - (float) $g->units_received) < 0.5],
+                ['label' => 'Units in its lots = accepted units', 'is' => $posted ? (float) $lots->sum('qty') ?: null : null, 'should' => $posted ? ((float) $lines->sum('accepted_qty') ?: ($got - (float) $g->damaged_units ?: null)) : null, 'ok' => ! $posted || $lots->isEmpty() || abs((float) $lots->sum('qty') - ((float) $lines->sum('accepted_qty') ?: ($got - (float) $g->damaged_units))) < 0.5],
+            ],
         ];
     }
 }

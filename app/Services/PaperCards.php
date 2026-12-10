@@ -11,13 +11,17 @@ use Illuminate\Support\Facades\DB;
  */
 class PaperCards
 {
-    public const TABLES = ['t_src_shipments', 't_src_payments', 't_src_cycles'];
+    public const TABLES = ['t_src_shipments', 't_src_payments', 't_src_cycles', 't_src_grn'];
+    public const LABEL = ['t_src_shipments' => 'Shipment', 't_src_payments' => 'Payment', 't_src_cycles' => 'Cycle', 't_src_grn' => 'Receipt'];
 
     public static function of(string $table, array $ids, bool $money): array
     {
         if (! $ids) return [];
-        return match ($table) { 't_src_shipments' => self::shipments($ids), 't_src_payments' => self::payments($ids, $money), 't_src_cycles' => self::cycles($ids), default => [] };
+        return match ($table) { 't_src_shipments' => self::shipments($ids), 't_src_payments' => self::payments($ids, $money), 't_src_cycles' => self::cycles($ids), 't_src_grn' => self::grns($ids, $money), default => [] };
     }
+
+    /** Paid through the bank (so it has a bank line to be matched to) – cash in hand never has one. */
+    public static function viaBank(object $x): bool { return (($x->paid_via ?? '') === 'BANK' || ! ($x->paid_via ?? '')) && ! preg_match('/cash/i', (string) ($x->payment_method ?? '')); }
 
     private static function d($v): ?string { return $v ? date('d M y', strtotime((string) $v)) : null; }
 
@@ -90,7 +94,7 @@ class PaperCards
                 in_array($st, ['CANCELLED', 'REJECTED', 'FAILED'], true) => ucfirst(strtolower($st)) . ' – nothing to do',
                 in_array($st, ['PENDING', 'DRAFT', ''], true) => 'Approve and pay it',
                 in_array($st, ['APPROVED', 'SCHEDULED'], true) => 'Pay it at the bank, then mark it paid',
-                $st === 'PAID' && ($x->paid_via ?? '') === 'BANK' && ! $x->fk_id_bank_line => 'Match it to its bank line',
+                $st === 'PAID' && self::viaBank($x) && ! $x->fk_id_bank_line => 'Match it to its bank line',
                 $x->fk_id_po && $left > 0.009 => 'Paid – ' . ($money ? number_format($left, 2) . " $cur" : 'a balance') . ' still to pay on this PO',
                 default => 'Done – paid',
             };
@@ -118,10 +122,38 @@ class PaperCards
             $closed = in_array(strtoupper((string) $c->status), ['CLOSED', 'CANCELLED', 'COMPLETED'], true);
             $miss = array_map(fn ($k) => CycleAlerts::GROUPS[$k] ?? $k, (array) ($pl['missing'] ?? []));
             $next = $closed ? ucfirst(strtolower((string) $c->status)) : ($miss ? 'Fill what is missing: ' . implode(', ', array_slice($miss, 0, 3)) : ($cur ? 'Do the next step: ' . $cur : 'Every step has its record – close the cycle'));
+            if (strtoupper((string) $c->cycle_type) === 'HISTORICAL' && ! $closed) {      /* an old order kept for the record: its steps are not chased – only its money and goods (the PO says what is next) */
+                $pn = isset($cyPo[$id]) ? (PoStage::cards([(int) $cyPo[$id]], false)[(int) $cyPo[$id]]['order']['next'] ?? null) : null;
+                $next = $pn ?: 'Old order – kept for the record, nothing to do'; $miss = [];
+            }
             $pos = collect($sup[$id] ?? []);
             $out[$id] = ['card' => ['no' => $c->cycle_code ?: 'Cycle ' . $id, 'units' => (int) $c->target_qty, 'goods' => mb_strimwidth(trim((string) ($c->product_name ?: $c->sku ?: 'No product named yet')), 0, 90, '…'), 'next' => $next, 'late' => (bool) $miss, 'drive' => $c->drive_folder_url ?: null, 'docs' => 0,
                     'meta' => implode(' · ', array_filter([$pos->pluck('supplier_name')->unique()->implode(', ') ?: null, self::d($c->sourcing_date), $c->order_ref ? 'Ref ' . $c->order_ref : null, $pos->count() ? 'PO ' . $pos->pluck('po_number')->filter()->take(2)->implode(', ') : null, $c->priority && strtoupper($c->priority) !== 'NORMAL' ? $c->priority : null]))],
                 'money' => null, 'chips' => array_values(array_filter([$c->status ?: 'Open', (int) ($pl['progress_pct'] ?? 0) . '% done', $miss ? 'Record missing' : null]))];
+        }
+        return $out;
+    }
+    /** 15.4: a goods receipt in one line – what came, what is next (post it · claim the damage · done). */
+    private static function grns(array $ids, bool $money): array
+    {
+        $out = [];
+        $rows = DB::table('t_src_grn as g')->leftJoin('t_src_shipments as s', 's.id', '=', 'g.fk_id_shipment')->leftJoin('t_src_suppliers as su', 'su.id', '=', 's.fk_id_supplier')->leftJoin('t_src_po as p', 'p.id', '=', 's.fk_id_po')->whereIn('g.id', $ids)
+            ->get(['g.*', 's.shipment_code', 's.fk_id_po', 'su.supplier_name', 'p.po_number']);
+        $goods = self::goodsOfPo($rows->pluck('fk_id_po')->filter()->unique()->values()->all());
+        $noCost = DB::table('fin_lots')->where('source', 'GRN')->whereIn('source_id', $ids)->where('qty_left', '>', 0)->where(fn ($w) => $w->whereNull('unit_cost_gbp')->orWhere('unit_cost_gbp', '<=', 0))->whereNull('voided_at')->groupBy('source_id')->selectRaw('source_id k, COUNT(*) n')->pluck('n', 'k');
+        foreach ($rows as $g) {
+            $id = (int) $g->id; $posted = strtoupper((string) $g->posting_status) === 'POSTED'; $bad = (float) $g->damaged_units + (float) $g->missing_units; $claim = strtoupper((string) $g->claim_status);
+            $next = match (true) {
+                ! $posted => 'Post it – the units are counted but not in stock yet',
+                (int) ($noCost[$id] ?? 0) > 0 => 'Set the cost – ' . (int) $noCost[$id] . ' of its lots have none',
+                $bad > 0 && $claim === '' => 'Claim ' . number_format($bad) . ' damaged / missing units from the supplier',
+                $bad > 0 && ! in_array($claim, ['SETTLED', 'CLOSED', 'WAIVED', 'REJECTED'], true) => 'Chase the claim – ' . strtolower($claim),
+                default => 'Done – in stock',
+            };
+            $out[$id] = ['card' => ['no' => $g->grn_code ?: ($g->grn_number ?: 'Receipt ' . $id), 'units' => (int) (float) $g->units_received, 'cartons' => (int) (float) $g->cartons_received,
+                    'goods' => ($goods[(int) $g->fk_id_po] ?? '') !== '' ? $goods[(int) $g->fk_id_po] : 'Goods of ' . ($g->shipment_code ?: 'a shipment'), 'next' => $next, 'late' => ! $posted, 'amount' => null,
+                    'meta' => implode(' · ', array_filter([$g->supplier_name, self::d($g->grn_date ?: $g->arrival_date), $g->shipment_code, $g->po_number ? 'PO ' . $g->po_number : null]))],
+                'money' => null, 'chips' => array_values(array_filter([$posted ? 'In stock' : 'Not posted', (float) $g->damaged_units > 0 ? number_format((float) $g->damaged_units) . ' damaged' : null, (float) $g->missing_units > 0 ? number_format((float) $g->missing_units) . ' missing' : null, $claim !== '' ? 'Claim ' . strtolower($claim) : null]))];
         }
         return $out;
     }
