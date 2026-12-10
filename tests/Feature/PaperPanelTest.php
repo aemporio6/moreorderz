@@ -17,6 +17,7 @@ class PaperPanelTest extends TestCase
         $po = DB::table('t_src_po')->insertGetId(['fk_id_ent' => 1, 'po_number' => 'PO-ZZPP', 'po_date' => '2026-11-03', 'fk_id_supplier' => $sup, 'fk_id_cycle' => $cy, 'po_total' => 1000, 'status' => 'CONFIRMED', 'f_active' => 1]);
         DB::table('t_src_po_lines')->insert(['fk_id_ent' => 1, 'fk_id_po' => $po, 'sku' => 'ZZ-LAMP', 'qty_ordered' => 200, 'unit_price' => 5, 'line_total' => 1000, 'f_active' => 1]);
         $ship = DB::table('t_src_shipments')->insertGetId(RecordService::fillNotNull('t_src_shipments', ['fk_id_ent' => 1, 'shipment_code' => 'SHP-ZZPP', 'fk_id_po' => $po, 'fk_id_supplier' => $sup, 'planned_qty' => 200, 'planned_cartons' => 10, 'etd' => '2026-11-10', 'eta' => '2026-11-20', 'status' => 'IN_TRANSIT', 'f_active' => 1, 'created_at' => now()]));
+        DB::table('fin_bank_transactions')->insert(RecordService::fillNotNull('fin_bank_transactions', ['company_id' => 1, 'txn_date' => '2026-11-06', 'amount' => -1, 'description' => 'Zz statement line', 'match_status' => 'UNMATCHED']));      /* the bank statement of November is in */
         $pay = DB::table('t_src_payments')->insertGetId(RecordService::fillNotNull('t_src_payments', ['fk_id_ent' => 1, 'fk_id_po' => $po, 'fk_id_supplier' => $sup, 'payment_code' => 'PAY-ZZPP', 'payment_type' => 'Deposit', 'payment_amount' => 300, 'payment_date' => '2026-11-04', 'status' => 'PAID', 'f_active' => 1, 'created_at' => now()]));
         $before = [DB::table('t_src_shipments')->where('id', $ship)->first(), DB::table('t_src_payments')->where('id', $pay)->first(), DB::table('t_src_cycles')->where('id', $cy)->first()];
 
@@ -55,6 +56,9 @@ class PaperPanelTest extends TestCase
         DB::table('t_src_cycles')->where('id', $cy)->update(['cycle_type' => 'HISTORICAL']); DB::table('t_src_payments')->where('id', $pay)->update(['payment_method' => 'Cash']);
         $h = $this->getJson("/api/paper/t_src_cycles/$cy/panel")->json(); $this->assertStringNotContainsString('Step without a record', implode(' | ', array_column($h['open'], 1))); $this->assertSame("#/panel/t_src_po/$po", $h['actions'][0][1]); $this->assertFalse($h['late']);
         $pc = $this->getJson("/api/paper/t_src_payments/$pay/panel")->json(); $this->assertStringNotContainsString('bank line', (string) $pc['next']); $this->assertTrue($pc['steps'][3][1]);
+        DB::table('t_src_payments')->where('id', $pay)->update(['payment_method' => $before[1]->payment_method, 'payment_date' => '2024-03-04']);      /* an old payment: no statement of that month – it is not chased */
+        $po2 = $this->getJson("/api/paper/t_src_payments/$pay/panel")->json(); $this->assertStringNotContainsString('bank line', (string) $po2['next']); $this->assertNotContains('#/bank', array_column($po2['actions'], 1)); $this->assertStringContainsString('not loaded', $po2['steps'][3][2]);
+        DB::table('t_src_payments')->where('id', $pay)->update(['payment_date' => $before[1]->payment_date]);
         DB::table('t_src_cycles')->where('id', $cy)->update(['cycle_type' => $before[2]->cycle_type]); DB::table('t_src_payments')->where('id', $pay)->update(['payment_method' => $before[1]->payment_method]);
         $this->assertEquals($before, [DB::table('t_src_shipments')->where('id', $ship)->first(), DB::table('t_src_payments')->where('id', $pay)->first(), DB::table('t_src_cycles')->where('id', $cy)->first()], 'a panel only reads');
         $this->getJson("/api/paper/t_src_po/$po/panel")->assertStatus(404);

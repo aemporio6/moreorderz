@@ -118,16 +118,17 @@ class PaperPanel
         $dead = in_array($st, ['CANCELLED', 'REJECTED', 'FAILED'], true); $paid = $st === 'PAID' || $st === 'COMPLETED' || $st === 'CLEARED'; $approved = $paid || in_array($st, ['APPROVED', 'SCHEDULED'], true) || $x->approved_at;
         $foreign = $cur !== $base; $rateMissing = $foreign && (float) $x->exchange_rate <= 0 && $x->base_amount === null;
         $poPaid = round((float) $sib->whereNotIn('status', ['CANCELLED', 'FAILED', 'REJECTED'])->sum('payment_amount'), 2); $poTotal = $po ? round((float) $po->po_total, 2) : 0.0; $left = round($poTotal - $poPaid, 2);
+        $stmt = isset(PaperCards::bankMonths()[substr((string) $x->payment_date, 0, 7)]);      /* is the bank statement of its month in the tool? without it there is nothing to match */
         $steps = [
             ['Entered', true, self::d($x->created_at)],
             ['Approved', (bool) $approved && ! $dead, $x->approved_at ? self::d($x->approved_at) . ($x->approved_by ? ' · ' . $x->approved_by : '') : ($approved && ! $dead ? 'yes' : ($dead ? strtolower($st) : 'waiting'))],
             ['Paid', $paid, $paid ? (self::d($x->payment_date) ?: 'paid') : ($x->payment_date ? 'planned ' . self::d($x->payment_date) : 'no date')],
-            ['On the bank', (bool) $x->fk_id_bank_line || ($paid && ! PaperCards::viaBank($x)), $x->fk_id_bank_line ? 'matched' : (PaperCards::viaBank($x) ? 'not matched' : 'not needed – ' . strtolower((string) ($x->payment_method ?: $x->paid_via ?: 'cash')))],
+            ['On the bank', (bool) $x->fk_id_bank_line || ($paid && ! PaperCards::viaBank($x)), $x->fk_id_bank_line ? 'matched' : (PaperCards::viaBank($x) ? ($stmt ? 'not matched' : 'statement of ' . ($x->payment_date ? date('M y', strtotime((string) $x->payment_date)) : 'that month') . ' not loaded') : 'not needed – ' . strtolower((string) ($x->payment_method ?: $x->paid_via ?: 'cash')))],
         ];
         $actions = match (true) {
             $dead => [['Open its PO', '#/panel/t_src_po/' . (int) $poId]],
             ! $paid => [['Change / mark it paid', $edit . '?focus=status'], ['Supplier schedule', '#/supplier-schedule']],
-            $paid && ! $x->fk_id_bank_line && PaperCards::viaBank($x) => [['Match it on the bank', '#/bank'], ['Change the payment', $edit]],
+            $paid && ! $x->fk_id_bank_line && PaperCards::viaBank($x) && $stmt => [['Match it on the bank', '#/bank'], ['Change the payment', $edit]],
             $po && $left > 0.009 => [['Record the next payment', '#/create/t_src_payments?fk_id_po=' . $po->id], ['Change the payment', $edit]],
             default => [['Change the payment', $edit]],
         };

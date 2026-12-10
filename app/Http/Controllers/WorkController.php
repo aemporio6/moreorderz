@@ -104,6 +104,8 @@ class WorkController extends Controller
     public function due(Request $r) { return \App\Services\DueEngine::list((int) Context::ent(), $r->user(), $r->only(['chip', 'status'])); }
     public function deadlines(Request $r) { return \App\Services\ComplianceCalendar::month((int) Context::ent(), $r->user(), $r->query('ym')); }      // MR-1545
     public function deadlinesIcs(Request $r) { return response(\App\Services\ComplianceCalendar::ics((int) Context::ent(), $r->user(), (int) ($r->query('months') ?: 12)), 200, ['Content-Type' => 'text/calendar; charset=utf-8', 'Content-Disposition' => 'attachment; filename="moreorderz-deadlines.ics"']); }
+    public function dueSources(Request $r) { abort_unless($r->user()->role_code === 'OWNER', 403); return \App\Services\DueEngine::sources(); }
+    public function dueSourceSave(Request $r, int $id) { try { return \App\Services\DueEngine::saveSource($id, $r->only(['remind_days', 'on', 'history_days']), $r->user()); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); } }
     public function dueDone(Request $r, int $id) { try { return \App\Services\DueEngine::done((int) Context::ent(), $id, $r->user()); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); } }
 
     /** Tasks: scope mine (R-G_CORE-36), all (R-G_CORE-37 chips / filters / pages), stuck_on_me, to_approve. */

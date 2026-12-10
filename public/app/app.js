@@ -3734,12 +3734,19 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
   async function pageDue() {
     busy(true); let d; try { d = await api('due?' + new URLSearchParams(DUE)); } finally { busy(false); }
     const late = r => r.due_date < d.today;
-    $('#main').innerHTML = `<div class="page-head"><div><h1>Due dates</h1><div class="sub">Renewals, expiries and payments kept on records. A reminder comes before the date, a task on the date; it closes when the date is moved on (or you mark it done).</div></div></div>
+    $('#main').innerHTML = `<div class="page-head"><div><h1>Due dates</h1><div class="sub">Renewals, expiries and payments kept on records. A reminder comes before the date, a task on the date; it closes when the date is moved on (or you mark it done).</div></div>${S.boot.user && S.boot.user.role === 'OWNER' ? `<div class="actions"><button class="btn" id="duSet">⚙ What is watched</button></div>` : ''}</div>
       <div class="card"><div class="list-bar" style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm ${DUE.chip ? '' : 'primary'}" data-chip="">All</button>${d.chips.map(c => `<button class="btn sm ${DUE.chip === c ? 'primary' : ''}" data-chip="${esc(c)}">${esc(c)}</button>`).join('')}<span style="margin-left:auto"></span><button class="btn sm ${DUE.status ? 'primary' : ''}" id="duDone">${DUE.status ? 'Show open' : 'Show done'}</button></div>
       <div class="tbl-wrap"><table class="t"><thead><tr><th>Due</th><th>What</th><th>Source</th><th>Owner</th><th class="num">Amount</th><th>Status</th><th></th></tr></thead><tbody>${d.rows.map(r => `<tr><td style="${late(r) && !DUE.status ? 'color:var(--err);font-weight:600' : ''}">${esc(r.due_date)}</td><td>${esc(r.title)}${r.done_how ? `<div class="small muted">${esc(r.done_how)}</div>` : ''}</td><td><span class="chip plain">${esc(r.chip || r.source_table)}</span></td><td>${esc(r.owner || '—')}</td><td class="num">${r.amount !== null ? money(r.amount) : ''}</td><td><span class="chip ${chipFor(r.status)}">${esc(r.status)}</span></td>
         <td>${DUE.status ? '' : `<button class="btn sm" data-dd="${r.id}" title="${+r.recur_months ? 'Done: the date moves on by ' + r.recur_months + ' month(s)' : 'Done: closes the item'}">Done</button>`}</td></tr>`).join('')}</tbody></table>${d.rows.length ? '' : `<div class="empty">${ic('check')}<div>Nothing due.</div></div>`}</div></div>`;
     $$('[data-chip]').forEach(b => b.onclick = () => { DUE.chip = b.dataset.chip; pageDue(); }); $('#duDone').onclick = () => { DUE.status = DUE.status ? '' : 'done'; pageDue(); };
-    $$('[data-dd]').forEach(b => b.onclick = async () => { try { toast((await api(`due/${b.dataset.dd}/done`, { method: 'POST', body: {} })).message); pageDue(); } catch (e) { toast(e.message, 'err'); } });
+    $$('[data-dd]').forEach(b => b.onclick = async () => { try { toast((await api(`due/${b.dataset.dd}/done`, { method: 'POST', body: {} })).message); pageDue(); } catch (e) { toast(e.message, 'err'); } });    if ($('#duSet')) $('#duSet').onclick = dueSources;
+  }
+  /* owner 10-12 (ease): what the due engine watches is set here – on / off, days of reminder, after how many days a date is history (no task) */
+  async function dueSources() {
+    let d; try { d = await api('due-sources'); } catch (e) { return toast(e.message, 'err'); }
+    const m = modal('What is watched', 'Each line is a date kept on a record. Change a number or the tick – it is saved at once.', `<div class="tbl-wrap"><table class="t"><thead><tr><th>Kind</th><th>What</th><th class="num" title="How many days before the date the reminder comes">Remind (days before)</th><th class="num" title="A date older than this many days is history – no task. Empty = never">History after (days)</th><th>Watched</th></tr></thead><tbody>${d.sources.map(x => `<tr data-ds="${x.id}"><td><span class="chip plain">${esc(x.chip)}</span></td><td>${esc(x.what)}${x.one_per ? `<div class="small muted">${esc(x.one_per)}</div>` : ''}${x.every ? `<div class="small muted">comes again every ${x.every} month(s)</div>` : ''}</td><td class="num"><input type="number" min="0" max="365" data-k="remind_days" value="${x.remind_days}" style="width:80px"></td><td class="num"><input type="number" min="0" data-k="history_days" value="${x.history_days ?? ''}" placeholder="never" style="width:90px"></td><td><input type="checkbox" data-k="on" ${x.on ? 'checked' : ''}></td></tr>`).join('')}</tbody></table></div>`, '<button class="btn primary" id="dsOk">Done</button>');
+    $('#dsOk', m.ov).onclick = () => { m.close(); pageDue(); };
+    $$('[data-ds] [data-k]', m.ov).forEach(i => i.onchange = async () => { const tr = i.closest('[data-ds]'); const body = { [i.dataset.k]: i.type === 'checkbox' ? i.checked : (i.value === '' ? null : +i.value) }; try { toast((await api('due-sources/' + tr.dataset.ds, { method: 'POST', body })).message); } catch (e) { toast(e.message, 'err'); } });
   }
   // ---------- duplicate guard supplier + order reference (R-B_SOURCING-7) ----------
   // send(extra) posts once; on a duplicate the person picks Open existing / Save anyway (with a reason, kept in history as DUPLICATE_FORCED) / Cancel.
@@ -6730,7 +6737,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
   // Phase 13.2b (owner 07-12 02:56): 💬 Feedback on every page – the team writes, the tool adds the page, the record and (if wanted) a small picture; numbered FB-1, FB-2 …
   function fbButton() {
     if (!S.boot || !S.boot.user || $('#fbBtn')) return;
-    const b = document.createElement('button'); b.id = 'fbBtn'; b.type = 'button'; b.className = 'fb-btn'; b.title = 'Tell us what is missing, wrong or wanted on this page'; b.textContent = '💬 Feedback';
+    const b = document.createElement('button'); b.id = 'fbBtn'; b.type = 'button'; b.className = 'fb-btn'; b.title = 'Tell us what is missing, wrong or wanted on this page'; b.innerHTML = '<i>💬</i><span>Feedback</span>';      /* owner 10-12 (ease): a small round mark that does not cover a row's buttons – its name shows when the pointer comes */
     b.onclick = () => fbOpen(); document.body.append(b);
   }
   let FB_META = null;

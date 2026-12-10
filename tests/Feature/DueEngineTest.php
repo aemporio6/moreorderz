@@ -72,4 +72,29 @@ class DueEngineTest extends TestCase
         $this->assertFalse(DB::table('sys_due_sources')->where('source_table', 't_account_company_houses')->exists());
         $this->assertSame('ACC_SUBSCRIPTION_DUE', DB::table('sys_due_sources')->where('source_table', 't_account_subscriptions')->where('date_column', 'next_due_date')->value('task_code'));
     }
+
+    /** Owner 10-12 (ease): old job lines do not flood My tasks – one contract per person (his latest date), and a date years past is history. */
+    public function test_old_contract_lines_are_history_and_one_task_per_person(): void
+    {
+        $this->world(); $src = DB::table('sys_due_sources')->where('source_table', 't_account_job_history')->where('date_column', 'd_contract_renewal_date')->first();
+        $this->assertSame(['fk_id_account', 730], [$src->one_per, (int) $src->history_days], 'set on the source, in the back end');
+        $j = fn (string $d) => DB::table('t_account_job_history')->insertGetId(RecordService::fillNotNull('t_account_job_history', ['fk_id_account' => $this->acc, 'd_contract_renewal_date' => $d, 'd_end_date' => null]));
+        $old1 = $j('2023-01-01'); $old2 = $j('2023-09-01'); $a = $j('2026-10-01'); $b = $j('2026-11-20');
+        DueEngine::run(1, '2026-12-10', ['t_account_job_history']);
+        $it = $this->items('t_account_job_history')->where('date_column', 'd_contract_renewal_date');
+        $this->assertSame([(int) $b], $it->pluck('record_id')->map(fn ($x) => (int) $x)->all(), 'only his latest line; 2023 is history');
+        $this->assertTrue(TaskEngine::isOpen('ACC_DUE_ITEM', ['t_account_job_history:' . $b . ':d_contract_renewal_date:2026-11-20']));
+        /* a task that already stood on an old line closes by itself */
+        DB::table('sys_due_sources')->where('id', $src->id)->update(['one_per' => null, 'history_days' => null]); DueEngine::run(1, '2026-12-10', ['t_account_job_history']);
+        $k = 't_account_job_history:' . $old2 . ':d_contract_renewal_date:2023-09-01'; $this->assertTrue(TaskEngine::isOpen('ACC_DUE_ITEM', [$k]));
+        DB::table('sys_due_sources')->where('id', $src->id)->update(['one_per' => 'fk_id_account', 'history_days' => 730]); DueEngine::run(1, '2026-12-10', ['t_account_job_history']);
+        $this->assertFalse(TaskEngine::isOpen('ACC_DUE_ITEM', [$k])); $this->assertFalse(TaskEngine::isOpen('ACC_DUE_ITEM', ['t_account_job_history:' . $a . ':d_contract_renewal_date:2026-10-01']));
+        $this->assertSame('older than 730 days – kept as history', DB::table('sys_due_items')->where('source_key', $k)->value('done_how'));
+        $this->assertSame('2023-09-01', substr((string) DB::table('t_account_job_history')->where('id', $old2)->value('d_contract_renewal_date'), 0, 10), 'the old record itself is not touched');
+        /* set in the tool by the Owner, nobody else */
+        $row = collect($this->getJson('/api/due-sources')->assertOk()->json('sources'))->firstWhere('id', (int) $src->id); $this->assertSame([730, 'only the latest date of each person'], [$row['history_days'], $row['one_per']]);
+        $this->postJson('/api/due-sources/' . $src->id, ['history_days' => 400])->assertOk(); $this->assertSame(400, (int) DB::table('sys_due_sources')->where('id', $src->id)->value('history_days'));
+        $this->postJson('/api/due-sources/' . $src->id, ['history_days' => null])->assertOk(); $this->assertNull(DB::table('sys_due_sources')->where('id', $src->id)->value('history_days'));
+        $this->actingAs($this->makeUser('FINANCE')); $this->getJson('/api/due-sources')->assertStatus(403); $this->postJson('/api/due-sources/' . $src->id, ['on' => false])->assertStatus(422);
+    }
 }

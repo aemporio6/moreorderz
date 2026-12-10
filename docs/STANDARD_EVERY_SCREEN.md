@@ -93,3 +93,9 @@ Claude reads this file at the start of every session (RESUME_CODE.md points here
 - A button in the panel acts in place (the small form opens over the panel, then the panel reads itself again). A paper named inside a panel opens its own panel with "← Back".
 - A finished paper nags about nothing – old gaps of a closed / in-stock paper are history.
 - New panels use the one shape of PaperPanel (steps, actions, open, fields, sections, folder, checks) – no new JS per list.
+
+## L. Nothing stands stuck, nothing nags without reason (owner 10-12, Phase 15)
+- Every row says "Next: …". A row that cannot move says WHY in plain words and has ONE press that puts it right (e.g. Orders to dispatch › Reserve now).
+- What is history is not a task: an old job line, an old payment whose bank statement is not loaded, an old (HISTORICAL) cycle. The old record is never changed – only what is asked of the person.
+- What the engines watch is a back-end setting the Owner changes in the tool (Due dates › What is watched), never a number in the code.
+- What floats (Guide me, Feedback, page tools) is a small mark at the edge and never covers a row's own buttons. A helper that opens by itself does so only for THIS screen, once, and stays shut after ✕.

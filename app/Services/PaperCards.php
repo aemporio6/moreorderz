@@ -23,6 +23,9 @@ class PaperCards
     /** Paid through the bank (so it has a bank line to be matched to) – cash in hand never has one. */
     public static function viaBank(object $x): bool { return (($x->paid_via ?? '') === 'BANK' || ! ($x->paid_via ?? '')) && ! preg_match('/cash/i', (string) ($x->payment_method ?? '')); }
 
+    /** The months whose bank statement is in the tool – a payment of a month without one has nothing to be matched to (an old payment is not chased for ever). */
+    public static function bankMonths(): array { return DB::table('fin_bank_transactions')->where('company_id', (int) Context::ent())->selectRaw("DISTINCT DATE_FORMAT(txn_date, '%Y-%m') m")->pluck('m')->flip()->all(); }
+
     private static function d($v): ?string { return $v ? date('d M y', strtotime((string) $v)) : null; }
 
     /** The goods of a PO in words: its product lines (name / SKU) → the products of its cycle → a line's own note (never a system remark). */
@@ -86,6 +89,7 @@ class PaperCards
         foreach ($rows as $x) if (! $x->fk_id_po && $x->fk_id_cycle && ($cp = $byCycle[$x->fk_id_cycle] ?? null)) { $x->fk_id_po = $cp->id; $x->po_number = $cp->po_number; $x->po_total = $cp->po_total; $x->po_notes = $cp->notes; }      /* an old payment hangs on its cycle – its PO is the cycle's PO */
         $goods = self::goodsOfPo($rows->pluck('fk_id_po')->filter()->unique()->values()->all()); $base = Fx::base();
         $paidOf = DB::table('t_src_payments')->whereIn('fk_id_po', $rows->pluck('fk_id_po')->filter()->unique()->values()->all() ?: [0])->where(fn ($w) => $w->whereNull('f_active')->orWhere('f_active', 1))->groupBy('fk_id_po')->selectRaw('fk_id_po p, SUM(payment_amount) a')->pluck('a', 'p');
+        $bankM = self::bankMonths();
         foreach ($rows as $x) {
             $id = (int) $x->id; $st = strtoupper((string) $x->status); $cur = $x->cur ?: $base; $amt = round((float) $x->payment_amount, 2);
             $ref = preg_match('/^Order ref:\s*([^\r\n]+)/i', (string) $x->po_notes, $m) ? trim($m[1]) : null;
@@ -94,7 +98,7 @@ class PaperCards
                 in_array($st, ['CANCELLED', 'REJECTED', 'FAILED'], true) => ucfirst(strtolower($st)) . ' – nothing to do',
                 in_array($st, ['PENDING', 'DRAFT', ''], true) => 'Approve and pay it',
                 in_array($st, ['APPROVED', 'SCHEDULED'], true) => 'Pay it at the bank, then mark it paid',
-                $st === 'PAID' && self::viaBank($x) && ! $x->fk_id_bank_line => 'Match it to its bank line',
+                $st === 'PAID' && self::viaBank($x) && ! $x->fk_id_bank_line && isset($bankM[substr((string) $x->payment_date, 0, 7)]) => 'Match it to its bank line',
                 $x->fk_id_po && $left > 0.009 => 'Paid – ' . ($money ? number_format($left, 2) . " $cur" : 'a balance') . ' still to pay on this PO',
                 default => 'Done – paid',
             };

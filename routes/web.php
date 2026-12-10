@@ -1080,6 +1080,7 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::get('due', [WorkController::class, 'due']);
         Route::get('deadlines', [WorkController::class, 'deadlines']); Route::get('deadlines/ics', [WorkController::class, 'deadlinesIcs']);      // MR-1545
         Route::post('due/{id}/done', [WorkController::class, 'dueDone'])->whereNumber('id');
+        Route::get('due-sources', [WorkController::class, 'dueSources']); Route::post('due-sources/{id}', [WorkController::class, 'dueSourceSave'])->whereNumber('id');      // owner 10-12: what is watched, set in the tool
         Route::post('tasks/{id}/status', [WorkController::class, 'taskStatus'])->whereNumber('id');
         Route::post('tasks/{id}/approve', [WorkController::class, 'taskApprove'])->whereNumber('id');
         Route::post('tasks/{id}/rework', [WorkController::class, 'taskRework'])->whereNumber('id');

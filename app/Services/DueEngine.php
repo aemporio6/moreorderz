@@ -31,7 +31,7 @@ class DueEngine
     }
 
     /** The rows of one source: active by its where rule, scoped to the company. */
-    private static function rows(object $src, int $ent, ?string $until = null)
+    private static function rows(object $src, int $ent, ?string $until = null, ?string $today = null)
     {
         $t = $src->source_table; $c = $src->date_column; if (! Schema::hasTable($t) || ! Schema::hasColumn($t, $c)) return collect();
         $q = DB::table($t)->whereNotNull($c);
@@ -39,7 +39,11 @@ class DueEngine
         if (Schema::hasColumn($t, 'fk_id_ent')) $q->where('fk_id_ent', $ent); elseif (Schema::hasColumn($t, 'company_id')) $q->where('company_id', $ent);
         elseif (Schema::hasColumn($t, 'fk_id_account')) $q->whereIn('fk_id_account', DB::table('t_account')->where('fk_id_ent', $ent)->select('id'));
         if ($until) $q->where($c, '<=', $until);
-        return $q->get();
+        $rows = $q->get();
+        /* owner 10-12 (ease): what is history is not a task – set on the source, in the back end */
+        if (($hd = (int) ($src->history_days ?? 0)) > 0) { $old = date('Y-m-d', strtotime(($today ?? date('Y-m-d')) . " -$hd days")); $rows = $rows->filter(fn ($r) => substr((string) $r->{$c}, 0, 10) >= $old)->values(); }
+        if (($g = (string) ($src->one_per ?? '')) !== '' && Schema::hasColumn($t, $g)) $rows = $rows->sortByDesc(fn ($r) => (string) $r->{$c})->unique(fn ($r) => (string) ($r->{$g} ?? 'row' . $r->id))->values();      /* only the latest date of each person / group */
+        return $rows;
     }
 
     public static function key(object $src, int $rowId, string $date): string { return $src->source_table . ':' . $rowId . ':' . $src->date_column . ':' . $date; }
@@ -49,7 +53,7 @@ class DueEngine
         $today ??= date('Y-m-d'); $n = ['new' => 0, 'reminded' => 0, 'tasks' => 0, 'closed' => 0, 'skipped' => 0];
         foreach (DB::table('sys_due_sources')->where('f_active', 1)->when($tables, fn ($q) => $q->whereIn('source_table', $tables))->orderBy('id')->get() as $src) {
             if ($src->source_table === 'acc_obligations') continue;      // the Accountancy Hub raises its own deadlines (ACC_COMPLIANCE_DUE)
-            try { $rows = self::rows($src, $ent); } catch (\Throwable $e) { report($e); continue; }
+            try { $rows = self::rows($src, $ent, null, $today); } catch (\Throwable $e) { report($e); continue; }
             $live = [];
             foreach ($rows as $row) {
                 $date = substr((string) $row->{$src->date_column}, 0, 10);
@@ -89,7 +93,7 @@ class DueEngine
             // done rule: the date was moved forward, or the row is no longer active / gone
             foreach (DB::table('sys_due_items')->where('fk_id_source', $src->id)->where('fk_id_ent', $ent)->whereIn('status', ['UPCOMING', 'REMINDED', 'OVERDUE'])->get() as $it) {
                 $now = $live[(int) $it->record_id] ?? null; if ($now === $it->due_date) continue;
-                self::close($it, $src, $now ? ($now > $it->due_date ? 'date moved forward' : 'date changed') : 'no longer due (inactive or removed)', $ent); $n['closed']++;
+                self::close($it, $src, $now ? ($now > $it->due_date ? 'date moved forward' : 'date changed') : ((int) ($src->history_days ?? 0) > 0 && $it->due_date < date('Y-m-d', strtotime($today . ' -' . (int) $src->history_days . ' days')) ? 'older than ' . (int) $src->history_days . ' days – kept as history' : ((string) ($src->one_per ?? '') !== '' && DB::table($src->source_table)->where('id', $it->record_id)->exists() ? 'a newer line of the same person counts' : 'no longer due (inactive or removed)')), $ent); $n['closed']++;
             }
         }
         return $n;
@@ -100,6 +104,24 @@ class DueEngine
         DB::table('sys_due_items')->where('id', $it->id)->update(['status' => 'DONE', 'done_at' => now(), 'done_how' => mb_substr($how, 0, 120), 'updated_at' => now()]);
         if ($it->source_key) TaskEngine::close($src->task_code ?: 'ACC_DUE_ITEM', [$it->source_key], $how);
         EventBus::fire('DUE_ITEM_CLOSED', $src->source_table, (int) $it->record_id, ['due_item' => (int) $it->id, 'rule' => $how], $ent);
+    }
+
+    /** Owner 10-12 (ease): what the engine watches is set in the tool, not in the code – days of reminder, on / off, after how many days a date is history. */
+    public static function sources(): array
+    {
+        return ['sources' => DB::table('sys_due_sources')->orderBy('chip')->orderBy('id')->get(['id', 'chip', 'title_template', 'source_table', 'date_column', 'remind_days', 'f_active', 'one_per', 'history_days', 'recur_months'])
+            ->map(fn ($x) => ['id' => (int) $x->id, 'chip' => $x->chip ?: $x->source_table, 'what' => preg_replace('/\s*[#–-]?\s*\{[^}]+\}/u', '', (string) $x->title_template), 'remind_days' => (int) $x->remind_days, 'on' => (bool) $x->f_active, 'one_per' => $x->one_per ? 'only the latest date of each ' . (str_contains((string) $x->one_per, 'account') ? 'person' : 'record') : null, 'history_days' => $x->history_days !== null ? (int) $x->history_days : null, 'every' => $x->recur_months ? (int) $x->recur_months : null])->all()];
+    }
+
+    public static function saveSource(int $id, array $d, ?object $u): array
+    {
+        if (($u->role_code ?? null) !== 'OWNER') throw new \InvalidArgumentException('Only the Owner changes what is watched.');
+        $src = DB::table('sys_due_sources')->where('id', $id)->first() ?? throw new \InvalidArgumentException('Not found.');
+        $new = ['remind_days' => max(0, min(365, (int) ($d['remind_days'] ?? $src->remind_days))), 'f_active' => array_key_exists('on', $d) ? (int) (bool) $d['on'] : (int) $src->f_active,
+            'history_days' => array_key_exists('history_days', $d) ? (($d['history_days'] === null || $d['history_days'] === '' || (int) $d['history_days'] <= 0) ? null : min(36500, (int) $d['history_days'])) : $src->history_days];
+        DB::table('sys_due_sources')->where('id', $id)->update($new);
+        Audit::log('sys_due_sources', $id, 'UPDATE', $new, 'Due dates › what is watched');
+        return ['message' => 'Saved – it counts from the next run (every night, or when a record is saved)'];
     }
 
     /** A person marks a due item done: a recurring source (card bill, salary) moves its date on by its months. */

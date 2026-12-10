@@ -558,3 +558,16 @@ span.wc-av.in{display:inline-flex;align-items:center;justify-content:center;back
 
 /* 15.5 every order line says what is next */
 .or-next{font-size:12px;color:var(--accent-ink,#0F5E63);margin-top:3px;max-width:230px;white-space:normal;line-height:1.3}.or-why{font-size:11.5px;color:#8A5A12;max-width:230px;white-space:normal;line-height:1.3}
+
+/* owner 10-12 06:59 / ease: what floats must not hide what is behind – Guide me and Feedback are small round marks at the edge; the name opens when the pointer (or the keyboard) comes; the page keeps room below its last row */
+.gn-btn{right:max(10px,env(safe-area-inset-right,0px));bottom:62px;padding:9px 10px;gap:0}
+.gn-btn span{max-width:0;overflow:hidden;white-space:nowrap;transition:max-width .18s ease,margin .18s ease}
+.gn-btn:hover span,.gn-btn:focus-visible span,.gn-btn.on span{max-width:96px;margin-left:8px}
+.gn-btn b{margin-left:5px}
+.fb-btn{right:max(10px,env(safe-area-inset-right,0px));bottom:max(14px,env(safe-area-inset-bottom,0px));padding:8px 10px;display:flex;align-items:center;gap:0;opacity:.9}
+.fb-btn i{font-style:normal;line-height:1}
+.fb-btn span{max-width:0;overflow:hidden;white-space:nowrap;transition:max-width .18s ease,margin .18s ease}
+.fb-btn:hover span,.fb-btn:focus-visible span{max-width:96px;margin-left:7px}
+.fb-btn:hover{opacity:1}
+#main{padding-bottom:120px}
+@media (prefers-reduced-motion:reduce){.gn-btn span,.fb-btn span{transition:none}}
