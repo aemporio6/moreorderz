@@ -1861,29 +1861,62 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
       img.onload = () => {
         URL.revokeObjectURL(url);
         let cv = document.createElement('canvas'); cv.width = img.naturalWidth; cv.height = img.naturalHeight; cv.getContext('2d').drawImage(img, 0, 0);
-        const hist = [], redo = []; let tool = 'pen', color = '#e0242b', thick = 1, num = 1;      /* owner 05-12: numbering, highlight, thickness, size of your own, flip, redo */
+        const hist = [], redo = []; let tool = 'pen', color = '#e0242b', thick = 1, num = 1, tsize = 1, stamp = '✓', tback = false;      /* owner 05-12: numbering, highlight, thickness, size of your own, flip, redo */
         const ov = document.createElement('div'); ov.className = 'modal-ov'; ov.style.cssText = 'position:fixed;inset:0;z-index:200;background:rgba(10,16,20,.92);display:flex;flex-direction:column';
-        const T = [['crop', '✂ Crop'], ['pen', '✎ Mark'], ['hl', '▮ Highlight'], ['arrow', '➜ Arrow'], ['circle', '◯ Circle'], ['box', '▭ Box'], ['num', '① Number'], ['text', 'T Text'], ['blur', '▦ Blur']];
+        const T = [['crop', '✂ Crop'], ['pen', '✎ Mark'], ['hl', '▮ Highlight'], ['line', '╱ Line'], ['arrow', '➜ Arrow'], ['darrow', '⟷ Two-way'], ['circle', '◯ Circle'], ['box', '▭ Box'], ['fill', '■ Fill / cover'], ['bubble', '💬 Callout'], ['num', '① Number'], ['text', 'T Text'], ['stamp', '🔖 Stamp / ★ Symbol'], ['blur', '▦ Blur']];
+        /* owner 11-12 03:20: every mark – numbers, signs, emoji, symbols and every currency sign – one tap puts it on the picture */
+        const SYM = { 'Numbers': '① ② ③ ④ ⑤ ⑥ ⑦ ⑧ ⑨ ⑩ ⑪ ⑫ ⑬ ⑭ ⑮ ⑯ ⑰ ⑱ ⑲ ⑳ ❶ ❷ ❸ ❹ ❺ 1 2 3 4 5 6 7 8 9 10 A B C D E',
+          'Marks': '✓ ✔ ✗ ✘ ✅ ❌ ★ ☆ ⭐ ❗ ❓ ⚠ ⛔ 🚫 ➤ → ← ↑ ↓ ↔ ↕ ⇒ ⇐ ⟶ ↩ ↪ ● ○ ■ □ ◆ ◇ ▲ ▼ ▶ ◀ ♥ ✚ ✖ ✱ ※ ☐ ☑ ☒',
+          'Emoji': '😀 🙂 😊 😉 😍 😎 🤔 😐 😟 😢 😡 🤝 👍 👎 👌 👏 🙏 💪 👉 👈 👆 👇 ✋ 👀 ✅ ❌ ⚠️ ❗ ❓ 🔥 ⭐ 💯 🎉 🚨 🆘 🔔 💡 📢 📦 📫 🚚 🚛 ✈️ 🚢 🚆 🏭 🏬 🏠 🛒 🏷️ 💰 💷 💵 💶 💴 💳 🧾 🪙 📈 📉 📊 📄 📃 📑 📝 ✏️ 📌 📍 📎 🗂️ 📁 🔍 🔒 🔓 🔑 ⏰ ⏳ 📅 📆 📞 📱 ✉️ 📧 🧪 🧰 🔧 ⚙️ 🎁 🧸 🔴 🟠 🟡 🟢 🔵 🟣 ⚫ ⚪ ❤️ 💔',
+          'Symbols': '© ® ™ % ‰ ° ± × ÷ = ≠ ≈ ≤ ≥ < > ∞ √ ∑ Δ # @ & § ¶ • … ½ ⅓ ¼ ¾ ² ³ µ Ø № ※ ✂ ☎ ⚡ ♻',
+          'Units': 'Qty Ctn Pcs Pc Set Pair Box Bag Roll Kg g lb oz CBM m³ cm mm m in L ml MOQ FOB EXW CIF DDP',
+          'Currency': '£ $ € ¥ ₹ ₨ Rs PKR ৳ BDT د.إ AED ﷼ SAR ₩ ₺ ₽ ₦ ฿ ₫ ₱ ¢ ₴ zł kr CHF A$ C$ HK$ US$ CNY RMB ₿' };
+        /* owner 11-12 03:29 (MY TOOL had them – here more): rubber stamps in their own colour, tilted, with today's date if wanted; your own words too */
+        const STAMPS = [['PAID', '#15803d'], ['PART PAID', '#b45309'], ['UNPAID', '#b91c1c'], ['DEPOSIT', '#b45309'], ['BALANCE', '#b45309'], ['REFUNDED', '#7c3aed'], ['URGENT', '#b91c1c'], ['CHECKED', '#15803d'], ['APPROVED', '#15803d'], ['VERIFIED', '#15803d'], ['QC PASSED', '#15803d'], ['QC FAILED', '#b91c1c'], ['REJECTED', '#b91c1c'], ['WRONG', '#b91c1c'], ['MISSING', '#b91c1c'], ['DAMAGED', '#b91c1c'], ['SHORT', '#b91c1c'], ['RECEIVED', '#15803d'], ['SHIPPED', '#1d4ed8'], ['IN TRANSIT', '#1d4ed8'], ['DELIVERED', '#15803d'], ['RETURNED', '#7c3aed'], ['CUSTOMS', '#1d4ed8'], ['CLAIM', '#b91c1c'], ['ON HOLD', '#b45309'], ['PENDING', '#b45309'], ['CANCELLED', '#6b7280'], ['VOID', '#6b7280'], ['DUPLICATE', '#6b7280'], ['DRAFT', '#6b7280'], ['FINAL', '#15803d'], ['ORIGINAL', '#1d4ed8'], ['COPY', '#6b7280'], ['SAMPLE', '#1d4ed8'], ['NEW STOCK', '#15803d'], ['OLD STOCK', '#6b7280'], ['CONFIDENTIAL', '#b91c1c'], ['ASK SUPPLIER', '#b45309'], ['FOLLOW UP', '#b45309'], ['DONE', '#15803d']];
+        let stampKind = 'sym', stampColor = null, stampDate = true;
+        const symBar = `<div id="ieSyms" hidden style="padding:6px max(12px,env(safe-area-inset-left));background:#13202a;max-height:34vh;overflow:auto">
+          <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;margin:2px 0"><span class="small" style="color:#9fb3bd;min-width:70px">Stamps</span>${STAMPS.map(([t, c]) => `<button class="btn sm" type="button" data-stp="${esc(t)}" data-stc="${c}" style="font-weight:800;letter-spacing:.04em;color:${c};border:2px solid ${c};background:#fff;padding:1px 6px">${esc(t)}</button>`).join('')}
+            <input class="q" id="ieOwnStp" placeholder="Your own stamp…" style="width:150px"><label class="small" style="color:#c9d6dc"><input type="checkbox" id="ieStpDate" checked> with today's date</label></div>
+          ${Object.entries(SYM).map(([g, v]) => `<div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;margin:2px 0"><span class="small" style="color:#9fb3bd;min-width:70px">${g}</span>${v.split(' ').map(c => `<button class="btn sm" type="button" data-sym="${esc(c)}" style="min-width:34px;font-size:16px;padding:2px 6px">${esc(c)}</button>`).join('')}</div>`).join('')}</div>`;
         ov.innerHTML = `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:10px max(12px,env(safe-area-inset-left));background:#17232b">${T.map(([k, l]) => `<button class="btn sm" data-t="${k}" type="button">${l}</button>`).join('')}
           <input type="color" value="${color}" id="ieCol" title="Colour" style="width:34px;height:30px;border:0;background:none">
-          <select id="ieThick" class="q" style="width:auto" title="Line / letters"><option value=".6">Thin</option><option value="1" selected>Medium</option><option value="1.8">Thick</option></select>
+          <select id="ieThick" class="q" style="width:auto" title="Line"><option value=".4">Hair</option><option value=".6">Thin</option><option value="1" selected>Medium</option><option value="1.8">Thick</option><option value="3">Very thick</option></select>
+          <select id="ieTs" class="q" style="width:auto" title="Size of words, numbers and symbols"><option value=".6">Aa small</option><option value="1" selected>Aa medium</option><option value="1.6">Aa large</option><option value="2.5">Aa very large</option><option value="4">Aa huge</option></select><label class="small" style="color:#c9d6dc" title="A white box behind the words"><input type="checkbox" id="ieTb"> box behind</label>
           <select id="ieSize" class="q" style="width:auto" title="Size of the picture"><option value="1">Full size</option><option value=".75">75 %</option><option value=".5">50 %</option><option value=".35">35 %</option><option value="w">Width…</option></select><input id="ieW" class="q" type="number" min="20" max="20000" hidden style="width:90px" title="Width in pixels (the height follows)" placeholder="px wide">
           <button class="btn sm" id="ieRot" type="button" title="Turn">⟳</button><button class="btn sm" id="ieFlip" type="button" title="Mirror">⇋</button><button class="btn sm" id="ieUndo" type="button">↶ Undo</button><button class="btn sm" id="ieRedo" type="button">↷ Redo</button>
           <span style="flex:1"></span><button class="btn sm" id="ieNo" type="button">Cancel</button><button class="btn sm primary" id="ieOk" type="button">${ic('check')} Use it</button></div>
+          ${symBar}
           <div id="ieWrap" style="flex:1;display:flex;align-items:center;justify-content:center;overflow:hidden;position:relative;touch-action:none"><canvas id="ieView" style="max-width:96%;max-height:96%;background:#fff;box-shadow:0 4px 30px rgba(0,0,0,.5)"></canvas></div>
-          <div class="small" style="color:#c9d6dc;padding:6px 14px 10px">Drag on the picture: Crop keeps the part you draw · Mark draws freely · Highlight marks a line or a figure · Arrow, Circle, Box point at it · Number puts ① ② ③ where you tap · Text writes a note · Blur hides a name, number or face.</div>`;
+          <div class="small" style="color:#c9d6dc;padding:6px 14px 10px">Drag on the picture: Crop keeps the part you draw · Mark draws freely · Highlight marks a line or a figure · Arrow, Circle, Box point at it · Number puts ① ② ③ where you tap · Text writes a note · Stamp / Symbol puts a stamp (PAID, RECEIVED, DAMAGED … or your own words, with today's date), a sign, emoji, unit (Qty, Ctn, Kg, CBM) or currency (£ $ € ₨ …) where you tap · Fill covers a part · Callout is a box with a pointer · Blur hides a name, number or face. Aa changes the size of words and symbols.</div>`;
         document.body.appendChild(ov);
         const view = $('#ieView', ov), vx = view.getContext('2d');
         const draw = () => { view.width = cv.width; view.height = cv.height; vx.drawImage(cv, 0, 0); };
         const push = () => { redo.length = 0; hist.push(cv); if (hist.length > 25) hist.shift(); const c2 = document.createElement('canvas'); c2.width = cv.width; c2.height = cv.height; c2.getContext('2d').drawImage(cv, 0, 0); cv = c2; };
-        const pick = k => { tool = k; $$('[data-t]', ov).forEach(b => b.classList.toggle('primary', b.dataset.t === k)); };
+        const pick = k => { tool = k; $$('[data-t]', ov).forEach(b => b.classList.toggle('primary', b.dataset.t === k)); const sb = $('#ieSyms', ov); if (sb) sb.hidden = k !== 'stamp'; };
+        const markPick = b => $$('[data-sym], [data-stp]', ov).forEach(x => x.classList.toggle('primary', x === b));
+        $$('[data-sym]', ov).forEach(b => b.onclick = () => { stamp = b.dataset.sym; stampKind = 'sym'; markPick(b); });
+        $$('[data-stp]', ov).forEach(b => b.onclick = () => { stamp = b.dataset.stp; stampColor = b.dataset.stc; stampKind = 'stamp'; markPick(b); });
+        $('#ieOwnStp', ov).oninput = e => { const v = e.target.value.trim().toUpperCase(); if (v) { stamp = v; stampKind = 'stamp'; stampColor = color; markPick(null); } };
+        $('#ieStpDate', ov).onchange = e => { stampDate = e.target.checked; };
+        /* a rubber stamp: tilted, double frame, its own colour, today's date under it */
+        const rubber = (x, v, px, py) => { const fs = fontPx() * 1.1, d = stampDate ? new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '';
+          x.save(); x.translate(px, py); x.rotate(-0.21); x.font = `900 ${fs}px sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle';
+          const w = Math.max(x.measureText(v).width, d ? x.measureText(d).width * .55 : 0) + fs * .9, h = fs * (d ? 2.05 : 1.45), c = stampColor || color;
+          x.globalAlpha = .88; x.strokeStyle = c; x.fillStyle = c; x.lineWidth = Math.max(2, fs / 9); x.strokeRect(-w / 2, -h / 2, w, h); x.lineWidth = Math.max(1, fs / 22); x.strokeRect(-w / 2 + fs * .14, -h / 2 + fs * .14, w - fs * .28, h - fs * .28);
+          x.fillText(v, 0, d ? -fs * .28 : 0); if (d) { x.font = `700 ${fs * .5}px sans-serif`; x.fillText(d, 0, fs * .55); } x.restore(); };
+        const fontPx = () => Math.round(lw() * 6 * tsize / Math.max(.4, thick));
+        const words = (x, v, px, py) => { x.save(); x.font = `bold ${fontPx()}px sans-serif`; x.textBaseline = 'middle'; if (tback) { const m = x.measureText(v), p2 = fontPx() * .25, lx = x.textAlign === 'center' ? px - m.width / 2 : px; x.fillStyle = 'rgba(255,255,255,.92)'; x.fillRect(lx - p2, py - fontPx() * .65, m.width + p2 * 2, fontPx() * 1.3); } x.fillStyle = color; x.fillText(v, px, py); x.restore(); };
         $$('[data-t]', ov).forEach(b => b.onclick = () => pick(b.dataset.t)); pick('pen');
         $('#ieCol', ov).oninput = e => { color = e.target.value; };
         const pt = e => { const r = view.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
         const lw = () => Math.max(2, Math.round(Math.max(cv.width, cv.height) / 250 * thick));
         const shape = (x, a, b, final) => { x.save(); x.strokeStyle = color; x.fillStyle = color; x.lineWidth = lw(); x.lineCap = 'round'; x.lineJoin = 'round';
           const [x0, y0] = a, [x1, y1] = b, w = x1 - x0, h = y1 - y0;
-          if (tool === 'arrow') { x.beginPath(); x.moveTo(x0, y0); x.lineTo(x1, y1); x.stroke(); const an = Math.atan2(h, w), L = lw() * 5; x.beginPath(); x.moveTo(x1, y1); x.lineTo(x1 - L * Math.cos(an - .45), y1 - L * Math.sin(an - .45)); x.lineTo(x1 - L * Math.cos(an + .45), y1 - L * Math.sin(an + .45)); x.closePath(); x.fill(); }
+          if (tool === 'line') { x.beginPath(); x.moveTo(x0, y0); x.lineTo(x1, y1); x.stroke(); }
+          else if (tool === 'darrow') { x.beginPath(); x.moveTo(x0, y0); x.lineTo(x1, y1); x.stroke(); const an = Math.atan2(h, w), L = lw() * 5; [[x1, y1, an], [x0, y0, an + Math.PI]].forEach(([px, py, aa]) => { x.beginPath(); x.moveTo(px, py); x.lineTo(px - L * Math.cos(aa - .45), py - L * Math.sin(aa - .45)); x.lineTo(px - L * Math.cos(aa + .45), py - L * Math.sin(aa + .45)); x.closePath(); x.fill(); }); }
+          else if (tool === 'fill') x.fillRect(x0, y0, w, h);
+          else if (tool === 'bubble') { const r = Math.min(Math.abs(w), Math.abs(h)) * .15; x.beginPath(); if (x.roundRect) x.roundRect(x0, y0, w, h * .8, r); else x.rect(x0, y0, w, h * .8); x.moveTo(x0 + w * .2, y0 + h * .8); x.lineTo(x0 + w * .12, y1); x.lineTo(x0 + w * .35, y0 + h * .8); x.fillStyle = '#fff'; x.fill(); x.stroke(); }
+          else if (tool === 'arrow') { x.beginPath(); x.moveTo(x0, y0); x.lineTo(x1, y1); x.stroke(); const an = Math.atan2(h, w), L = lw() * 5; x.beginPath(); x.moveTo(x1, y1); x.lineTo(x1 - L * Math.cos(an - .45), y1 - L * Math.sin(an - .45)); x.lineTo(x1 - L * Math.cos(an + .45), y1 - L * Math.sin(an + .45)); x.closePath(); x.fill(); }
           else if (tool === 'circle') { x.beginPath(); x.ellipse(x0 + w / 2, y0 + h / 2, Math.abs(w / 2), Math.abs(h / 2), 0, 0, Math.PI * 2); x.stroke(); }
           else if (tool === 'box') x.strokeRect(x0, y0, w, h);
           else if (tool === 'hl') { x.globalAlpha = .35; x.fillStyle = color === '#e0242b' ? '#ffd400' : color; x.fillRect(x0, y0, w, h); }
@@ -1892,9 +1925,10 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
         let a = null, last = null;
         view.addEventListener('pointerdown', e => { e.preventDefault(); view.setPointerCapture(e.pointerId); a = pt(e); last = a;
           if (tool === 'text') { a = null; const p = pt(e); let fdone = 0; const box = document.createElement('input'); box.className = 'q'; box.placeholder = 'Write, then Enter'; box.style.cssText = `position:fixed;left:${e.clientX}px;top:${e.clientY}px;z-index:210;width:220px`; ov.appendChild(box); box.focus();
-            const fin = () => { if (fdone++) return; const v = box.value.trim(); box.remove(); if (!v) return; push(); const x = cv.getContext('2d'); x.fillStyle = color; x.font = `bold ${lw() * 6}px sans-serif`; x.fillText(v, p[0], p[1]); draw(); };
+            const fin = () => { if (fdone++) return; const v = box.value.trim(); box.remove(); if (!v) return; push(); words(cv.getContext('2d'), v, p[0], p[1]); draw(); };
             box.onkeydown = k => { if (k.key === 'Enter') fin(); if (k.key === 'Escape') box.remove(); }; box.onblur = fin; return; }
           if (tool === 'num') { a = null; const p = pt(e); push(); const x = cv.getContext('2d'), r = lw() * 4.5; x.save(); x.fillStyle = color; x.beginPath(); x.arc(p[0], p[1], r, 0, Math.PI * 2); x.fill(); x.fillStyle = '#fff'; x.font = `bold ${Math.round(r * 1.2)}px sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(String(num++), p[0], p[1] + 1); x.restore(); draw(); return; }
+          if (tool === 'stamp') { a = null; const p = pt(e); push(); const x = cv.getContext('2d'); if (stampKind === 'stamp') rubber(x, stamp, p[0], p[1]); else { x.save(); x.textAlign = 'center'; words(x, stamp, p[0], p[1]); x.restore(); } draw(); return; }
           if (tool === 'pen') push(); });
         view.addEventListener('pointermove', e => { if (!a) return; const b = pt(e);
           if (tool === 'pen') { const x = cv.getContext('2d'); x.strokeStyle = color; x.lineWidth = lw(); x.lineCap = 'round'; x.beginPath(); x.moveTo(last[0], last[1]); x.lineTo(b[0], b[1]); x.stroke(); last = b; draw(); return; }
@@ -1909,6 +1943,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
         $('#ieUndo', ov).onclick = () => { if (hist.length) { redo.push(cv); cv = hist.pop(); if (tool === 'num' && num > 1) num--; draw(); } };
         $('#ieRedo', ov).onclick = () => { if (redo.length) { hist.push(cv); cv = redo.pop(); draw(); } };
         $('#ieThick', ov).onchange = e => { thick = +e.target.value || 1; };
+        $('#ieTs', ov).onchange = e => { tsize = +e.target.value || 1; }; $('#ieTb', ov).onchange = e => { tback = e.target.checked; };
         $('#ieFlip', ov).onclick = () => { push(); const c2 = document.createElement('canvas'); c2.width = cv.width; c2.height = cv.height; const x = c2.getContext('2d'); x.translate(c2.width, 0); x.scale(-1, 1); x.drawImage(cv, 0, 0); cv = c2; draw(); };
         $('#ieSize', ov).onchange = e => { const wi = $('#ieW', ov); wi.hidden = e.target.value !== 'w'; if (!wi.hidden) { wi.value = Math.round(cv.width / 2); wi.focus(); } };
         $('#ieRot', ov).onclick = () => { hist.push(cv); const c2 = document.createElement('canvas'); c2.width = cv.height; c2.height = cv.width; const x = c2.getContext('2d'); x.translate(c2.width, 0); x.rotate(Math.PI / 2); x.drawImage(cv, 0, 0); cv = c2; draw(); };
