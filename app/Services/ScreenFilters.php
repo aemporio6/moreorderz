@@ -15,6 +15,13 @@ class ScreenFilters
 {
     public const KINDS = ['select', 'multiselect', 'check', 'radio'];
     public const SHOWN = 6;
+    /** Owner 10-12 07:24: a list's filters in groups – press "Shipping" and every shipping filter is there, "Buying" every buying one … */
+    public const GROUPS = ['t_src_po' => [
+        'Buying' => ['v_stage', 'fk_id_supplier', 'd_po_date', 'status', 'approved_by', 'requested_by', 'fk_id_cycle', 'fk_id_incoterm', 'd_expected_production_date', 'd_approval_date', 'v_qc'],
+        'Shipping' => ['v_shipping', 'v_eta', 'v_forwarder', 'v_received', 'd_required_ship_date', 'fk_id_incoterm', 'v_stage'],
+        'Money' => ['v_paid', 'a_po_total', 'a_deposit_amount', 'a_balance_amount', 'fk_id_currency', 'fk_id_payment_term'],
+        'Goods' => ['v_product', 'v_received', 'v_qc', 'fk_id_supplier'],
+    ]];
     public const FIRST = ['t_src_po' => ['v_stage', 'v_paid', 'fk_id_supplier', 'd_po_date', 'a_po_total', 'v_shipping', 'v_eta', 'v_product', 'approved_by', 'fk_id_payment_term', 'fk_id_currency', 'v_received']];      // the first ones show in the bar, the rest under "More filters"
 
     /** The settings rows of a screen: fkey => row. */
@@ -56,6 +63,8 @@ class ScreenFilters
             try { $o2 = $hid ? [] : $opts(); } catch (\Throwable $e) { $o2 = []; }
             $out[] = ['key' => $k, 'label' => (string) ($st['label'] ?? '') ?: $label, 'type' => 'related', 'sort' => $st ? (int) $st['sort'] : 2000 + count($out), 'hidden' => $hid, 'shown' => false, 'options' => array_map(fn ($x) => [$x[0], $x[1], $x[2] ?? '', ''], $o2), 'more' => false];
         }
+        $grp = self::GROUPS[Registry::table($formKey)] ?? [];
+        foreach ($out as &$o5) { $o5['groups'] = []; foreach ($grp as $g => $keys) if (in_array($o5['key'], $keys, true)) $o5['groups'][] = $g; } unset($o5);
         $first = self::FIRST[Registry::table($formKey)] ?? [];      /* owner 10-12 07:15: the filters a person asks first come first and show in the bar */
         foreach ($out as &$o4) if (($i4 = array_search($o4['key'], $first, true)) !== false && ! isset(($set[$o4['key']] ?? [])['sort'])) $o4['sort'] = -100 + $i4; unset($o4);
         usort($out, fn ($a, $b) => $a['sort'] <=> $b['sort']); $shown = $first ? max(self::SHOWN, count($first)) : self::SHOWN; foreach ($out as $n => &$o3) $o3['shown'] = $n < $shown; unset($o3);

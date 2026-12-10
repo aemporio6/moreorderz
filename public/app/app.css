@@ -503,3 +503,5 @@ mark.ap-mk{background:color-mix(in srgb,var(--accent,#0E6E6A) 18%,transparent);c
 .po-meta{color:var(--muted,#5D6B76);font-size:12.5px;margin-top:2px}
 .po-money{min-width:150px;text-align:right}.po-tot{font-weight:650}.po-base,.po-left{font-size:12px;color:var(--muted,#5D6B76)}.po-pct{margin-top:4px;font-size:13px}
 .po-bar{height:6px;background:var(--line,#e1e7ea);border-radius:4px;overflow:hidden;margin:3px 0}.po-bar i{display:block;height:100%;background:var(--accent,#0F5E63)}
+
+.lf-groups{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 8px}.lf-groups .chip{cursor:pointer;font-size:13px;padding:4px 12px}

@@ -48,6 +48,7 @@ class PoListFiltersTest extends TestCase
         $this->assertSame('On the way', $row['stage']); $this->assertSame('Not paid', $row['paid_state']);
         $this->assertContains($po, $ids(['v_stage' => ['On the way']])); $this->assertNotContains($po, $ids(['v_stage' => ['Draft']]));
         $f2 = array_column(ScreenFilters::forList($form), null, 'key');
+        $this->assertContains('Shipping', $f2['v_eta']['groups']); $this->assertContains('Money', $f2['v_paid']['groups']);      // 07:24: Buying / Shipping / Money / Goods groups
         $this->assertTrue($f2['v_stage']['shown']); $this->assertTrue($f2['d_po_date']['shown']);      // the asked-for filters are in the bar, not under More
         $this->assertSame('t_src_suppliers', \App\Services\Registry::table($f2['fk_id_supplier']['add'] ?? ''));      // + Add in the filter
         $this->assertTrue(DB::table('cat_payment_terms')->where('term_short', '30/50/20 TT')->exists());
