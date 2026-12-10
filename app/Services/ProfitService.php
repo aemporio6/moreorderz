@@ -98,7 +98,7 @@ class ProfitService
             [$k, $n] = $by === 'month' ? $keyOf(null, null, null, null, $e->d_expense) : ($by === 'shop' && $e->fk_id_branch ? $keyOf($e->fk_id_branch, null, null, null, null) : ['ZZ', 'Overheads (not for one ' . (['shop' => 'shop', 'product' => 'SKU', 'lot' => 'lot', 'batch' => 'batch', 'investor' => 'investor'][$by] ?? 'row') . ')']);
             $rows[$k] ??= $blank($k, $n); $rows[$k]['expenses'] += (float) $e->amount_gbp; if (self::$T !== null) self::$T[$k]['exp'][] = (int) $e->id;
         }
-        ksort($rows); $tot = $blank('TOTAL', 'Total');
+        ksort($rows, SORT_NATURAL);      /* B9 before B10 */ $tot = $blank('TOTAL', 'Total');
         foreach ($rows as &$r) {
             foreach (['sales', 'cost', 'mp_costs', 'expenses'] as $c) { $r[$c] = round($r[$c], 2); $tot[$c] += $r[$c]; } $tot['units'] += $r['units']; $r['units'] = (int) round($r['units']);
             $r['gross'] = round($r['sales'] - $r['cost'], 2); $r['profit'] = round($r['gross'] - $r['mp_costs'] - $r['expenses'], 2); $r['margin_pct'] = $r['sales'] > 0 ? round($r['profit'] / $r['sales'] * 100, 1) : null;
