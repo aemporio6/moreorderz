@@ -112,6 +112,7 @@ class TaskFlow
             TaskAlerts::fresh($id);      // R-G_CORE-27 a status move ends a stale spell
             Audit::log('tasks', $id, 'UPDATE', ['status' => [$t->status, $to], 'via' => $via]);
             EventBus::fire(['DOING' => $t->status === 'STUCK' ? 'TASK_UNBLOCKED' : 'TASK_STARTED', 'STUCK' => 'TASK_STUCK', 'DONE' => 'TASK_DONE'][$to] ?? 'TASK_STARTED', 'tasks', $id, ['from' => $t->status, 'to' => $to, 'via' => $via], (int) $t->fk_id_ent);      // an event per move (Home, history)
+            if ($to === 'DONE') TaskScore::autoIfAllowed($id);      // owner 10-12 07:56: access card › Approvals › Tasks he finishes
             return DB::table('tasks')->where('id', $id)->first();
         });
     }

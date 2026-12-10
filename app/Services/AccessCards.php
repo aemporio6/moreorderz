@@ -123,6 +123,7 @@ class AccessCards
             'ticks' => $ticks, 'areas' => $owner ? [] : array_map(fn ($k) => ['key' => $k, 'label' => self::AREAS[$k][0]] + self::areaLevel($u, $k) + ['role' => self::areaLevel($u, $k, true)['level']], array_keys(self::AREAS)), 'last_login' => $u->last_login_at, 'requests' => DB::table('mo_access_requests')->where('user_id', $u->id)->where('status', 'OPEN')->count(),
             'see' => $owner ? [] : Hide::card($u), 'view_only' => ! $owner && (bool) ($u->view_only ?? 0),      // Phase 9.2
             'may_reveal' => $owner || (bool) (int) ($u->may_reveal ?? 0), 'two_step' => ! empty($u->totp_secret),      // Phase 9.3      // Phase 9.1 what this person may see
+            'approvals' => $owner ? [] : ApprovalSkips::card($u),      // owner 10-12 07:56: what he may do without approval
             'suggest' => $owner ? null : self::suggest($u, $ticks)];
     }
 
@@ -170,6 +171,8 @@ class AccessCards
         $out = []; $tick = collect($c['ticks'] ?? [])->keyBy('key'); $area = collect($c['areas'] ?? [])->keyBy('key');
         if (! empty($in['role']) && $in['role'] !== $c['role'] && in_array($in['role'], self::RISKY_ROLES, true)) $out[] = 'Role becomes ' . $in['role'] . ' – with everything that role may do';
         foreach ((array) ($in['ticks'] ?? []) as $k => $on) if ($on && isset(self::RISKY_TICKS[$k]) && ($tick[$k]['state'] ?? 'off') !== 'on') $out[] = 'May ' . self::RISKY_TICKS[$k];
+        $money = array_column(FourEyes::FORMS, 4, 0);
+        foreach ((array) ($in['approvals'] ?? []) as $k => $on) if ($on && (isset($money[$k]) || in_array($k, ['SUP_BANK', 'COMPANY_SETTINGS', 'APPROVAL_LIMITS', 'ONBOARDING'], true))) $out[] = 'No approval for: ' . ($money[$k] ?? ucfirst(strtolower(str_replace('_', ' ', $k))));      // owner 10-12 07:56: money / bank / setup without approval asks twice
         foreach ((array) ($in['areas'] ?? []) as $k => $lvl) if ($lvl === 'edit' && isset(self::RISKY_AREAS[$k]) && ($area[$k]['level'] ?? 'hidden') !== 'edit') $out[] = self::RISKY_AREAS[$k] . ': may change everything there';
         if (! empty($in['may_reveal']) && ! ($c['may_reveal'] ?? false)) $out[] = 'May open secrets – bank numbers, IDs, passwords';
         if (array_key_exists('view_only', $in) && $in['view_only'] === false && ($c['view_only'] ?? false)) $out[] = 'No longer view only – may change things';
@@ -211,6 +214,7 @@ class AccessCards
                 Perm::setUser($userId, $c, $role === $on ? null : ($on ? 'GRANTED' : 'REVOKED'), 'Access card: ' . self::AREAS[$k][0] . ' – ' . $lvl . ($on && $tmp ? " until $tmp" : ''), $on ? $tmp : null, (int) $by->id); }
         }
         if (! empty($in['see']) && is_array($in['see'])) Hide::save($userId, $in['see'], (int) $by->id);
+        if (! empty($in['approvals']) && is_array($in['approvals'])) ApprovalSkips::save($userId, $in['approvals'], $by);      // owner 10-12 07:56
         if (array_key_exists('view_only', $in) && $in['view_only'] !== null) ViewOnly::set($userId, (bool) $in['view_only'], (int) $by->id);      // Phase 9.2
         if (array_key_exists('may_reveal', $in) && $in['may_reveal'] !== null) SecretLock::set($userId, (bool) $in['may_reveal'], $by);      // Phase 9.3 (the Owner himself only)
         return self::card($userId) ?? [];

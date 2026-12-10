@@ -415,6 +415,7 @@ class Perm
     {
         if (in_array($code, self::OWNER_ONLY, true)) throw new \InvalidArgumentException($code === 'admin.permissions' ? 'Changing roles and rights stays with the Owner. It cannot be given to a role or a person.' : 'This right stays with the Owner. It cannot be given to a role or a person.');
         if (isset(self::catalogue()[$code])) return true;
+        if (str_starts_with($code, 'approval.skip:')) return true;      // owner 10-12 07:56: the Approvals ticks of the access card
         if (preg_match('/^form:([^:]+):(\w+)$/', $code, $m)) return Registry::exists($m[1]) && isset(self::ACTIONS[$m[2]]);
         return str_starts_with($code, 'menu:') && DB::table('sidebar_modules')->where('module_key', substr($code, 5))->exists();
     }

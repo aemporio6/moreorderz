@@ -58,6 +58,7 @@ class FourEyes
     {
         $role = (string) (($u ?? Auth::user())->role_code ?? Context::role() ?? '');
         if ($role === 'OWNER' && ! self::ownerToo($ent)) return false;
+        if (ApprovalSkips::may($u ?? Auth::user(), $action)) return false;      // owner 10-12 07:56: access card › Approvals (e.g. lot cost)
         return $amountBase > Approvals::limit($ent, $action, $defaultLimit) + 0.0001;
     }
 

@@ -26,7 +26,7 @@ class MasterChanges
     {
         if (! $u) return true;      // a job of the system
         $role = (string) ($u->role_code ?? Context::role());
-        return $role === 'OWNER' || ($rule->approver_role !== 'OWNER' && $role === $rule->approver_role);
+        return $role === 'OWNER' || ($rule->approver_role !== 'OWNER' && $role === $rule->approver_role) || ApprovalSkips::may($u, (string) $rule->rule_code);      // owner 10-12 07:56: access card › Approvals
     }
 
     private static function matches(object $rule, string $col): bool

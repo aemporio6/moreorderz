@@ -96,6 +96,14 @@ class TaskScore
     }
 
     /** A rule task closed by the system when its problem is gone: scored once with quality GOOD (status stays DONE). */
+    /** Owner 10-12 07:56: a finished task of a person whose access card says "Tasks he finishes – no approval" is approved at once. */
+    public static function autoIfAllowed(int $taskId): bool
+    {
+        $t = DB::table('tasks')->where('id', $taskId)->first(); if (! $t || $t->status !== 'DONE' || ! $t->owner_user_id) return false;
+        $u = DB::table('t_users')->where('id', $t->owner_user_id)->first(); if (! $u || ! ApprovalSkips::may($u, 'TASK_DONE')) return false;
+        try { self::approve($taskId, (object) ['id' => 0], 'GOOD', null, true); DB::table('task_history')->insert(['task_id' => $taskId, 'at' => now(), 'user_id' => null, 'field' => 'status', 'old_value' => 'DONE', 'new_value' => 'APPROVED', 'reason' => 'No approval needed for ' . ($u->display_name ?: $u->login_id) . ' (access card › Approvals)']); return true; } catch (\Throwable $e) { return false; }
+    }
+
     public static function system(int $taskId): void
     {
         $t = DB::table('tasks')->where('id', $taskId)->first(); if (! $t || ! $t->owner_user_id || DB::table('task_scores')->where('task_id', $taskId)->exists()) return;

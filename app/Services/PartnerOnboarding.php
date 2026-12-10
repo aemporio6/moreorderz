@@ -76,6 +76,7 @@ class PartnerOnboarding
     public static function blocked(object $user): ?string
     {
         if (strtoupper((string) $user->role_code) !== 'PARTNER') return null;
+        if (ApprovalSkips::may($user, 'ONBOARDING')) return null;      // owner 10-12 07:56: the Owner let him in before the papers are complete
         $p = PartnerService::partnerOfUser((int) $user->id) ?? self::linkByPerson($user);      /* owner 10-12 07:56: Omer's login was never tied to his partner record – the same person is found by his person record */
         if (! $p) return 'Partner Account is blocked until onboarding is complete. Missing: ' . self::ITEMS['login_created'];
         $s = self::refresh($p);
