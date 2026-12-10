@@ -13,7 +13,7 @@
 <header id="top"></header>
 <nav id="side"></nav>
 <main id="main"><div class="boot-wait"><div class="boot-dot"></div><b>Opening MoreOrderz…</b><small>After an update the first opening takes a few seconds – then it comes from memory.</small></div></main>
-<div id="loader"><div class="box"><div id="loaderTxt">Working…</div></div></div>
+<div id="loader" role="status" aria-label="Loading"><div class="mo-dots" aria-hidden="true"><i style="--i:0"></i><i style="--i:1"></i><i style="--i:2"></i><i style="--i:3"></i><i style="--i:4"></i><i style="--i:5"></i><i style="--i:6"></i><i style="--i:7"></i><i style="--i:8"></i><i style="--i:9"></i></div></div>
 <div id="toasts"></div>
 <form id="logoutForm" method="post" action="/logout" hidden>@csrf</form>
 <script src="/app/icons.js?v={{ filemtime(public_path('app/icons.js')) }}"></script>

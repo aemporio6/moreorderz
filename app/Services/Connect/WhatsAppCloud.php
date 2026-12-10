@@ -62,6 +62,23 @@ class WhatsAppCloud extends Adapter
         return (string) ($j['messages'][0]['id'] ?? throw new ApiError('WhatsApp took the document but gave no id.'));
     }
 
+    /**
+     * Owner 10-12 09:27: the picture of the WhatsApp business profile (Meta: resumable upload → a handle → whatsapp_business_profile.profile_picture_handle).
+     * Needs the app id in the connection's settings (app_id). JPEG / PNG, square, at least 192 px.
+     */
+    public function setProfilePhoto(string $bytes, string $mime = 'image/png'): string
+    {
+        $this->need('phone_number_id', 'access_token'); $app = (string) ($this->cfg['app_id'] ?? '');
+        if ($app === '') throw new ApiError('Add the Meta app id to this connection (Settings: app_id) – it is on the app\'s dashboard, not a secret.');
+        $v = $this->cfg['version'] ?? 'v21.0'; $auth = ['Authorization' => 'OAuth ' . $this->s['access_token']];
+        $ses = Api::ok($this->call('POST', "https://graph.facebook.com/$v/" . rawurlencode($app) . '/uploads?file_length=' . strlen($bytes) . '&file_type=' . rawurlencode($mime), ['timeout' => 20, 'headers' => $auth, 'json' => new \stdClass()]), 'WhatsApp upload');
+        $sid = (string) ($ses['id'] ?? throw new ApiError('Meta opened no upload.'));
+        $up = Api::ok($this->call('POST', "https://graph.facebook.com/$v/$sid", ['timeout' => 40, 'headers' => $auth + ['file_offset' => '0', 'Content-Type' => $mime], 'raw' => $bytes]), 'WhatsApp upload');
+        $h = (string) ($up['h'] ?? throw new ApiError('Meta took the picture but gave no handle.'));
+        Api::ok($this->call('POST', $this->url('/whatsapp_business_profile'), ['timeout' => 20, 'headers' => ['Authorization' => 'Bearer ' . $this->s['access_token']], 'json' => ['messaging_product' => 'whatsapp', 'profile_picture_handle' => $h]]), 'WhatsApp profile');
+        return 'The WhatsApp profile picture is set.';
+    }
+
     /** Download a media file the person sent: [bytes, mime, size]. GET /{media id} → url, then GET url with the token. */
     public function media(string $mediaId): array
     {

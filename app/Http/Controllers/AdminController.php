@@ -288,6 +288,22 @@ class AdminController extends Controller
         if (! $r->hasFile('file')) return response()->json(['message' => 'Choose a picture.'], 422);
         try { return \App\Services\Brand::upload((int) Context::ent(), $kind, $r->file('file'), (int) $r->user()->id); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); }
     }
+    /** Owner 10-12 09:27: the round MoreOrderz seal as the picture of the WhatsApp business profile – one press. */
+    public function brandWhatsappPhoto(Request $r)
+    {
+        $this->owner($r); $d = $r->validate(['app_id' => 'nullable|string|regex:/^\d{6,20}$/']);
+        return $this->guard(function () use ($d) {
+            $c = DB::table('api_connections')->where('adapter', 'WHATSAPP_CLOUD')->orderByRaw("status = 'CONNECTED' DESC")->orderByDesc('id')->first() ?? throw new \InvalidArgumentException('WhatsApp is not connected yet (System › API connections).');
+            $cfg = json_decode((string) $c->settings_json, true) ?: [];
+            if (! empty($d['app_id']) && ($cfg['app_id'] ?? '') !== $d['app_id']) { $cfg['app_id'] = $d['app_id']; DB::table('api_connections')->where('id', $c->id)->update(['settings_json' => json_encode($cfg)]); $c->settings_json = json_encode($cfg); }
+            if (empty($cfg['app_id'])) return ['ok' => false, 'need' => 'APP_ID', 'message' => 'Type the Meta app id once (the number on the app\'s dashboard – not a secret).'];
+            $png = (string) file_get_contents(public_path('brand/moreorderz-seal-640.png'));      /* 640 px, on white – WhatsApp cuts it round */
+            $msg = \App\Services\Connect\Connections::adapter($c)->setProfilePhoto($png, 'image/png');
+            \App\Services\Audit::log('api_connections', (int) $c->id, 'UPDATE', ['whatsapp_profile_picture' => 'MoreOrderz seal'], 'WhatsApp profile picture set');
+            return ['ok' => true, 'message' => $msg];
+        });
+    }
+
     public function brandRemove(Request $r, string $kind) { $this->owner($r); if ($kind === 'signature' && ! \App\Services\SecretLock::realOwner($r->user())) abort(403); return \App\Services\Brand::remove((int) Context::ent(), $kind, (int) $r->user()->id); }
     public function brandPicture(Request $r, string $kind)
     {

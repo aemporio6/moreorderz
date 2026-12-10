@@ -525,3 +525,10 @@ mark.ap-mk{background:color-mix(in srgb,var(--accent,#0E6E6A) 18%,transparent);c
 .pp-fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px}
 .pp-t td,.pp-t th{font-size:13px;padding:5px 8px}
 .po-no .po-amt{color:var(--ink,#1d2a33);font-weight:600}.po-no .po-docs{font-size:12px}.po-no .po-docs a{color:var(--accent-ink,#0A5250)}
+
+/* owner 10-12 09:27: no "Working…" box – a ring of dots that turns, light, in the tool's green; the page stays visible behind it */
+#loader{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:transparent!important;backdrop-filter:none!important;z-index:90}
+#loader .mo-dots{position:relative;width:64px;height:64px;border-radius:50%;background:color-mix(in srgb,var(--surface,#fff) 82%,transparent);box-shadow:0 8px 28px -12px rgba(10,40,40,.35)}
+#loader .mo-dots i{position:absolute;left:50%;top:50%;width:7px;height:7px;margin:-3.5px;border-radius:50%;background:var(--accent,#0F5E63);transform:rotate(calc(var(--i)*36deg)) translateY(-21px);opacity:.15;animation:moDot 1s linear infinite;animation-delay:calc(var(--i)*.1s - 1s)}
+@keyframes moDot{0%{opacity:1;scale:1.25}60%{opacity:.25;scale:.8}100%{opacity:.15;scale:.7}}
+@media (prefers-reduced-motion:reduce){#loader .mo-dots i{animation-duration:2.4s}}
