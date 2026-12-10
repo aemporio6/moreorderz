@@ -45,7 +45,7 @@ class ScreenFilters
             $src0 = (string) ($fieldsBy[$o['key']]['source'] ?? '');
             if ($src0 !== '' && preg_match('/^(table|list|ref|own):/', $src0) && ! str_starts_with($src0, 'table:t_users') && $o['type'] !== 'check') {      /* owner 10-12 07:04: the WHOLE list from the back end (every supplier, every status …), not only the values the rows use – unused ones with 0 */
                 try { $all = Registry::options($fieldsBy[$o['key']], (int) Context::ent(), null, 301); } catch (\Throwable $e) { $all = []; }
-                if ($all && count($all) <= 300) { $seen = array_flip(array_map(fn ($x) => (string) $x[0], $o['options'])); foreach ($all as $x) if (! isset($seen[(string) $x[0]]) && (string) $x[0] !== '') $o['options'][] = [(string) $x[0], (string) $x[1], 0, ($codes[mb_strtolower((string) $x[1])] ?? [''])[0]]; }
+                if ($all && count($all) <= 300) { $seen = []; foreach ($o['options'] as $x) { $seen[mb_strtolower((string) $x[0])] = 1; $seen[mb_strtolower((string) $x[1])] = 1; } foreach ($all as $x) if (! isset($seen[mb_strtolower((string) $x[0])]) && ! isset($seen[mb_strtolower((string) $x[1])]) && (string) $x[0] !== '') $o['options'][] = [(string) $x[0], (string) $x[1], 0, ($codes[mb_strtolower((string) $x[1])] ?? [''])[0]]; }
             }
             if (str_starts_with((string) ($fieldsBy[$o['key']]['source'] ?? ''), 'table:t_users')) $o['options'] = self::people($o['options'], (bool) preg_match('/approv/i', $o['key']));      /* every person filter: every Owner, real names */
         }
