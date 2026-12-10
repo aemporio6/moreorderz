@@ -472,6 +472,16 @@ mark.ap-mk{background:color-mix(in srgb,var(--accent,#0E6E6A) 18%,transparent);c
 #pgTools button:hover{background:var(--accent-soft,#E5F1F0);color:var(--accent-ink,#0A5250)}
 #pgTools .pt-z{font-size:10.5px;font-weight:600;color:var(--accent-ink,#0A5250)}
 @media (max-width:900px){#pgTools{display:none}}
+/* owner 10-12 06:59: the page tools never hide what is behind them – a thin see-through handle at the edge; they open only while the mouse is on them */
+@media (min-width:901px){
+#pgTools{right:0;width:14px;padding:10px 0;gap:0;overflow:hidden;opacity:.55;border-radius:10px 0 0 10px;border-right:0;background:color-mix(in srgb,var(--surface,#fff) 70%,transparent);box-shadow:none;transition:width .15s ease,opacity .15s ease,padding .15s ease}
+#pgTools::before{content:"⋮";color:var(--muted,#5D6B76);font-size:14px;line-height:1}
+#pgTools>*{display:none}
+#pgTools:hover,#pgTools:focus-within{width:44px;padding:6px 4px;gap:2px;opacity:1;background:color-mix(in srgb,var(--surface,#fff) 88%,transparent);backdrop-filter:blur(3px);box-shadow:0 6px 22px -10px rgba(10,40,40,.35)}
+#pgTools:hover::before,#pgTools:focus-within::before{display:none}
+#pgTools:hover>*,#pgTools:focus-within>*{display:flex}
+#pgTools:hover>button,#pgTools:focus-within>button{display:block}
+}
 /* 13.5 (owner 07-12): easier to read everywhere – the small grey lines, the dropdown boxes and their lists one step bigger; phones keep their own sizes */
 @media (min-width:701px){
   #main .small{font-size:13.5px}
