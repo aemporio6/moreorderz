@@ -14,7 +14,8 @@ use Illuminate\Support\Facades\Schema;
 class ScreenFilters
 {
     public const KINDS = ['select', 'multiselect', 'check', 'radio'];
-    public const SHOWN = 6;      // the first ones show in the bar, the rest under "More filters"
+    public const SHOWN = 6;
+    public const FIRST = ['t_src_po' => ['v_stage', 'v_paid', 'fk_id_supplier', 'd_po_date', 'a_po_total', 'v_shipping', 'v_eta', 'v_product', 'approved_by', 'fk_id_payment_term', 'fk_id_currency', 'v_received']];      // the first ones show in the bar, the rest under "More filters"
 
     /** The settings rows of a screen: fkey => row. */
     public static function settings(string $screen): array
@@ -45,6 +46,7 @@ class ScreenFilters
             $src0 = (string) ($fieldsBy[$o['key']]['source'] ?? '');
             if ($src0 !== '' && preg_match('/^(table|list|ref|own):/', $src0) && ! str_starts_with($src0, 'table:t_users') && $o['type'] !== 'check') {      /* owner 10-12 07:04: the WHOLE list from the back end (every supplier, every status …), not only the values the rows use – unused ones with 0 */
                 try { $all = Registry::options($fieldsBy[$o['key']], (int) Context::ent(), null, 301); } catch (\Throwable $e) { $all = []; }
+                if (preg_match('/^table:([a-z0-9_]+)/', $src0, $tm) && ($af = RecordService::formOfTable($tm[1]))) $o['add'] = $af;      /* + Add right in the filter: the new value goes to Setup and is in every list at once */
                 if ($all && count($all) <= 300) { $seen = []; foreach ($o['options'] as $x) { $seen[mb_strtolower((string) $x[0])] = 1; $seen[mb_strtolower((string) $x[1])] = 1; } foreach ($all as $x) if (! isset($seen[mb_strtolower((string) $x[0])]) && ! isset($seen[mb_strtolower((string) $x[1])]) && (string) $x[0] !== '') $o['options'][] = [(string) $x[0], (string) $x[1], 0, ($codes[mb_strtolower((string) $x[1])] ?? [''])[0]]; }
             }
             if (str_starts_with((string) ($fieldsBy[$o['key']]['source'] ?? ''), 'table:t_users')) $o['options'] = self::people($o['options'], (bool) preg_match('/approv/i', $o['key']));      /* every person filter: every Owner, real names */
@@ -54,7 +56,9 @@ class ScreenFilters
             try { $o2 = $hid ? [] : $opts(); } catch (\Throwable $e) { $o2 = []; }
             $out[] = ['key' => $k, 'label' => (string) ($st['label'] ?? '') ?: $label, 'type' => 'related', 'sort' => $st ? (int) $st['sort'] : 2000 + count($out), 'hidden' => $hid, 'shown' => false, 'options' => array_map(fn ($x) => [$x[0], $x[1], $x[2] ?? '', ''], $o2), 'more' => false];
         }
-        usort($out, fn ($a, $b) => $a['sort'] <=> $b['sort']); foreach ($out as $n => &$o3) $o3['shown'] = $n < self::SHOWN; unset($o3);
+        $first = self::FIRST[Registry::table($formKey)] ?? [];      /* owner 10-12 07:15: the filters a person asks first come first and show in the bar */
+        foreach ($out as &$o4) if (($i4 = array_search($o4['key'], $first, true)) !== false && ! isset(($set[$o4['key']] ?? [])['sort'])) $o4['sort'] = -100 + $i4; unset($o4);
+        usort($out, fn ($a, $b) => $a['sort'] <=> $b['sort']); $shown = $first ? max(self::SHOWN, count($first)) : self::SHOWN; foreach ($out as $n => &$o3) $o3['shown'] = $n < $shown; unset($o3);
         return array_values(array_filter($out, fn ($o) => $o['hidden'] || count($o['options']) > ($o['type'] === 'related' ? 0 : 1) || array_key_exists($o['key'], (array) ($p['filter'] ?? []))));      // a filter with only one value has nothing to choose
     }
 
@@ -132,7 +136,10 @@ class ScreenFilters
         $ent = (int) Context::ent();
         $po = fn () => DB::table('t_src_po as p')->where('p.fk_id_ent', $ent)->where('p.f_active', 1);
         $ship = fn () => DB::table('t_src_shipments as s')->where('s.f_active', 1)->where(fn ($w) => $w->whereColumn('s.fk_id_po', 'p.id')->orWhereIn('s.id', DB::table('t_src_shipment_po_link as k')->whereColumn('k.fk_id_po', 'p.id')->select('k.fk_id_shipment')));
+        $stg = fn () => DB::table('t_src_po as p')->where('p.fk_id_ent', $ent)->where('p.f_active', 1)->selectRaw(PoStage::stageSql('p') . ' v, COUNT(*) n')->groupBy('v')->pluck('n', 'v');
         $out = [
+            'v_stage' => ['Where it is', function () use ($stg) { $n = $stg(); return array_map(fn ($s) => [$s, $s, (int) ($n[$s] ?? 0)], PoStage::STAGES); }, null],
+            'v_paid' => ['Paid', function () use ($ent) { $n = DB::table('t_src_po as p')->where('p.fk_id_ent', $ent)->where('p.f_active', 1)->selectRaw(PoStage::paidStateSql('p') . ' v, COUNT(*) n')->groupBy('v')->pluck('n', 'v'); return [['none', 'Not paid', (int) ($n['Not paid'] ?? 0)], ['part', 'Part paid', (int) ($n['Part paid'] ?? 0)], ['full', 'Paid in full', (int) ($n['Paid in full'] ?? 0)]]; }, null],
             'v_product' => ['Product', fn () => DB::table('t_src_po_lines as l')->join('t_src_po as p', 'p.id', '=', 'l.fk_id_po')->leftJoin('t_product_vendors as v', 'v.id', '=', 'l.fk_id_product')->where('p.fk_id_ent', $ent)->where('p.f_active', 1)->where('l.f_active', 1)
                 ->selectRaw("COALESCE(l.fk_id_product, 0) pid, MAX(COALESCE(NULLIF(v.SKU_VENDOR,''), NULLIF(l.sku,''))) sku, MAX(v.product_name_vendor) nm, MAX(l.sku) raw, COUNT(DISTINCT p.id) n")->groupBy('pid', DB::raw("CASE WHEN l.fk_id_product IS NULL THEN l.sku ELSE '' END"))->orderBy('sku')->limit(400)->get()
                 ->map(fn ($r) => [(int) $r->pid > 0 ? (string) $r->pid : 'sku:' . $r->raw, trim(($r->sku ?: $r->raw) . ($r->nm ? ' · ' . $r->nm : '')), (int) $r->n])->filter(fn ($x) => $x[1] !== '')->values()->all(), null],
@@ -151,7 +158,6 @@ class ScreenFilters
                 ['rail', 'By rail / road', $po()->whereExists($ship()->whereRaw("UPPER(COALESCE(s.shipping_mode,'')) REGEXP 'RAIL|ROAD|TRUCK'")->select(DB::raw(1)))->count()],
             ], null],
             'v_eta' => ['Arrives (ETA)', fn () => [['late', 'Late – ETA passed, not arrived', null], ['7', 'In the next 7 days', null], ['30', 'In the next 30 days', null], ['noeta', 'Shipped, no ETA', null]], null],
-            'v_paid' => ['Paid', fn () => [['none', 'Nothing paid', null], ['part', 'Part paid', null], ['full', 'Paid in full', null]], null],
             'v_received' => ['Received', fn () => [['none', 'Nothing received', null], ['part', 'Part received', null], ['full', 'All received', null]], null],
         ];
         if (\Illuminate\Support\Facades\Schema::hasColumn('t_src_qc', 'fk_id_po')) $out['v_qc'] = ['QC', fn () => [['none', 'No QC yet', null], ['pass', 'QC passed', null], ['fail', 'QC failed', null]], null];
@@ -229,6 +235,7 @@ class ScreenFilters
                         $w->orWhereIn("$t.id", DB::query()->fromSub($last, 'x')->whereRaw('DATEDIFF(CURDATE(), x.d) BETWEEN ? AND ?', [$lo, $hi])->select('x.fk_id_supplier')); } }),
                 'v_va', 'v_lead' => $q->where(fn ($w) => $w->when(Registry::hasColumn('t_branches', $k === 'v_va' ? 'fk_id_seller' : 'fk_id_supervisor'), fn ($x) => $x->orWhereIn("$t." . ($k === 'v_va' ? 'fk_id_seller' : 'fk_id_supervisor'), array_map('intval', $vals)))->orWhereIn("$t.id", DB::table('t_account_branches')->whereIn('fk_id_account', array_map('intval', $vals))->whereIn(DB::raw('UPPER(role_code)'), $k === 'v_va' ? ['VA', 'SELLER'] : ['SUPERVISOR', 'TL', 'TEAM_LEAD', 'MANAGER'])->where(fn ($w) => $w->whereNull('f_active')->orWhere('f_active', 1))->where(fn ($w) => $w->whereNull('d_to')->orWhere('d_to', '>=', date('Y-m-d')))->select('fk_id_branch'))),
                 'v_shop' => $q->whereIn("$t.id", array_map('intval', $vals)),
+                'v_stage' => $q->where(fn ($w) => $w->whereRaw(PoStage::stageSql($t) . ' IN (' . implode(',', array_fill(0, count($vals), '?')) . ')', $vals)),
                 'v_product', 'v_forwarder', 'v_shipping', 'v_eta', 'v_paid', 'v_received', 'v_qc' => self::applyPo($k, $vals, $q, $t),
                 'v_brands' => $q->where(function ($w) use ($vals, $t) { foreach ($vals as $v) $w->orWhereRaw("FIND_IN_SET(?, REPLACE($t.brand_ids, ' ', ''))", [(int) $v]); }),
                 'v_listings' => (in_array('yes', $vals) xor in_array('no', $vals)) ? (in_array('yes', $vals) ? $q->whereIn("$t.id", DB::table('t_product_listings')->where('f_active', 1)->select('fk_id_branch')) : $q->whereNotIn("$t.id", DB::table('t_product_listings')->where('f_active', 1)->whereNotNull('fk_id_branch')->select('fk_id_branch'))) : null,

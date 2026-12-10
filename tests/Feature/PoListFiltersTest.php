@@ -41,5 +41,13 @@ class PoListFiltersTest extends TestCase
         $this->assertContains($other, $ids(['v_shipping' => ['none']])); $this->assertNotContains($po, $ids(['v_shipping' => ['none']]));
         $this->assertContains($po, $ids(['v_product' => ['sku:ZZ-FACE-SKU']]));
         $this->assertContains($other, $ids(['v_paid' => ['none']]));
+        $row = collect(RecordService::list($form, ['q' => 'PO-ZZFACE'])['rows'])->firstWhere('id', $po);      // 07:15: where it is + paid, worked out
+        $this->assertSame('On the way', $row['stage']); $this->assertSame('Not paid', $row['paid_state']);
+        $this->assertContains($po, $ids(['v_stage' => ['On the way']])); $this->assertNotContains($po, $ids(['v_stage' => ['Draft']]));
+        $f2 = array_column(ScreenFilters::forList($form), null, 'key');
+        $this->assertTrue($f2['v_stage']['shown']); $this->assertTrue($f2['d_po_date']['shown']);      // the asked-for filters are in the bar, not under More
+        $this->assertSame('t_src_suppliers', \App\Services\Registry::table($f2['fk_id_supplier']['add'] ?? ''));      // + Add in the filter
+        $this->assertTrue(DB::table('cat_payment_terms')->where('term_short', '30/50/20 TT')->exists());
+        $this->assertSame(3, DB::table('cat_payment_term_lines')->where('fk_id_payment_term', DB::table('cat_payment_terms')->where('term_short', '30/50/20 TT')->value('id'))->count());
     }
 }

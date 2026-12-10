@@ -125,6 +125,10 @@ class RecordService
     /** Columns worked out for a list (not stored): [columns, rows by id]. */
     private static function extraColumns(string $table, array $ids): ?array
     {
+        if ($table === 't_src_po' && $ids) {      /* owner 10-12 07:15: where each PO is and how much is paid – worked out, never typed */
+            $out = []; foreach (PoStage::of($ids) as $id => [$st, $ps, $pa]) $out[$id] = ['stage' => $st, 'paid_state' => $ps . ($pa > 0 && $ps === 'Part paid' ? ' · ' . number_format($pa, 2) : '')];
+            return ['columns' => [['name' => 'stage', 'label' => 'Where it is', 'type' => 'text', 'group' => 'text', 'computed' => true], ['name' => 'paid_state', 'label' => 'Paid', 'type' => 'text', 'group' => 'text', 'computed' => true]], 'rows' => $out];
+        }
         if ($table !== 'cat_company_house' || ! $ids) return null;
         $rows = DB::table('cat_company_house')->whereIn('id', $ids)->get(['id', 'fk_director_1', 'director_1_share', 'fk_director_2', 'director_2_share', 'fk_director_3', 'director_3_share']);
         $people = DB::table('t_account')->whereIn('id', $rows->flatMap(fn ($r) => [$r->fk_director_1, $r->fk_director_2, $r->fk_director_3])->filter()->unique()->all() ?: [0])->get(['id', DB::raw("TRIM(CONCAT_WS(' ', first_name, sur_name)) n")])->pluck('n', 'id');

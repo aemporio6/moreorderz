@@ -22,6 +22,8 @@ Claude reads this file at the start of every session (RESUME_CODE.md points here
 ## C. Every list
 9. Filter bar on top: each dropdown / status / related thing a person could ask for (e.g. a listing: product,
    shop, marketplace, owner, supplier, brand, category, stock, price, date). Compact: 6 shown, the rest under "More".
+9b. A filter offers the WHOLE central list (unused values with 0) and its own "+ Add"; a column's own filter is a tick list of its values.
+9c. A list of papers shows where each one is (stage) and how much is paid – worked out, never typed.
 10. Search over the whole row; No. column; Sort (A→Z, Z→A, newest, oldest + the list's own); tick boxes with
     Copy / CSV; rows per page; page 1 2 3 … Next; "showing x of y".
 11. Wide list: floating side scrollbar; page tools (part n/N, ▲ ▼, zoom) on every screen.
