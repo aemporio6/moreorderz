@@ -73,7 +73,7 @@ class PoStage
         $drive = DB::table('t_src_po as p')->join('t_src_cycles as c', 'c.id', '=', 'p.fk_id_cycle')->whereIn('p.id', $ids)->whereNotNull('c.drive_folder_url')->where('c.drive_folder_url', '<>', '')->pluck('c.drive_folder_url', 'p.id');
         foreach ($rows as $r) {
             $id = (int) $r->id; $ls = $lines[$id] ?? collect(); $units = (int) $ls->sum('qty_ordered');
-            $first = $ls->first(fn ($x) => trim((string) ($x->product_name_vendor ?: $x->SKU_VENDOR ?: $x->sku ?: $x->line_notes)) !== "") ?? $ls->first(); $name = $first ? trim((string) ($first->product_name_vendor ?: $first->SKU_VENDOR ?: $first->sku ?: $first->line_notes)) : '';      /* an old MY TOOL line carries its goods in its note */
+            $nm = fn ($x) => trim((string) ($x->product_name_vendor ?: $x->SKU_VENDOR ?: $x->sku ?: (str_starts_with(ltrim((string) $x->line_notes), '[') ? '' : $x->line_notes))); $first = $ls->first(fn ($x) => $nm($x) !== ''); $name = $first ? $nm($first) : '';      /* an old MY TOOL line carries its goods in its note */
             $goods = $name !== '' ? mb_strimwidth($name, 0, 90, '…') . ($ls->count() > 1 ? ' + ' . ($ls->count() - 1) . ' more' : '') : 'No goods on the PO yet';
             $ref = preg_match('/^Order ref:\s*([^\r\n]+)/i', (string) $r->notes, $m) ? trim($m[1]) : null;
             $cur = $r->cur ?: $base; $total = round((float) $r->po_total, 2); $paid = round((float) $r->paid, 2); $left = max(0, round($total - $paid, 2));

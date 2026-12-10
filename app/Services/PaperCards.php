@@ -24,9 +24,10 @@ class PaperCards
     private static function goodsOfPo(array $poIds): array
     {
         $out = []; if (! $poIds) return $out;
-        foreach (DB::table('t_src_po_lines as l')->leftJoin('t_product_vendors as v', 'v.id', '=', 'l.fk_id_product')->whereIn('l.fk_id_po', $poIds)->where('l.f_active', 1)->orderBy('l.id')->get(['l.fk_id_po', 'l.sku', 'l.line_notes', 'v.product_name_vendor', 'v.SKU_VENDOR'])->groupBy('fk_id_po') as $po => $ls) {
-            $first = $ls->first(fn ($x) => trim((string) ($x->product_name_vendor ?: $x->SKU_VENDOR ?: $x->sku ?: $x->line_notes)) !== '');
-            $name = $first ? trim((string) ($first->product_name_vendor ?: $first->SKU_VENDOR ?: $first->sku ?: $first->line_notes)) : '';
+        foreach (DB::table('t_src_po_lines as l')->leftJoin('t_product_vendors as v', 'v.id', '=', 'l.fk_id_product')->whereIn('l.fk_id_po', $poIds)->where('l.f_active', 1)->whereRaw("COALESCE(l.line_type,'PRODUCT') = 'PRODUCT'")->orderBy('l.id')->get(['l.fk_id_po', 'l.sku', 'l.line_notes', 'v.product_name_vendor', 'v.SKU_VENDOR'])->groupBy('fk_id_po') as $po => $ls) {
+            $nm = fn ($x) => trim((string) ($x->product_name_vendor ?: $x->SKU_VENDOR ?: $x->sku ?: (str_starts_with(ltrim((string) $x->line_notes), '[') ? '' : $x->line_notes)));      /* a note that starts with [ is a remark of the system, not the goods */
+            $first = $ls->first(fn ($x) => $nm($x) !== '');
+            $name = $first ? $nm($first) : '';
             $out[(int) $po] = $name !== '' ? mb_strimwidth($name, 0, 80, '…') . ($ls->count() > 1 ? ' + ' . ($ls->count() - 1) . ' more' : '') : '';
         }
         return $out;
@@ -54,7 +55,7 @@ class PaperCards
                 $late => 'Chase it – it was due ' . self::d($s->eta),
                 default => 'Wait for it to arrive – due ' . self::d($s->eta),
             };
-            $stage = $posted ? 'In stock' : ($arrived ? 'Arrived' : ($s->actual_departure || $s->etd && $s->etd <= $today ? 'On the way' : 'Booked'));
+            $stage = $posted ? 'In stock' : ($arrived ? 'Arrived' : ($s->actual_departure || ($s->etd && $s->etd <= $today) || in_array(strtoupper(str_replace([' ', '-'], '_', (string) $s->status)), ['IN_TRANSIT', 'SHIPPED', 'ON_THE_WAY'], true) ? 'On the way' : 'Booked'));
             $ctn = (int) ((float) $s->actual_cartons ?: (float) $s->planned_cartons);      /* "0.00" is not empty in PHP */
             $out[$id] = ['card' => ['no' => $s->shipment_code ?: 'Shipment ' . $id, 'units' => (int) ((float) $s->actual_shipped_qty ?: (float) $s->confirmed_qty ?: (float) $s->planned_qty), 'cartons' => $ctn, 'goods' => $g !== '' ? $g : 'No goods linked yet', 'next' => $next, 'late' => (bool) $late,
                     'amount' => trim(((float) $s->total_gross_weight > 0 ? number_format((float) $s->total_gross_weight) . ' kg' : '') . ((float) $s->total_cbm > 0 ? ' · ' . number_format((float) $s->total_cbm, 1) . ' CBM' : ''), ' ·') ?: null,
@@ -69,6 +70,8 @@ class PaperCards
         $out = [];
         $rows = DB::table('t_src_payments as x')->leftJoin('t_src_suppliers as su', 'su.id', '=', 'x.fk_id_supplier')->leftJoin('t_src_po as p', 'p.id', '=', 'x.fk_id_po')->leftJoin('cat_currency as c', 'c.id', '=', 'x.fk_id_currency')->whereIn('x.id', $ids)
             ->get(['x.*', 'su.supplier_name', 'p.po_number', 'p.po_total', 'p.notes as po_notes', 'c.currency_code as cur']);
+        $byCycle = DB::table('t_src_po')->whereIn('fk_id_cycle', $rows->whereNull('fk_id_po')->pluck('fk_id_cycle')->filter()->unique()->values()->all() ?: [0])->where('f_active', 1)->orderBy('id')->get(['id', 'fk_id_cycle', 'po_number', 'po_total', 'notes'])->keyBy('fk_id_cycle');
+        foreach ($rows as $x) if (! $x->fk_id_po && $x->fk_id_cycle && ($cp = $byCycle[$x->fk_id_cycle] ?? null)) { $x->fk_id_po = $cp->id; $x->po_number = $cp->po_number; $x->po_total = $cp->po_total; $x->po_notes = $cp->notes; }      /* an old payment hangs on its cycle – its PO is the cycle's PO */
         $goods = self::goodsOfPo($rows->pluck('fk_id_po')->filter()->unique()->values()->all()); $base = Fx::base();
         $paidOf = DB::table('t_src_payments')->whereIn('fk_id_po', $rows->pluck('fk_id_po')->filter()->unique()->values()->all() ?: [0])->where(fn ($w) => $w->whereNull('f_active')->orWhere('f_active', 1))->groupBy('fk_id_po')->selectRaw('fk_id_po p, SUM(payment_amount) a')->pluck('a', 'p');
         foreach ($rows as $x) {
@@ -96,8 +99,12 @@ class PaperCards
     {
         $out = []; CycleAlerts::preload($ids);
         $sup = DB::table('t_src_po as p')->join('t_src_suppliers as s', 's.id', '=', 'p.fk_id_supplier')->whereIn('p.fk_id_cycle', $ids)->where('p.f_active', 1)->get(['p.fk_id_cycle', 's.supplier_name', 'p.po_number'])->groupBy('fk_id_cycle');
+        $cyPo = DB::table('t_src_po')->whereIn('fk_id_cycle', $ids)->where('f_active', 1)->orderBy('id')->pluck('id', 'fk_id_cycle')->all(); $poGoods = self::goodsOfPo(array_values($cyPo));
+        $cyProd = DB::table('t_src_cycle_products')->whereIn('fk_id_cycle', $ids)->where('f_active', 1)->orderBy('id')->get(['fk_id_cycle', 'product_name', 'sku'])->groupBy('fk_id_cycle');
         foreach (DB::table('t_src_cycles')->whereIn('id', $ids)->get() as $c) {
-            $id = (int) $c->id;
+            $id = (int) $c->id; $cp = collect($cyProd[$id] ?? [])->map(fn ($x) => trim((string) ($x->product_name ?: $x->sku)))->filter()->values();
+            if (trim((string) ($c->product_name ?: $c->sku)) === '' && $cp->isNotEmpty()) $c->product_name = mb_strimwidth($cp[0], 0, 80, '…') . ($cp->count() > 1 ? ' + ' . ($cp->count() - 1) . ' more' : '');      /* the cycle's own products */
+            if (trim((string) ($c->product_name ?: $c->sku)) === '' && ($poGoods[$cyPo[$id] ?? 0] ?? '') !== '') $c->product_name = $poGoods[$cyPo[$id]];      /* an old cycle is named by the goods of its PO */
             try { $pl = CycleAlerts::pipeline($c); } catch (\Throwable $e) { $pl = ['current_name' => null, 'progress_pct' => 0, 'missing' => []]; }
             $cur = $pl['current_name'] ?? ($pl['current'] ? (CycleAlerts::GROUPS[$pl['current']] ?? $pl['current']) : null);
             $closed = in_array(strtoupper((string) $c->status), ['CLOSED', 'CANCELLED', 'COMPLETED'], true);
