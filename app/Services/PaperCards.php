@@ -21,14 +21,22 @@ class PaperCards
 
     private static function d($v): ?string { return $v ? date('d M y', strtotime((string) $v)) : null; }
 
-    private static function goodsOfPo(array $poIds): array
+    /** The goods of a PO in words: its product lines (name / SKU) → the products of its cycle → a line's own note (never a system remark). */
+    public static function goodsOfPo(array $poIds): array
     {
         $out = []; if (! $poIds) return $out;
-        foreach (DB::table('t_src_po_lines as l')->leftJoin('t_product_vendors as v', 'v.id', '=', 'l.fk_id_product')->whereIn('l.fk_id_po', $poIds)->where('l.f_active', 1)->whereRaw("COALESCE(l.line_type,'PRODUCT') = 'PRODUCT'")->orderBy('l.id')->get(['l.fk_id_po', 'l.sku', 'l.line_notes', 'v.product_name_vendor', 'v.SKU_VENDOR'])->groupBy('fk_id_po') as $po => $ls) {
-            $nm = fn ($x) => trim((string) ($x->product_name_vendor ?: $x->SKU_VENDOR ?: $x->sku ?: (str_starts_with(ltrim((string) $x->line_notes), '[') ? '' : $x->line_notes)));      /* a note that starts with [ is a remark of the system, not the goods */
-            $first = $ls->first(fn ($x) => $nm($x) !== '');
-            $name = $first ? $nm($first) : '';
-            $out[(int) $po] = $name !== '' ? mb_strimwidth($name, 0, 80, '…') . ($ls->count() > 1 ? ' + ' . ($ls->count() - 1) . ' more' : '') : '';
+        $lines = DB::table('t_src_po_lines as l')->leftJoin('t_product_vendors as v', 'v.id', '=', 'l.fk_id_product')->whereIn('l.fk_id_po', $poIds)->where('l.f_active', 1)->whereRaw("COALESCE(l.line_type,'PRODUCT') = 'PRODUCT'")->orderBy('l.id')->get(['l.fk_id_po', 'l.sku', 'l.line_notes', 'v.product_name_vendor', 'v.SKU_VENDOR'])->groupBy('fk_id_po');
+        $cyOf = DB::table('t_src_po')->whereIn('id', $poIds)->whereNotNull('fk_id_cycle')->pluck('fk_id_cycle', 'id')->all();
+        $cyProd = $cyOf ? DB::table('t_src_cycle_products')->whereIn('fk_id_cycle', array_values($cyOf))->where('f_active', 1)->orderBy('id')->get(['fk_id_cycle', 'product_name', 'sku'])->groupBy('fk_id_cycle') : collect();
+        $say = fn ($names) => $names->isEmpty() ? '' : mb_strimwidth((string) $names[0], 0, 80, '…') . ($names->count() > 1 ? ' + ' . ($names->count() - 1) . ' more' : '');
+        foreach ($poIds as $po) {
+            $ls = collect($lines[$po] ?? []);
+            $a = $ls->map(fn ($x) => trim((string) ($x->product_name_vendor ?: $x->SKU_VENDOR ?: $x->sku)))->filter()->values();
+            if ($a->isNotEmpty()) { $out[(int) $po] = mb_strimwidth((string) $a[0], 0, 80, '…') . ($ls->count() > 1 ? ' + ' . ($ls->count() - 1) . ' more' : ''); continue; }
+            $b = collect($cyProd[$cyOf[$po] ?? 0] ?? [])->map(fn ($x) => trim((string) ($x->product_name ?: $x->sku)))->filter()->values();
+            if ($b->isNotEmpty()) { $out[(int) $po] = $say($b); continue; }
+            $c = $ls->map(fn ($x) => trim((string) $x->line_notes))->filter(fn ($t) => $t !== '' && ! str_starts_with($t, '[') && ! preg_match('/^(matches|complex order|order #|note:)/i', $t))->values();
+            $out[(int) $po] = $say($c);
         }
         return $out;
     }

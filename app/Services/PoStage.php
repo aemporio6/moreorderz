@@ -66,6 +66,7 @@ class PoStage
         $ships = DB::table('t_src_shipments as s')->leftJoin('t_src_shipment_po_link as k', 'k.fk_id_shipment', '=', 's.id')->where('s.f_active', 1)
             ->where(fn ($w) => $w->whereIn('s.fk_id_po', $ids)->orWhereIn('k.fk_id_po', $ids))->orderByDesc('s.id')->get(['s.fk_id_po', 'k.fk_id_po as kpo', 's.shipment_code', 's.eta', 's.actual_arrival', 's.shipping_mode', 's.container_number', DB::raw('COALESCE(NULLIF(s.actual_cartons,0), s.planned_cartons, 0) ctn')]);
         $shipOf = []; foreach ($ships as $x) foreach (array_filter([(int) $x->fk_id_po, (int) $x->kpo]) as $po) $shipOf[$po] ??= $x;
+        $goodsOf = PaperCards::goodsOfPo(array_map('intval', $ids));      /* product lines → the cycle's products → a line's own note */
         $base = Fx::base(); $today = date('Y-m-d'); $out = [];
         /* owner 10-12 07:44: under the number – cartons, amount, the Drive folder and the documents of the order */
         $ctn = []; foreach ($ships as $x) foreach (array_unique(array_filter([(int) $x->fk_id_po, (int) $x->kpo])) as $po) $ctn[$po] = ($ctn[$po] ?? 0) + (int) ($x->ctn ?? 0);
@@ -73,8 +74,8 @@ class PoStage
         $drive = DB::table('t_src_po as p')->join('t_src_cycles as c', 'c.id', '=', 'p.fk_id_cycle')->whereIn('p.id', $ids)->whereNotNull('c.drive_folder_url')->where('c.drive_folder_url', '<>', '')->pluck('c.drive_folder_url', 'p.id');
         foreach ($rows as $r) {
             $id = (int) $r->id; $ls = $lines[$id] ?? collect(); $units = (int) $ls->sum('qty_ordered');
-            $nm = fn ($x) => trim((string) ($x->product_name_vendor ?: $x->SKU_VENDOR ?: $x->sku ?: (str_starts_with(ltrim((string) $x->line_notes), '[') ? '' : $x->line_notes))); $first = $ls->first(fn ($x) => $nm($x) !== ''); $name = $first ? $nm($first) : '';      /* an old MY TOOL line carries its goods in its note */
-            $goods = $name !== '' ? mb_strimwidth($name, 0, 90, '…') . ($ls->count() > 1 ? ' + ' . ($ls->count() - 1) . ' more' : '') : 'No goods on the PO yet';
+            $name = (string) ($goodsOf[$id] ?? '');      /* an old MY TOOL line carries its goods in its note */
+            $goods = $name !== '' ? $name : 'No goods on the PO yet';
             $ref = preg_match('/^Order ref:\s*([^\r\n]+)/i', (string) $r->notes, $m) ? trim($m[1]) : null;
             $cur = $r->cur ?: $base; $total = round((float) $r->po_total, 2); $paid = round((float) $r->paid, 2); $left = max(0, round($total - $paid, 2));
             $pct = $total > 0 ? (int) min(100, floor($paid / $total * 100)) : ($paid > 0 ? 100 : 0);
