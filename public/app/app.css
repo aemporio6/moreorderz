@@ -571,3 +571,6 @@ span.wc-av.in{display:inline-flex;align-items:center;justify-content:center;back
 .fb-btn:hover{opacity:1}
 #main{padding-bottom:120px}
 @media (prefers-reduced-motion:reduce){.gn-btn span,.fb-btn span{transition:none}}
+
+/* what is wrong on this screen: one line in the page, never a panel over it */
+.gn-line{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 12px;padding:8px 12px;border-radius:10px;background:#FBF3F1;border:1px solid #EBCFC8;border-left:3px solid var(--err,#B4443A);font-size:14px;color:#5C2A23}.gn-line span{flex:1;min-width:220px}

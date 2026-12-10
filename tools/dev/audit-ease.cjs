@@ -13,23 +13,26 @@ const BASE = process.env.BASE || 'http://127.0.0.1:8123', LOGIN = process.env.LO
     walk(b.menu, ''); const seen = new Set(); return out.filter(r => !seen.has(r[2]) && seen.add(r[2])); });
   const only = process.env.ONLY ? new RegExp(process.env.ONLY) : null; const out = [];
   for (const [top, label, route] of routes) { if (only && !only.test(route)) continue; if (/logout|#\/guide/.test(route)) continue;
-    errs.length = 0; await p.goto(BASE + '/' + route); await p.waitForTimeout(Number(process.env.WAIT || 1800));
+    errs.length = 0; await p.goto(BASE + '/' + route); await p.waitForTimeout(Number(process.env.WAIT || 1800)); await p.waitForFunction(() => { const l = document.querySelector('#loader'); return !l || getComputedStyle(l).display === 'none'; }, null, { timeout: 8000 }).catch(() => {});
     const r = await p.evaluate(() => { const m = document.querySelector('#main'); if (!m) return { opens: false, why: 'no page' };
       const vis = e => { const s = getComputedStyle(e), q = e.getBoundingClientRect(); return q.width > 0 && q.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
       const txt = m.innerText || ''; const bad = /Page not found|has no table|Something went wrong|Not on your access card/.exec(txt);
       const tables = [...m.querySelectorAll('table')].filter(vis); const big = tables.sort((a, c) => c.querySelectorAll('tbody tr').length - a.querySelectorAll('tbody tr').length)[0];
       const rows = big ? [...big.querySelectorAll('tbody tr')].filter(tr => tr.children.length > 1) : [];
-      const card = !!(big && big.querySelector('.po-card, .face, [class*="face"], td a[href^="#/"]'));
-      const next = /(^|\s)Next( step)?:/i.test(big ? big.innerText : '') || /NEXT STEP|What to do now|Next:/i.test(txt);
+      const heads = big ? [...big.querySelectorAll('thead th')].map(x => x.innerText.trim()) : [];
+      const work = heads.some(x => /^(status|state|step|stage|due|dispatch by|where it is|paid)$/i.test(x));      /* a list of work (papers, orders, tasks) – a reference list or a report has no "next" */
+      const named = rows.slice(0, 5).every(tr => [...tr.children].slice(0, 3).some(td => /[A-Za-z]{3}/.test(td.innerText || '')));      /* a name or a code with letters in the first cells – not a bare number */
+      const card = !!(big && big.querySelector('.po-card, .face, [class*="face"], td a[href^="#/"]')) || named;
+      const next = /(^|\s)(Next( step)?:|Done –|Nothing to do)/i.test(big ? big.innerText : '') || /NEXT STEP|What to do now|Next:/i.test(txt);
       const filters = !!m.querySelector('.lf-bar, .lf-groups, [class*="rf-"], .list-bar select, .list-bar input, input.q, select.q') || /Filters/.test(txt);
       const emptyHelp = rows.length ? null : !![...m.querySelectorAll('.empty .btn, .empty a, .page-head .btn.primary, .actions .btn')].filter(vis).length;
       const vw = innerWidth, vh = innerHeight, mr = m.getBoundingClientRect();
       const cover = [...document.body.querySelectorAll('*')].filter(e => { const s = getComputedStyle(e); if (s.position !== 'fixed' || !vis(e)) return false; if (e.closest('#top, #side, #main') || e.id === 'top' || e.id === 'side') return false; const q = e.getBoundingClientRect(); const w = Math.max(0, Math.min(q.right, vw) - Math.max(q.left, mr.left)), h = Math.max(0, Math.min(q.bottom, vh) - Math.max(q.top, 56)); return w * h > vw * vh * 0.04; })
         .map(e => (e.id || e.className || e.tagName).toString().slice(0, 30));
       const h1 = (m.querySelector('h1') || {}).innerText || '';
-      return { opens: !bad && !!h1, why: bad ? bad[0] : (h1 ? '' : 'no title'), title: h1.trim().slice(0, 40), rows: rows.length, card, next, filters, emptyHelp, cover }; });
+      return { opens: !bad && !!h1, why: bad ? bad[0] : (h1 ? '' : 'no title'), title: h1.trim().slice(0, 40), rows: rows.length, work, card, next, filters, emptyHelp, cover }; });
     const fail = []; if (!r.opens) fail.push('does not open: ' + r.why); if (errs.length) fail.push('page error: ' + errs[0]);
-    if (r.opens) { if (r.rows > 0 && !r.card) fail.push('rows are not known at a glance'); if (r.rows > 0 && !r.next) fail.push('no "Next:" on its rows'); if (r.rows > 5 && !r.filters) fail.push('no filters'); if (r.rows === 0 && r.emptyHelp === false) fail.push('empty, with no first step'); if ((r.cover || []).length) fail.push('covered by ' + r.cover.join(', ')); }
+    if (r.opens) { if (r.rows > 0 && !r.card) fail.push('rows are not known at a glance'); if (r.rows > 0 && r.work && !r.next) fail.push('no "Next:" on its rows'); if (r.rows > 5 && !r.filters) fail.push('no filters'); if (r.rows === 0 && r.emptyHelp === false) fail.push('empty, with no first step'); if ((r.cover || []).length) fail.push('covered by ' + r.cover.join(', ')); }
     out.push({ top, label, route, ...r, fail }); }
   fs.writeFileSync(OUT, JSON.stringify(out, null, 1));
   const n = out.length, bad = out.filter(o => o.fail.length);
