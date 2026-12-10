@@ -59,7 +59,7 @@ section_no,section,item_no,screen,route,roles,forms,rules,new_or_in_design
 5,Products & Listings,5.8,Products not listed,#/list/notlisted,"TL, MANAGER",t_products_shop_not_listed(Q) t_products_shop_not_listed_summary(Q),R-D-58,IN DESIGN
 5,Products & Listings,5.9,Brands,#/list/brands,"MANAGER, OWNER",brand(Q) cat_brands(C) cat_brand_registration(K),"R-D-69, R-D-99",NEW
 6,Selling,6.1,Selling dashboard,#/part/3/selling,"TL, MANAGER, OWNER",,"R-F_SETUP-26, R-A_SALES-88",IN DESIGN
-6,Selling,6.2,Orders / sales lines,#/list/sales,"VA, TL (own shops), MANAGER, FINANCE",sale_line(X) sale_refund(Q) sale_manual(C) sale_charge(X) t_sale_order(X),"R-A_SALES-27…49, R-A_SALES-19…26",IN DESIGN
+6,Selling,6.2,Sales – every order,#/list/sales,"VA, TL (own shops), MANAGER, FINANCE",sale_line(X) sale_refund(Q) sale_manual(C) sale_charge(X) t_sale_order(X),"R-A_SALES-27…49, R-A_SALES-19…26",IN DESIGN
 6,Selling,6.3,Daily order intake (fulfilment),#/list/daily-orders,"VA, WAREHOUSE",daily_order_entry(C),"R-A_SALES-75, R-A_SALES-84, IC-13, R-H-16",NEW
 6,Selling,6.4,Marketplace operations hubs,#/ops/{profile},"VA, TL, MANAGER",,"R-G_CORE-58 (rows 20–25), IC-0",NEW (views)
 6,Selling,6.5,Sales month confirm (batch page),#/importbatch/{id},"TL, FINANCE, MANAGER",sale_batch(X),"R-A_SALES-1, 18, 32…35, R-H-37, R-H-38, IC-1",IN DESIGN

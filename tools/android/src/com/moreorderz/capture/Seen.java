@@ -70,7 +70,7 @@ public class Seen extends AccessibilityService {
     private void later(Runnable r, int ms) { if (scan != null) h.removeCallbacks(scan); scan = r; h.postDelayed(r, ms); }
 
     private void lookForCopyMenu() {
-        AccessibilityNodeInfo found = null, copyImg = null, share = null, more = null; boolean selMode = false; String selected = null;
+        AccessibilityNodeInfo found = null, copyImg = null, share = null, more = null; boolean selMode = false; String selected = null, fileName = null;
         try {
             List<AccessibilityWindowInfo> ws = getWindows(); int seen = 0;
             for (int i = 0; ws != null && i < ws.size() && i < 8 && found == null; i++) {
@@ -79,6 +79,7 @@ public class Seen extends AccessibilityService {
                 while (!q.isEmpty() && seen < 900) { AccessibilityNodeInfo n = q.poll(); seen++;
                     if (n.isVisibleToUser() && isCopy(n)) { found = n.isClickable() ? n : (n.getParent() != null && n.getParent().isClickable() ? n.getParent() : n); break; }
                     if (n.isVisibleToUser()) { if (copyImg == null && isCopyImage(n)) copyImg = clickable(n); if (share == null && isShare(n)) share = clickable(n); if (!selMode && isSelectMode(n)) selMode = true; if (more == null && isMore(n)) more = clickable(n); }
+                    if (fileName == null && n.isVisibleToUser() && n.getText() != null && n.getText().toString().trim().matches("(?i).{1,120}\\.(pdf|docx?|xlsx?|csv|txt|jpe?g|png|heic|webp)")) fileName = n.getText().toString().trim();      /* 17.2: the file's own name on the screen says what it is */
                     if (selected == null && n.getText() != null) { int s = n.getTextSelectionStart(), t = n.getTextSelectionEnd(); if (s >= 0 && t > s && t <= n.getText().length()) selected = n.getText().subSequence(s, t).toString().trim(); }
                     for (int c = 0; c < n.getChildCount(); c++) { AccessibilityNodeInfo k = n.getChild(c); if (k != null) q.add(k); } }
             }
@@ -86,9 +87,9 @@ public class Seen extends AccessibilityService {
         if (found == null && copyImg != null) {      // a picture held down (Chrome, Gmail…): "Copy image" → the window takes the picture from the clipboard
             String key = "img:" + copyImg.getWindowId(); if (card == null && !key.equals(shownKey)) showItem("Picture – send it to MoreOrderz?", copyImg, false, key); return; }
         if (found == null && share != null && selMode) {      // something selected that has no Copy – a photo, a PDF, a file, a WhatsApp picture or document: the agent shares it into MoreOrderz itself
-            String key = "share:" + share.getWindowId(); if (card == null && !key.equals(shownKey)) showItem("Picture / file on the screen – send it to MoreOrderz?", share, true, key); return; }
+            String key = "share:" + share.getWindowId() + ":" + fileName; if (card == null && !key.equals(shownKey)) showItem(askFor(fileName), share, true, key); return; }
         if (found == null && share == null && selMode && more != null) {      // WhatsApp: a picture / PDF / document held down – Share sits inside ⋮; the agent opens ⋮ and presses Share for him
-            String key = "more:" + more.getWindowId(); if (card == null && !key.equals(shownKey)) showItem("Picture / file on the screen – send it to MoreOrderz?", more, true, key); return; }
+            String key = "more:" + more.getWindowId() + ":" + fileName; if (card == null && !key.equals(shownKey)) showItem(askFor(fileName), more, true, key); return; }
         if (found == null && selMode && !"nomatch".equals(shownKey)) { shownKey = "nomatch"; Log.e(this, "select_no_match", false, "share=" + (share != null) + " more=" + (more != null) + " copyImg=" + (copyImg != null)); }
         if (found == null) { copyBtn = null; if (!"nomatch".equals(shownKey)) shownKey = ""; return; }      // the menu went away – next time it asks again
         copyBtn = found; String key = "menu:" + (selected != null ? selected : String.valueOf(found.getWindowId()));
@@ -126,11 +127,19 @@ public class Seen extends AccessibilityService {
         show(title, null, null, key);
         if (card == null) return; final View yes = ((LinearLayout) card).getChildAt(((LinearLayout) card).getChildCount() - 1);
         yes.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { hide(); quietUntil = System.currentTimeMillis() + 5000;
-            if (viaShare) {      // owner 05-12 03:18: no more pressing other apps' Share – the picture on the screen is taken as it is, then cropped in the editor
-                startActivity(new Intent(Seen.this, Shot.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return; }
+            /* 17.2 (owner 10-12 23:32): a selected FILE goes in as the file itself – the app's own Share is pressed and "MoreOrderz agent" is chosen in the list
+               by itself; never the "share one app / entire screen" question (a picture of the screen stays on the bubble: 📸 This screen). */
             try { btn.performAction(AccessibilityNodeInfo.ACTION_CLICK); } catch (Exception x) { }
             if (viaShare) { viaMenu = isMore(btn) || said(btn).isEmpty(); autoPickUntil = System.currentTimeMillis() + 7000; h.postDelayed(new Runnable() { public void run() { if (autoPickUntil > 0 && pickMoreOrderz()) autoPickUntil = 0; } }, 900); }
             else h.postDelayed(new Runnable() { public void run() { open(new Intent(Seen.this, Go.class).setAction(Go.BUBBLE)); } }, 400); } });
+    }
+
+    /** "PDF – invoice_123.pdf – send it to MoreOrderz?" */
+    private static String askFor(String f) {
+        if (f == null) return "Selected file – send it to MoreOrderz?";
+        String e = f.substring(f.lastIndexOf('.') + 1).toLowerCase();
+        String k = e.equals("pdf") ? "PDF" : e.startsWith("doc") ? "Word file" : e.startsWith("xls") ? "Excel sheet" : e.equals("csv") ? "CSV sheet" : e.equals("txt") ? "Text file" : "Picture";
+        return k + " – " + (f.length() > 40 ? f.substring(0, 37) + "…" : f) + " – send it to MoreOrderz?";
     }
 
     private void open(Intent i) { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP)); }

@@ -444,6 +444,20 @@ class SaleLines
         return $out;
     }
 
+    /** 17.1 (owner 10-12 23:32): quick periods counted back from today – 1, 2, 3, 7, 15 days, 30, 90 days, 6 months, 1 year, this year, last year. */
+    public static function quickPeriods(?string $today = null): array
+    {
+        $t = strtotime($today ?: 'today'); $d = fn (int $n) => date('Y-m-d', strtotime('-' . ($n - 1) . ' days', $t)); $to = date('Y-m-d', $t);
+        $out = [];
+        foreach ([[1, 'Today'], [2, '2 days'], [3, '3 days'], [7, '7 days'], [15, '15 days'], [30, '30 days'], [90, '90 days']] as [$n, $l]) $out[] = ['key' => 'd' . $n, 'label' => $l, 'from' => $d($n), 'to' => $to];
+        $out[] = ['key' => 'm6', 'label' => '6 months', 'from' => date('Y-m-d', strtotime('-6 months +1 day', $t)), 'to' => $to];
+        $out[] = ['key' => 'y1', 'label' => '1 year', 'from' => date('Y-m-d', strtotime('-1 year +1 day', $t)), 'to' => $to];
+        $out[] = ['key' => 'ytd', 'label' => 'This year (' . date('Y', $t) . ')', 'from' => date('Y-01-01', $t), 'to' => $to];
+        $out[] = ['key' => 'ly', 'label' => 'Last year (' . (date('Y', $t) - 1) . ')', 'from' => (date('Y', $t) - 1) . '-01-01', 'to' => (date('Y', $t) - 1) . '-12-31'];
+        $out[] = ['key' => 'all', 'label' => 'All time', 'from' => '2000-01-01', 'to' => $to];
+        return $out;
+    }
+
     public const PAGE_SIZES = [20, 50, 100, 200];
 
     /** The filtered query of the list (alias s), for other services (export, Re-match, the not-matched CSV). */
@@ -485,6 +499,16 @@ class SaleLines
         if (($ff = trim((string) ($f['fulfilment'] ?? ''))) !== '') $ff === '-' ? $q->where(fn ($w) => $w->whereNull('s.fulfilment_channel')->orWhere('s.fulfilment_channel', '')) : $q->whereIn('s.fulfilment_channel', explode(',', $ff));
         if (($a = (string) ($f['amount'] ?? '')) !== '' && preg_match('/^(\d*)-(\d*)$/', $a, $m)) { if ($m[1] !== '') $q->where('s.total_amount', '>=', (float) $m[1]); if ($m[2] !== '') $q->where('s.total_amount', '<', (float) $m[2]); }
         if (($n = (string) ($f['qty'] ?? '')) !== '') { if ($n === '1') $q->where('s.qty', 1); elseif ($n === '2-4') $q->whereBetween('s.qty', [2, 4]); elseif ($n === '5-') $q->where('s.qty', '>=', 5); }
+        /* 17.1: SKU, variation, weight, cost, in / out of stock, new / old purchase */
+        $strs = fn ($v) => array_values(array_filter(array_map('trim', is_array($v) ? $v : explode('|', (string) $v)), fn ($x) => $x !== ''));
+        if ($sk = $strs($f['sku'] ?? '')) $q->whereIn('s.sku', $sk);
+        if ($va = $strs($f['variant'] ?? '')) $q->whereIn('s.fk_product_id', DB::table('t_product_vendors')->whereIn('variant', $va)->select('id'));
+        if (($w = (string) ($f['weight'] ?? '')) !== '' && preg_match('/^(\d*)-(\d*)$/', $w, $m)) $q->whereIn('s.fk_product_id', DB::table('t_product_vendors')->when($m[1] !== '', fn ($x) => $x->where('weight_g', '>=', (float) $m[1]))->when($m[2] !== '', fn ($x) => $x->where('weight_g', '<', (float) $m[2]))->where('weight_g', '>', 0)->select('id'));
+        if (($c = (string) ($f['cost'] ?? '')) !== '' && $u && Perm::has($u, 'orders.MONEY') && preg_match('/^(\d*)-(\d*)$/', $c, $m)) { if ($m[1] !== '') $q->where('s.buy_rate', '>=', (float) $m[1]); if ($m[2] !== '') $q->where('s.buy_rate', '<', (float) $m[2]); }
+        if (($st = (string) ($f['stock'] ?? '')) === 'in') $q->whereIn('s.fk_product_id', DB::table('t_product_vendors')->where('stock', '>', 0)->select('id'));
+        elseif ($st === 'out') $q->whereIn('s.fk_product_id', DB::table('t_product_vendors')->where(fn ($x) => $x->where('stock', '<=', 0)->orWhereNull('stock'))->select('id'));
+        if (($pu = (string) ($f['purchase'] ?? '')) === 'new') $q->where('s.d_buy', '>=', date('Y-m-d', strtotime('-90 days')));
+        elseif ($pu === 'old') $q->where('s.d_buy', '<', date('Y-m-d', strtotime('-90 days')));
         if (($t = trim((string) ($f['q'] ?? ''))) !== '') { $like = '%' . addcslashes($t, '%_\\') . '%'; $q->where(fn ($w) => $w->where('s.order_no', 'like', $like)->orWhere('s.sku', 'like', $like)->orWhere('s.cust_name', 'like', $like)->orWhere('s.product_info', 'like', $like)); }
         return $q;
     }
@@ -523,6 +547,13 @@ class SaleLines
             'fulfilment' => Perm::mine($scope(DB::table('t_sales as s')->where('s.fk_id_ent', $ent)->where('s.sale_source', '<>', 'history')), 's.fk_id_branch')->groupBy('s.fulfilment_channel')->selectRaw("COALESCE(NULLIF(s.fulfilment_channel,''),'-') id, COUNT(*) n")->get()->map(fn ($r) => ['id' => $r->id, 'name' => ($r->id === '-' ? 'Not given' : (['SELF' => 'Sent by us', 'FBA' => 'Amazon FBA', 'AFN' => 'Amazon FBA', 'MFN' => 'Sent by us (MFN)'][strtoupper($r->id)] ?? $r->id)) . ' (' . $r->n . ')'])->all(),
             'amounts' => [['id' => '-10', 'name' => 'Under 10'], ['id' => '10-25', 'name' => '10 – 25'], ['id' => '25-50', 'name' => '25 – 50'], ['id' => '50-100', 'name' => '50 – 100'], ['id' => '100-', 'name' => '100 and more']],
             'qtys' => [['id' => '1', 'name' => '1 unit'], ['id' => '2-4', 'name' => '2 – 4 units'], ['id' => '5-', 'name' => '5 or more']],
+            /* 17.1: what was sold, from the back end – SKU and variation with how many lines; bands for weight and cost */
+            'skus' => Perm::mine($scope(DB::table('t_sales as s')->where('s.fk_id_ent', $ent)->where('s.sale_source', '<>', 'history')), 's.fk_id_branch')->where('s.sku', '<>', '')->groupBy('s.sku')->selectRaw('s.sku id, s.sku name, COUNT(*) n')->orderBy('s.sku')->limit(600)->get()->map(fn ($r) => ['id' => $r->id, 'name' => $r->name . ' (' . $r->n . ')'])->all(),
+            'variants' => (clone $sold)->where('p.variant', '<>', '')->groupBy('p.variant')->selectRaw('p.variant id, COUNT(*) n')->orderBy('p.variant')->limit(300)->get()->map(fn ($r) => ['id' => $r->id, 'name' => $r->id . ' (' . $r->n . ')'])->all(),
+            'weights' => [['id' => '0-100', 'name' => 'Under 100 g'], ['id' => '100-250', 'name' => '100 – 250 g'], ['id' => '250-500', 'name' => '250 – 500 g'], ['id' => '500-1000', 'name' => '500 g – 1 kg'], ['id' => '1000-2000', 'name' => '1 – 2 kg'], ['id' => '2000-', 'name' => 'Over 2 kg']],
+            'costs' => [['id' => '0-2', 'name' => 'Cost under 2'], ['id' => '2-5', 'name' => 'Cost 2 – 5'], ['id' => '5-10', 'name' => 'Cost 5 – 10'], ['id' => '10-20', 'name' => 'Cost 10 – 20'], ['id' => '20-', 'name' => 'Cost 20 and more']],
+            'stocks' => [['id' => 'in', 'name' => 'In stock now'], ['id' => 'out', 'name' => 'Out of stock now']],
+            'purchases' => [['id' => 'new', 'name' => 'New purchase (bought in the last 90 days)'], ['id' => 'old', 'name' => 'Old purchase (bought before)']],
         ];
     }
 
@@ -531,13 +562,20 @@ class SaleLines
         $ent = (int) Context::ent();
         $mps = DB::table('cat_marketplaces')->whereIn('fk_id_ent', [0, $ent])->orderBy('marketplace_short')->get(['id', DB::raw("COALESCE(NULLIF(marketplace_short,''), NULLIF(marketplace_descr,''), CONCAT('Marketplace ', id)) as name"), 'f_active']);
         $shops = array_map(fn ($x) => ['id' => $x['id'], 'marketplace' => $x['marketplace'], 'name' => $x['label'], 'active' => $x['active'], 'va' => $x['va'], 'va_pct' => $x['va_pct']], ShopLabel::list($u));      // the one shop label, sorted by marketplace then shop no
-        $base = ['marketplaces' => $mps, 'shops' => $shops, 'periods' => self::periods(), 'page_sizes' => self::PAGE_SIZES, 'natures' => self::NATURES, 'source_tags' => self::SOURCE_TAGS,
+        $base = ['marketplaces' => $mps, 'shops' => $shops, 'periods' => self::periods(), 'quick_periods' => self::quickPeriods(), 'page_sizes' => self::PAGE_SIZES, 'natures' => self::NATURES, 'source_tags' => self::SOURCE_TAGS,
             'rights' => ['see_cost' => $u && Perm::has($u, 'orders.MONEY'), 'delete_month' => $u && Perm::has($u, 'orders.saleDeleteMonth'), 'export' => $u && Perm::has($u, 'orders.saleExport'), 'bulk_delete' => $u && Perm::has($u, 'orders.saleBulkDelete'), 'rematch' => $u && Perm::has($u, 'orders.dsRematch'), 'ds_link' => $u && Perm::has($u, 'orders.dsLink'), 'unlock' => $u && Perm::has($u, 'orders.saleUnlock'), 'import' => $u && Perm::has($u, 'orders.saleImport'), 'confirm' => $u && Perm::has($u, 'orders.CONFIRM')],
             'self_check' => SalesImport::selfCheckMessage()];
         if (! empty($f['batch']) && ($bt = DB::table('t_sale_imports as i')->join('t_branches as b', 'b.id', '=', 'i.fk_id_branch')->where('i.id', (int) $f['batch'])->where('i.fk_id_ent', $ent)->first(['i.id', 'i.status', 'i.error_rows', 'i.period_month', 'i.period_year', 'i.fk_id_branch', 'b.shop_no', 'b.shop_name'])))
             $base['batch_info'] = ['id' => $bt->id, 'label' => 'Showing one import only: ' . $bt->shop_no . ' (' . $bt->shop_name . ') - ' . SalesImport::monthName((int) $bt->period_month, (int) $bt->period_year), 'status' => $bt->status, 'errors' => (int) $bt->error_rows, 'shop' => (int) $bt->fk_id_branch, 'month' => sprintf('%04d-%02d', $bt->period_year, $bt->period_month)];
-        if (empty($f['marketplace']) && empty($f['batch']) && empty($f['created_by'])) return $base + ['need' => 'Select a Marketplace (and a Shop, or all shops) to show the sales.', 'rows' => [], 'total' => 0];
-        if (empty($f['batch']) && empty($f['from']) && empty($f['to'])) { $f['from'] = date('Y-m-01'); $f['to'] = date('Y-m-t'); }
+        if (empty($f['marketplace']) && empty($f['batch']) && empty($f['created_by'])) $f['any_marketplace'] = 1;      // 17.1 (owner 10-12 23:32): no marketplace chosen = every marketplace – the screen never opens empty
+        if (empty($f['batch']) && empty($f['from']) && empty($f['to'])) {
+            $f['from'] = date('Y-m-01'); $f['to'] = date('Y-m-t');
+            if (! (clone self::filtered($f, $u))->exists()) {      /* nothing this month yet: open on the latest month that has lines, and say so */
+                $g = $f; unset($g['from'], $g['to']); $last = (clone self::filtered($g, $u))->max('s.d_order');
+                if ($last) { $f['from'] = date('Y-m-01', strtotime($last)); $f['to'] = date('Y-m-t', strtotime($last));
+                    $base['period_note'] = 'No sales in ' . date('F Y') . ' yet – showing ' . date('F Y', strtotime($last)) . ', the latest month with sales. Pick any period above.'; }
+            }
+        }
         $per = (int) ($f['per_page'] ?? 50); if (! in_array($per, self::PAGE_SIZES, true)) $per = 50; $page = max(1, (int) ($f['page'] ?? 1));
         if (! empty($f['_limit'])) { $per = (int) $f['_limit']; $page = 1; }      // the export takes the whole filtered list
         $q = self::filtered($f, $u); $total = (clone $q)->count();

@@ -14,7 +14,7 @@ class Finder
 {
     /** Named actions that are not a menu item: [title, words that also find it, url, right needed (null = everyone)]. */
     public const ACTIONS = [
-        ['Sales lines', 'sales list edit sale refund carrier packing delete month loss lines', '#/sales', 'orders.SEE'],
+        ['Sales – every order', 'sales lines orders list edit sale refund carrier packing delete month loss lines', '#/sales', 'orders.SEE'],
         ['Import sales', 'import monthly sales file csv upload shop month sale columns fix not matched', '#/sales-import', 'orders.saleImport'],
         ['Convert file', 'convert csv standard sheet format mapping update existing data tracking upload csv generator', '#/csv-convert', 'orders.csvConvert'],
         ['Fulfilment orders', 'fulfilment daily order entry tiktok manual order tracking carrier file export click and drop', '#/fulfilment', 'orders.fulfilSee'],

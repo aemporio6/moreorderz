@@ -161,7 +161,7 @@ class SaleViewTest extends TestCase
         $l = $d['lists']; $this->assertSame('101A - July 2026', $l['batches'][0]['name']); $this->assertSame(["car:$dpd", "car:$rm"], array_column($l['carriers'], 'id')); $this->assertSame(['Central (Pool)', 'Private'], array_column($l['visibility'], 'name')); $this->assertSame('Ivy Investor', $l['investors'][0]->name);
         // one-batch view: only the lines of that import, no marketplace needed, dates not applied
         $one = SaleLines::list(['batch' => $r['batch']], $this->owner); $this->assertSame(3, $one['total']); $this->assertArrayNotHasKey('need', $one);
-        $this->assertSame('Select a Marketplace (and a Shop, or all shops) to show the sales.', SaleLines::list([], $this->owner)['need']);
+        $all = SaleLines::list([], $this->owner); $this->assertArrayNotHasKey('need', $all); $this->assertGreaterThan(0, $all['total'], '17.1: no marketplace chosen = every marketplace');
     }
 
     public function test_confirm_locks_the_batch_and_the_owner_unlock_brings_the_stock_back(): void

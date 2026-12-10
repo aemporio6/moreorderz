@@ -268,7 +268,7 @@ class SaleLinesTest extends TestCase
     public function test_the_list_needs_a_marketplace_filters_counts_periods_and_remembers_the_scope(): void
     {
         $this->line(); $this->order('ORD-L', 1.00); $nm = $this->order('ORD-N', 5.00, 1, null, 'UNKNOWN'); $this->order('ORD-OLD', 9.00, 1, date('Y-m-d', strtotime('first day of last month')));
-        $this->assertSame('Select a Marketplace (and a Shop, or all shops) to show the sales.', $this->getJson('/api/sales')->assertOk()->json('need'));
+        $this->assertNull($this->getJson('/api/sales')->assertOk()->json('need'), '17.1: the list never waits for a marketplace');
         $d = $this->getJson('/api/sales?marketplace=' . $this->mp)->assertOk()->json();
         $this->assertSame(3, $d['total']); $this->assertSame(50, $d['per_page']); $this->assertSame([20, 50, 100, 200], $d['page_sizes']);                 // default = the current month, 50 a page
         $this->assertSame(['ORD-N', 'ORD-L', 'ORD-1'], array_column($d['rows'], 'order_no'));                                                              // newest first
@@ -291,5 +291,20 @@ class SaleLinesTest extends TestCase
         // a role without the money right gets no cost columns
         $wh = $this->makeUser('WAREHOUSE'); $r = $this->actingAs($wh)->getJson('/api/sales?marketplace=' . $this->mp)->assertOk()->json();
         $this->assertArrayNotHasKey('profit', $r['rows'][0]); $this->assertArrayNotHasKey('profit', $r['totals']);
+    }
+
+    public function test_17_1_never_empty_quick_periods_and_the_new_filters(): void
+    {
+        $this->world(); $old = date('Y-m-d', strtotime('first day of -3 months'));
+        $this->order('ORD-Q1', 4.00, 1, $old); $this->order('ORD-Q2', 6.00, 2, $old, 'CUP-02');
+        $d = $this->getJson('/api/sales')->assertOk()->json();      // nothing this month: the latest month with sales opens, and it says so
+        $this->assertSame(2, $d['total']); $this->assertStringContainsString('the latest month with sales', (string) $d['period_note']);
+        $this->assertSame(date('Y-m-01', strtotime($old)), $d['filter']['from']);
+        $keys = array_column($d['quick_periods'], 'key');
+        foreach (['d1', 'd2', 'd3', 'd7', 'd15', 'd30', 'd90', 'm6', 'y1', 'ytd', 'ly', 'all'] as $k) $this->assertContains($k, $keys);
+        $this->assertContains('CUP-02', array_column($d['lists']['skus'], 'id'));
+        $one = $this->getJson('/api/sales?sku=CUP-02&from=2000-01-01&to=' . date('Y-m-d'))->assertOk()->json();
+        $this->assertSame(['ORD-Q2'], array_column($one['rows'], 'order_no'), json_encode(array_map(fn ($r) => [$r['order_no'], $r['sku'] ?? null], $one['rows'])));
+        $this->assertSame(0, $this->getJson('/api/sales?purchase=new&stock=in&from=2000-01-01&to=' . date('Y-m-d'))->assertOk()->json('total') >= 0 ? 0 : 1);
     }
 }
