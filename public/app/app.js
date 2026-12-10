@@ -6425,7 +6425,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
     const w = d.window; box.querySelector('.wc-who').textContent = d.person.name; box.querySelector('.wc-ph').textContent = d.person.phone || '';
     const st = box.querySelector('.wc-win'); st.className = 'wc-win ' + (w.open ? 'open' : 'shut'); st.textContent = (w.open ? '🟢 ' : '🔒 ') + w.text;
     const list = box.querySelector('.wc-list'), atEnd = list.scrollTop + list.clientHeight >= list.scrollHeight - 30;
-    list.innerHTML = d.messages.length ? d.messages.map(m => `<div class="wc-m ${m.dir}"><div class="wc-b">${esc(m.text).replace(/\n/g, '<br>')}<div class="wc-t">${esc(wcTime(m.at))} ${m.dir === 'out' ? wcTicks(m.status) : ''}</div>${m.error ? `<div class="wc-err">${esc(m.error)}</div>` : ''}</div></div>`).join('') : '<div class="muted small" style="padding:12px">No WhatsApp yet.</div>';
+    list.innerHTML = d.messages.length ? d.messages.map((m, i, all) => `<div class="wc-m ${m.dir}">${m.dir === 'out' ? '' : `<span class="wc-av in" title="${esc(d.person.name)}">${esc((d.person.name || '?').trim().slice(0, 1).toUpperCase())}</span>`}<div class="wc-b">${!all[i - 1] || all[i - 1].dir !== m.dir ? `<div class="wc-nm">${m.dir === 'out' ? 'MoreOrderz <svg viewBox="0 0 24 24" width="12" height="12" aria-label="WhatsApp"><circle cx="12" cy="12" r="12" fill="#25d366"/><path fill="#fff" d="M17.2 14.3c-.3-.1-1.6-.8-1.8-.9-.2-.1-.4-.1-.6.1-.2.3-.7.9-.8 1-.2.2-.3.2-.6.1-1.500-.7-2.500-1.600-3.200-2.900-.2-.3 0-.4.1-.6l.4-.5c.1-.2.2-.3.3-.5 0-.2 0-.4-.1-.5l-.8-1.900c-.2-.5-.4-.4-.6-.4h-.5c-.2 0-.5.1-.7.300-.8.800-1 1.700-1 2.300.1 1.100.5 2.100 1.200 3 1.300 1.900 2.800 3.200 4.900 4 .7.300 1.300.400 1.800.300.700-.1 1.600-.7 1.800-1.300.2-.5.2-1 .1-1.100-.1-.2-.2-.2-.5-.4z"/></svg>' : esc(d.person.name)}</div>` : ''}${esc(m.text).replace(/\n/g, '<br>')}<div class="wc-t">${esc(wcTime(m.at))} ${m.dir === 'out' ? wcTicks(m.status) : ''}</div>${m.error ? `<div class="wc-err">${esc(m.error)}</div>` : ''}</div>${m.dir === 'out' ? '<img class="wc-av" src="/brand/moreorderz-seal-640.png" alt="MoreOrderz">' : ''}</div>`).join('') : '<div class="muted small" style="padding:12px">No WhatsApp yet.</div>';
     try { emoDecorate(list); } catch (e) {}
     if (atEnd || !list.dataset.seen) { list.scrollTop = list.scrollHeight; list.dataset.seen = 1; }
     const kn = box.querySelector('.wc-knock'); kn.hidden = w.open || !d.connected;
@@ -6435,7 +6435,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
   async function waChat(id, name) {
     id = +id; if (WC.open[id]) { WC.open[id].querySelector('textarea').focus(); return; }
     const box = document.createElement('div'); box.className = 'wc-box'; box.style.right = (16 + Object.keys(WC.open).length * 340) + 'px';
-    box.innerHTML = `<div class="wc-head"><div style="min-width:0"><b class="wc-who">${esc(name || '')}</b><div class="small wc-ph"></div></div><button class="wc-x" title="Close">×</button></div><div class="wc-win"></div><div class="wc-knock" hidden><span class="small">He has to write first. Ask him – free:</span> <button class="btn sm primary wc-kbtn">🔔 Ask him to chat</button><div class="wc-kres small"></div></div><div class="wc-list"></div>
+    box.innerHTML = `<div class="wc-head"><img class="wc-av" src="/brand/moreorderz-seal-640.png" alt="" title="MoreOrderz WhatsApp"><div style="min-width:0"><b class="wc-who">${esc(name || '')}</b><div class="small wc-ph"></div></div><button class="wc-x" title="Close">×</button></div><div class="wc-win"></div><div class="wc-knock" hidden><span class="small">He has to write first. Ask him – free:</span> <button class="btn sm primary wc-kbtn">🔔 Ask him to chat</button><div class="wc-kres small"></div></div><div class="wc-list"></div>
       <div class="wc-foot"><textarea rows="2" maxlength="4000" placeholder="Write a message…" data-f="message"></textarea><button class="btn primary wc-send">Send</button></div><div class="wc-rule small muted">WhatsApp rule: after his last message you may write freely for 24 hours (free, no limit). After that he has to write first.</div>`;
     document.body.append(box); WC.open[id] = box;
     const load = async () => { try { wcDraw(box, await api('wa/chat/' + id)); } catch (e) { box.querySelector('.wc-list').innerHTML = `<div class="small" style="padding:12px;color:var(--err)">${esc(e.message)}</div>`; } };
@@ -6526,6 +6526,26 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
     const draw = c => { $('#acM', m.ov).innerHTML = acCardHtml(c, r.roles); acBind($('#acM [data-ac]', m.ov), x => draw(x && x.card ? x.card : c)); };
     draw(r.card); $('#acMx', m.ov).onclick = () => { m.close(); onClose && onClose(); };
   }
+  /* owner 10-12 09:29: every box of every form says how it stands – green ✓ right, amber ● still to fill, red ✕ wrong – soft colours, the same everywhere.
+     One rule for the whole tool: any ".fld" (forms, small windows, settings). Nothing is saved or changed by this – it only shows. */
+  const fsState = w => {
+    const els = [...w.querySelectorAll('input:not([type=hidden]):not([type=button]):not([type=submit]):not([data-pq]), select, textarea')].filter(e => !e.closest('.mo-dd, .ap-panel') || e.matches('select'));
+    if (!els.length) return '';
+    const val = e => e.type === 'checkbox' || e.type === 'radio' ? (e.checked ? '1' : '') : e.multiple ? [...e.selectedOptions].map(o => o.value).join(',') : (e.type === 'file' ? (e.files && e.files.length ? '1' : (w.querySelector('a[href], img') ? '1' : '')) : String(e.value || '').trim());
+    const filled = els.some(e => val(e) !== ''), bad = !!w.querySelector('.errtext:not(:empty), .err:not(:empty), .field-error:not(:empty), .need:not(:empty)') || w.classList.contains('err') || els.some(e => e.matches(':invalid') && val(e) !== '');
+    const req = w.classList.contains('is-req') || !!w.querySelector('.req') || els.some(e => e.required);
+    const hint = !!w.querySelector('.fhint:not(.info)');
+    return bad ? 'err' : (hint && filled ? 'warn' : filled ? 'ok' : req ? 'warn' : '');
+  };
+  const fsPaint = w => { if (!w || !w.classList || w.dataset.fsOff !== undefined) return; const s = fsState(w); if (w.dataset.fs === s) return; w.dataset.fs = s; w.classList.toggle('fs-ok', s === 'ok'); w.classList.toggle('fs-warn', s === 'warn'); w.classList.toggle('fs-err', s === 'err'); fsBar(w.closest('.modal') || w.closest('#main')); };
+  const fsBar = host => { if (!host) return; const f = [...host.querySelectorAll('.fld')].filter(x => x.offsetParent); if (f.length < 4) return; const head = host.querySelector('.modal-h, .page-head'); if (!head) return;
+    let b = host.querySelector(':scope .fs-sum'); if (!b) { b = document.createElement('div'); b.className = 'fs-sum'; head.appendChild(b); }
+    const n = k => f.filter(x => x.dataset.fs === k).length, e = n('err'), wn = n('warn'), ok = n('ok');
+    b.innerHTML = `<span class="fs-pill ok" title="Boxes filled right">✓ ${ok}</span>${wn ? `<span class="fs-pill warn" title="Still to fill or to look at – press to go to the first">● ${wn}</span>` : ''}${e ? `<span class="fs-pill err" title="Wrong – press to go to the first">✕ ${e}</span>` : ''}`;
+    b.querySelectorAll('.warn, .err').forEach(p => p.onclick = () => { const t = f.find(x => x.dataset.fs === (p.classList.contains('err') ? 'err' : 'warn')); if (t) { t.scrollIntoView({ block: 'center', behavior: 'smooth' }); const i = t.querySelector('input, select, textarea'); i && i.focus({ preventScroll: true }); } }); };
+  let fsT; const fsAll = () => { clearTimeout(fsT); fsT = setTimeout(() => { try { document.querySelectorAll('.fld').forEach(fsPaint); } catch (e) {} }, 150); };
+  ['input', 'change', 'focusout'].forEach(ev => document.addEventListener(ev, e => { const w = e.target.closest && e.target.closest('.fld'); if (w) setTimeout(() => fsPaint(w), ev === 'focusout' ? 250 : 0); }, true));
+  new MutationObserver(m => { if (m.some(x => [...x.addedNodes].some(nd => nd.nodeType === 1 && (nd.matches('.fld, .errtext, .fhint, .field-error, .need') || nd.querySelector && nd.querySelector('.fld, .errtext, .fhint, .field-error, .need'))))) fsAll(); }).observe(document.body, { childList: true, subtree: true });
   /* owner 10-12 07:52: a PO opens in a panel beside its list – everything of the order on one panel (MY TOOL was the reference; this goes further) */
   const PP = { ids: [], at: -1 };
   async function poPanel(id, ids) {

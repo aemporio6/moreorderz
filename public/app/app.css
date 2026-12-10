@@ -532,3 +532,22 @@ mark.ap-mk{background:color-mix(in srgb,var(--accent,#0E6E6A) 18%,transparent);c
 #loader .mo-dots i{position:absolute;left:50%;top:50%;width:7px;height:7px;margin:-3.5px;border-radius:50%;background:var(--accent,#0F5E63);transform:rotate(calc(var(--i)*36deg)) translateY(-21px);opacity:.15;animation:moDot 1s linear infinite;animation-delay:calc(var(--i)*.1s - 1s)}
 @keyframes moDot{0%{opacity:1;scale:1.25}60%{opacity:.25;scale:.8}100%{opacity:.15;scale:.7}}
 @media (prefers-reduced-motion:reduce){#loader .mo-dots i{animation-duration:2.4s}}
+
+/* owner 10-12 09:29: how every box stands – soft green / amber / red, the same on every form */
+.fld{position:relative}
+.fld.fs-ok > label::after,.fld.fs-warn > label::after,.fld.fs-err > label::after{display:inline-block;margin-left:6px;font-size:11px;font-weight:700;line-height:1;vertical-align:middle}
+.fld.fs-ok > label::after{content:"✓";color:#1f8a5b}
+.fld.fs-warn > label::after{content:"●";color:#c98a12;font-size:9px}
+.fld.fs-err > label::after{content:"✕";color:#c0392b}
+.fld.fs-ok input:not([type=checkbox]):not([type=radio]),.fld.fs-ok select,.fld.fs-ok textarea,.fld.fs-ok .ap-box{border-color:color-mix(in srgb,#1f8a5b 45%,var(--line,#d9e1e5));background-image:linear-gradient(to right,#1f8a5b,#1f8a5b);background-size:3px 100%;background-repeat:no-repeat}
+.fld.fs-warn input:not([type=checkbox]):not([type=radio]),.fld.fs-warn select,.fld.fs-warn textarea,.fld.fs-warn .ap-box{border-color:color-mix(in srgb,#c98a12 50%,var(--line,#d9e1e5));background-image:linear-gradient(to right,#e2a93b,#e2a93b);background-size:3px 100%;background-repeat:no-repeat}
+.fld.fs-err input:not([type=checkbox]):not([type=radio]),.fld.fs-err select,.fld.fs-err textarea,.fld.fs-err .ap-box{border-color:#c0392b;background-image:linear-gradient(to right,#c0392b,#c0392b);background-size:3px 100%;background-repeat:no-repeat;background-color:color-mix(in srgb,#c0392b 4%,var(--surface,#fff))}
+.fs-sum{display:inline-flex;gap:6px;margin-left:10px;vertical-align:middle}
+.fs-pill{font-size:12px;font-weight:650;border-radius:10px;padding:2px 9px;line-height:1.5}
+.fs-pill.ok{background:#e6f4ec;color:#1f7a52}.fs-pill.warn{background:#fdf3dc;color:#9a6a08;cursor:pointer}.fs-pill.err{background:#fbe6e3;color:#a93226;cursor:pointer}
+
+/* owner 10-12 09:34: who said what – our side carries the MoreOrderz seal and the WhatsApp mark, the person his initial */
+.wc-m{display:flex;align-items:flex-end;gap:6px}.wc-m.out{justify-content:flex-end}
+.wc-av{width:26px;height:26px;border-radius:50%;flex:none;object-fit:cover;background:#fff}
+span.wc-av.in{display:inline-flex;align-items:center;justify-content:center;background:#cfd8dc;color:#37474f;font-weight:700;font-size:12px}
+.wc-nm{font-size:11px;font-weight:700;opacity:.75;margin-bottom:2px;display:flex;align-items:center;gap:4px}
