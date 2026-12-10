@@ -55,6 +55,9 @@ public class Start extends Activity {
         TextView h5 = new TextView(this); h5.setTextSize(13); h5.setTextColor(Color.parseColor("#52606D")); h5.setPadding(dp(4), dp(4), dp(4), 0);
         h5.setText("In Accessibility: Installed apps → \"MoreOrderz agent – see what I select\" → On. If it is grey: open \"App info\" (button below) → ⋮ top right → \"Allow restricted settings\", then try again. It looks only at the words you select – nothing is sent until you press Send.");
         l.addView(h5);
+        btn(l, "5. Allow files (it takes a selected PDF / Word / CSV itself)", new View.OnClickListener() { public void onClick(View v) {      // owner 11-12 02:41
+            try { startActivity(new Intent("android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION", Uri.parse("package:" + getPackageName()))); }
+            catch (Exception e) { try { startActivity(new Intent("android.settings.MANAGE_ALL_FILES_ACCESS_PERMISSION")); } catch (Exception e2) { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); } } } });
         b4 = btn(l, "Samsung: keep it running (Battery → Unrestricted) · App info", new View.OnClickListener() { public void onClick(View v) {
             try { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); } catch (Exception e) { } } });
         btn(l, "Open the small window now", new View.OnClickListener() { public void onClick(View v) { startActivity(new Intent(Start.this, Go.class).setAction(Go.BUBBLE)); } });
@@ -64,6 +67,12 @@ public class Start extends Activity {
         final View lookTop = look(l);
         final ScrollView sv = new ScrollView(this); sv.addView(l); setContentView(sv);
         if (getIntent() != null && getIntent().getBooleanExtra("look", false)) sv.post(new Runnable() { public void run() { sv.smoothScrollTo(0, lookTop.getTop()); } });
+    }
+
+    /** Can it read other apps' files (WhatsApp Documents, Downloads)? */
+    private boolean files() {
+        try { if (Build.VERSION.SDK_INT >= 30) return (Boolean) android.os.Environment.class.getMethod("isExternalStorageManager").invoke(null); } catch (Exception e) { }
+        return Build.VERSION.SDK_INT < 23 || checkSelfPermission("android.permission.READ_EXTERNAL_STORAGE") == 0;
     }
 
     private void refresh() {
@@ -117,7 +126,7 @@ public class Start extends Activity {
         boolean ov = Agent.canOverlay(this), ph = photos(), on = getSharedPreferences("mo", 0).getBoolean("on", false);
         String acc = Settings.Secure.getString(getContentResolver(), "enabled_accessibility_services"); boolean sel = acc != null && acc.contains(getPackageName());
         boolean bub = Agent.self != null && Agent.self.hasBubble();
-        String r = (ov ? "✓" : "✗") + " Display over other apps\n" + (ph ? "✓" : "✗") + " Photos\n" + (on ? "✓" : "✗") + " Agent switched on\n" + (bub ? "✓" : "✗") + " Round logo on the screen\n" + (sel ? "✓" : "✗") + " Accessibility (select words / pictures)\n…now the screen test: press \"Start now\" – the small window must open with this screen in the editor.";
+        String r = (ov ? "✓" : "✗") + " Display over other apps\n" + (ph ? "✓" : "✗") + " Photos\n" + (on ? "✓" : "✗") + " Agent switched on\n" + (bub ? "✓" : "✗") + " Round logo on the screen\n" + (sel ? "✓" : "✗") + " Accessibility (select words / pictures\n" + (files() ? "✓" : "✗") + " Files (a selected PDF / Word / CSV)\n…now the screen test: press \"Start now\" – the small window must open with this screen in the editor.";
         state.setText(r); state.setTextColor(Color.parseColor("#1F2933"));
         Log.e(this, "selftest", ov && ph && on && bub && sel, "overlay=" + ov + " photos=" + ph + " on=" + on + " bubble=" + bub + " access=" + sel + " acc_list=" + (acc == null ? "none" : acc.replaceAll("[^/:A-Za-z0-9._]", "").replaceAll(".{0,0}", "")));
         Log.flush(this);

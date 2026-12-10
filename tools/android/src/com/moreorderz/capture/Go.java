@@ -53,8 +53,9 @@ public class Go extends Activity {
 
     /** Any other file (a PDF invoice, a document) as it is – up to 15 MB; its name travels with it after a "|". */
     private String readFile(Uri u, String mime) {
-        try { String name = "shared file"; android.database.Cursor c = getContentResolver().query(u, new String[] { "_display_name" }, null, null, null);
-            if (c != null) { if (c.moveToFirst() && c.getString(0) != null) name = c.getString(0); c.close(); }
+        try { String name = "shared file";
+            if ("file".equals(u.getScheme())) name = u.getLastPathSegment();      // the agent found the file itself (owner 11-12 02:41)
+            else { android.database.Cursor c = getContentResolver().query(u, new String[] { "_display_name" }, null, null, null); if (c != null) { if (c.moveToFirst() && c.getString(0) != null) name = c.getString(0); c.close(); } }
             InputStream in = getContentResolver().openInputStream(u); ByteArrayOutputStream out = new ByteArrayOutputStream(); byte[] buf = new byte[65536]; int n;
             while ((n = in.read(buf)) > 0) { out.write(buf, 0, n); if (out.size() > 15 * 1024 * 1024) { in.close(); return null; } } in.close();
             return name.replace("|", " ") + "|data:" + (mime == null ? "application/octet-stream" : mime) + ";base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
@@ -75,7 +76,7 @@ public class Go extends Activity {
         else if (LAST.equals(act)) { pic = latestPicture(); if (pic == null) words = null; }      // 🖼 the newest picture or screenshot on the phone
         else if (BUBBLE.equals(act) || Intent.ACTION_MAIN.equals(act)) waitClip = true;      // the copied words are read once the window has the focus (Android's rule)
         Log.e(this, "window_open", true, "action=" + act + " words=" + (words != null) + " pic=" + (pic != null));
-        if (pic != null) { String mt = "file".equals(pic.getScheme()) ? "image/jpeg" : getContentResolver().getType(pic); image = mt != null && mt.startsWith("image/") ? readImage(pic) : readFile(pic, mt); Log.e(this, "picture_read", image != null, mt + " " + (image == null ? 0 : image.length()) + " chars"); }
+        if (pic != null) { String mt = "file".equals(pic.getScheme()) ? (type != null && !type.isEmpty() ? type : Seen.mimeOf(String.valueOf(pic.getLastPathSegment()))) : getContentResolver().getType(pic); image = mt != null && mt.startsWith("image/") ? readImage(pic) : readFile(pic, mt); Log.e(this, "picture_read", image != null, mt + " " + (image == null ? 0 : image.length()) + " chars"); }
 
         web = new WebView(this);
         WebSettings s = web.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setDatabaseEnabled(true);

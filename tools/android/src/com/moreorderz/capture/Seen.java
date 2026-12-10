@@ -16,6 +16,7 @@ import android.view.accessibility.AccessibilityWindowInfo;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import java.io.File;
 import java.util.ArrayDeque;
 import java.util.List;
 
@@ -39,13 +40,16 @@ public class Seen extends AccessibilityService {
     private static boolean isShare(AccessibilityNodeInfo n) { String s = said(n); return s.equals("share") || s.equals("share image") || s.equals("share photo") || s.equals("share file"); }
     private static boolean isMore(AccessibilityNodeInfo n) { String s = said(n); return s.equals("more options") || s.equals("more") || s.equals("menu"); }
     private static boolean isSelectMode(AccessibilityNodeInfo n) { String s = said(n); return s.equals("delete") || s.equals("forward") || s.equals("move to trash") || s.equals("select all") || s.matches("\\d+ selected") || s.equals("reply"); }
-    private static AccessibilityNodeInfo clickable(AccessibilityNodeInfo n) { for (int i = 0; n != null && i < 3; i++) { if (n.isClickable()) return n; n = n.getParent(); } return null; }
+    private static AccessibilityNodeInfo clickable(AccessibilityNodeInfo n) { for (int i = 0; n != null && i < 6; i++) { if (n.isClickable()) return n; n = n.getParent(); } return null; }
+    private boolean menuLogged;
+    private static void menuWords(AccessibilityNodeInfo n, StringBuilder sb, int d) { if (n == null || d > 12 || sb.length() > 400) return; String w = said(n); if (!w.isEmpty() && w.length() < 30 && n.isVisibleToUser()) sb.append(w).append(" | "); for (int i = 0; i < n.getChildCount(); i++) menuWords(n.getChild(i), sb, d + 1); }
     private long autoPickUntil; private boolean viaMenu;      // ⋮ was pressed – its Share comes next      // after pressing Share for him: MoreOrderz is chosen in the share list by itself
 
     /** The share list is open (after our Share press): find "MoreOrderz" and press it. A ⋮ menu opened instead: press its Share first. */
     private boolean pickMoreOrderz() {
         try { for (AccessibilityWindowInfo w : getWindows()) { AccessibilityNodeInfo r = w.getRoot(); if (r == null) continue;
-            if (viaMenu) for (AccessibilityNodeInfo n : r.findAccessibilityNodeInfosByText("Share")) if ("share".equals(said(n)) && n.isVisibleToUser()) { AccessibilityNodeInfo c = clickable(n); if (c != null) { viaMenu = false; c.performAction(AccessibilityNodeInfo.ACTION_CLICK); return false; } }
+            if (viaMenu && !menuLogged) { menuLogged = true; StringBuilder sb = new StringBuilder(); menuWords(r, sb, 0); Log.e(this, "menu_seen", sb.indexOf("share") >= 0, sb.length() > 300 ? sb.substring(0, 300) : sb.toString()); }      /* what the ⋮ menu offered – for the developer's report, menu words only */
+            if (viaMenu) for (AccessibilityNodeInfo n : r.findAccessibilityNodeInfosByText("Share")) if (said(n).startsWith("share") && n.isVisibleToUser()) { AccessibilityNodeInfo c = clickable(n); if (c != null) { viaMenu = false; c.performAction(AccessibilityNodeInfo.ACTION_CLICK); return false; } }
             for (String label : new String[] { "MoreOrderz agent", "MoreOrderz Capture", "MoreOrderz" }) for (AccessibilityNodeInfo n : r.findAccessibilityNodeInfosByText(label)) {
                 AccessibilityNodeInfo c = clickable(n); if (c != null && !getPackageName().equals(String.valueOf(r.getPackageName()))) { c.performAction(AccessibilityNodeInfo.ACTION_CLICK); return true; } } }
         } catch (Exception e) { }
@@ -87,9 +91,9 @@ public class Seen extends AccessibilityService {
         if (found == null && copyImg != null) {      // a picture held down (Chrome, Gmail…): "Copy image" → the window takes the picture from the clipboard
             String key = "img:" + copyImg.getWindowId(); if (card == null && !key.equals(shownKey)) showItem("Picture – send it to MoreOrderz?", copyImg, false, key); return; }
         if (found == null && share != null && selMode) {      // something selected that has no Copy – a photo, a PDF, a file, a WhatsApp picture or document: the agent shares it into MoreOrderz itself
-            String key = "share:" + share.getWindowId() + ":" + fileName; if (card == null && !key.equals(shownKey)) showItem(askFor(fileName), share, true, key); return; }
+            String key = "share:" + share.getWindowId() + ":" + fileName; if (card == null && !key.equals(shownKey)) { lastFile = fileName; showItem(askFor(fileName), share, true, key); } return; }
         if (found == null && share == null && selMode && more != null) {      // WhatsApp: a picture / PDF / document held down – Share sits inside ⋮; the agent opens ⋮ and presses Share for him
-            String key = "more:" + more.getWindowId() + ":" + fileName; if (card == null && !key.equals(shownKey)) showItem(askFor(fileName), more, true, key); return; }
+            String key = "more:" + more.getWindowId() + ":" + fileName; if (card == null && !key.equals(shownKey)) { lastFile = fileName; showItem(askFor(fileName), more, true, key); } return; }
         if (found == null && selMode && !"nomatch".equals(shownKey)) { shownKey = "nomatch"; Log.e(this, "select_no_match", false, "share=" + (share != null) + " more=" + (more != null) + " copyImg=" + (copyImg != null)); }
         if (found == null) { copyBtn = null; if (!"nomatch".equals(shownKey)) shownKey = ""; return; }      // the menu went away – next time it asks again
         copyBtn = found; String key = "menu:" + (selected != null ? selected : String.valueOf(found.getWindowId()));
@@ -129,10 +133,33 @@ public class Seen extends AccessibilityService {
         yes.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { hide(); quietUntil = System.currentTimeMillis() + 5000;
             /* 17.2 (owner 10-12 23:32): a selected FILE goes in as the file itself – the app's own Share is pressed and "MoreOrderz agent" is chosen in the list
                by itself; never the "share one app / entire screen" question (a picture of the screen stays on the bubble: 📸 This screen). */
+            /* owner 11-12 02:41: in WhatsApp the ⋮ menu opened and stopped there – first the file itself is looked for by its name (WhatsApp Documents,
+               Downloads, Documents, pictures) and handed straight to the window; the app's own Share is only the second way */
+            if (viaShare && lastFile != null) { File f = findFile(lastFile); Log.e(Seen.this, "file_direct", f != null, lastFile.replaceAll("[^A-Za-z0-9._-]", "_"));
+                if (f != null) { final File ff = f; h.postDelayed(new Runnable() { public void run() { open(new Intent(Seen.this, Go.class).setAction(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, android.net.Uri.fromFile(ff)).setType(mimeOf(ff.getName()))); } }, 300); return; } }
             try { btn.performAction(AccessibilityNodeInfo.ACTION_CLICK); } catch (Exception x) { }
-            if (viaShare) { viaMenu = isMore(btn) || said(btn).isEmpty(); autoPickUntil = System.currentTimeMillis() + 7000; h.postDelayed(new Runnable() { public void run() { if (autoPickUntil > 0 && pickMoreOrderz()) autoPickUntil = 0; } }, 900); }
+            if (viaShare) { menuLogged = false; viaMenu = isMore(btn) || said(btn).isEmpty(); autoPickUntil = System.currentTimeMillis() + 7000; h.postDelayed(new Runnable() { public void run() { if (autoPickUntil > 0 && pickMoreOrderz()) autoPickUntil = 0; } }, 900); }
             else h.postDelayed(new Runnable() { public void run() { open(new Intent(Seen.this, Go.class).setAction(Go.BUBBLE)); } }, 400); } });
     }
+
+    private String lastFile;
+    private static final String[] PLACES = { "Android/media/com.whatsapp/WhatsApp/Media", "Android/media/com.whatsapp.w4b/WhatsApp Business/Media", "WhatsApp/Media", "Download", "Documents", "DCIM", "Pictures", "Telegram" };
+    /** The newest file with exactly this name in the usual places (3 folders deep). Needs file access (step 2 / 5 on the app's screen). */
+    static File findFile(String name) {
+        File root = android.os.Environment.getExternalStorageDirectory(); File best = null;
+        for (String p : PLACES) { File d = new File(root, p); if (d.isDirectory()) best = newer(best, look(d, name, 0)); }
+        return best != null && best.canRead() ? best : null;
+    }
+    private static File look(File d, String name, int depth) {
+        File[] fs = d.listFiles(); if (fs == null) return null; File best = null;
+        for (File f : fs) { if (f.isFile() && f.getName().equalsIgnoreCase(name)) best = newer(best, f); else if (f.isDirectory() && depth < 3 && !f.getName().startsWith(".")) best = newer(best, look(f, name, depth + 1)); }
+        return best;
+    }
+    private static File newer(File a, File b) { return a == null ? b : b == null ? a : (b.lastModified() > a.lastModified() ? b : a); }
+    static String mimeOf(String n) { String e = n.substring(n.lastIndexOf('.') + 1).toLowerCase();
+        return e.equals("pdf") ? "application/pdf" : e.equals("docx") ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document" : e.equals("doc") ? "application/msword"
+            : e.equals("xlsx") ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : e.equals("xls") ? "application/vnd.ms-excel" : e.equals("csv") ? "text/csv" : e.equals("txt") ? "text/plain"
+            : e.equals("png") ? "image/png" : e.equals("webp") ? "image/webp" : e.startsWith("jp") ? "image/jpeg" : "application/octet-stream"; }
 
     /** "PDF – invoice_123.pdf – send it to MoreOrderz?" */
     private static String askFor(String f) {
