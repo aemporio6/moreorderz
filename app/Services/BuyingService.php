@@ -245,7 +245,7 @@ class BuyingService
         $terms = DB::table('t_src_payment_terms')->where('fk_id_po', $poId)->where('f_active', 1)->orderBy('term_no')->get(); if ($terms->isEmpty()) return 0.0;
         $total = round((float) $po->po_total, 2); $n = $terms->count(); $sum = 0.0;
         foreach ($terms->values() as $i => $t) {
-            if ((float) $t->paid_amount > 0 || (float) $t->pct <= 0) { $sum += (float) $t->planned_amount; continue; }      /* a term with payments (or typed by hand without %) keeps its planned amount */
+            if ((float) $t->paid_amount > 0 || (float) $t->pct <= 0 || ! empty($t->waived_at)) { $sum += (float) $t->planned_amount; continue; }      /* a term with payments (or typed by hand without %) keeps its planned amount */
             $amt = $i === $n - 1 ? round($total - $sum, 2) : round($total * (float) $t->pct / 100, 2); $sum += $amt;
             DB::table('t_src_payment_terms')->where('id', $t->id)->update(['planned_amount' => $amt, 'remaining_amount' => $amt]);
         }

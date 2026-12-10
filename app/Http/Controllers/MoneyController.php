@@ -234,6 +234,9 @@ class MoneyController extends Controller
     }
 
     /** R-FIN-61 supplier payment schedule (view over the PO terms) + R-FIN-64 what we owe suppliers. */
+    /** Owner 10-12 13:03: "Not owed any more" / "Owed again" on a line of the supplier schedule (the Owner only, with a reason, in the history). */
+    public function termWaive(Request $r, int $id) { $this->can($r, 'money.forecast'); try { return $r->boolean('back') ? \App\Services\PaymentTerms::owedAgain($id, $r->user()) : \App\Services\PaymentTerms::waive($id, (string) $r->input('reason'), $r->user()); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); } }
+
     public function supplierSchedule(Request $r)
     {
         $this->can($r, 'money.forecast');

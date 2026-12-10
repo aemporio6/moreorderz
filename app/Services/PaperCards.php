@@ -11,13 +11,13 @@ use Illuminate\Support\Facades\DB;
  */
 class PaperCards
 {
-    public const TABLES = ['t_src_shipments', 't_src_payments', 't_src_cycles', 't_src_grn'];
-    public const LABEL = ['t_src_shipments' => 'Shipment', 't_src_payments' => 'Payment', 't_src_cycles' => 'Cycle', 't_src_grn' => 'Receipt'];
+    public const TABLES = ['t_src_shipments', 't_src_payments', 't_src_cycles', 't_src_grn', 't_src_transfers'];
+    public const LABEL = ['t_src_shipments' => 'Shipment', 't_src_payments' => 'Payment', 't_src_cycles' => 'Cycle', 't_src_grn' => 'Receipt', 't_src_transfers' => 'Transfer'];
 
     public static function of(string $table, array $ids, bool $money): array
     {
         if (! $ids) return [];
-        return match ($table) { 't_src_shipments' => self::shipments($ids), 't_src_payments' => self::payments($ids, $money), 't_src_cycles' => self::cycles($ids), 't_src_grn' => self::grns($ids, $money), default => [] };
+        return match ($table) { 't_src_shipments' => self::shipments($ids), 't_src_payments' => self::payments($ids, $money), 't_src_cycles' => self::cycles($ids), 't_src_grn' => self::grns($ids, $money), 't_src_transfers' => self::transfers($ids), default => [] };
     }
 
     /** Paid through the bank (so it has a bank line to be matched to) – cash in hand never has one. */
@@ -158,6 +158,36 @@ class PaperCards
                     'goods' => ($goods[(int) $g->fk_id_po] ?? '') !== '' ? $goods[(int) $g->fk_id_po] : 'Goods of ' . ($g->shipment_code ?: 'a shipment'), 'next' => $next, 'late' => ! $posted, 'amount' => null,
                     'meta' => implode(' · ', array_filter([$g->supplier_name, self::d($g->grn_date ?: $g->arrival_date), $g->shipment_code, $g->po_number ? 'PO ' . $g->po_number : null]))],
                 'money' => null, 'chips' => array_values(array_filter([$posted ? 'In stock' : 'Not posted', (float) $g->damaged_units > 0 ? number_format((float) $g->damaged_units) . ' damaged' : null, (float) $g->missing_units > 0 ? number_format((float) $g->missing_units) . ' missing' : null, $claim !== '' ? 'Claim ' . strtolower($claim) : null]))];
+        }
+        return $out;
+    }
+    /** 15.4: a transfer between warehouses in one line – what moves, from where to where, what is next. */
+    public static function transferState(object $t): array
+    {
+        $req = (float) $t->qty_requested; $disp = (float) $t->qty_dispatched; $rec = (float) $t->qty_received; $st = strtoupper((string) $t->status); $today = date('Y-m-d');
+        $cancel = in_array($st, ['CANCELLED', 'REJECTED'], true); $done = ! $cancel && ($rec > 0 && $rec + (float) $t->qty_missing >= max($disp, $req) - 0.5 || in_array($st, ['RECEIVED', 'CLOSED', 'COMPLETED'], true));
+        $late = ! $done && ! $cancel && $disp > 0 && $t->expected_arrival && $t->expected_arrival < $today;
+        $next = match (true) {
+            $cancel => 'Nothing to do – ' . strtolower($st),
+            $done => (float) $t->qty_damaged + (float) $t->qty_missing > 0 ? 'Done – received, ' . number_format((float) $t->qty_damaged + (float) $t->qty_missing) . ' damaged / missing to look at' : 'Done – received',
+            $disp <= 0 && (float) $t->qty_confirmed <= 0 => 'Confirm how many can go',
+            $disp <= 0 => 'Send it – ' . number_format((float) $t->qty_confirmed) . ' confirmed',
+            $late => 'Chase it – it was due ' . self::d($t->expected_arrival),
+            $rec > 0 => 'Receive the rest – ' . number_format($disp - $rec) . ' still on the way',
+            default => 'Receive it when it arrives' . ($t->expected_arrival ? ' – due ' . self::d($t->expected_arrival) : ''),
+        };
+        return [$next, $late, $done ? 'Received' : ($cancel ? 'Cancelled' : ($disp > 0 ? 'On the way' : ((float) $t->qty_confirmed > 0 ? 'Confirmed' : 'Asked')))];
+    }
+
+    private static function transfers(array $ids): array
+    {
+        $out = []; $wh = DB::table('cat_inventory_locations')->pluck('location_name', 'id');
+        foreach (DB::table('t_src_transfers')->whereIn('id', $ids)->get() as $t) {
+            [$next, $late, $stage] = self::transferState($t); $id = (int) $t->id;
+            $from = $wh[$t->fk_id_warehouse_src] ?? null; $to = $wh[$t->fk_id_warehouse_dest] ?? ($t->seller_account ?: null);
+            $out[$id] = ['card' => ['no' => $t->transfer_code ?: 'Transfer ' . $id, 'units' => (int) ((float) $t->qty_dispatched ?: (float) $t->qty_confirmed ?: (float) $t->qty_requested), 'cartons' => 0, 'goods' => trim((string) $t->sku) ?: 'No product named', 'next' => $next, 'late' => $late, 'amount' => null,
+                    'meta' => implode(' · ', array_filter([trim(($from ?: '?') . ' → ' . ($to ?: '?')), self::d($t->transfer_date), $t->expected_arrival ? 'due ' . self::d($t->expected_arrival) : null]))],
+                'money' => null, 'chips' => array_values(array_filter([$stage, $late ? 'Late' : null]))];
         }
         return $out;
     }

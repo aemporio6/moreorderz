@@ -46,7 +46,7 @@ class DashCards
         $ids = $pos->pluck('id')->all(); $cur = $pos->pluck('fk_id_currency', 'id');
         $paid = (float) DB::table('t_src_payments')->whereIn('fk_id_po', $ids ?: [0])->where('f_active', 1)->sum('base_amount');
         $due = 0.0; $week = 0.0;
-        foreach (DB::table('t_src_payment_terms')->whereIn('fk_id_po', $ids ?: [0])->where('f_active', 1)->where('status', '<>', 'PAID')->get(['fk_id_po', 'remaining_amount', 'due_date']) as $t) {
+        foreach (DB::table('t_src_payment_terms')->whereIn('fk_id_po', $ids ?: [0])->where('f_active', 1)->whereNotIn('status', ['PAID', 'WAIVED'])->get(['fk_id_po', 'remaining_amount', 'due_date']) as $t) {
             $v = (float) $t->remaining_amount * $rate(Fx::code($cur[$t->fk_id_po] ?? null, $ent), $today);
             $due += $v; if ($t->due_date && $t->due_date <= $soon) $week += $v;
         }

@@ -52,6 +52,10 @@ class PaperPanelTest extends TestCase
         $this->assertTrue(collect($g['checks'])->firstWhere('label', 'Expected = received + missing (units)')['ok']);
         $s2 = $this->getJson("/api/paper/t_src_shipments/$ship/panel")->json(); $this->assertSame("#/panel/t_src_grn/$grn", $s2['actions'][0][1]);
         $l = $this->getJson('/api/list/t_src_grn')->assertOk()->json(); $this->assertSame('pocard', $l['columns'][0]['type']); $this->assertStringContainsString('Post it', collect($l['rows'])->firstWhere('id', $grn)['po_card']['next']);
+        /* a transfer between warehouses: sent, due last week, not received → chase it */
+        $tr = DB::table('t_src_transfers')->insertGetId(RecordService::fillNotNull('t_src_transfers', ['fk_id_ent' => 1, 'transfer_code' => 'TRF-ZZPP', 'sku' => 'ZZ-LAMP', 'qty_requested' => 50, 'qty_confirmed' => 50, 'qty_dispatched' => 50, 'qty_received' => 0, 'qty_missing' => 0, 'qty_damaged' => 0, 'transfer_date' => date('Y-m-d', strtotime('-20 days')), 'expected_arrival' => date('Y-m-d', strtotime('-7 days')), 'status' => 'DISPATCHED', 'f_active' => 1, 'created_at' => now()]));
+        $x = $this->getJson("/api/paper/t_src_transfers/$tr/panel")->assertOk()->json(); $this->assertSame(['Asked', 'Confirmed', 'Sent', 'Received'], array_column($x['steps'], 0)); $this->assertStringStartsWith('Chase it', $x['next']); $this->assertTrue($x['late']);
+        $this->assertSame("#/edit/t_src_transfers/$tr?focus=qty_received", $x['actions'][0][1]); $this->assertContains('Late', $x['chips']);
         /* an old (historical) order is not chased step by step, and cash is never matched on the bank */
         DB::table('t_src_cycles')->where('id', $cy)->update(['cycle_type' => 'HISTORICAL']); DB::table('t_src_payments')->where('id', $pay)->update(['payment_method' => 'Cash']);
         $h = $this->getJson("/api/paper/t_src_cycles/$cy/panel")->json(); $this->assertStringNotContainsString('Step without a record', implode(' | ', array_column($h['open'], 1))); $this->assertSame("#/panel/t_src_po/$po", $h['actions'][0][1]); $this->assertFalse($h['late']);

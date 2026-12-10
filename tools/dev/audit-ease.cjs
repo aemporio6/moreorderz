@@ -24,7 +24,7 @@ const BASE = process.env.BASE || 'http://127.0.0.1:8123', LOGIN = process.env.LO
       const named = rows.slice(0, 5).every(tr => [...tr.children].slice(0, 3).some(td => /[A-Za-z]{3}/.test(td.innerText || '')));      /* a name or a code with letters in the first cells – not a bare number */
       const card = !!(big && big.querySelector('.po-card, .face, [class*="face"], td a[href^="#/"]')) || named;
       const next = /(^|\s)(Next( step)?:|Done –|Nothing to do)/i.test(big ? big.innerText : '') || /NEXT STEP|What to do now|Next:/i.test(txt);
-      const filters = !!m.querySelector('.lf-bar, .lf-groups, [class*="rf-"], .list-bar select, .list-bar input, input.q, select.q') || /Filters/.test(txt);
+      const filters = !!m.querySelector('.lf-bar, .lf-groups, [class*="rf-"], .list-bar select, .list-bar input, input.q, select.q, [data-ibf], input[type=search], input[placeholder*="earch"], input[placeholder*="ind"]') || /Filters/.test(txt);
       const emptyHelp = rows.length ? null : !![...m.querySelectorAll('.empty .btn, .empty a, .page-head .btn.primary, .actions .btn')].filter(vis).length;
       const vw = innerWidth, vh = innerHeight, mr = m.getBoundingClientRect();
       const cover = [...document.body.querySelectorAll('*')].filter(e => { const s = getComputedStyle(e); if (s.position !== 'fixed' || !vis(e)) return false; if (e.closest('#top, #side, #main') || e.id === 'top' || e.id === 'side') return false; const q = e.getBoundingClientRect(); const w = Math.max(0, Math.min(q.right, vw) - Math.max(q.left, mr.left)), h = Math.max(0, Math.min(q.bottom, vh) - Math.max(q.top, 56)); return w * h > vw * vh * 0.04; })

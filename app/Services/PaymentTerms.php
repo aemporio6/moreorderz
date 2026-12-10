@@ -33,9 +33,36 @@ class PaymentTerms
         foreach (DB::table('t_src_payments')->where('fk_id_term', $termId)->where('f_active', 1)->whereIn('status', self::COUNTED)->get() as $p) $paid += $po ? self::inPoCurrency($p, $po, $ent) : (float) $p->payment_amount;
         $paid = round($paid, 2); $planned = round((float) $t->planned_amount, 2); $rem = round($planned - $paid, 2);
         $status = $planned > 0 && $rem <= $tol ? 'PAID' : ($paid > 0 ? 'PART_PAID' : 'DUE');
+        if (! empty($t->waived_at) && $status !== 'PAID') { $status = 'WAIVED'; $rem = 0.0; }      /* the Owner said the rest is not owed – nothing is asked any more */
         $row = ['paid_amount' => $paid, 'remaining_amount' => max(0, $rem), 'completion_pct' => $planned > 0 ? round($paid / $planned * 100, 2) : 0.0, 'status' => $status];
         DB::table('t_src_payment_terms')->where('id', $termId)->update($row);
-        if ($status === 'PAID') TaskEngine::close('SRC_PAY_DUE', CycleAlerts::key('SRC_PAY_DUE', $termId), 'Term paid');
+        if ($status === 'PAID' || $status === 'WAIVED') TaskEngine::close('SRC_PAY_DUE', CycleAlerts::key('SRC_PAY_DUE', $termId), 'Term paid');
         return $row;
+    }
+
+    /** Owner 10-12 13:03: "Not owed any more" – what is left of a term is let go with a reason. Planned and paid stay as they were; only the Owner; undone with owedAgain(). */
+    public static function waive(int $termId, string $reason, ?object $u): array
+    {
+        if (($u->role_code ?? null) !== 'OWNER') throw new \InvalidArgumentException('Only the Owner says a balance is not owed any more.');
+        $reason = trim($reason); if (mb_strlen($reason) < 3) throw new \InvalidArgumentException('Give the reason – why is it not owed?');
+        $t = DB::table('t_src_payment_terms')->where('id', $termId)->where('fk_id_ent', (int) Context::ent())->first() ?? throw new \InvalidArgumentException('Payment term not found.');
+        if ($t->waived_at) throw new \InvalidArgumentException('It is already marked as not owed.');
+        self::sync($termId); $t = DB::table('t_src_payment_terms')->where('id', $termId)->first();
+        $left = round((float) $t->planned_amount - (float) $t->paid_amount, 2); if ($left <= 0.009) throw new \InvalidArgumentException('Nothing is left on this term.');
+        DB::table('t_src_payment_terms')->where('id', $termId)->update(['waived_amount' => $left, 'waived_at' => now(), 'waived_by' => (int) $u->id, 'waive_reason' => mb_substr($reason, 0, 255)]);
+        self::sync($termId);
+        Audit::log('t_src_payment_terms', $termId, 'UPDATE', ['not_owed' => $left, 'reason' => $reason], 'Supplier schedule › Not owed any more');
+        return ['message' => 'Marked as not owed – ' . number_format($left, 2) . ' is no longer asked. "Owed again" brings it back.', 'waived' => $left];
+    }
+
+    public static function owedAgain(int $termId, ?object $u): array
+    {
+        if (($u->role_code ?? null) !== 'OWNER') throw new \InvalidArgumentException('Only the Owner brings a balance back.');
+        $t = DB::table('t_src_payment_terms')->where('id', $termId)->where('fk_id_ent', (int) Context::ent())->first() ?? throw new \InvalidArgumentException('Payment term not found.');
+        if (! $t->waived_at) return ['message' => 'It was not marked as not owed.'];
+        DB::table('t_src_payment_terms')->where('id', $termId)->update(['waived_amount' => null, 'waived_at' => null, 'waived_by' => null, 'waive_reason' => null]);
+        self::sync($termId);
+        Audit::log('t_src_payment_terms', $termId, 'UPDATE', ['not_owed' => null], 'Supplier schedule › Owed again');
+        return ['message' => 'It is owed again – back on the schedule.'];
     }
 }

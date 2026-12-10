@@ -39,8 +39,8 @@ class PoStage
 
     public static function paidStateSql(string $t): string
     {
-        $p = self::paidSql($t);
-        return "(CASE WHEN COALESCE(`$t`.f_paid_in_full,0) = 1 OR ($p > 0 AND $p >= COALESCE(`$t`.po_total,0) - 0.01) THEN 'Paid in full' WHEN $p > 0 THEN 'Part paid' ELSE 'Not paid' END)";
+        $p = self::paidSql($t); $w = "(SELECT COALESCE(SUM(w.waived_amount),0) FROM t_src_payment_terms w WHERE w.fk_id_po = `$t`.id AND w.f_active = 1 AND w.waived_at IS NOT NULL)";      /* what the Owner marked as not owed */
+        return "(CASE WHEN COALESCE(`$t`.f_paid_in_full,0) = 1 OR ($p > 0 AND $p + $w >= COALESCE(`$t`.po_total,0) - 0.01) THEN 'Paid in full' WHEN $p > 0 THEN 'Part paid' ELSE 'Not paid' END)";
     }
 
     /** [id => [stage, paid state, paid amount]] for the rows of a list page. */
@@ -66,7 +66,8 @@ class PoStage
         $ships = DB::table('t_src_shipments as s')->leftJoin('t_src_shipment_po_link as k', 'k.fk_id_shipment', '=', 's.id')->where('s.f_active', 1)
             ->where(fn ($w) => $w->whereIn('s.fk_id_po', $ids)->orWhereIn('k.fk_id_po', $ids))->orderByDesc('s.id')->get(['s.fk_id_po', 'k.fk_id_po as kpo', 's.shipment_code', 's.eta', 's.actual_arrival', 's.shipping_mode', 's.container_number', DB::raw('COALESCE(NULLIF(s.actual_cartons,0), s.planned_cartons, 0) ctn')]);
         $shipOf = []; foreach ($ships as $x) foreach (array_filter([(int) $x->fk_id_po, (int) $x->kpo]) as $po) $shipOf[$po] ??= $x;
-        $goodsOf = PaperCards::goodsOfPo(array_map('intval', $ids));      /* product lines → the cycle's products → a line's own note */
+        $goodsOf = PaperCards::goodsOfPo(array_map('intval', $ids));
+        $waivedOf = \Illuminate\Support\Facades\Schema::hasColumn('t_src_payment_terms', 'waived_amount') ? DB::table('t_src_payment_terms')->whereIn('fk_id_po', $ids)->where('f_active', 1)->whereNotNull('waived_at')->groupBy('fk_id_po')->selectRaw('fk_id_po p, SUM(waived_amount) w')->pluck('w', 'p')->all() : [];      /* product lines → the cycle's products → a line's own note */
         $base = Fx::base(); $today = date('Y-m-d'); $out = [];
         /* owner 10-12 07:44: under the number – cartons, amount, the Drive folder and the documents of the order */
         $ctn = []; foreach ($ships as $x) foreach (array_unique(array_filter([(int) $x->fk_id_po, (int) $x->kpo])) as $po) $ctn[$po] = ($ctn[$po] ?? 0) + (int) ($x->ctn ?? 0);
@@ -77,7 +78,7 @@ class PoStage
             $name = (string) ($goodsOf[$id] ?? '');      /* an old MY TOOL line carries its goods in its note */
             $goods = $name !== '' ? $name : 'No goods on the PO yet';
             $ref = preg_match('/^Order ref:\s*([^\r\n]+)/i', (string) $r->notes, $m) ? trim($m[1]) : null;
-            $cur = $r->cur ?: $base; $total = round((float) $r->po_total, 2); $paid = round((float) $r->paid, 2); $left = max(0, round($total - $paid, 2));
+            $cur = $r->cur ?: $base; $total = round((float) $r->po_total, 2); $paid = round((float) $r->paid, 2); $left = max(0, round($total - $paid - (float) ($waivedOf[$id] ?? 0), 2));      /* what the Owner marked as not owed is not asked */
             $pct = $total > 0 ? (int) min(100, floor($paid / $total * 100)) : ($paid > 0 ? 100 : 0);
             $rate = (float) $r->exchange_rate; if ($rate <= 0 && $cur !== $base) { try { $rate = Fx::rate($cur, (string) ($r->po_date ?: $today), (int) $r->fk_id_ent); } catch (\RuntimeException $e) { $rate = 0; } }
             $inBase = $cur === $base ? null : ($rate > 0 ? round($total * $rate, 0) : null);
@@ -99,7 +100,7 @@ class PoStage
                 'order' => ['no' => $r->po_number ?: $r->po_code, 'units' => $units, 'cartons' => (int) ($ctn[$id] ?? 0), 'amount' => $money && $total > 0 ? number_format($total, 0) . ' ' . $cur : null, 'docs' => (int) ($docs[$id] ?? 0), 'drive' => $drive[$id] ?? null, 'goods' => $goods, 'next' => $next, 'late' => $late,
                     'meta' => implode(' · ', array_filter([$r->supplier_name, $r->po_date ? date('d M y', strtotime($r->po_date)) : null, $ref ? 'Ref ' . $ref : null, $sh && $sh->shipping_mode ? ucfirst(strtolower($sh->shipping_mode)) : null, $sh->container_number ?? null]))],
                 'money' => $money ? ['total' => $total, 'cur' => $cur, 'base' => $inBase, 'base_cur' => $base, 'pct' => $pct, 'left' => $left] : null,
-                'chips' => array_values(array_filter([$r->st, $pct >= 100 ? 'Paid' : ($pct > 0 ? ($r->st === 'Confirmed' || $r->st === 'In production' ? 'Deposit paid' : 'Part paid') : ($total > 0 ? 'Not paid' : null)), $late ? 'Late' : null])),
+                'chips' => array_values(array_filter([$r->st, $pct >= 100 || ($paid > 0 && $left <= 0.009) ? 'Paid' : ($pct > 0 ? ($r->st === 'Confirmed' || $r->st === 'In production' ? 'Deposit paid' : 'Part paid') : ($total > 0 ? 'Not paid' : null)), $late ? 'Late' : null])),
             ];
         }
         return $out;

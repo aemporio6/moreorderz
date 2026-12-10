@@ -37,6 +37,9 @@ class OrderNextTest extends TestCase
         $this->assertSame(1, Stock::available($p), '2 + 2 of 5 are reserved');
         $this->postJson("/api/orders/$s3/reserve")->assertStatus(422)->assertJsonPath('message', 'No product has the SKU NO-SUCH-SKU. Add the product (or correct the SKU on the order), then press again.');
         $this->assertSame(0, (int) DB::table('t_sales')->where('id', $s3)->value('fk_product_id'));
+        /* 15.10: a name taught once is remembered – the same press now links it */
+        DB::table('mo_sku_aliases')->insert(RecordService::fillNotNull('mo_sku_aliases', ['fk_id_ent' => 1, 'fk_id_marketplace' => 0, 'kind' => 'SKU', 'alias_key' => 'no-such-sku', 'fk_id_product' => $p]));
+        $this->postJson("/api/orders/$s3/reserve")->assertOk(); $this->assertSame($p, (int) DB::table('t_sales')->where('id', $s3)->value('fk_product_id'));
         $this->actingAs($this->makeUser('WAREHOUSE'))->postJson("/api/orders/$s3/reserve")->assertStatus(403);
     }
 }

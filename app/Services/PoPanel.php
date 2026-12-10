@@ -33,7 +33,7 @@ class PoPanel
         $grns = DB::table('t_src_grn')->where('f_active', 1)->whereIn('fk_id_shipment', $shipIds ?: [0])->orderBy('id')->get(['id', 'grn_code', 'grn_date', 'units_received', 'damaged_units', 'missing_units', 'posting_status', 'cartons_received']);
         $pays = DB::table('t_src_payments')->where('fk_id_po', $id)->where(fn ($w) => $w->whereNull('f_active')->orWhere('f_active', 1))->orderBy('payment_date')->orderBy('id')
             ->get(['id', 'payment_code', 'payment_type', 'payment_method', 'payment_amount', 'base_amount', 'payment_date', 'status', 'paid_via', 'txn_ref']);
-        $terms = DB::table('t_src_payment_terms')->where('fk_id_po', $id)->where('f_active', 1)->orderBy('term_no')->get(['id', 'term_no', 'milestone', 'pct', 'planned_amount', 'paid_amount', 'due_date', 'due_rule', 'status']);
+        $terms = DB::table('t_src_payment_terms')->where('fk_id_po', $id)->where('f_active', 1)->orderBy('term_no')->get(['id', 'term_no', 'milestone', 'pct', 'planned_amount', 'paid_amount', 'due_date', 'due_rule', 'status', 'waived_at', 'waived_amount']);
         $qc = DB::table('t_src_qc')->where('fk_id_po', $id)->where('f_active', 1)->orderByDesc('inspection_date')->get(['id', 'qc_code', 'inspection_type', 'inspector', 'inspection_date', 'qty_inspected', 'qty_failed', 'defect_rate', 'qc_result']);
         $docs = DB::table('t_src_documents')->where('f_active', 1)->where(fn ($w) => $w->where('fk_id_po', $id)->orWhereIn('fk_id_payment', $pays->pluck('id')->all() ?: [0])->orWhereIn('fk_id_shipment', $shipIds ?: [0])->orWhereIn('fk_id_qc', $qc->pluck('id')->all() ?: [0]))
             ->orderByDesc('id')->get(['id', 'doc_name', 'doc_type', 'doc_category', 'drive_url', 'created_at']);
@@ -42,7 +42,8 @@ class PoPanel
         $cartons = (int) $ships->sum(fn ($s) => (int) ((float) $s->actual_cartons ?: (float) $s->planned_cartons));
         $shipped = (int) DB::table('t_src_shipment_po_link')->where('fk_id_po', $id)->sum(DB::raw('COALESCE(actual_qty, planned_qty, 0)'));
         $received = (float) $rec->sum('r'); $paid = round((float) $pays->whereNotIn('status', ['CANCELLED', 'FAILED', 'REJECTED'])->sum('payment_amount'), 2);
-        $total = round((float) $p->po_total, 2); $left = round($total - $paid, 2);
+        $waived = round((float) $terms->sum(fn ($t) => $t->waived_at ? (float) $t->waived_amount : 0), 2);
+        $total = round((float) $p->po_total, 2); $left = round($total - $paid - $waived, 2);
         $qcLast = $qc->first(); $grnPosted = $grns->firstWhere('posting_status', 'POSTED');
         $ship1 = $ships->first(); $arrived = $ships->first(fn ($s) => $s->actual_arrival || in_array(strtoupper((string) $s->status), ['ARRIVED', 'DELIVERED', 'RECEIVED'], true));
         $d = fn ($v) => $v ? date('d M y', strtotime((string) $v)) : null;
@@ -65,12 +66,12 @@ class PoPanel
         if (! $p->drive_folder_url) $open[] = ['folder', 'No Drive folder on its cycle yet', $p->fk_id_cycle ? ['Fill it in', '#/rec/t_src_cycles/' . $p->fk_id_cycle] : null];
         if (! $docs->first(fn ($x) => preg_match('/PI|PROFORMA|INVOICE/i', (string) ($x->doc_type . ' ' . $x->doc_category . ' ' . $x->doc_name)))) $open[] = ['doc', 'No PI / invoice in its folder', ['Add a document', '#/capture']];
         if ($ship1 && ! $ship1->forwarder_name) $open[] = ['ship', 'The shipment has no forwarder', ['Open the shipment', '#/rec/t_src_shipments/' . $ship1->id]];
-        foreach ($terms as $t) if ($t->due_date && $t->due_date < $today && (float) $t->planned_amount - (float) $t->paid_amount > 0.009 && $money) $open[] = ['late', 'Term ' . $t->term_no . ' (' . $t->milestone . ') was due ' . $d($t->due_date), ['Record a payment', '#/create/t_src_payments?fk_id_po=' . $id]];
+        foreach ($terms as $t) if (! $t->waived_at && $t->due_date && $t->due_date < $today && (float) $t->planned_amount - (float) $t->paid_amount > 0.009 && $money) $open[] = ['late', 'Term ' . $t->term_no . ' (' . $t->milestone . ') was due ' . $d($t->due_date), ['Record a payment', '#/create/t_src_payments?fk_id_po=' . $id]];
 
         $folder = $docs->groupBy(fn ($x) => self::kind($x))->map(fn ($g, $k) => ['kind' => $k, 'n' => $g->count(), 'newest' => $d($g->first()->created_at), 'items' => $g->take(6)->map(fn ($x) => ['name' => $x->doc_name ?: $x->doc_type, 'url' => $x->drive_url, 'id' => (int) $x->id])->values()->all()])->values()->all();
         $checks = [
             ['Lines total = PO total', $linesTotal, $total, abs($linesTotal - $total) < 0.01 || $linesTotal == 0.0],
-            ['Paid + still to pay = PO total', round($paid + max(0, $left), 2), $total, true],
+            [$waived > 0 ? 'Paid + still to pay + not owed = PO total' : 'Paid + still to pay = PO total', round($paid + max(0, $left) + $waived, 2), $total, true],
             ['Ordered = shipped (units)', $units, $shipped ?: null, ! $shipped || abs($units - $shipped) < 0.5],
             ['Shipped = received (units)', $shipped ?: null, $received ?: null, ! $shipped || ! $received || abs($shipped - $received) < 0.5],
             ['Terms add up to 100 %', round((float) $terms->sum('pct'), 2), $terms->count() ? 100.0 : null, ! $terms->count() || abs((float) $terms->sum('pct') - 100) < 0.01],

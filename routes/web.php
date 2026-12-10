@@ -630,6 +630,7 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::get('split-targets', [MoneyController::class, 'splitTargets']);
         Route::get('cash-forecast', [MoneyController::class, 'forecast']);
         Route::get('supplier-schedule', [MoneyController::class, 'supplierSchedule']);
+        Route::post('supplier-schedule/{id}/not-owed', [MoneyController::class, 'termWaive'])->whereNumber('id');      // owner 10-12 13:03
         Route::post('grn/{id}/post', [BuyingController::class, 'postGrn'])->whereNumber('id');
         Route::match(['get', 'post'], 'fx', [BuyingController::class, 'fx']);
         Route::get('reports', [ReportController::class, 'index']);

@@ -574,6 +574,10 @@ class DispatchService
         if (($s->fulfilment_channel ?: 'SELF') !== 'SELF') throw new \RuntimeException('It is sent by ' . $s->fulfilment_channel . ' – nothing is reserved here.');
         if (! $s->fk_product_id) {
             $p = DB::table('t_product_vendors')->where('fk_id_ent', $ent)->where('SKU_VENDOR', trim((string) $s->sku))->limit(2)->pluck('id');
+            if ($p->count() === 0 && \Illuminate\Support\Facades\Schema::hasTable('mo_sku_aliases')) {      /* 15.10: a name a person taught once (Sales › Not matched) is remembered here too */
+                $al = DB::table('mo_sku_aliases')->where('fk_id_ent', $ent)->whereIn('fk_id_marketplace', [0, (int) ($s->fk_id_marketplace ?? 0)])->where('kind', 'SKU')->where('alias_key', mb_substr(mb_strtolower(trim((string) $s->sku)), 0, 190))->orderByDesc('fk_id_marketplace')->value('fk_id_product');
+                if ($al && DB::table('t_product_vendors')->where('id', $al)->where('fk_id_ent', $ent)->exists()) $p = collect([(int) $al]);
+            }
             if ($p->count() === 0) throw new \RuntimeException('No product has the SKU ' . $s->sku . '. Add the product (or correct the SKU on the order), then press again.');
             if ($p->count() > 1) throw new \RuntimeException('More than one product has the SKU ' . $s->sku . ' – keep one, then press again.');
             DB::table('t_sales')->where('id', $saleId)->update(['fk_product_id' => (int) $p[0]]);

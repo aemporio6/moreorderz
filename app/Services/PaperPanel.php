@@ -20,7 +20,7 @@ class PaperPanel
         $row = DB::table($table)->where('id', $id)->where('fk_id_ent', $ent)->first() ?? throw new \InvalidArgumentException('Not found.');
         $money = RecordFace::moneyFor($table, $table, Auth::user());
         $card = PaperCards::of($table, [$id], $money)[$id] ?? ['card' => [], 'chips' => [], 'money' => null];
-        $out = match ($table) { 't_src_shipments' => self::shipment($row, $money), 't_src_payments' => self::payment($row, $money, $card), 't_src_grn' => self::grn($row, $money), default => self::cycle($row, $money) };
+        $out = match ($table) { 't_src_shipments' => self::shipment($row, $money), 't_src_payments' => self::payment($row, $money, $card), 't_src_grn' => self::grn($row, $money), 't_src_transfers' => self::transfer($row, $money), default => self::cycle($row, $money) };
         $c = $card['card'];
         return $out + [
             'table' => $table, 'id' => $id, 'no' => $c['no'] ?? ('#' . $id), 'goods' => $c['goods'] ?? '', 'meta' => $c['meta'] ?? '', 'amount' => $c['amount'] ?? null,
@@ -272,6 +272,31 @@ class PaperPanel
                 ['label' => 'Lines add up to the receipt (units)', 'is' => (float) $lines->sum('received_qty') ?: null, 'should' => (float) $g->units_received ?: null, 'ok' => ! (float) $g->units_received || $lines->isEmpty() || abs((float) $lines->sum('received_qty') - (float) $g->units_received) < 0.5],
                 ['label' => 'Units in its lots = accepted units', 'is' => $posted ? (float) $lots->sum('qty') ?: null : null, 'should' => $posted ? ((float) $lines->sum('accepted_qty') ?: ($got - (float) $g->damaged_units ?: null)) : null, 'ok' => ! $posted || $lots->isEmpty() || abs((float) $lots->sum('qty') - ((float) $lines->sum('accepted_qty') ?: ($got - (float) $g->damaged_units))) < 0.5],
             ],
+        ];
+    }
+    /** 15.4: a transfer between warehouses – asked → confirmed → sent → received. */
+    private static function transfer(object $t, bool $money): array
+    {
+        $id = (int) $t->id; $edit = '#/edit/t_src_transfers/' . $id; [$next, $late, $stage] = PaperCards::transferState($t);
+        $wh = fn ($w) => $w ? DB::table('cat_inventory_locations')->where('id', $w)->value('location_name') : null;
+        $req = (float) $t->qty_requested; $conf = (float) $t->qty_confirmed; $disp = (float) $t->qty_dispatched; $rec = (float) $t->qty_received; $done = $stage === 'Received'; $dead = $stage === 'Cancelled';
+        $steps = [['Asked', $req > 0, $req > 0 ? number_format($req) . ' units' : 'no quantity'], ['Confirmed', $conf > 0 || $disp > 0, $conf > 0 ? number_format($conf) : '—'], ['Sent', $disp > 0, $disp > 0 ? number_format($disp) . ($t->transfer_date ? ' · ' . self::d($t->transfer_date) : '') : 'not sent'], ['Received', $done, $rec > 0 ? number_format($rec) . ($t->actual_arrival ? ' · ' . self::d($t->actual_arrival) : '') : ($t->expected_arrival ? 'due ' . self::d($t->expected_arrival) : '—')]];
+        $actions = $done || $dead ? [['Stock ledger', '#/stock/ledger']] : ($disp <= 0 ? [[$conf > 0 ? 'It was sent – put in how many' : 'Confirm how many can go', $edit . '?focus=' . ($conf > 0 ? 'qty_dispatched' : 'qty_confirmed')], ['Change the transfer', $edit]] : [['It arrived – put in what came', $edit . '?focus=qty_received'], ['Change the transfer', $edit]]);
+        $open = [];
+        if (! $done && ! $dead) {
+            if (! $t->fk_id_warehouse_src) $open[] = ['from', 'Where it leaves from is not chosen', ['Choose', $edit . '?focus=fk_id_warehouse_src']];
+            if (! $t->fk_id_warehouse_dest && ! $t->seller_account) $open[] = ['to', 'Where it goes is not chosen', ['Choose', $edit . '?focus=fk_id_warehouse_dest']];
+            if ($disp > 0 && ! $t->expected_arrival) $open[] = ['eta', 'Sent, with no date it should arrive', ['Put it in', $edit . '?focus=expected_arrival']];
+            if ($late) $open[] = ['late', 'It was due ' . self::d($t->expected_arrival) . ' and is not received', ['It arrived', $edit . '?focus=qty_received']];
+        }
+        if ($done && $disp > 0 && abs($disp - $rec - (float) $t->qty_missing) > 0.5) $open[] = ['diff', number_format($disp) . ' sent, ' . number_format($rec) . ' received – the difference is not explained', ['Change the transfer', $edit]];
+        return [
+            'steps' => $steps, 'actions' => $actions, 'open' => $open, 'drive' => null,
+            'fields' => self::f([['Status', $t->status ?: $stage], ['Product', $t->sku], ['From', $wh($t->fk_id_warehouse_src)], ['To', $wh($t->fk_id_warehouse_dest) ?: $t->seller_account], ['Sent on', self::d($t->transfer_date)], ['Due', self::d($t->expected_arrival)], ['Arrived', self::d($t->actual_arrival)],
+                ['In transit', (float) $t->qty_in_transit > 0 ? number_format((float) $t->qty_in_transit) : null], ['Accepted', (float) $t->qty_accepted > 0 ? number_format((float) $t->qty_accepted) : null], ['Damaged', (float) $t->qty_damaged > 0 ? number_format((float) $t->qty_damaged) : null], ['Missing', (float) $t->qty_missing > 0 ? number_format((float) $t->qty_missing) : null],
+                ['Cost of moving it', $money && (float) $t->transfer_cost > 0 ? number_format((float) $t->transfer_cost, 2) : null], ['Note', $t->notes ? mb_strimwidth((string) $t->notes, 0, 160, '…') : null]]),
+            'sections' => [], 'folder' => [],
+            'checks' => [['label' => 'Sent = received + missing (units)', 'is' => $rec + (float) $t->qty_missing ?: null, 'should' => $disp ?: null, 'ok' => ! $disp || ! $rec || abs($disp - $rec - (float) $t->qty_missing) < 0.5]],
         ];
     }
 }
