@@ -13,7 +13,7 @@ class PartnerLoginLinkTest extends TestCase
     public function test_partner_login_is_tied_to_his_own_partner_record(): void
     {
         $acc = DB::table('t_account')->insertGetId(RecordService::fillNotNull('t_account', ['first_name' => 'Zz', 'sur_name' => 'Partner']));
-        $inv = DB::table('t_src_investors')->insertGetId(RecordService::fillNotNull('t_src_investors', ['fk_id_account' => $acc]));
+        $inv = $acc;      // the partner is his person record
         $u = $this->makeUser('PARTNER'); DB::table('t_users')->where('id', $u->id)->update(['fk_id_account' => $acc]);
         $why = PartnerOnboarding::blocked(DB::table('t_users')->where('id', $u->id)->first());
         $this->assertTrue(DB::table('fin_partner_users')->where(['user_id' => $u->id, 'investor_id' => $inv])->exists());
