@@ -88,11 +88,12 @@ class DevicesTest extends TestCase
         $dex = (string) $z->getFromName('classes.dex'); $this->assertStringContainsString('android.intent.action.PROCESS_TEXT', $dex); $this->assertStringContainsString('/#/capture', $dex);
         $this->assertStringContainsString('/#/capture?mini=1', $dex, '8.2d: the small window over the same screen, not the tool'); $this->assertStringContainsString('MoAndroid', $dex);
         $man = (string) file_get_contents(base_path('tools/android/AndroidManifest.xml'));
-        $this->assertStringContainsString('android:versionCode="15"', $man);
+        $this->assertStringContainsString('android:versionCode="16"', $man);
         $this->assertStringContainsString('android.permission.BIND_ACCESSIBILITY_SERVICE', $man, 'owner 21:13: selected words are noticed');
         foreach (['SYSTEM_ALERT_WINDOW', 'FOREGROUND_SERVICE', 'READ_MEDIA_IMAGES', 'RECEIVE_BOOT_COMPLETED', '<service android:name=".Agent"', 'android:mimeType="image/*"'] as $x) $this->assertStringContainsString($x, $man, "owner 20:39: the agent stays on the screen – $x");
         foreach (['Lcom/moreorderz/capture/Agent;', 'Lcom/moreorderz/capture/Start;', 'Lcom/moreorderz/capture/Boot;', 'Lcom/moreorderz/capture/Seen;', 'lookForCopyMenu', 'Lcom/moreorderz/capture/Shot;', 'This screen', 'createScreenCaptureIntent', 'pickMoreOrderz', 'Selected file – send it to MoreOrderz?', 'Word file', 'askFor', 'Picture – send it to MoreOrderz?', 'Send the selected words to MoreOrderz?', 'checkUpdate', 'latestShot', ' – send it to MoreOrderz?', 'New picture', 'pendingImage', 'readFile'] as $x) $this->assertStringContainsString($x, $dex, $x);
-        $this->assertSame(['code' => 15, 'name' => '9.3'], $this->get('/android-version')->assertOk()->json(), 'owner 23:48: the phone agent asks if it is up to date – no sign-in, nothing private');
+        foreach (['com.moreorderz.capture.PICK', 'fromStore', 'lookLike', 'pick_done'] as $w) $this->assertStringContainsString($w, $dex, 'owner 11-12 16:07: the file from the phone\'s own index, else the phone\'s picker – never another app\'s share list');
+        $this->assertSame(['code' => 16, 'name' => '9.4'], $this->get('/android-version')->assertOk()->json(), 'owner 23:48: the phone agent asks if it is up to date – no sign-in, nothing private');
         $this->assertStringContainsString('flagRetrieveInteractiveWindows', (string) file_get_contents(base_path('tools/android/res/xml/mo_access.xml')));
         $this->postJson('/agent-log', ['install' => 'tst1', 'ver' => '8.1', 'events' => [['event' => 'shot_result', 'ok' => false, 'detail' => 'no picture came in 4 s'], ['event' => 'bubble', 'ok' => true]]])->assertOk()->assertJson(['kept' => 2]);
         $this->assertSame(1, DB::table('sys_agent_log')->where('install', 'tst1')->where('ok', 0)->count(), 'owner 03:22: the phone reports its steps and errors');

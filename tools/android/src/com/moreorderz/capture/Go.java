@@ -29,7 +29,7 @@ import java.io.InputStream;
  * the person is back where he was. The first time he signs in once inside it; it stays.
  */
 public class Go extends Activity {
-    static final String BUBBLE = "com.moreorderz.capture.BUBBLE", SHOT = "com.moreorderz.capture.SHOT", LAST = "com.moreorderz.capture.LAST";
+    static final String BUBBLE = "com.moreorderz.capture.BUBBLE", SHOT = "com.moreorderz.capture.SHOT", LAST = "com.moreorderz.capture.LAST", PICK = "com.moreorderz.capture.PICK";
     private WebView web; private String image; private boolean waitClip; private String base; private ValueCallback<Uri[]> pick;
 
     public class Bridge {
@@ -68,6 +68,12 @@ public class Go extends Activity {
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         base = getString(R.string.base_url);
         Intent in = getIntent(); String act = in == null ? null : in.getAction(); String type = in == null ? null : in.getType();
+        if (PICK.equals(act)) {      /* owner 11-12 16:07: the file could not be taken by itself – the phone's own picker (Recent first), never the share list */
+            Intent p = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type != null && !type.isEmpty() ? type : "*/*");
+            String nm = in.getStringExtra(Intent.EXTRA_TITLE); Log.e(this, "pick_open", true, "type=" + type);
+            if (nm != null) android.widget.Toast.makeText(this, "MoreOrderz: choose \"" + nm + "\" (Recent)", android.widget.Toast.LENGTH_LONG).show();
+            try { startActivityForResult(p, 7); return; } catch (Exception x) { Log.e(this, "pick_open", false, x.getClass().getSimpleName()); }
+        }
         CharSequence words = null; Uri pic = null;
         if ("android.intent.action.PROCESS_TEXT".equals(act)) words = in.getCharSequenceExtra("android.intent.extra.PROCESS_TEXT");
         else if (Intent.ACTION_SEND.equals(act) && in.getParcelableExtra(Intent.EXTRA_STREAM) != null) pic = (Uri) in.getParcelableExtra(Intent.EXTRA_STREAM);      // a picture, a PDF, any file shared
@@ -137,7 +143,10 @@ public class Go extends Activity {
     }
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
-        if (req == 5 && pick != null) { pick.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data)); pick = null; } else super.onActivityResult(req, res, data);
+        if (req == 7) { Uri u = res == RESULT_OK && data != null ? data.getData() : null; Log.e(this, "pick_done", u != null, "");
+            if (u != null) startActivity(new Intent(this, Go.class).setAction(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, u).setType(getContentResolver().getType(u)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+            finish(); return; }
+                if (req == 5 && pick != null) { pick.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data)); pick = null; } else super.onActivityResult(req, res, data);
     }
     @Override protected void onResume() { super.onResume(); Agent.bubbleVisible(false); }
     @Override protected void onPause() { Agent.bubbleVisible(true); super.onPause(); }

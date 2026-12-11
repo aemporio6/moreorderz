@@ -141,8 +141,12 @@ public class Seen extends AccessibilityService {
                by itself; never the "share one app / entire screen" question (a picture of the screen stays on the bubble: 📸 This screen). */
             /* owner 11-12 02:41: in WhatsApp the ⋮ menu opened and stopped there – first the file itself is looked for by its name (WhatsApp Documents,
                Downloads, Documents, pictures) and handed straight to the window; the app's own Share is only the second way */
-            if (viaShare && lastFile != null) { File f = findFile(lastFile); Log.e(Seen.this, "file_direct", f != null, lastFile.replaceAll("[^A-Za-z0-9._-]", "_") + " " + lastLook);
-                if (f != null) { final File ff = f; h.postDelayed(new Runnable() { public void run() { open(new Intent(Seen.this, Go.class).setAction(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, android.net.Uri.fromFile(ff)).setType(mimeOf(ff.getName()))); } }, 300); return; } }
+            if (viaShare && lastFile != null) { File f = findFile(lastFile); android.net.Uri mu = f == null ? fromStore(Seen.this, lastFile) : null;
+                Log.e(Seen.this, "file_direct", f != null || mu != null, lastFile.replaceAll("[^A-Za-z0-9._-]", "_") + " " + lastLook + " store=" + (mu != null) + " near=" + near);
+                if (f != null || mu != null) { final android.net.Uri u = f != null ? android.net.Uri.fromFile(f) : mu; final String mt = mimeOf(lastFile); h.postDelayed(new Runnable() { public void run() { open(new Intent(Seen.this, Go.class).setAction(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, u).setType(mt).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)); } }, 300); return; }
+                /* owner 11-12 16:07: never the share list – when the file cannot be taken by itself, the MoreOrderz window opens with the phone's own file picker (Recent first), the file named on top */
+                final String nm = lastFile; h.postDelayed(new Runnable() { public void run() { open(new Intent(Seen.this, Go.class).setAction(Go.PICK).putExtra(Intent.EXTRA_TITLE, nm).setType(mimeOf(nm))); } }, 250); return; }
+            if (viaShare) { h.postDelayed(new Runnable() { public void run() { open(new Intent(Seen.this, Go.class).setAction(Go.PICK).setType("*/*")); } }, 250); return; }      // owner 11-12 16:07: never another app's Share / share list
             try { btn.performAction(AccessibilityNodeInfo.ACTION_CLICK); } catch (Exception x) { }
             if (viaShare) { menuLogged = false; scrolls = 0; viaMenu = isMore(btn) || said(btn).isEmpty(); autoPickUntil = System.currentTimeMillis() + 12000; h.postDelayed(new Runnable() { public void run() { if (autoPickUntil > 0 && pickMoreOrderz()) autoPickUntil = 0; } }, 900); }
             else h.postDelayed(new Runnable() { public void run() { open(new Intent(Seen.this, Go.class).setAction(Go.BUBBLE)); } }, 400); } });
@@ -158,6 +162,7 @@ public class Seen extends AccessibilityService {
         java.util.List<File> dirs = new java.util.ArrayList<File>(); for (String p : PLACES) dirs.add(new File(root, p));
         File[] media = new File(root, "Android/media").listFiles(); if (media != null) for (File m : media) dirs.add(m);      // every app's shared media folder
         for (File d : dirs) { if (!d.isDirectory()) continue; places++; best = newer(best, look(d, name, 0)); if (!alt.equals(name)) best = newer(best, look(d, alt, 0)); }
+        if (best == null) for (File d : dirs) { if (d.isDirectory()) best = newer(best, lookLike(d, stem(alt), ext(name), 0)); }      // the same name with a WhatsApp tail: "invoice-UK (1).pdf", "invoice-UK-1.pdf", "invoice-UK_261210_150134.pdf"
         lastLook = "root_list=" + (root.list() != null) + " places=" + places + " media=" + (media == null ? -1 : media.length) + " found=" + (best != null);
         return best != null && best.canRead() ? best : null;
     }
@@ -165,6 +170,29 @@ public class Seen extends AccessibilityService {
         File[] fs = d.listFiles(); if (fs == null) return null; File best = null;
         for (File f : fs) { if (f.isFile() && f.getName().equalsIgnoreCase(name)) best = newer(best, f); else if (f.isDirectory() && depth < 4 && !f.getName().startsWith(".")) best = newer(best, look(f, name, depth + 1)); }
         return best;
+    }
+    static String near = "";
+    static String stem(String n) { int i = n.lastIndexOf('.'); return (i > 0 ? n.substring(0, i) : n).toLowerCase(); }
+    static String ext(String n) { int i = n.lastIndexOf('.'); return i > 0 ? n.substring(i).toLowerCase() : ""; }
+    /** A file whose name starts with the same words and has the same ending, changed in the last 30 days. */
+    private static File lookLike(File d, String stem, String ext, int depth) {
+        File[] fs = d.listFiles(); if (fs == null || stem.length() < 3) return null; File best = null; long since = System.currentTimeMillis() - 30L * 86400000L;
+        for (File f : fs) { String n = f.getName().toLowerCase();
+            if (f.isFile() && n.startsWith(stem) && n.endsWith(ext) && f.lastModified() > since) best = newer(best, f);
+            else if (f.isDirectory() && depth < 5 && !n.startsWith(".")) best = newer(best, lookLike(f, stem, ext, depth + 1)); }
+        return best;
+    }
+    /** Android's own file index (MediaStore) – WhatsApp Business keeps its documents where only the index may see them. */
+    static android.net.Uri fromStore(android.content.Context c, String name) {
+        near = "";
+        try { android.net.Uri all = android.provider.MediaStore.Files.getContentUri("external"); String alt = name.replaceAll("_\\d{6}_\\d{6}(\\.[A-Za-z0-9]+)$", "$1");
+            String[] tries = { name, alt, stem(alt) + "%" + ext(name) };
+            for (String t : tries) { android.database.Cursor k = c.getContentResolver().query(all, new String[] { "_id", "_display_name", "relative_path" }, "_display_name LIKE ?", new String[] { t }, "date_modified DESC");
+                if (k == null) continue; try { if (k.moveToFirst()) { near = String.valueOf(k.getString(2)).replaceAll("[^A-Za-z0-9/ ._-]", "_"); return android.content.ContentUris.withAppendedId(all, k.getLong(0)); } } finally { k.close(); } }
+            android.database.Cursor k = c.getContentResolver().query(all, new String[] { "_display_name", "relative_path" }, "_display_name LIKE ?", new String[] { "%" + ext(name) }, "date_modified DESC");      // what the index has lately – for the report only
+            if (k != null) { try { int i = 0; StringBuilder sb = new StringBuilder(); while (k.moveToNext() && i++ < 3) sb.append(k.getString(1)).append(k.getString(0).replaceAll("[0-9]", "9")).append(" ; "); near = sb.toString().replaceAll("[^A-Za-z0-9/ ._;-]", "_"); } finally { k.close(); } }
+        } catch (Exception x) { near = "err " + x.getClass().getSimpleName(); }
+        return null;
     }
     private static File newer(File a, File b) { return a == null ? b : b == null ? a : (b.lastModified() > a.lastModified() ? b : a); }
     static String mimeOf(String n) { String e = n.substring(n.lastIndexOf('.') + 1).toLowerCase();
