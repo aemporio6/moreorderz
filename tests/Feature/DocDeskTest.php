@@ -77,4 +77,22 @@ class DocDeskTest extends TestCase
         ob_start(); (include base_path('database/migrations/2026_12_11_000305_intake_same_file.php'))->up(); ob_end_clean();
         $this->assertSame(1, DB::table('mo_intake')->count());
     }
+
+    public function test_every_box_is_a_dropdown_and_a_missing_seller_is_made_from_the_paper(): void
+    {
+        Storage::fake('local'); $this->actingAs($this->owner); Context::set(1, $this->owner->id); \App\Services\Choices::set('CONF_SURE', '101', 1);
+        $sup = $this->f('t_src_suppliers', ['fk_id_ent' => 1, 'supplier_code' => 'S-PK', 'supplier_name' => 'Other Supplier', 'f_active' => 1]);
+        if (! DB::table('cat_currency')->where('currency_code', 'CNY')->exists()) $this->f('cat_currency', ['currency_code' => 'CNY', 'currency_name' => 'Chinese yuan']);
+        $po = $this->f('t_src_po', ['fk_id_ent' => 1, 'po_code' => 'PO-PK-1', 'po_number' => 'PO-PK-1', 'po_date' => '2026-11-01', 'fk_id_supplier' => $sup, 'po_total' => 10, 'status' => 'CONFIRMED', 'f_active' => 1]);
+        $ref = (int) DB::table('cat_references')->where('ref_code', 'SUPPLIER_TYPE')->value('id'); $fw = $ref ? (int) DB::table('reference_items')->insertGetId(RecordService::fillNotNull('reference_items', ['fk_reference_id' => $ref, 'reference_name' => 'Forwarder / logistics', 'f_active' => 1])) : 0;
+        $r = $this->take('freight.pdf', "INVOICE\nInvoice No: FW-88\nShenzhen Brightway Logistics Co., Ltd.\nE-mail: sales@brightway-demo.test\nTel: +86 755 1234 5678\nAddress: Room 8, Demo Road, Shenzhen, China\nTotal RMB 3,200.00\nAccount number 6200112233\nAccount name: Shenzhen Brightway Logistics Co., Ltd.");
+        $d = $this->getJson('/api/intake/' . $r['id'] . '/desk')->assertOk()->json();
+        foreach (['companies', 'currencies', 'banks', 'pos', 'products'] as $k) $this->assertArrayHasKey($k, $d['opts']);
+        $this->assertNotNull($d['picks']['currency'], 'CNY chosen in the currency list'); $this->assertNull($d['supplier']);
+        $new = collect($d['targets'])->first(fn ($t) => ($t['form'] ?? '') === 'supplier'); $this->assertNotNull($new);
+        $this->assertSame('Shenzhen Brightway Logistics Co., Ltd.', $new['preset']['name']); $this->assertSame('sales@brightway-demo.test', $new['preset']['email']); $this->assertStringContainsString('+86', $new['preset']['phone']); $this->assertTrue($new['then_bank']); if ($fw) $this->assertMatchesRegularExpression('/forward|logistic/i', (string) DB::table('reference_items')->where('id', (int) $new['preset']['kind'])->value('reference_name'), 'a logistics name is a forwarder');
+        // the person picks the PO from the dropdown: it is kept and the paper goes on that PO first
+        $s = $this->postJson('/api/intake/' . $r['id'] . '/desk', ['picks' => ['po' => $po]])->assertOk()->json();
+        $this->assertSame($po, $s['picks']['po']); $this->assertSame(['attach', $po], [$s['targets'][0]['action'], $s['targets'][0]['entity_id']]);
+    }
 }

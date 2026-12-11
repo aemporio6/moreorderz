@@ -605,3 +605,6 @@ tr.mpf-off { display: none; }
 .dk-chk.ok{background:#e6f4ee;color:#1d6b4b}.dk-chk.err{background:#fbe9e5;color:#8c2f1d}.dk-chk.warn{background:#fff6dc;color:#7a5a00}
 #dkTo{width:100%}
 @media (max-width:860px){.dk{grid-template-columns:1fr}.dk-paper #dkPaper,.dk-paper #dkText{min-height:40vh;max-height:50vh}.dk-form{max-height:none}.dk-grid{grid-template-columns:1fr}}
+.dk-row{display:flex;gap:6px;align-items:center}.dk-row>select,.dk-row>input{flex:1;min-width:0}
+.dk-drop{border:2px dashed var(--line,#cfd8dc);border-radius:12px;padding:26px 16px;text-align:center;cursor:pointer}
+.dk-drop.on{border-color:var(--accent,#2b7a78);background:var(--bg2,#f2f7f6)}

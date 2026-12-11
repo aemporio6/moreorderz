@@ -51,13 +51,18 @@ class DocDesk
         $lines = $saved['lines'] ?? self::lines($ent, $text);
         $kind = $saved['kind'] ?? (self::bankOnly($text) ? 'Bank account details' : ($facts['kind'] ?? $r->kind ?? 'Other'));
         $po = self::po($ent, $facts);
+        $opts = self::opts($ent, $sup, $fields, $text);
+        $picks = ($saved['picks'] ?? []) + ['po' => $po['id'] ?? null, 'buyer' => $opts['buyer'], 'currency' => $opts['currency'], 'bank' => $opts['bank']];
+        if (! empty($saved['picks']['po']) && (! $po || $po['id'] !== (int) $saved['picks']['po']) && ($pp = DB::table('t_src_po')->where('fk_id_ent', $ent)->where('id', (int) $saved['picks']['po'])->first(['id', 'po_number', 'po_code', 'po_total'])))
+            $po = ['id' => (int) $pp->id, 'no' => $pp->po_number ?: $pp->po_code, 'total' => (float) $pp->po_total, 'why' => 'chosen on the desk'];
         $ids = array_filter(array_column($lines, 'product')); $sk = $ids ? DB::table('t_product_vendors')->whereIn('id', $ids)->pluck('SKU_VENDOR', 'id')->all() : [];
         foreach ($lines as &$ln) $ln['sku'] = $ln['product'] ? ($sk[$ln['product']] ?? null) : null; unset($ln);
         return ['id' => (int) $r->id, 'name' => $r->name, 'ext' => $r->ext, 'mime' => $r->mime, 'status' => $r->status, 'source' => $r->source, 'at' => (string) $r->created_at,
             'file' => '/api/intake/' . $r->id . '/file', 'text' => mb_substr($text, 0, 60000), 'read_by' => $r->read_by, 'kind' => $kind, 'kinds' => array_values(array_unique(array_merge(SupplierUploads::kinds(), ['Bank account details', 'Payment receipt']))),
             'supplier' => $sup ? ['id' => (int) $sup->id, 'name' => $sup->supplier_name, 'why' => $sup->why] : null, 'po' => $po,
             'fields' => $fields, 'labels' => array_map(fn ($f) => $f[0], self::FIELDS), 'lines' => $lines, 'checks' => self::checks($ent, $fields, $lines, $po, $sup, (int) $r->id),
-            'targets' => self::targets($ent, $r, $kind, $sup, $fields), 'checked' => (bool) $saved, 'done' => json_decode((string) $r->done_json, true),
+            'targets' => self::targets($ent, $r, $kind, $sup, $fields, $po), 'checked' => (bool) $saved, 'done' => json_decode((string) $r->done_json, true),
+            'opts' => $opts, 'picks' => $picks, 'contact' => self::contact($text),
             'suppliers' => DB::table('t_src_suppliers')->where(fn ($q) => $q->where('fk_id_ent', $ent)->orWhereNull('fk_id_ent')->orWhere('fk_id_ent', 0))->where('f_active', 1)->orderBy('supplier_name')->limit(3000)->get(['id', 'supplier_name as name'])->all()];
     }
 
@@ -180,14 +185,15 @@ class DocDesk
     }
 
     /** "Where does it go?" – the inbox's places plus what the desk adds (bank account on the supplier, a new supplier). */
-    public static function targets(int $ent, object $r, string $kind, ?object $sup, array $f): array
+    public static function targets(int $ent, object $r, string $kind, ?object $sup, array $f, ?array $po = null): array
     {
-        $t = []; $v = fn ($k) => $f[$k]['value'] ?? null;
+        $t = []; $v = fn ($k) => $f[$k]['value'] ?? null; $poForm = RecordService::formOfTable('t_src_po') ?: 't_src_po';
+        if ($po) $t[] = ['action' => 'attach', 'entity' => $poForm, 'entity_id' => $po['id'], 'category' => $kind, 'title' => 'Put it on PO ' . $po['no'] . ' as ' . $kind, 'why' => $po['why'], 'score' => $po['why'] === 'chosen on the desk' ? 99 : 92];
         if ($v('account_no') && $sup && Registry::exists('supplier_bank')) $t[] = ['action' => 'form', 'form' => 'supplier_bank', 'title' => 'Add this bank account to ' . $sup->supplier_name, 'why' => 'the paper gives a bank account', 'score' => $kind === 'Bank account details' ? 97 : 60,
             'preset' => array_filter(['fk_id_src_supplier' => (int) $sup->id, 'account_no' => $v('account_no'), 'iban_no' => $v('iban'), 'swift_code' => $v('swift'), 'beneficiary_name' => $v('beneficiary'), 'fk_currency_id' => $v('currency') ? DB::table('cat_currency')->where('currency_code', $v('currency'))->value('id') : null, 'f_active' => 1]), 'entity_after' => 'supplier_bank'];
-        foreach (json_decode((string) $r->proposals_json, true) ?: [] as $p) $t[] = $p;
-        if (! $sup && ($v('beneficiary') || $v('seller')) && Registry::exists('supplier') && ! collect($t)->first(fn ($p) => str_starts_with((string) ($p['title'] ?? ''), 'New supplier'))) $t[] = ['action' => 'form', 'form' => 'supplier', 'title' => 'New supplier / forwarder “' . ($v('beneficiary') ?: $v('seller')) . '”', 'why' => 'this name is not among your suppliers yet', 'score' => 64, 'preset' => ['name' => $v('beneficiary') ?: $v('seller')]];
-        $seen = []; $t = array_values(array_filter($t, function ($p) use (&$seen) { $k = ($p['action'] ?? '') . '|' . ($p['form'] ?? $p['entity'] ?? '') . '|' . ($p['entity_id'] ?? '') . '|' . ($p['title'] ?? ''); if (isset($seen[$k])) return false; return $seen[$k] = true; }));
+        foreach (json_decode((string) $r->proposals_json, true) ?: [] as $p) if (! str_starts_with((string) ($p['title'] ?? ''), 'New supplier')) $t[] = $p;      // the desk makes its own (beneficiary first, contact details filled)
+        if (! $sup && ($v('beneficiary') || $v('seller')) && Registry::exists('supplier')) $t[] = ['action' => 'form', 'form' => 'supplier', 'title' => 'New supplier / forwarder “' . ($v('beneficiary') ?: $v('seller')) . '”', 'why' => 'this name is not among your suppliers yet', 'score' => $kind === 'Bank account details' ? 96 : 64, 'preset' => self::supplierPreset($ent, $v('beneficiary') ?: $v('seller'), (string) $r->text), 'then_bank' => (bool) $v('account_no')];
+        $seen = []; $t = array_values(array_filter($t, function ($p) use (&$seen) { $k = ($p['action'] ?? '') . '|' . ($p['form'] ?? $p['entity'] ?? '') . '|' . ($p['entity_id'] ?? '') . '|' . (($p['action'] ?? '') === 'attach' ? '' : ($p['title'] ?? '')); if (isset($seen[$k])) return false; return $seen[$k] = true; }));
         usort($t, fn ($a, $b) => ($b['score'] ?? 0) <=> ($a['score'] ?? 0));
         foreach ($t as &$p) $p['level'] ??= Confidence::level((int) ($p['score'] ?? 0), $ent); unset($p);
         return $t;
@@ -206,7 +212,11 @@ class DocDesk
         foreach ($lines as &$ln) unset($ln['sku']); unset($ln);
         $kind = in_array($in['kind'] ?? '', $before['kinds'], true) ? $in['kind'] : $before['kind'];
         if ($supId && ($sn = DB::table('t_src_suppliers')->where('id', $supId)->value('supplier_name'))) { $facts['supplier'] = $sn; $fields['seller'] = ['value' => $sn, 'from' => $fields['seller']['from'] ?? null, 'level' => 'SURE', 'why' => 'checked']; }
-        $facts['desk'] = ['fields' => $fields, 'lines' => $lines, 'kind' => $kind, 'by' => $u->id, 'at' => now()->toDateTimeString()];
+        $picks = array_map(fn ($x) => (int) $x ?: null, array_intersect_key((array) ($in['picks'] ?? []), array_flip(['po', 'buyer', 'currency', 'bank'])));
+        if (! empty($picks['currency'])) $fields['currency']['value'] = DB::table('cat_currency')->where('id', $picks['currency'])->value('currency_code') ?: $fields['currency']['value'];
+        if (! empty($picks['bank'])) $fields['bank_name']['value'] = DB::table('cat_banks')->where('id', $picks['bank'])->value('bank_name') ?: $fields['bank_name']['value'];
+        if (! empty($picks['buyer'])) $fields['buyer']['value'] = DB::table('t_enterprise')->where('id', $picks['buyer'])->value('ent_name') ?: $fields['buyer']['value'];
+        $facts['desk'] = ['fields' => $fields, 'lines' => $lines, 'kind' => $kind, 'picks' => $picks + (array) ($facts['desk']['picks'] ?? []), 'by' => $u->id, 'at' => now()->toDateTimeString()];
         foreach (['total' => 'amount', 'currency' => 'currency', 'date' => 'date'] as $k => $fk) if ($fields[$k]['value'] ?? null) $facts[$fk] = $fields[$k]['value'];
         if ($fields['invoice_no']['value'] ?? null) $facts['refs'] = array_values(array_unique(array_merge([$fields['invoice_no']['value']], (array) ($facts['refs'] ?? []))));
         $facts['kind'] = $kind;
@@ -231,5 +241,54 @@ class DocDesk
     {
         $sku = trim((string) ($l['sku'] ?? '')); if ($sku !== '') return (int) DB::table('t_product_vendors')->where('fk_id_ent', $ent)->where('SKU_VENDOR', $sku)->value('id') ?: null;
         return (int) ($l['product'] ?? 0) ?: null;
+    }
+
+    /** The dropdowns of the desk – every list from the tool itself, so a box is chosen, never typed. */
+    public static function opts(int $ent, ?object $sup, array $f, string $text): array
+    {
+        $own = fn ($q) => $q->where(fn ($w) => $w->where('fk_id_ent', $ent)->orWhereNull('fk_id_ent')->orWhere('fk_id_ent', 0));
+        $companies = DB::table('t_enterprise')->orderBy('ent_name')->limit(200)->get(['id', 'ent_name as name'])->all();
+        $buyer = null; $hay = mb_strtoupper(($f['buyer']['value'] ?? '') . ' ' . $text);
+        foreach ($companies as $c) { $w = array_filter(preg_split('/[^A-Z0-9]+/', mb_strtoupper((string) $c->name)), fn ($x) => strlen($x) >= 4 && ! in_array($x, ['LIMITED', 'TRADING', 'COMPANY'], true)); if ($w && count(array_filter($w, fn ($x) => str_contains($hay, $x))) === count($w)) { $buyer = (int) $c->id; break; } }
+        $cur = DB::table('cat_currency')->orderBy('currency_code')->get(['id', 'currency_code as name'])->unique('name')->values()->all();
+        $curId = ($f['currency']['value'] ?? null) ? (collect($cur)->firstWhere('name', $f['currency']['value'])->id ?? null) : null;
+        $banks = Registry::table('supplier_bank') ? $own(DB::table('cat_banks'))->where('f_active', 1)->orderBy('bank_name')->limit(2000)->get(['id', 'bank_name as name', 'bank_short_name as short'])->all() : [];
+        $bankId = null; if ($bn = mb_strtoupper((string) ($f['bank_name']['value'] ?? ''))) foreach ($banks as $b) { $k = mb_strtoupper(trim((string) $b->name)); $sh = mb_strtoupper(trim((string) $b->short));
+            if (($k !== '' && (str_contains($bn, $k) || str_contains($k, preg_replace('/,.*$/', '', $bn)))) || (strlen($sh) >= 3 && preg_match('/\b' . preg_quote($sh, '/') . '\b/', $bn))) { $bankId = (int) $b->id; break; } }
+        $pos = DB::table('t_src_po')->where('fk_id_ent', $ent)->where('f_active', 1)->when($sup, fn ($q) => $q->where('fk_id_supplier', $sup->id))->orderByDesc('id')->limit(300)->get(['id', DB::raw("COALESCE(NULLIF(po_number,''), po_code) as name"), 'po_total as total'])->all();
+        $products = DB::table('t_product_vendors')->where('fk_id_ent', $ent)->where('f_active', 1)->orderBy('SKU_VENDOR')->limit(6000)->get(['id', 'SKU_VENDOR as sku', 'product_name_vendor as name'])->all();
+        $country = preg_match('/china|中国|shenzhen|guangzhou|yiwu|ningbo|zhejiang|guangdong|hong\s*kong/iu', $text) ? DB::table('cat_country')->where('country_name', 'like', preg_match('/hong\s*kong/iu', $text) && ! preg_match('/china|中国/iu', $text) ? 'Hong Kong%' : 'China%')->value('id') : null;
+        return ['companies' => $companies, 'buyer' => $buyer, 'currencies' => $cur, 'currency' => $curId, 'banks' => $banks, 'bank' => $bankId, 'pos' => $pos, 'products' => $products, 'country' => $country];
+    }
+
+    /** E-mail, phone, website, address, WeChat written on the paper. */
+    public static function contact(string $text): array
+    {
+        $o = [];
+        if (preg_match('/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i', $text, $m)) $o['email'] = mb_strtolower($m[0]);
+        if (preg_match('/(?:tel|phone|mob(?:ile)?|whatsapp|电话|手机)\s*[:：.]?\s*(\+?[\d][\d\s\-()]{6,20}\d)/iu', $text, $m) || preg_match('/(\+86[\d\s\-]{8,16}\d|\+852[\d\s\-]{7,12}\d)/', $text, $m)) $o['phone'] = trim(preg_replace('/\s{2,}/', ' ', $m[1]));
+        if (preg_match('/(?:https?:\/\/)?(?:www\.)[a-z0-9.-]+\.[a-z]{2,}(?:\/\S*)?/i', $text, $m)) $o['website'] = $m[0];
+        if (preg_match('/(?:wechat|微信)\s*[:：]?\s*([A-Za-z0-9_\-+]{5,30})/iu', $text, $m)) $o['wechat'] = $m[1];
+        if ($a = self::value($text, 'address|add\.|地址')) $o['address'] = mb_substr($a, 0, 300);
+        return $o;
+    }
+
+    /** The new supplier / forwarder form, filled from the paper. */
+    public static function supplierPreset(int $ent, string $name, string $text): array
+    {
+        $c = self::contact($text); $cur = (Intake::money($text)['cur'] ?? '') ?: null;
+        $o = ['currency' => $cur ? DB::table('cat_currency')->where('currency_code', $cur)->value('id') : null, 'country' => preg_match('/china|中国|shenzhen|guangzhou|yiwu|ningbo|zhejiang|guangdong/iu', $text) ? DB::table('cat_country')->where('country_name', 'like', 'China%')->value('id') : null];
+        return array_filter(['name' => trim($name), 'supplier_name' => trim($name), '__label' => trim($name), 'email' => $c['email'] ?? null, 'phone' => $c['phone'] ?? null, 'website' => $c['website'] ?? null, 'wechat' => $c['wechat'] ?? null, 'address' => $c['address'] ?? null,
+            'kind' => self::typeOf($name . ' ' . mb_substr($text, 0, 600)), 'country' => $o['country'] ?: null, 'currency' => $o['currency'] ?: null, 'notes' => 'Made on the document desk from a paper (' . date('Y-m-d') . ').']);
+    }
+
+    /** The supplier type from the paper: a forwarder / logistics name → Forwarder, a factory → Factory (from the tool's own Supplier types list). */
+    public static function typeOf(string $hay): ?string
+    {
+        $want = preg_match('/forward|logistic|freight|shipping|express|cargo|货代|物流/iu', $hay) ? 'forward|logistic' : (preg_match('/factory|manufactur|工厂|制造/iu', $hay) ? 'factory|manufactur' : (preg_match('/trading|贸易/iu', $hay) ? 'trad' : null));
+        if (! $want) return null;
+        foreach (DB::table('reference_items as i')->join('cat_references as r', 'r.id', '=', 'i.fk_reference_id')->where('r.ref_code', 'SUPPLIER_TYPE')->where('i.f_active', 1)->get(['i.id', 'i.reference_name']) as $x)
+            if (preg_match('/' . $want . '/i', (string) $x->reference_name)) return (string) $x->id;
+        return null;
     }
 }

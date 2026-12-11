@@ -14,6 +14,7 @@ class Finder
 {
     /** Named actions that are not a menu item: [title, words that also find it, url, right needed (null = everyone)]. */
     public const ACTIONS = [
+        ['Document desk', 'document desk paper invoice pi proforma packing list bank letter receipt scan upload read fill form supplier bank account', '#/desk', 'buying.SEE'],
         ['Sales – every order', 'sales lines orders list edit sale refund carrier packing delete month loss lines', '#/sales', 'orders.SEE'],
         ['Import sales', 'import monthly sales file csv upload shop month sale columns fix not matched', '#/sales-import', 'orders.saleImport'],
         ['Convert file', 'convert csv standard sheet format mapping update existing data tracking upload csv generator', '#/csv-convert', 'orders.csvConvert'],

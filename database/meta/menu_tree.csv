@@ -128,6 +128,7 @@ section_no,section,item_no,screen,route,roles,forms,rules,new_or_in_design
 14,Documents,14.1,Documents,#/list/documents,all (by rights),document(C) document_link(K),"R-B_SOURCING-47…49, E18, PHASE_08 §8.6",IN DESIGN
 14,Documents,14.2,Drive folders,#/part/4/drive,"OWNER, ADMIN",,"E18, working rule 2",IN DESIGN
 15,Import Center,15.1,Import a file,#/import,users with import_<type> right,csv_reader(T) csv_generator(T) sale_import(T),"E13, R-A_SALES-1…18, R-D-50…55, R-G_CORE-73…75, R-FIN-24",IN DESIGN
+15,Import Center,15.1b,Document desk,#/desk,users with any import right,intake(T),owner 11-12 12:50,NEW
 15,Import Center,15.2,Import history,#/list/imports,"import users, FINANCE",,"E13, R-FIN-25",IN DESIGN
 15,Import Center,15.3,Watched Drive folders,#/importfolders,"OWNER, ADMIN",imp_drive_folder(C),"E13, working rule 2",IN DESIGN
 15,Import Center,15.4,Mappings & report types,#/import/mappings,"ADMIN, OWNER",imp_report_type(C) imp_mapping(C),"E13, R-A_SALES-4, R-D-54, R-FIN-69",NEW

@@ -1111,6 +1111,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
       if (r === '#/wh-csv') return pageWhCsv();
       if (r === '#/product-imports') return await pageProductImports();
       if (r === '#/person-sections') return await pagePersonSections();
+      if (r === '#/desk' || r.startsWith('#/desk?')) { const mo = r.match(/[?&]open=(\d+)/); await pageDesk(); if (mo) deskOpen(+mo[1], pageDesk); return; }      // owner 11-12: the document desk
       if (r === '#/import' || r.startsWith('#/import?')) { pageImportHub(); if (r.includes('share=')) shareIn(); return; }
       if (r === '#/import-history') return await pageImportHistory();
       if (r.startsWith('#/legacy-compare')) return await pageLegacyCompare();
@@ -8181,26 +8182,53 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
         ixDo(id, { action: p.action, entity: p.entity, entity_id: p.entity_id, category: p.category, kind: p.kind, marketplace: p.marketplace }); }; });
   }
   async function ixDo(id, body, quiet) { try { const r = await api('intake/' + id, { method: 'POST', body }); if (!quiet) toast(r.message); ixDraw(); if (IX.onDone) IX.onDone(r); } catch (e) { toast(e.message, 'err'); } }
-  /* owner 11-12 12:50 (like Apron): the document desk – the paper on the left, its form filled on the right, lines, checks, "Where does it go?" */
-  async function deskOpen(id, after) {
+  /* owner 11-12 12:50 / 13:25 / 13:49 (like Apron, but better): the document desk – the paper on the left, its form filled on the right; every box is a
+     dropdown from the tool's own lists; what is missing is made right here (+ New) and goes into the whole tool (search, filters, dropdowns); papers come
+     from the phone agent, the inbox, or are dropped / uploaded here. */
+  async function deskUpload(files) {
+    files = [...files].filter(Boolean); if (!files.length) return; const ids = [];
+    for (const f of files) { try { busy(true); const [tx, by] = await ixRead(f, () => {}); const fd = new FormData(); fd.append('files[0]', f, f.name || 'paper.png'); if (tx) fd.append('texts[0]', tx); if (by) fd.append('readers[0]', by);
+      const r = await api('intake', { method: 'POST', body: fd }); (r.errors || []).forEach(e => toast(e, 'warn')); (r.items || []).forEach(x => { ids.push(x.id); if (x.again) toast(x.again, 'warn'); }); } catch (e) { toast(e.message, 'err'); } finally { busy(false); } }
+    placeBadge(); if (ids.length) deskOpen(ids[0], () => { if (S.route.startsWith('#/desk')) pageDesk(); else if ($('#ixList')) ixDraw(); }, ids.slice(1));
+  }
+  async function pageDesk() {
+    let d; try { busy(true); d = await api('intake?status=NEW'); } catch (e) { busy(false); return toast(e.message, 'err'); } busy(false);
+    const items = d.items || [];
+    $('#main').innerHTML = `<div class="page-head"><div><h1>Document desk</h1><div class="sub">Drop or upload any paper – invoice, PI, packing list, bank letter, receipt, B/L, picture. It is read, the form fills itself, you check and send it where it belongs. Papers sent from the phone agent wait here too.</div></div></div>
+      <div class="card"><div class="card-b"><div id="dkDrop" class="dk-drop" tabindex="0"><b>Drop files here</b> or <label class="btn primary" style="margin:0 6px">Choose files<input type="file" id="dkFile" multiple hidden></label> or paste (Ctrl+V)<div class="small muted">PDF, pictures, Word, Excel / CSV, text – several at once</div></div></div></div>
+      <div class="card"><div class="card-b"><h3 style="margin:0 0 8px">Waiting to be placed · ${items.length}</h3>${items.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Paper</th><th>Kind</th><th>Read</th><th>Came</th><th></th></tr></thead><tbody>${items.map(x => `<tr><td><b>${esc(x.name)}</b><div class="small muted">${esc(String(x.source || '').toLowerCase())}</div></td><td>${esc(x.kind || '')}</td><td class="small">${esc((x.facts || {}).read || '')}</td><td class="small">${esc(String(x.at || '').slice(0, 16))}</td><td><button class="btn sm primary" data-dko="${x.id}" type="button">Open on the desk</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="muted">Nothing waiting.</div>'}</div></div>`;
+    const drop = $('#dkDrop'); drop.ondragover = e => { e.preventDefault(); drop.classList.add('on'); }; drop.ondragleave = () => drop.classList.remove('on');
+    drop.ondrop = e => { e.preventDefault(); drop.classList.remove('on'); deskUpload(e.dataTransfer.files); }; $('#dkFile').onchange = e => deskUpload(e.target.files);
+    drop.onpaste = e => { const fs = [...(e.clipboardData || {}).items || []].filter(i => i.kind === 'file').map(i => i.getAsFile()); if (fs.length) { e.preventDefault(); deskUpload(fs); } };
+    $$('#main [data-dko]').forEach(b => b.onclick = () => deskOpen(+b.dataset.dko, pageDesk));
+  }
+  async function deskOpen(id, after, more = []) {
     let d; try { busy(true); d = await api('intake/' + id + '/desk'); } catch (e) { busy(false); return toast(e.message, 'err'); } busy(false);
+    const O = d.opts || {}, P = d.picks || {};
     const LV = { SURE: ['ok', 'Sure'], LIKELY: ['warn', 'Likely – check'], GUESS: ['warn', 'Guess – check'], NONE: ['err', 'Not found'] };
     const img = /^image\//.test(d.mime || '') || /^(jpe?g|png|webp|gif)$/i.test(d.ext || ''), pdf = d.ext === 'pdf';
-    const order = d.kind === 'Bank account details' ? ['seller', 'beneficiary', 'bank_name', 'account_no', 'swift', 'iban', 'currency'] : ['seller', 'invoice_no', 'date', 'due_date', 'currency', 'total', 'deposit', 'balance', 'terms', 'buyer', 'beneficiary', 'bank_name', 'account_no', 'swift', 'iban'];
+    const bankKind = d.kind === 'Bank account details';
+    const order = bankKind ? ['seller', 'beneficiary', 'bank_name', 'account_no', 'swift', 'iban', 'currency'] : ['seller', 'po', 'invoice_no', 'date', 'due_date', 'currency', 'total', 'deposit', 'balance', 'terms', 'buyer', 'beneficiary', 'bank_name', 'account_no', 'swift', 'iban'];
+    const dot = (cls, t) => `<i class="dk-dot ${cls}" title="${esc(t)}"></i>`;
+    const sel = (id, list, v, empty) => `<select id="${id}"><option value="">${esc(empty)}</option>${(list || []).map(o => `<option value="${o.id}" ${String(v) === String(o.id) ? 'selected' : ''}>${esc(o.name)}${o.short && o.short !== o.name ? ' (' + esc(o.short) + ')' : ''}</option>`).join('')}</select>`;
     const fld = k => { const f = d.fields[k] || {}, lv = LV[f.level || 'NONE'];
-      if (k === 'seller') return `<label class="dk-f"><span>${esc(d.labels[k])} <i class="dk-dot ${d.supplier ? 'ok' : 'err'}" title="${d.supplier ? 'Matched to your supplier' : 'Not matched – pick it'}"></i></span><select id="dkSup"><option value="">${esc(f.value ? '“' + f.value + '” – not one of yours yet' : 'Pick the supplier / forwarder…')}</option>${d.suppliers.map(s => `<option value="${s.id}" ${d.supplier && d.supplier.id === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select><small>${esc(d.supplier ? d.supplier.why : '')}</small></label>`;
-      return `<label class="dk-f" data-dkf="${k}"><span>${esc(d.labels[k])} <i class="dk-dot ${lv[0]}" title="${lv[1]}"></i></span><input data-dk="${k}" value="${esc(f.value == null ? '' : f.value)}" ${['date', 'due_date'].includes(k) ? 'placeholder="yyyy-mm-dd"' : ''}><small>${esc(f.why || lv[1])}</small></label>`; };
-    const lineRow = (l, i) => `<tr data-dl="${i}"><td><input data-l="desc" value="${esc(l.desc)}"></td><td><input data-l="sku" value="${esc(l.sku || '')}" placeholder="SKU" title="${esc(l.how || 'Type our SKU')}" style="width:110px"></td><td><input data-l="qty" value="${l.qty}" style="width:70px"></td><td><input data-l="rate" value="${l.rate}" style="width:80px"></td><td><input data-l="amount" value="${l.amount}" style="width:90px"></td><td><button class="btn ghost sm" data-dlx="${i}" title="Remove this line" type="button">${ic('x')}</button></td></tr>`;
+      if (k === 'seller') return `<label class="dk-f"><span>Seller / supplier / forwarder ${dot(d.supplier ? 'ok' : 'err', d.supplier ? 'Matched to your supplier' : 'Not one of yours yet')}</span><div class="dk-row">${sel('dkSup', d.suppliers, d.supplier ? d.supplier.id : '', f.value ? '“' + f.value + '” – not one of yours yet' : 'Pick the supplier / forwarder…')}<button class="btn sm" type="button" id="dkSupNew" title="Make it from the paper – it goes into the whole tool">+ New</button></div><small>${esc(d.supplier ? d.supplier.why : 'Pick it, or + New makes it with the name, e-mail, phone and address from the paper')}</small></label>`;
+      if (k === 'po') return `<label class="dk-f"><span>Our PO ${dot(d.po ? 'ok' : 'warn', d.po ? 'Found' : 'Pick it if it belongs to one')}</span>${sel('dkPo', O.pos, P.po || '', d.supplier ? 'No PO / not for a PO' : 'Pick the PO (all recent POs)…')}<small>${esc(d.po ? d.po.why : (O.pos || []).length + ' POs' + (d.supplier ? ' of this supplier' : ''))}</small></label>`;
+      if (k === 'currency') return `<label class="dk-f"><span>Currency ${dot(P.currency ? 'ok' : 'err', '')}</span>${sel('dkCur', O.currencies, P.currency || '', f.value ? f.value + ' – not in the list' : 'Pick…')}<small>${esc(f.why || '')}</small></label>`;
+      if (k === 'buyer') return `<label class="dk-f"><span>Buyer (our company) ${dot(P.buyer ? 'ok' : 'warn', '')}</span>${sel('dkBuy', O.companies, P.buyer || '', f.value ? '“' + f.value + '”' : 'Pick…')}<small>${esc(P.buyer ? 'its name is on the paper' : (f.why || 'Pick which of our companies bought it'))}</small></label>`;
+      if (k === 'bank_name') return `<label class="dk-f"><span>Bank ${dot(P.bank ? 'ok' : f.value ? 'warn' : 'err', '')}</span><div class="dk-row">${sel('dkBank', O.banks, P.bank || '', f.value ? '“' + f.value + '” – not in the bank list' : 'Pick the bank…')}<button class="btn sm" type="button" id="dkBankNew" title="Add this bank to the bank list">+ New</button></div><small>${esc(P.bank ? 'matched by name' : (f.why || ''))}</small></label>`;
+      return `<label class="dk-f" data-dkf="${k}"><span>${esc(d.labels[k])} ${dot(lv[0], lv[1])}</span><input data-dk="${k}" value="${esc(f.value == null ? '' : f.value)}" ${['date', 'due_date'].includes(k) ? 'type="date"' : ''}><small>${esc(f.why || lv[1])}</small></label>`; };
+    const lineRow = (l, i) => `<tr data-dl="${i}" data-pid="${l.product || ''}"><td><input data-l="desc" value="${esc(l.desc)}"></td><td><div class="dk-row"><input data-l="sku" list="dkProds" value="${esc(l.sku || '')}" placeholder="SKU or name" title="${esc(l.how || 'Pick our product')}" style="min-width:120px"><button class="btn sm ghost" type="button" data-dlnew title="Make this product from the line – it goes into the whole tool">+</button></div></td><td><input data-l="qty" value="${l.qty}" style="width:70px"></td><td><input data-l="rate" value="${l.rate}" style="width:80px"></td><td><input data-l="amount" value="${l.amount}" style="width:90px"></td><td><button class="btn ghost sm" data-dlx title="Remove this line" type="button">${ic('x')}</button></td></tr>`;
     const body = `<div class="dk">
-      <div class="dk-paper"><div class="seg" style="margin-bottom:6px"><button type="button" class="on" data-dkv="paper">The paper</button><button type="button" data-dkv="text">What was read</button><a class="btn sm ghost" href="${d.file}" target="_blank" rel="noopener" style="margin-left:auto">Open in a new tab</a></div>
+      <div class="dk-paper"><div class="seg" style="margin-bottom:6px"><button type="button" class="on" data-dkv="paper">The paper</button><button type="button" data-dkv="text">What was read</button><a class="btn sm ghost" href="${d.file}" target="_blank" rel="noopener" style="margin-left:auto">Open in a new tab</a><label class="btn sm ghost" style="margin:0" title="Upload another paper">+ Paper<input type="file" id="dkMore" multiple hidden></label></div>
         <div id="dkPaper">${img ? `<img src="${d.file}" alt="${esc(d.name)}">` : pdf ? `<iframe src="${d.file}" title="${esc(d.name)}"></iframe>` : `<pre>${esc(d.text || '')}</pre>`}</div>
         <pre id="dkText" hidden>${esc(d.text || 'Nothing could be read from it.')}</pre></div>
       <div class="dk-form">
         <label class="dk-f"><span>What kind of paper is it?</span><select id="dkKind">${d.kinds.map(k => `<option ${k === d.kind ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select></label>
-        ${d.po ? `<div class="small" style="margin:4px 0 8px">Our PO: <a href="#/rec/t_src_po/${d.po.id}"><b>${esc(d.po.no)}</b></a> <span class="muted">– ${esc(d.po.why)}</span></div>` : ''}
         <div class="dk-grid">${order.map(fld).join('')}</div>
-        ${d.kind === 'Bank account details' ? '' : `<h3 class="dk-h">Goods lines <span class="small muted">${d.lines.length ? d.lines.length + ' read' : 'none read – add them if you need them'}</span></h3>
-        <div class="tbl-wrap"><table class="tbl dk-lines"><thead><tr><th>Description</th><th>Our SKU</th><th>Qty</th><th>Rate</th><th>Amount</th><th></th></tr></thead><tbody>${d.lines.map(lineRow).join('')}</tbody></table></div>
+        ${bankKind ? '' : `<h3 class="dk-h">Goods lines <span class="small muted">${d.lines.length ? d.lines.length + ' read' : 'none read – add them if you need them'}</span></h3>
+        <div class="tbl-wrap"><table class="tbl dk-lines"><thead><tr><th>Description</th><th>Our product</th><th>Qty</th><th>Rate</th><th>Amount</th><th></th></tr></thead><tbody>${d.lines.map(lineRow).join('')}</tbody></table></div>
+        <datalist id="dkProds">${(O.products || []).map(p => `<option value="${esc(p.sku)}">${esc(p.name || '')}</option>`).join('')}</datalist>
         <button class="btn sm" id="dkAddL" type="button">+ Line</button> <span class="small muted" id="dkSum"></span>`}
         <h3 class="dk-h">Checks</h3><div>${d.checks.length ? d.checks.map(c => `<div class="dk-chk ${c.ok === true ? 'ok' : c.ok === false ? 'err' : 'warn'}">${c.ok === true ? '✓' : c.ok === false ? '✗' : '!'} ${esc(c.text)}</div>`).join('') : '<div class="small muted">Nothing to check.</div>'}</div>
         <h3 class="dk-h">Where does it go?</h3>
@@ -8209,34 +8237,47 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
         <div id="dkOther" hidden style="margin-top:6px"><input class="q" placeholder="Type a PO number, supplier, SKU…" autocomplete="off"><div class="ix-found"></div></div>
         ${d.status !== 'NEW' ? `<div class="small" style="margin-top:8px">Already ${esc(String(d.status).toLowerCase())}${d.done && d.done.entity ? ' – on ' + esc(d.done.entity) + ' #' + d.done.entity_id : ''}.</div>` : ''}
       </div></div>`;
-    const foot = `<button class="btn" id="dkSave" type="button">Save what I checked</button><button class="btn" id="dkSkip" type="button">Set aside</button><span style="flex:1"></span><button class="btn primary" id="dkGo" type="button">${ic('check')} Send it there</button>`;
-    const m = modal('Document desk – ' + d.name, (d.read_by ? 'Read by ' + d.read_by + ' · ' : '') + 'Check the boxes on the right against the paper, then send it where it belongs. What you correct is learnt for this supplier.', body, foot, true);
+    const foot = `<button class="btn" id="dkSave" type="button">Save what I checked</button><button class="btn" id="dkSkip" type="button">Set aside</button><span style="flex:1"></span>${more.length ? `<span class="small muted">${more.length} more paper(s) after this</span>` : ''}<button class="btn primary" id="dkGo" type="button">${ic('check')} Send it there</button>`;
+    const m = modal('Document desk – ' + d.name, (d.read_by ? 'Read by ' + d.read_by + ' · ' : '') + 'Check the boxes against the paper, then send it where it belongs. Every box is a list from the tool; + New makes what is missing. What you correct is learnt for this supplier.', body, foot, true);
     m.ov.querySelector('.modal').classList.add('dk-modal');
     const $m = s => $(s, m.ov), $$m = s => $$(s, m.ov);
+    const next = () => { if (more.length) deskOpen(more[0], after, more.slice(1)); else if (after) after(); };
+    const reopen = () => { m.close(); deskOpen(id, after, more); };
     const view = v => { $$m('[data-dkv]').forEach(b => b.classList.toggle('on', b.dataset.dkv === v)); $m('#dkPaper').hidden = v !== 'paper'; $m('#dkText').hidden = v !== 'text'; };
     $$m('[data-dkv]').forEach(b => b.onclick = () => view(b.dataset.dkv));
+    $m('#dkMore').onchange = e => { const fs = [...e.target.files]; m.close(); deskUpload(fs); };
     $$m('[data-dk]').forEach(inp => inp.onfocus = () => { const f = d.fields[inp.dataset.dk] || {}; if (!f.from) return; const t = d.text || '', i = t.indexOf(f.from); if (i < 0) return;
       $m('#dkText').innerHTML = esc(t.slice(0, i)) + '<mark id="dkMk">' + esc(f.from) + '</mark>' + esc(t.slice(i + f.from.length)); view('text'); const mk = $m('#dkMk'); if (mk) mk.scrollIntoView({ block: 'center' }); });
-    const lines = () => $$m('[data-dl]').map(tr => { const o = {}; $$('[data-l]', tr).forEach(i => o[i.dataset.l] = i.value); return o; });
+    const lines = () => $$m('[data-dl]').map(tr => { const o = { product: +tr.dataset.pid || null }; $$('[data-l]', tr).forEach(i => o[i.dataset.l] = i.value); return o; });
     const sum = () => { const s = $m('#dkSum'); if (!s) return; const t = lines().reduce((a, l) => a + (+l.amount || 0), 0), tot = +(($m('[data-dk="total"]') || {}).value || 0); s.textContent = 'Lines add up to ' + money(t) + (tot ? (Math.abs(t - tot) < 0.05 ? ' = the total ✓' : ' – the total says ' + money(tot)) : ''); };
-    const wire = () => { $$m('[data-dlx]').forEach(b => b.onclick = () => { b.closest('tr').remove(); sum(); }); $$m('[data-l]').forEach(i => i.oninput = () => { const tr = i.closest('tr'); if (i.dataset.l !== 'amount') { const q = +$('[data-l="qty"]', tr).value, r = +$('[data-l="rate"]', tr).value; if (q && r) $('[data-l="amount"]', tr).value = (q * r).toFixed(2); } sum(); }); };
+    const picks = () => ({ po: +($m('#dkPo') || {}).value || null, buyer: +($m('#dkBuy') || {}).value || null, currency: +($m('#dkCur') || {}).value || null, bank: +($m('#dkBank') || {}).value || null });
+    const save = async quiet => { const fields = {}; $$m('[data-dk]').forEach(i => fields[i.dataset.dk] = i.value);
+      const r = await api('intake/' + id + '/desk', { method: 'POST', body: { fields, lines: $m('.dk-lines') ? lines() : undefined, kind: $m('#dkKind').value, supplier: +$m('#dkSup').value || null, picks: picks() } }); if (!quiet) toast(r.message); return r; };
+    const wire = () => { $$m('[data-dlx]').forEach(b => b.onclick = () => { b.closest('tr').remove(); sum(); });
+      $$m('[data-l]').forEach(i => i.oninput = () => { const tr = i.closest('tr'); if (i.dataset.l === 'sku') tr.dataset.pid = ''; if (['qty', 'rate'].includes(i.dataset.l)) { const q = +$('[data-l="qty"]', tr).value, r = +$('[data-l="rate"]', tr).value; if (q && r) $('[data-l="amount"]', tr).value = (q * r).toFixed(2); } sum(); });
+      $$m('[data-dlnew]').forEach(b => b.onclick = () => { const tr = b.closest('tr'), g = k => $(`[data-l="${k}"]`, tr).value; const sup = +$m('#dkSup').value || null;
+        openForm('product', null, { preset: { product_name_vendor: g('desc'), __label: g('desc'), cost: g('rate') || null, ...(sup ? { fk_id_vendor_inventory: null } : {}) }, onSaved: r => { tr.dataset.pid = r.id; $('[data-l="sku"]', tr).value = ''; $('[data-l="sku"]', tr).placeholder = 'new product #' + r.id + ' – saved'; toast('Product made – it is in Products, search and every product list.'); } }); }); };
     if ($m('#dkAddL')) $m('#dkAddL').onclick = () => { $m('.dk-lines tbody').insertAdjacentHTML('beforeend', lineRow({ desc: '', sku: '', qty: '', rate: '', amount: '' }, Date.now())); wire(); };
     wire(); sum(); if ($m('[data-dk="total"]')) $m('[data-dk="total"]').addEventListener('input', sum);
+    if ($m('#dkSup')) $m('#dkSup').onchange = async () => { try { await save(true); reopen(); } catch (e) { toast(e.message, 'err'); } };      // a new supplier = its POs, its bank accounts, its learnt places
+    $m('#dkSupNew').onclick = () => { const t = d.targets.find(x => x.form === 'supplier'); const c = d.contact || {}, nm = d.fields.beneficiary.value || d.fields.seller.value || '';
+      openForm('supplier', null, { preset: t ? t.preset : { name: nm, __label: nm, ...c }, onSaved: async r => { try { await api('intake/' + id + '/desk', { method: 'POST', body: { supplier: r.id } }); toast('Supplier made – it is in Suppliers, search and every supplier list.'); reopen(); } catch (e) { toast(e.message, 'err'); } } }); };
+    if ($m('#dkBankNew')) $m('#dkBankNew').onclick = () => { const nm = d.fields.bank_name.value || ''; openForm('cat_banks', null, { preset: { bank_name: nm, bank_short_name: nm.split(/[ ,]/)[0] || nm, __label: nm }, onSaved: async r => { try { await save(true); await api('intake/' + id + '/desk', { method: 'POST', body: { picks: { ...picks(), bank: r.id } } }); reopen(); } catch (e) { toast(e.message, 'err'); } } }); };
     let other = null; const why = () => { const v = $m('#dkTo').value; $m('#dkOther').hidden = v !== 'other'; const t = d.targets[+v]; $m('#dkWhy').textContent = t ? (t.why || '') : 'Find the record and click it.'; }; $m('#dkTo').onchange = why; why();
     let tm; $m('#dkOther input').oninput = e => { clearTimeout(tm); tm = setTimeout(async () => { const q = e.target.value.trim(); if (q.length < 2) return; try { const f = await api('find?q=' + encodeURIComponent(q) + '&scope=records'); const recs = (f.items || f.results || f || []).filter(i => /^#\/rec\//.test(i.url || ''));
       $m('#dkOther .ix-found').innerHTML = recs.length ? recs.slice(0, 12).map((i, k) => `<a href="#" data-k="${k}" class="ix-rec">${esc(i.title)} <span class="muted small">${esc(i.sub || '')}</span></a>`).join('') : '<span class="muted small">Nothing found</span>';
       $$m('#dkOther .ix-rec').forEach(a => a.onclick = ev => { ev.preventDefault(); const mm = recs[+a.dataset.k].url.match(/^#\/rec\/([\w-]+)\/(\d+)/); other = { entity: mm[1], entity_id: +mm[2] }; $$m('#dkOther .ix-rec').forEach(z => z.classList.remove('on')); a.classList.add('on'); }); } catch (er) { } }, 250); };
-    const save = async quiet => { const fields = {}; $$m('[data-dk]').forEach(i => fields[i.dataset.dk] = i.value);
-      const r = await api('intake/' + id + '/desk', { method: 'POST', body: { fields, lines: $m('.dk-lines') ? lines() : undefined, kind: $m('#dkKind').value, supplier: +$m('#dkSup').value || null } }); if (!quiet) toast(r.message); return r; };
-    $m('#dkSave').onclick = async () => { try { await save(); } catch (e) { toast(e.message, 'err'); } };
-    $m('#dkSkip').onclick = async () => { try { await api('intake/' + id, { method: 'POST', body: { action: 'skip' } }); toast('Set aside.'); m.close(); if (after) after(); } catch (e) { toast(e.message, 'err'); } };
-    $m('#dkGo').onclick = async () => { try { busy(true); const r = await save(true); busy(false); const v = $m('#dkTo').value;
-      if (v === 'other') { if (!other) return toast('Find and click the record first', 'warn'); await ixDo(id, { action: 'attach', ...other, category: $m('#dkKind').value }); m.close(); if (after) after(); return; }
-      const t = (r.targets || d.targets)[+v] || d.targets[+v]; if (!t) return;
-      if (t.action === 'form') { m.close(); return openForm(t.form, null, { preset: t.preset || {}, onSaved: s => ixDo(id, { action: 'attach', entity: t.entity_after || t.form, entity_id: s.id, category: $m('#dkKind').value }).then(() => after && after()) }); }
+    $m('#dkSave').onclick = async () => { try { await save(); reopen(); } catch (e) { toast(e.message, 'err'); } };
+    $m('#dkSkip').onclick = async () => { try { await api('intake/' + id, { method: 'POST', body: { action: 'skip' } }); toast('Set aside.'); m.close(); next(); } catch (e) { toast(e.message, 'err'); } };
+    $m('#dkGo').onclick = async () => { try { busy(true); const r = await save(true); busy(false); const v = $m('#dkTo').value, T = r.targets || d.targets;
+      if (v === 'other') { if (!other) return toast('Find and click the record first', 'warn'); await ixDo(id, { action: 'attach', ...other, category: $m('#dkKind').value }); m.close(); return next(); }
+      const t = T.find(x => x.title === (d.targets[+v] || {}).title) || d.targets[+v]; if (!t) return;
+      if (t.action === 'form') { m.close(); return openForm(t.form, null, { preset: t.preset || {}, onSaved: async s => {
+        if (t.form === 'supplier') { await api('intake/' + id + '/desk', { method: 'POST', body: { supplier: s.id } }); toast('Supplier made.' + (t.then_bank ? ' Now its bank account:' : '')); return deskOpen(id, after, more); }
+        await ixDo(id, { action: 'attach', entity: t.entity_after || t.form, entity_id: s.id, category: $m('#dkKind').value }); next(); } }); }
       if (t.action === 'open') { try { const res = await fetch(d.file, { credentials: 'same-origin' }); const blob = await res.blob(); S.handoff = new File([blob], d.name, { type: blob.type }); } catch (e) { } await ixDo(id, { action: 'open', screen: t.screen }, true); m.close(); return go(t.screen); }
-      if (t.action === 'skip') { $m('#dkSkip').click(); return; }
-      await ixDo(id, { action: t.action, entity: t.entity, entity_id: t.entity_id, category: t.category || $m('#dkKind').value, kind: t.kind, marketplace: t.marketplace }); m.close(); if (after) after(); if (t.entity && t.entity_id) toast('Sent – it is on the record now.');
+      if (t.action === 'skip') return $m('#dkSkip').click();
+      await ixDo(id, { action: t.action, entity: t.entity, entity_id: t.entity_id, category: t.category || $m('#dkKind').value, kind: t.kind, marketplace: t.marketplace }); m.close(); next();
     } catch (e) { busy(false); toast(e.message, 'err'); } };
   }
   // Next #3 – "File a document" from anywhere: the same importer in a window, bound to the record the person is on (it is offered first, with its guessed kind)
