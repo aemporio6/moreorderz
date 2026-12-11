@@ -51,7 +51,8 @@ class IntakeTest extends TestCase
         $z = new \ZipArchive(); $tmp = tempnam(sys_get_temp_dir(), 'dx'); $z->open($tmp, \ZipArchive::OVERWRITE); $z->addFromString('word/document.xml', '<w:document><w:body><w:p><w:r><w:t>Packing List PO-IX-4410</w:t></w:r></w:p></w:body></w:document>'); $z->close();
         $w = $this->post('/api/intake', ['files' => [new UploadedFile($tmp, 'packing.docx', null, null, true)]])->json('items.0');
         $this->assertSame('docx', $w['ext']); $this->assertSame('Packing list', $w['facts']['kind']); $this->assertSame(['PO-IX-4410'], $w['facts']['pos']);
-        $w2 = $this->post('/api/intake', ['files' => [new UploadedFile($tmp, 'packing again.docx', null, null, true)]])->json('items.0'); $this->assertStringContainsString('same file came in before', $w2['again']);
+        $w2 = $this->post('/api/intake', ['files' => [new UploadedFile($tmp, 'packing again.docx', null, null, true)]])->json('items.0'); $this->assertStringContainsString('Already here', $w2['again']); $this->assertSame($w['id'], $w2['id']);      /* no second copy */
+        $this->assertSame(1, DB::table('mo_intake')->where('sha256', hash_file('sha256', $tmp))->count());
         $this->postJson('/api/intake/' . $w2['id'], ['action' => 'skip'])->assertOk();
         $this->assertSame(1, $this->getJson('/api/intake?status=SKIPPED')->json('counts.SKIPPED'));
         // rights: a role without any of the work areas cannot import; a link inside the server is refused

@@ -2155,7 +2155,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
         <select class="q" id="capRec" size="7" style="width:100%;height:auto;margin-top:6px" aria-label="Which record – best match first"></select>
         <div id="capAdd" style="margin-top:6px"></div>
         <div id="capSel" style="margin-top:10px"></div>
-        <div class="ix-act" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" id="capDo" type="button">${ic('check')} Put it on…</button><button class="btn" id="capKeep" type="button" title="It waits in the inbox (To place) – put it somewhere later">Keep it (inbox)</button></div>
+        <div class="ix-act" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" id="capDo" type="button">${ic('check')} Put it on…</button><button class="btn" id="capDesk" type="button" title="The paper and its form on one screen">Open on the desk</button><button class="btn" id="capKeep" type="button" title="It waits in the inbox (To place) – put it somewhere later">Keep it (inbox)</button></div>
         <div class="small muted" style="margin-top:6px">Nothing is saved before you press. It can be undone.</div></div></div>`;
     const drawList = () => { const ranked = props.filter(p => p.entity === W.kind), seen = new Set(ranked.map(p => p.entity_id));
       const rows = ranked.map(p => ({ entity: p.entity, entity_id: p.entity_id, title: p.title.replace(/^Put it (on|in) /, ''), pct: p.pct, p })).concat(W.found.filter(i => i.entity === W.kind && !seen.has(i.entity_id)).map(i => ({ entity: i.entity, entity_id: i.entity_id, title: i.title + (i.sub && i.sub !== i.kind ? ' · ' + i.sub : ''), pct: 0 })));
@@ -2177,6 +2177,8 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
         CAP.file = nf; busy(false); toast('Now a ' + capFileType(nf).label + ' – ' + nf.name); capRead(); } catch (e) { busy(false); toast(e.message, 'err'); } });
     if ($('#capPaper')) $('#capPaper').onchange = async e => { if (!e.target.value) return; try { busy(true); CAP.item = await api(`capture/${x.id}/text`, { method: 'POST', body: { text: 'Paper: ' + e.target.value + '\n' + (($('#capSays') || {}).value || x.preview || '') } }); busy(false); capWhere(); } catch (er) { busy(false); toast(er.message, 'err'); } };
     $('#capAgain').onclick = async () => { try { busy(true); CAP.item = await api(`capture/${x.id}/text`, { method: 'POST', body: { text: $('#capSays').value } }); busy(false); capWhere(); } catch (e) { busy(false); toast(e.message, 'err'); } };
+    if ($('#capDesk')) $('#capDesk').onclick = () => deskOpen(x.id, () => toast('Done – see To place for the rest.'));
+    if (CAP.deskShown !== x.id && x.status === 'NEW' && (x.ext === 'pdf' || /invoice|PI\)|Packing|Bank account|Bill of lading|Contract|Customs|receipt/i.test(f.kind || ''))) { CAP.deskShown = x.id; deskOpen(x.id, () => toast('Done.')); }      /* owner 11-12 12:50: a paper from the phone opens straight on the desk */
     $('#capKeep').onclick = async () => { try { capDone(await api(`capture/${x.id}/place`, { method: 'POST', body: { action: 'keep' } })); } catch (e) { toast(e.message, 'err'); } };
     $('#capDo').onclick = async () => { const s0 = W.sel; if (!s0) return toast('Choose the record in the list first – or ＋ New', 'warn');
       const body = { action: s0.action || 'attach', entity: s0.entity, entity_id: s0.entity_id, kind: s0.kind, category: s0.category, label: ($('#capLabel') || {}).value || '', replace: ($('#capRepl') || {}).value || '' };
@@ -8161,7 +8163,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
       ${x.status === 'NEW' ? `<div class="ix-props">${x.proposals.map((p, i) => `<label class="ix-prop ${i === 0 ? 'on' : ''}"><input type="radio" name="ixp${x.id}" value="${i}" ${i === 0 ? 'checked' : ''}><span><b>${esc(p.title)}</b> ${confChip(p)}<small>${esc(p.why || '')}</small></span></label>`).join('')}
         <label class="ix-prop"><input type="radio" name="ixp${x.id}" value="other"><span><b>Another record…</b><small>search any PO, supplier, product, payment, shop…</small></span></label></div>
         <div class="ix-other" hidden><input class="q" placeholder="Type a PO number, supplier, SKU…" autocomplete="off"><div class="ix-found"></div></div>
-        <div class="ix-act"><button class="btn primary" data-ixgo type="button">Do it</button>${x.preview ? '<a href="#" class="small" data-ixpv>What it says</a>' : ''}<span class="small muted">Do it only puts the file on the record you chose – no figure of the record changes. You can undo it for 30 minutes (Home › My last actions).</span></div><pre class="ix-pv small" hidden>${esc(x.preview)}</pre>`
+        <div class="ix-act"><button class="btn primary" data-ixgo type="button">Do it</button><button class="btn" data-ixdesk type="button" title="The paper and its form on one screen – check, correct, send where it belongs">Open on the desk</button>${x.preview ? '<a href="#" class="small" data-ixpv>What it says</a>' : ''}<span class="small muted">Do it only puts the file on the record you chose – no figure of the record changes. You can undo it for 30 minutes (Home › My last actions).</span></div><pre class="ix-pv small" hidden>${esc(x.preview)}</pre>`
         : x.done ? `<div class="small">${esc(x.done.action === 'open' ? 'handed to ' + (x.done.screen || 'its screen') : x.done.action === 'skip' ? 'set aside' : x.done.action === 'vault' ? 'in the vault of product #' + (x.done.entity_id || '') : 'on ' + (x.done.entity || '') + ' #' + (x.done.entity_id || ''))}${x.document ? ` · <a href="/api/intake/${x.id}/file" target="_blank" rel="noopener">open the file</a>` : ''}${x.done.action !== 'skip' ? ' · <a href="#/undo">Undo it (My last actions)</a>' : ''}</div>` : ''}
       </div></div>`).join('') : `<div class="muted" style="padding:10px 4px">${IX.status === 'NEW' ? 'Nothing waiting. Drop or paste anything above.' : 'Nothing here.'}</div>`;
     $$('#ixList [data-ix]').forEach(card => { const id = +card.dataset.ix, x = d.items.find(y => y.id === id); if (!x || x.status !== 'NEW') return; let other = null;
@@ -8169,6 +8171,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
       let tm; $('.ix-other input', card).oninput = e => { clearTimeout(tm); tm = setTimeout(async () => { const q = e.target.value.trim(); if (q.length < 2) return; try { const f = await api('find?q=' + encodeURIComponent(q) + '&scope=records'); const recs = (f.groups || []).flatMap(g => g.items).filter(i => /^#\/rec\//.test(i.url || '')).slice(0, 10);
         $('.ix-found', card).innerHTML = recs.length ? recs.map((i, k) => `<a href="#" data-k="${k}" class="ix-rec">${esc(i.title)} <span class="muted small">${esc(i.sub || '')}</span></a>`).join('') : '<span class="muted small">Nothing found</span>';
         $$('.ix-rec', card).forEach(a => a.onclick = ev => { ev.preventDefault(); const m = recs[+a.dataset.k].url.match(/^#\/rec\/([\w-]+)\/(\d+)/); other = { entity: m[1], entity_id: +m[2] }; $$('.ix-rec', card).forEach(z => z.classList.remove('on')); a.classList.add('on'); }); } catch (er) {} }, 250); };
+      const dk = $('[data-ixdesk]', card); if (dk) dk.onclick = () => deskOpen(id, ixDraw);
       const pv = $('[data-ixpv]', card); if (pv) pv.onclick = e => { e.preventDefault(); $('.ix-pv', card).hidden = !$('.ix-pv', card).hidden; };
       $('[data-ixgo]', card).onclick = async () => { const v = ($('.ix-prop input:checked', card) || {}).value; if (v === undefined) return;
         if (v === 'other') { if (!other) return toast('Find and click the record first', 'warn'); return ixDo(id, { action: 'attach', ...other }); }
@@ -8178,6 +8181,64 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
         ixDo(id, { action: p.action, entity: p.entity, entity_id: p.entity_id, category: p.category, kind: p.kind, marketplace: p.marketplace }); }; });
   }
   async function ixDo(id, body, quiet) { try { const r = await api('intake/' + id, { method: 'POST', body }); if (!quiet) toast(r.message); ixDraw(); if (IX.onDone) IX.onDone(r); } catch (e) { toast(e.message, 'err'); } }
+  /* owner 11-12 12:50 (like Apron): the document desk – the paper on the left, its form filled on the right, lines, checks, "Where does it go?" */
+  async function deskOpen(id, after) {
+    let d; try { busy(true); d = await api('intake/' + id + '/desk'); } catch (e) { busy(false); return toast(e.message, 'err'); } busy(false);
+    const LV = { SURE: ['ok', 'Sure'], LIKELY: ['warn', 'Likely – check'], GUESS: ['warn', 'Guess – check'], NONE: ['err', 'Not found'] };
+    const img = /^image\//.test(d.mime || '') || /^(jpe?g|png|webp|gif)$/i.test(d.ext || ''), pdf = d.ext === 'pdf';
+    const order = d.kind === 'Bank account details' ? ['seller', 'beneficiary', 'bank_name', 'account_no', 'swift', 'iban', 'currency'] : ['seller', 'invoice_no', 'date', 'due_date', 'currency', 'total', 'deposit', 'balance', 'terms', 'buyer', 'beneficiary', 'bank_name', 'account_no', 'swift', 'iban'];
+    const fld = k => { const f = d.fields[k] || {}, lv = LV[f.level || 'NONE'];
+      if (k === 'seller') return `<label class="dk-f"><span>${esc(d.labels[k])} <i class="dk-dot ${d.supplier ? 'ok' : 'err'}" title="${d.supplier ? 'Matched to your supplier' : 'Not matched – pick it'}"></i></span><select id="dkSup"><option value="">${esc(f.value ? '“' + f.value + '” – not one of yours yet' : 'Pick the supplier / forwarder…')}</option>${d.suppliers.map(s => `<option value="${s.id}" ${d.supplier && d.supplier.id === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select><small>${esc(d.supplier ? d.supplier.why : '')}</small></label>`;
+      return `<label class="dk-f" data-dkf="${k}"><span>${esc(d.labels[k])} <i class="dk-dot ${lv[0]}" title="${lv[1]}"></i></span><input data-dk="${k}" value="${esc(f.value == null ? '' : f.value)}" ${['date', 'due_date'].includes(k) ? 'placeholder="yyyy-mm-dd"' : ''}><small>${esc(f.why || lv[1])}</small></label>`; };
+    const lineRow = (l, i) => `<tr data-dl="${i}"><td><input data-l="desc" value="${esc(l.desc)}"></td><td><input data-l="sku" value="${esc(l.sku || '')}" placeholder="SKU" title="${esc(l.how || 'Type our SKU')}" style="width:110px"></td><td><input data-l="qty" value="${l.qty}" style="width:70px"></td><td><input data-l="rate" value="${l.rate}" style="width:80px"></td><td><input data-l="amount" value="${l.amount}" style="width:90px"></td><td><button class="btn ghost sm" data-dlx="${i}" title="Remove this line" type="button">${ic('x')}</button></td></tr>`;
+    const body = `<div class="dk">
+      <div class="dk-paper"><div class="seg" style="margin-bottom:6px"><button type="button" class="on" data-dkv="paper">The paper</button><button type="button" data-dkv="text">What was read</button><a class="btn sm ghost" href="${d.file}" target="_blank" rel="noopener" style="margin-left:auto">Open in a new tab</a></div>
+        <div id="dkPaper">${img ? `<img src="${d.file}" alt="${esc(d.name)}">` : pdf ? `<iframe src="${d.file}" title="${esc(d.name)}"></iframe>` : `<pre>${esc(d.text || '')}</pre>`}</div>
+        <pre id="dkText" hidden>${esc(d.text || 'Nothing could be read from it.')}</pre></div>
+      <div class="dk-form">
+        <label class="dk-f"><span>What kind of paper is it?</span><select id="dkKind">${d.kinds.map(k => `<option ${k === d.kind ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select></label>
+        ${d.po ? `<div class="small" style="margin:4px 0 8px">Our PO: <a href="#/rec/t_src_po/${d.po.id}"><b>${esc(d.po.no)}</b></a> <span class="muted">– ${esc(d.po.why)}</span></div>` : ''}
+        <div class="dk-grid">${order.map(fld).join('')}</div>
+        ${d.kind === 'Bank account details' ? '' : `<h3 class="dk-h">Goods lines <span class="small muted">${d.lines.length ? d.lines.length + ' read' : 'none read – add them if you need them'}</span></h3>
+        <div class="tbl-wrap"><table class="tbl dk-lines"><thead><tr><th>Description</th><th>Our SKU</th><th>Qty</th><th>Rate</th><th>Amount</th><th></th></tr></thead><tbody>${d.lines.map(lineRow).join('')}</tbody></table></div>
+        <button class="btn sm" id="dkAddL" type="button">+ Line</button> <span class="small muted" id="dkSum"></span>`}
+        <h3 class="dk-h">Checks</h3><div>${d.checks.length ? d.checks.map(c => `<div class="dk-chk ${c.ok === true ? 'ok' : c.ok === false ? 'err' : 'warn'}">${c.ok === true ? '✓' : c.ok === false ? '✗' : '!'} ${esc(c.text)}</div>`).join('') : '<div class="small muted">Nothing to check.</div>'}</div>
+        <h3 class="dk-h">Where does it go?</h3>
+        <select id="dkTo">${d.targets.map((t, i) => `<option value="${i}">${esc(t.title)}${t.level ? ' · ' + (CONF[t.level] || ['', t.level])[1] : ''}</option>`).join('')}<option value="other">Another record… (search)</option></select>
+        <div class="small muted" id="dkWhy" style="margin-top:4px"></div>
+        <div id="dkOther" hidden style="margin-top:6px"><input class="q" placeholder="Type a PO number, supplier, SKU…" autocomplete="off"><div class="ix-found"></div></div>
+        ${d.status !== 'NEW' ? `<div class="small" style="margin-top:8px">Already ${esc(String(d.status).toLowerCase())}${d.done && d.done.entity ? ' – on ' + esc(d.done.entity) + ' #' + d.done.entity_id : ''}.</div>` : ''}
+      </div></div>`;
+    const foot = `<button class="btn" id="dkSave" type="button">Save what I checked</button><button class="btn" id="dkSkip" type="button">Set aside</button><span style="flex:1"></span><button class="btn primary" id="dkGo" type="button">${ic('check')} Send it there</button>`;
+    const m = modal('Document desk – ' + d.name, (d.read_by ? 'Read by ' + d.read_by + ' · ' : '') + 'Check the boxes on the right against the paper, then send it where it belongs. What you correct is learnt for this supplier.', body, foot, true);
+    m.ov.querySelector('.modal').classList.add('dk-modal');
+    const $m = s => $(s, m.ov), $$m = s => $$(s, m.ov);
+    const view = v => { $$m('[data-dkv]').forEach(b => b.classList.toggle('on', b.dataset.dkv === v)); $m('#dkPaper').hidden = v !== 'paper'; $m('#dkText').hidden = v !== 'text'; };
+    $$m('[data-dkv]').forEach(b => b.onclick = () => view(b.dataset.dkv));
+    $$m('[data-dk]').forEach(inp => inp.onfocus = () => { const f = d.fields[inp.dataset.dk] || {}; if (!f.from) return; const t = d.text || '', i = t.indexOf(f.from); if (i < 0) return;
+      $m('#dkText').innerHTML = esc(t.slice(0, i)) + '<mark id="dkMk">' + esc(f.from) + '</mark>' + esc(t.slice(i + f.from.length)); view('text'); const mk = $m('#dkMk'); if (mk) mk.scrollIntoView({ block: 'center' }); });
+    const lines = () => $$m('[data-dl]').map(tr => { const o = {}; $$('[data-l]', tr).forEach(i => o[i.dataset.l] = i.value); return o; });
+    const sum = () => { const s = $m('#dkSum'); if (!s) return; const t = lines().reduce((a, l) => a + (+l.amount || 0), 0), tot = +(($m('[data-dk="total"]') || {}).value || 0); s.textContent = 'Lines add up to ' + money(t) + (tot ? (Math.abs(t - tot) < 0.05 ? ' = the total ✓' : ' – the total says ' + money(tot)) : ''); };
+    const wire = () => { $$m('[data-dlx]').forEach(b => b.onclick = () => { b.closest('tr').remove(); sum(); }); $$m('[data-l]').forEach(i => i.oninput = () => { const tr = i.closest('tr'); if (i.dataset.l !== 'amount') { const q = +$('[data-l="qty"]', tr).value, r = +$('[data-l="rate"]', tr).value; if (q && r) $('[data-l="amount"]', tr).value = (q * r).toFixed(2); } sum(); }); };
+    if ($m('#dkAddL')) $m('#dkAddL').onclick = () => { $m('.dk-lines tbody').insertAdjacentHTML('beforeend', lineRow({ desc: '', sku: '', qty: '', rate: '', amount: '' }, Date.now())); wire(); };
+    wire(); sum(); if ($m('[data-dk="total"]')) $m('[data-dk="total"]').addEventListener('input', sum);
+    let other = null; const why = () => { const v = $m('#dkTo').value; $m('#dkOther').hidden = v !== 'other'; const t = d.targets[+v]; $m('#dkWhy').textContent = t ? (t.why || '') : 'Find the record and click it.'; }; $m('#dkTo').onchange = why; why();
+    let tm; $m('#dkOther input').oninput = e => { clearTimeout(tm); tm = setTimeout(async () => { const q = e.target.value.trim(); if (q.length < 2) return; try { const f = await api('find?q=' + encodeURIComponent(q) + '&scope=records'); const recs = (f.items || f.results || f || []).filter(i => /^#\/rec\//.test(i.url || ''));
+      $m('#dkOther .ix-found').innerHTML = recs.length ? recs.slice(0, 12).map((i, k) => `<a href="#" data-k="${k}" class="ix-rec">${esc(i.title)} <span class="muted small">${esc(i.sub || '')}</span></a>`).join('') : '<span class="muted small">Nothing found</span>';
+      $$m('#dkOther .ix-rec').forEach(a => a.onclick = ev => { ev.preventDefault(); const mm = recs[+a.dataset.k].url.match(/^#\/rec\/([\w-]+)\/(\d+)/); other = { entity: mm[1], entity_id: +mm[2] }; $$m('#dkOther .ix-rec').forEach(z => z.classList.remove('on')); a.classList.add('on'); }); } catch (er) { } }, 250); };
+    const save = async quiet => { const fields = {}; $$m('[data-dk]').forEach(i => fields[i.dataset.dk] = i.value);
+      const r = await api('intake/' + id + '/desk', { method: 'POST', body: { fields, lines: $m('.dk-lines') ? lines() : undefined, kind: $m('#dkKind').value, supplier: +$m('#dkSup').value || null } }); if (!quiet) toast(r.message); return r; };
+    $m('#dkSave').onclick = async () => { try { await save(); } catch (e) { toast(e.message, 'err'); } };
+    $m('#dkSkip').onclick = async () => { try { await api('intake/' + id, { method: 'POST', body: { action: 'skip' } }); toast('Set aside.'); m.close(); if (after) after(); } catch (e) { toast(e.message, 'err'); } };
+    $m('#dkGo').onclick = async () => { try { busy(true); const r = await save(true); busy(false); const v = $m('#dkTo').value;
+      if (v === 'other') { if (!other) return toast('Find and click the record first', 'warn'); await ixDo(id, { action: 'attach', ...other, category: $m('#dkKind').value }); m.close(); if (after) after(); return; }
+      const t = (r.targets || d.targets)[+v] || d.targets[+v]; if (!t) return;
+      if (t.action === 'form') { m.close(); return openForm(t.form, null, { preset: t.preset || {}, onSaved: s => ixDo(id, { action: 'attach', entity: t.entity_after || t.form, entity_id: s.id, category: $m('#dkKind').value }).then(() => after && after()) }); }
+      if (t.action === 'open') { try { const res = await fetch(d.file, { credentials: 'same-origin' }); const blob = await res.blob(); S.handoff = new File([blob], d.name, { type: blob.type }); } catch (e) { } await ixDo(id, { action: 'open', screen: t.screen }, true); m.close(); return go(t.screen); }
+      if (t.action === 'skip') { $m('#dkSkip').click(); return; }
+      await ixDo(id, { action: t.action, entity: t.entity, entity_id: t.entity_id, category: t.category || $m('#dkKind').value, kind: t.kind, marketplace: t.marketplace }); m.close(); if (after) after(); if (t.entity && t.entity_id) toast('Sent – it is on the record now.');
+    } catch (e) { busy(false); toast(e.message, 'err'); } };
+  }
   // Next #3 – "File a document" from anywhere: the same importer in a window, bound to the record the person is on (it is offered first, with its guessed kind)
   function ctxOfRoute(r) { r = String(r || location.hash).split('?')[0]; let m;
     if ((m = r.match(/^#\/rec\/([\w-]+)\/(\d+)/))) return { entity: m[1], id: +m[2] };

@@ -39,6 +39,9 @@ class IntakeController extends Controller
         if ($r->filled('text')) DB::table('mo_intake')->where('id', $id)->update(['text' => mb_substr((string) $r->input('text'), 0, 200000), 'read_by' => mb_substr((string) $r->input('reader', 'browser'), 0, 40)]);
         return Intake::analyse($id); }
 
+    /** owner 11-12 12:50: the document desk – the paper and its form on one screen. */
+    public function desk(Request $r, int $id) { $this->may($r); return \App\Services\DocDesk::open($this->ent(), $id); }
+    public function deskSave(Request $r, int $id) { $this->may($r); return $this->run(fn () => \App\Services\DocDesk::save($this->ent(), $id, $r->only(['fields', 'lines', 'kind', 'supplier']), $r->user())); }
     public function file(Request $r, int $id)
     {
         $this->may($r); $x = DB::table('mo_intake')->where('id', $id)->where('fk_id_ent', $this->ent())->first(); abort_unless($x && $x->path && Storage::disk('local')->exists($x->path), 404);
