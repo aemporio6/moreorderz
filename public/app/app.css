@@ -581,3 +581,26 @@ span.wc-av.in{display:inline-flex;align-items:center;justify-content:center;back
 .mpf-bar { display: flex; align-items: flex-end; gap: 10px; margin: 6px 0; flex-wrap: wrap; }
 .mpf-f { min-width: 180px; max-width: 260px; }
 tr.mpf-off { display: none; }
+/* owner 11-12 12:50: the document desk – paper left, form right (stacked on a phone) */
+.dk-modal{width:min(1400px,98vw)!important;max-width:98vw!important}
+.dk{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:14px;min-height:70vh}
+.dk-paper{display:flex;flex-direction:column;min-width:0}
+.dk-paper #dkPaper,.dk-paper #dkText{flex:1;border:1px solid var(--line,#d9e1e5);border-radius:10px;overflow:auto;background:var(--bg2,#f6f8f9);min-height:60vh;max-height:76vh}
+.dk-paper iframe{width:100%;height:100%;min-height:60vh;border:0}
+.dk-paper img{display:block;max-width:100%;margin:auto}
+.dk-paper pre{white-space:pre-wrap;font-size:12.5px;padding:10px;margin:0}
+.dk-paper mark{background:#ffe58a;padding:0 2px;border-radius:3px}
+.dk-form{min-width:0;overflow:auto;max-height:78vh;padding-right:4px}
+.dk-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px}
+.dk-f{display:flex;flex-direction:column;gap:3px;font-size:13px}
+.dk-f>span{font-weight:600;display:flex;align-items:center;gap:6px}
+.dk-f small{color:var(--muted,#6b7a85);font-size:11.5px;line-height:1.3}
+.dk-f input,.dk-f select{width:100%;box-sizing:border-box}
+.dk-dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#c4ccd2}
+.dk-dot.ok{background:#2e9b6f}.dk-dot.warn{background:#d9a21b}.dk-dot.err{background:#c8553d}
+.dk-h{font-size:14px;margin:14px 0 6px}
+.dk-lines input{width:100%;box-sizing:border-box;min-width:60px}
+.dk-chk{font-size:13px;padding:5px 8px;border-radius:8px;margin-bottom:4px}
+.dk-chk.ok{background:#e6f4ee;color:#1d6b4b}.dk-chk.err{background:#fbe9e5;color:#8c2f1d}.dk-chk.warn{background:#fff6dc;color:#7a5a00}
+#dkTo{width:100%}
+@media (max-width:860px){.dk{grid-template-columns:1fr}.dk-paper #dkPaper,.dk-paper #dkText{min-height:40vh;max-height:50vh}.dk-form{max-height:none}.dk-grid{grid-template-columns:1fr}}

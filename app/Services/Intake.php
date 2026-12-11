@@ -64,6 +64,13 @@ class Intake
         $ext = self::sniff(substr($bytes, 0, 4096), $name); $sha = hash('sha256', $bytes);
         $name = mb_substr(trim(preg_replace('/[\x00-\x1F\/\\\\]+/u', ' ', $name)) ?: 'pasted', 0, 180); if (! pathinfo($name, PATHINFO_EXTENSION)) $name .= '.' . $ext;
         $before = DB::table('mo_intake')->where('fk_id_ent', $ent)->where('sha256', $sha)->orderByDesc('id')->first();
+        if ($before) {      /* owner 11-12 12:50 / 13:17: the same file sent again (5 times from the phone) is never a new copy – the one already here opens, with where it went */
+            $upd = ['updated_at' => now()]; if ($before->status === 'SKIPPED') $upd['status'] = 'NEW';
+            if (($c = self::ctx($ctx)) && empty($before->ctx_entity)) { $upd['ctx_entity'] = $c[0]; $upd['ctx_id'] = $c[1]; }
+            DB::table('mo_intake')->where('id', $before->id)->update($upd);
+            $a = ! empty($upd['ctx_entity']) ? self::analyse((int) $before->id) : self::row(DB::table('mo_intake')->where('id', $before->id)->first());
+            return $a + ['again' => 'Already here – the same file came in on ' . substr((string) $before->created_at, 0, 16) . (in_array($before->status, ['NEW', 'SKIPPED'], true) ? ' and waits to be placed' : ' and was ' . strtolower((string) $before->status)) . '. No second copy was made.', 'same_as' => (int) $before->id];
+        }
         $path = 'intake/' . $ent . '/' . date('Ym') . '/' . bin2hex(random_bytes(8)) . '.' . $ext;
         Storage::disk('local')->put($path, $bytes);
         $id = (int) DB::table('mo_intake')->insertGetId(['fk_id_ent' => $ent, 'user_id' => $u->id, 'name' => $name, 'ext' => $ext, 'mime' => mb_substr((string) (new \finfo(FILEINFO_MIME_TYPE))->buffer($bytes), 0, 100),
@@ -73,7 +80,6 @@ class Intake
         DB::table('mo_intake')->where('id', $id)->update(['text' => mb_substr((string) $t, 0, 200000), 'read_by' => $text !== null && trim($text) !== '' ? ($readBy ?: 'browser') : ($t !== '' ? 'server' : null)]);
         $a = self::analyse($id);
         $a = self::autoPlace($ent, $u, $id, $a, (bool) $before);      // THE BIG PLAN 3.1: sure → put in place by itself (with Undo); fairly sure → suggested
-        if ($before) $a['again'] = 'The same file came in before (' . substr((string) $before->created_at, 0, 16) . ', ' . strtolower($before->status) . ').';
         return $a;
     }
 
@@ -137,7 +143,7 @@ class Intake
             $kind = 'Carrier labels'; $props[] = ['action' => 'open', 'screen' => '#/labels', 'title' => 'Load the labels (' . count(array_unique($m[0])) . ' tracking numbers found)', 'why' => 'tracking numbers of a carrier in the text', 'score' => 96]; break; }
         // 3. a document: kind, supplier, PO, products, amounts
         if (! $kind || ! in_array($ext, self::TABLE, true)) {
-            $dk = SupplierUploads::kind((string) $r->name, $text, $ext); $kind ??= $dk;
+            $dk = DocDesk::bankOnly($text) ? 'Bank account details' : SupplierUploads::kind((string) $r->name, $text, $ext); $kind ??= $dk;      /* owner 11-12: a bank account letter is not an invoice */
             $hay = mb_strtoupper($text . ' ' . $r->name);
             $sup = null; if ($text !== '') foreach (DB::table('t_src_suppliers')->where(fn ($q) => $q->where('fk_id_ent', $ent)->orWhereNull('fk_id_ent')->orWhere('fk_id_ent', 0))->where('f_active', 1)->get(['id', 'supplier_name']) as $s)
                 if (mb_strlen(trim((string) $s->supplier_name)) >= 4 && str_contains($hay, mb_strtoupper(trim((string) $s->supplier_name))) && (! $sup || mb_strlen($s->supplier_name) > mb_strlen($sup->supplier_name))) $sup = $s;
