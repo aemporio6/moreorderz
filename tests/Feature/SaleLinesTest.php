@@ -307,4 +307,19 @@ class SaleLinesTest extends TestCase
         $this->assertSame(['ORD-Q2'], array_column($one['rows'], 'order_no'), json_encode(array_map(fn ($r) => [$r['order_no'], $r['sku'] ?? null], $one['rows'])));
         $this->assertSame(0, $this->getJson('/api/sales?purchase=new&stock=in&from=2000-01-01&to=' . date('Y-m-d'))->assertOk()->json('total') >= 0 ? 0 : 1);
     }
+
+    public function test_17_4_history_lines_show_on_the_sales_list_but_never_change(): void
+    {
+        $this->world(); $day = date('Y-m-d', strtotime('first day of -2 months'));
+        $this->order('ORD-H1', 4.00, 1, $day); $hid = $this->order('ORD-H2', 5.00, 1, $day);
+        DB::table('t_sales')->where('id', $hid)->update(['sale_source' => 'history']);
+        $q = '&from=2000-01-01&to=' . date('Y-m-d');
+        $all = $this->getJson('/api/sales?x=1' . $q)->assertOk()->json();      // the list shows both, the history one marked
+        $this->assertSame(2, $all['total']); $this->assertSame(1, $all['counts']['hist']); $this->assertSame(1, $all['counts']['cur']);
+        $h = collect($all['rows'])->firstWhere('order_no', 'ORD-H2'); $this->assertTrue($h['history']);
+        $this->assertSame(['ORD-H1'], array_column($this->getJson('/api/sales?era=current' . $q)->json('rows'), 'order_no'));
+        $this->assertSame(['ORD-H2'], array_column($this->getJson('/api/sales?era=history' . $q)->json('rows'), 'order_no'));
+        $this->postJson('/api/sales/' . $hid . '/edit', ['qty' => 3])->assertStatus(422);      // read-only
+        $this->assertSame(1, (int) DB::table('t_sales')->where('id', $hid)->value('qty'));
+    }
 }

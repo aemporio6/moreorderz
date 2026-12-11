@@ -111,6 +111,7 @@ class SaleLines
     /** action => [allowed, message when not] for one line and one person. */
     public static function actions(object $s, ?object $u): array
     {
+        if (($s->sale_source ?? '') === 'history') { $h = 'History line (from the old tool) – kept as it was'; return ['edit' => [false, $h], 'carrier' => [false, $h], 'refund' => [false, $h], 'view_refund' => [$s->status === 'Refunded', null], 'log' => [true, null], 'case' => [false, $h], 'delete' => [false, $h], 'open_product' => [(int) $s->fk_product_id > 0, null], 'open_ds' => [false, null], 'history' => [true, null]]; }
         $own = self::kind($s) === 'OWN'; $pending = $s->status === 'Pending' && ! (int) ($s->f_locked ?? 0); $can = fn (string $r) => $u && Perm::has($u, $r) && Perm::shopAllowed($u, (int) $s->fk_id_branch);
         $no = fn (string $right) => $can($right) ? null : 'Your role cannot do this on this shop.';
         return [
@@ -128,7 +129,9 @@ class SaleLines
     private static function line(int $id, bool $lock = false): object
     {
         $q = DB::table('t_sales')->where('id', $id)->where('fk_id_ent', Context::ent()); Perm::mine($q, 'fk_id_branch'); if ($lock) $q->lockForUpdate();
-        return $q->first() ?? abort(404, 'Sale line not found.');
+        $s = $q->first() ?? abort(404, 'Sale line not found.');
+        if ($lock && ($s->sale_source ?? '') === 'history') abort(422, 'This is a history line (from the old tool) – it is kept exactly as it was and cannot be changed.');      /* owner 11-12 12:46: history is shown, never changed */
+        return $s;
     }
 
     private static function need(object $s, string $right): void
@@ -466,7 +469,9 @@ class SaleLines
     private static function filtered(array $f, ?object $u)
     {
         $ent = (int) Context::ent();
-        $q = DB::table('t_sales as s')->where('s.fk_id_ent', $ent)->where('s.sale_source', '<>', 'history'); Perm::mine($q, 's.fk_id_branch');
+        $q = DB::table('t_sales as s')->where('s.fk_id_ent', $ent); Perm::mine($q, 's.fk_id_branch');
+        $era = $f['era'] ?? 'current';      /* owner 11-12 12:46: the old tool's sales (history) are shown on the Sales list – every other use (charts, Home, matching) keeps 'current' */
+        if ($era === 'history') $q->where('s.sale_source', 'history'); elseif ($era !== 'all') $q->where('s.sale_source', '<>', 'history');
         if (($f['type'] ?? '') === 'summary') $q->where('s.sale_source', 'summary'); elseif (empty($f['batch'])) $q->where('s.sale_source', '<>', 'summary');      // daily totals are shown apart, never inside the order lines
         if (! empty($f['batch'])) $q->where('s.fk_id_import', (int) $f['batch']);
         else { if ((! empty($f['marketplace']) || empty($f['created_by'])) && empty($f['any_marketplace'])) $q->where('s.fk_id_marketplace', (int) ($f['marketplace'] ?? 0));      /* any_marketplace: the Home sales card = Σ of the Sales list over every marketplace */ if (! empty($f['from'])) $q->where('s.d_order', '>=', $f['from']); if (! empty($f['to'])) $q->where('s.d_order', '<=', $f['to']); }
@@ -548,7 +553,7 @@ class SaleLines
             'amounts' => [['id' => '-10', 'name' => 'Under 10'], ['id' => '10-25', 'name' => '10 – 25'], ['id' => '25-50', 'name' => '25 – 50'], ['id' => '50-100', 'name' => '50 – 100'], ['id' => '100-', 'name' => '100 and more']],
             'qtys' => [['id' => '1', 'name' => '1 unit'], ['id' => '2-4', 'name' => '2 – 4 units'], ['id' => '5-', 'name' => '5 or more']],
             /* 17.1: what was sold, from the back end – SKU and variation with how many lines; bands for weight and cost */
-            'skus' => Perm::mine($scope(DB::table('t_sales as s')->where('s.fk_id_ent', $ent)->where('s.sale_source', '<>', 'history')), 's.fk_id_branch')->where('s.sku', '<>', '')->groupBy('s.sku')->selectRaw('s.sku id, s.sku name, COUNT(*) n')->orderBy('s.sku')->limit(600)->get()->map(fn ($r) => ['id' => $r->id, 'name' => $r->name . ' (' . $r->n . ')'])->all(),
+            'skus' => Perm::mine($scope(DB::table('t_sales as s')->where('s.fk_id_ent', $ent)), 's.fk_id_branch')->where('s.sku', '<>', '')->groupBy('s.sku')->selectRaw('s.sku id, s.sku name, COUNT(*) n')->orderBy('s.sku')->limit(600)->get()->map(fn ($r) => ['id' => $r->id, 'name' => $r->name . ' (' . $r->n . ')'])->all(),
             'variants' => (clone $sold)->where('p.variant', '<>', '')->groupBy('p.variant')->selectRaw('p.variant id, COUNT(*) n')->orderBy('p.variant')->limit(300)->get()->map(fn ($r) => ['id' => $r->id, 'name' => $r->id . ' (' . $r->n . ')'])->all(),
             'weights' => [['id' => '0-100', 'name' => 'Under 100 g'], ['id' => '100-250', 'name' => '100 – 250 g'], ['id' => '250-500', 'name' => '250 – 500 g'], ['id' => '500-1000', 'name' => '500 g – 1 kg'], ['id' => '1000-2000', 'name' => '1 – 2 kg'], ['id' => '2000-', 'name' => 'Over 2 kg']],
             'costs' => [['id' => '0-2', 'name' => 'Cost under 2'], ['id' => '2-5', 'name' => 'Cost 2 – 5'], ['id' => '5-10', 'name' => 'Cost 5 – 10'], ['id' => '10-20', 'name' => 'Cost 10 – 20'], ['id' => '20-', 'name' => 'Cost 20 and more']],
@@ -567,6 +572,7 @@ class SaleLines
             'self_check' => SalesImport::selfCheckMessage()];
         if (! empty($f['batch']) && ($bt = DB::table('t_sale_imports as i')->join('t_branches as b', 'b.id', '=', 'i.fk_id_branch')->where('i.id', (int) $f['batch'])->where('i.fk_id_ent', $ent)->first(['i.id', 'i.status', 'i.error_rows', 'i.period_month', 'i.period_year', 'i.fk_id_branch', 'b.shop_no', 'b.shop_name'])))
             $base['batch_info'] = ['id' => $bt->id, 'label' => 'Showing one import only: ' . $bt->shop_no . ' (' . $bt->shop_name . ') - ' . SalesImport::monthName((int) $bt->period_month, (int) $bt->period_year), 'status' => $bt->status, 'errors' => (int) $bt->error_rows, 'shop' => (int) $bt->fk_id_branch, 'month' => sprintf('%04d-%02d', $bt->period_year, $bt->period_month)];
+        $f['era'] = in_array($f['era'] ?? '', ['all', 'current', 'history'], true) ? $f['era'] : 'all';
         if (empty($f['marketplace']) && empty($f['batch']) && empty($f['created_by'])) $f['any_marketplace'] = 1;      // 17.1 (owner 10-12 23:32): no marketplace chosen = every marketplace – the screen never opens empty
         if (empty($f['batch']) && empty($f['from']) && empty($f['to'])) {
             $f['from'] = date('Y-m-01'); $f['to'] = date('Y-m-t');
@@ -581,8 +587,8 @@ class SaleLines
         $q = self::filtered($f, $u); $total = (clone $q)->count();
         $strip = SaleView::strip($q, (bool) $base['rights']['see_cost']);
         // counts for the presets, under the same scope but without the "show" / type choice
-        $g = $f; unset($g['show'], $g['type'], $g['status']); $cq = self::filtered($g, $u);
-        $counts = (array) (clone $cq)->selectRaw("SUM(s.profit < 0) loss, SUM(s.f_out_of_period >= 1) `out`, SUM(s.cost_source IN ('current','product')) nocost, SUM(s.sale_source = 'unmatched') nm, SUM(s.sale_source = 'ds') ds, SUM(s.status = 'Refunded') refunded")->first();
+        $g = $f; unset($g['show'], $g['type'], $g['status']); $g['era'] = 'all'; $cq = self::filtered($g, $u);
+        $counts = (array) (clone $cq)->selectRaw("SUM(s.profit < 0) loss, SUM(s.f_out_of_period >= 1) `out`, SUM(s.cost_source IN ('current','product')) nocost, SUM(s.sale_source = 'unmatched') nm, SUM(s.sale_source = 'ds') ds, SUM(s.sale_source = 'history') hist, SUM(s.sale_source <> 'history') cur, SUM(s.status = 'Refunded') refunded")->first();
         $rows = $q->leftJoin('t_branches as b', 'b.id', '=', 's.fk_id_branch')->leftJoin('t_carrier_pkg_svc as cv', 'cv.id', '=', 's.fk_id_car_pkg_svc')->leftJoin('t_carriers as cc', 'cc.id', '=', 'cv.fk_id_carrier')->leftJoin('t_packings as pk', 'pk.id', '=', 's.fk_id_packing')->leftJoin('t_enterprise as co', 'co.id', '=', DB::raw('COALESCE(NULLIF(s.fk_id_company,0), b.fk_id_company, s.fk_id_ent)'))
             ->orderByDesc('s.d_order')->orderByDesc('s.id')->offset(($page - 1) * $per)->limit($per)
             ->get(['s.id', 's.fk_id_branch', 's.fk_id_import', 's.order_no', 's.d_order', 's.cust_name', 's.cust_contacts', 's.sku', 's.product_info', 's.qty', 's.sale_rate', 's.total_amount', 's.raw_price', 's.carrier_rate', 's.packing_rate', 's.buy_rate', 's.buy_amount', 's.profit', 's.d_buy', 's.product_url',
@@ -600,7 +606,7 @@ class SaleLines
         $out = $rows->map(function ($s) use ($u, $money, $invs, $plats, $dsi, $vis, $parents, $lotOwners, $seeInv, $vaPct) {
             $kind = self::kind($s); $a = self::actions($s, $u);
             $row = ['id' => $s->id, 'order_no' => $s->order_no, 'd_order' => $s->d_order, 'cust_name' => $s->cust_name, 'cust_contacts' => $s->cust_contacts, 'sku' => $kind === 'DS' && preg_match('/^(NOSKU|DS-\d+)/', (string) $s->sku) ? '-' : $s->sku, 'product_info' => $s->product_info, 'qty' => (int) $s->qty,
-                'sale_rate' => (float) $s->sale_rate, 'total_amount' => (float) $s->total_amount, 'status' => $s->status, 'confirmed' => self::confirmed($s), 'kind' => $kind, 'edited' => (bool) $s->f_edited, 'out_of_period' => (bool) $s->f_out_of_period, 'not_in_file' => (bool) ($s->f_not_in_file ?? 0), 'shop' => trim($s->shop_no . ' ' . $s->shop_name), 'shop_no' => $s->shop_no, 'fk_id_branch' => $s->fk_id_branch,
+                'sale_rate' => (float) $s->sale_rate, 'total_amount' => (float) $s->total_amount, 'status' => $s->status, 'confirmed' => self::confirmed($s), 'kind' => $kind, 'history' => ($s->sale_source ?? '') === 'history', 'edited' => (bool) $s->f_edited, 'out_of_period' => (bool) $s->f_out_of_period, 'not_in_file' => (bool) ($s->f_not_in_file ?? 0), 'shop' => trim($s->shop_no . ' ' . $s->shop_name), 'shop_no' => $s->shop_no, 'fk_id_branch' => $s->fk_id_branch,
                 'visibility' => $kind === 'DS' ? 'Drop shipping' : ($kind === 'NM' ? 'Not matched' : ((($v = self::visibility((int) $s->fk_product_id, $parents[$s->fk_product_id] ?? null, (int) $s->fk_id_marketplace, (int) $s->fk_id_branch, $vis)) ?: strtoupper((string) $s->visibility_mode)) === 'POOL' ? 'Pool' : (($v ?: strtoupper((string) $s->visibility_mode)) === 'PRIVATE' ? 'Private' : 'Not set'))), 'company' => $s->company, 'nm_note' => $kind === 'NM' ? $s->ds_note : null, 'product_id' => (int) $s->fk_product_id ?: null, 'ds_item' => (int) $s->fk_drp_item ?: null,
                 'refund' => $s->status === 'Refunded' ? ['nature' => self::NATURES[$s->refund_loss_nature] ?? $s->refund_loss_nature, 'loss' => (float) $s->refund_loss_amount, 'reason' => $s->refund_reason] : null,
                 'actions' => array_map(fn ($x) => ['ok' => (bool) $x[0], 'why' => $x[0] ? null : $x[1]], $a), 'month' => substr((string) $s->d_order, 0, 7),
