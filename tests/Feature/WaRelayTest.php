@@ -122,4 +122,21 @@ class WaRelayTest extends TestCase
         $this->assertSame('omer@demo.test', DB::table('tm_messages')->where('channel', 'EMAIL')->where('rule_code', 'WA_CAP_MAIL')->value('to_address'), 'the words still reach him – by e-mail');
         $s = \App\Services\MessageLog::summary(1); $this->assertSame([2, 2], [$s['free_month'], $s['free_cap']]);
     }
+
+    public function test_routine_alerts_get_a_daily_share_the_important_ones_keep_whatsapp(): void
+    {
+        $this->actingAs($this->owner);
+        Connections::save(['adapter' => 'WHATSAPP_CLOUD', 'secrets' => ['phone_number_id' => '1055', 'access_token' => 'tok', 'app_secret' => 'appsec', 'verify_token' => 'vt']]);
+        $va = $this->person('VA', 'Omer', '+447700900052');
+        $this->f('t_account_emails', ['fk_id_account' => $va->fk_id_account, 'email' => 'omer2@demo.test', 'f_active' => 1]);
+        $this->f('wa_inbound', ['fk_id_ent' => 1, 'provider_msg_id' => 'in-d1', 'phone' => '447700900052', 'fk_id_account' => $va->fk_id_account, 'body' => 'Hi', 'status' => 'RECEIVED', 'received_at' => now()->subMinutes(5)]);
+        for ($k = 0; $k < 40; $k++) DB::table('tm_messages')->insert(['fk_id_ent' => 1, 'channel' => 'WHATSAPP', 'direction' => 'OUT', 'to_address' => '447700900099', 'text' => 'x', 'rule_code' => 'N5', 'event_key' => 'ds' . $k, 'status' => 'READ', 'billable' => 0, 'sent_at' => now(), 'retry_count' => 0, 'created_at' => now()]);
+        $routine = DB::table('tm_messages')->insertGetId(['fk_id_ent' => 1, 'fk_id_account' => $va->fk_id_account, 'channel' => 'WHATSAPP', 'direction' => 'OUT', 'to_address' => '447700900052', 'text' => 'T-1 is late', 'template_key' => 'N5', 'rule_code' => 'N5', 'event_key' => 'ds-r', 'status' => 'QUEUED', 'retry_count' => 0, 'created_at' => now()]);
+        $relay = \App\Services\Connect\Messenger::queueText(1, (int) $va->fk_id_account, '447700900052', 'Answer from the Owner', 'wa_inbound', 1);
+        \Illuminate\Support\Facades\Http::fake(['graph.facebook.com/*' => \Illuminate\Support\Facades\Http::response(['messages' => [['id' => 'wamid.D1']]], 200)]);
+        \App\Services\TmQueue::dispatch(50);
+        $this->assertSame('IGNORED', DB::table('tm_messages')->where('id', $routine)->value('status'), 'today\'s share for routine alerts is used – by e-mail');
+        $this->assertSame('omer2@demo.test', DB::table('tm_messages')->where('rule_code', 'WA_CAP_MAIL')->value('to_address'));
+        $this->assertSame('SENT', DB::table('tm_messages')->where('id', $relay)->value('status'), 'the Owner\'s answer keeps WhatsApp');
+    }
 }

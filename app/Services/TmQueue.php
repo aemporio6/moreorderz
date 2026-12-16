@@ -48,6 +48,22 @@ class TmQueue
     /** The free WhatsApp messages a month the tool may use (Meta: 1,000 per business number; Settings WA_FREE_MONTH_CAP, default 950). */
     public static function freeCap(): int { return max(0, (int) (Settings::get('WA_FREE_MONTH_CAP', null, '950') ?: 950)); }
 
+    /** What keeps WhatsApp when the free messages run short: the Owners' relay and answers, sign-in watch, approvals, greetings, sign-in links. */
+    public static function important(object $m): bool
+    {
+        return in_array((string) $m->rule_code, ['', 'FREE_TEXT', 'OWNER_WATCH', 'WA_KEEP_OPEN', 'PASSWORD_RESET', 'LOGIN_APPROVAL', 'LOGIN_CODE'], true) || $m->rule_code === null
+            || in_array((string) ($m->link_table ?? ''), ['wa_inbound', 'sys_login_requests'], true);
+    }
+
+    /** Routine alerts: at most their share of the month a day – (cap − 300 kept for the important ones) ÷ days in the month. */
+    public static function overDailyShare(\DateTimeInterface $now): bool
+    {
+        $share = max(1, intdiv(max(0, self::freeCap() - 300), (int) $now->format('t')));
+        $today = DB::table('tm_messages')->where('channel', 'WHATSAPP')->where('direction', 'OUT')->where('billable', 0)->whereNotNull('sent_at')->where('sent_at', '>=', $now->format('Y-m-d 00:00:00'))->where('status', '<>', 'FAILED')
+            ->whereNotIn('rule_code', ['FREE_TEXT', 'OWNER_WATCH', 'WA_KEEP_OPEN', 'PASSWORD_RESET', 'LOGIN_APPROVAL', 'LOGIN_CODE'])->count();
+        return $today >= $share || self::freeUsed($now) >= self::freeCap() - 300;
+    }
+
     /** Free WhatsApp messages that left this month (sent and not refused by Meta). */
     public static function freeUsed(?\DateTimeInterface $now = null): int
     {
@@ -145,6 +161,11 @@ class TmQueue
                     if (! $c) { self::wait($m, 'No WhatsApp connection is set up (System › API connections). It goes out as soon as one is.'); $done['waiting']++; continue; }
                     $ad = Connections::adapter($c);
                     $free = self::inWindow($acc ?: null, $now, (string) $m->to_address); $billable = $free ? 0 : 1;
+                    if ($free && ! self::paidAllowed($ent, $now) && ! self::important($m) && self::freeUsed($now) < self::freeCap() && self::overDailyShare($now)) {      // owner 16-12: 998 in 11 days – routine alerts get a daily share, the rest of the day by e-mail (the important ones keep WhatsApp)
+                        DB::table('tm_messages')->where('id', $m->id)->update(['status' => 'IGNORED', 'note' => 'went by e-mail – today\'s share of the free WhatsApp messages was used']);
+                        if ($acc && ($mail = Messenger::emailOf($acc))) Messenger::queueEmail($ent, $acc, $mail, (string) ($m->subject ?: 'MoreOrderz'), (string) $m->text, null, 'WA_CAP_MAIL', 'tm_messages', (int) $m->id, 'CAPMAIL:' . $m->id);
+                        $done['waiting']++; continue;
+                    }
                     if ($free && ! self::paidAllowed($ent, $now) && self::freeUsed($now) >= self::freeCap()) {      // owner 16-12: Meta gives 1,000 free replies a month per number – the tool stops before, so the card is never charged
                         DB::table('tm_messages')->where('id', $m->id)->update(['status' => 'QUEUED', 'held' => 1, 'note' => 'waits: this month\'s ' . self::freeCap() . ' free WhatsApp messages are used – goes on the 1st', 'send_after' => $now->modify('first day of next month')->format('Y-m-d 00:05:00')]);
                         if ($acc && ($mail = Messenger::emailOf($acc)) && $m->rule_code !== 'WA_KEEP_OPEN') Messenger::queueEmail($ent, $acc, $mail, (string) ($m->subject ?: 'MoreOrderz'), (string) $m->text, null, 'WA_CAP_MAIL', 'tm_messages', (int) $m->id, 'CAPMAIL:' . $m->id);
