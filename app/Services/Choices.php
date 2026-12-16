@@ -103,6 +103,10 @@ class Choices
             'WHATSAPP' => ['Yes, by WhatsApp', 'Each morning, only to people with something late or urgent.'],
             'OFF' => ['No', 'People see their tasks only in the tool.']]],
         'PARTNER_PAPERS_BEFORE_LOGIN' => ['Must a partner\'s papers be complete before he can sign in?', 'Recommended: No (owner 10-12 18:55) – the Owner decides who gets in; the missing papers (agreement, ID, capital, scope) stay as a to-do on his partner page (Onboarding card, each with its add-it-here button), but never lock him out.', 'NO', ['NO' => ['No – papers are a reminder', 'he signs in as soon as the Owner gives him a login'], 'YES' => ['Yes – no sign-in until complete', 'the old way; "Let him in now" still opens it for one person']]],
+        'OWNER_WATCH' => ['What are the Owners told on WhatsApp (and the bell) about sign-ins?', 'Owner 16-12: nobody is stopped – the Owners are only told. One message per person and kind an hour.', 'ALL', [
+            'ALL' => ['Sign-ins, people stuck at the sign-in and high-risk screens (suggested)', '🔑 the first sign-in of the day or a new device · ⚠️ 3 wrong passwords / codes, waiting, not allowed · 🔴 bank, partners, setup, exports opened.'],
+            'STUCK_DANGER' => ['Only people stuck and high-risk screens', 'No message for a normal sign-in.'],
+            'OFF' => ['Nothing on WhatsApp', 'The Security and Risk activity pages still show everything.']]],
         'LOGIN_APPROVAL' => ['Every login needs your approval once?', 'Everyone except the Owner: the first sign-in waits until you approve it (WhatsApp buttons, e-mail, bell – Setup › Login approvals). After that he comes and goes freely until you press Stop. A request lasts 48 hours.', 'ON', [
             'ON' => ['Yes – approve each login once (suggested)', 'Stop a login any time; it needs a new approval.'],
             'OFF' => ['No – the password is enough', 'Anyone with a login and password gets in.']]],

@@ -26,7 +26,7 @@ class AuthController extends Controller
         }
         $u = User::where('login_id', $data['login'])->where('f_active', 1)->first();
         if (! $u || ! $u->password_hash || ! Hash::check($data['password'], $u->password_hash)) {
-            RateLimiter::hit($key, 900); \App\Services\Access::attempt($data['login'], $r->ip(), false);
+            RateLimiter::hit($key, 900); \App\Services\Access::attempt($data['login'], $r->ip(), false); \App\Services\OwnerWatch::failed($data['login'], $u, 'wrong password');      // owner 16-12: the Owners know who is stuck
             Audit::log('t_users', $u?->id, 'LOGIN_FAIL', ['login' => $data['login']], null, $u?->fk_id_ent ?? 0);
             return back()->withErrors(['login' => 'Login or password is not right.'])->onlyInput('login');
         }
@@ -152,6 +152,7 @@ class AuthController extends Controller
         if (! $good) {
             RateLimiter::hit($key, 600);
             Audit::log('t_users', $u->id, 'LOGIN_FAIL', ['step' => 'code'], null, $u->fk_id_ent ?? 0);
+            \App\Services\Access::attempt((string) $u->login_id, $r->ip(), false); \App\Services\OwnerWatch::failed((string) $u->login_id, $u, 'wrong two-step code');
             return back()->withErrors(['code' => 'That code is not right. Try the next one.']);
         }
         RateLimiter::clear($key);
@@ -205,6 +206,7 @@ class AuthController extends Controller
         $r->session()->regenerate();
         $r->session()->put('ent', $u->fk_id_ent);
         \App\Services\Access::attempt((string) $u->login_id, $r->ip(), true); \App\Services\Access::start($r, $u);
+        try { \App\Services\OwnerWatch::signedIn($u, \App\Services\TrustedDevices::label($r), false); } catch (\Throwable $e) { report($e); }      // owner 16-12: 🔑 the first sign-in of the day
         DB::table('t_users')->where('id', $u->id)->update(['last_login_at' => now()]);
         Audit::log('t_users', $u->id, 'LOGIN', [], null, $u->fk_id_ent ?? 0);
         $go = redirect()->intended('/');

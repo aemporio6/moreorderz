@@ -75,6 +75,12 @@ class Messenger
         return self::put($ent, $accountId, 'WHATSAPP', $phone, 'FREE_TEXT', mb_substr($text, 0, 4000), ['link_table' => $linkTable, 'link_id' => $linkId], null, false);
     }
 
+    /** A free text with its own event key (the same key twice = one message) and rule code. */
+    public static function queueTextKeyed(int $ent, ?int $accountId, string $phone, string $text, string $eventKey, string $code = 'FREE_TEXT'): int
+    {
+        return self::put($ent, $accountId, 'WHATSAPP', $phone, 'FREE_TEXT', mb_substr($text, 0, 4000), ['rule_code' => mb_substr($code, 0, 40)], $eventKey, false);
+    }
+
     public static function queueEmail(int $ent, ?int $accountId, string $to, string $subject, string $body, ?string $file = null, ?string $code = null, ?string $linkTable = null, ?int $linkId = null, ?string $eventKey = null): int
     {
         return self::put($ent, $accountId, 'EMAIL', $to, $code, $body, ['subject' => mb_substr($subject, 0, 200), 'attachment' => $file, 'link_table' => $linkTable, 'link_id' => $linkId], $eventKey);

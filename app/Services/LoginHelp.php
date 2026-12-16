@@ -51,6 +51,7 @@ class LoginHelp
     public static function tell(object $u, string $why): void
     {
         try {
+            OwnerWatch::stuck($u, $why);      // owner 16-12: on his WhatsApp too
             $k = 'loginhelp:' . $u->id; if (\Illuminate\Support\Facades\Cache::get($k)) return; \Illuminate\Support\Facades\Cache::put($k, 1, 3600);
             foreach (Owners::ids() as $o) Notify::push($o, 'ACCESS', '🚪 ' . ($u->display_name ?: $u->login_id) . ' could not sign in: ' . mb_substr($why, 0, 140) . ' – fix it with one press', '#/security');
         } catch (\Throwable $e) {}

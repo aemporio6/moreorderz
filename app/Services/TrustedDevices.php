@@ -134,6 +134,7 @@ class TrustedDevices
     private static function tellOwner(object $u, Request $r, string $what): void
     {
         $who = $u->display_name ?: $u->login_id; $txt = "📱 $who signed in $what: " . self::label($r) . ' · ' . $r->ip() . ' – ' . date('d M H:i');
+        try { OwnerWatch::signedIn($u, self::label($r), true); } catch (\Throwable $e) { report($e); }      // owner 16-12: on his WhatsApp too
         foreach (DB::table('t_users')->where('role_code', 'OWNER')->whereNull('custom_role')->where('f_active', 1)->pluck('id') as $o) Notify::push((int) $o, 'ACCESS', $txt, '#/me');
     }
 }

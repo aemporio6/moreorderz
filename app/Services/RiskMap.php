@@ -62,6 +62,7 @@ class RiskMap
     {
         if (SecretLock::realOwner($u)) return null;
         $lv = self::level($route); if ($lv !== 'HIGH') return null;
+        try { OwnerWatch::danger($u, $route, $title); } catch (\Throwable $e) { report($e); }      // owner 16-12: told, never stopped
         return (int) DB::table('sys_risk_visits')->insertGetId(['user_id' => $u->id, 'fk_id_ent' => (int) ($u->fk_id_ent ?? 0), 'route' => mb_substr($route, 0, 190), 'title' => mb_substr($title, 0, 190),
             'level' => $lv, 'ip' => $ip, 'started_at' => now(), 'seconds' => 0]);
     }
