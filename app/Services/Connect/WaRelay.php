@@ -47,6 +47,8 @@ class WaRelay
             $o = DB::table('t_users as u')->join('t_account as a', 'a.id', '=', 'u.fk_id_account')->where('u.id', $oid)->first(['a.id', 'a.whatsapp_number']);
             if (! $o || ! $o->whatsapp_number || preg_replace('/\D/', '', $o->whatsapp_number) === preg_replace('/\D/', '', $phone)) continue;
             Messenger::queueText($ent, (int) $o->id, preg_replace('/\D/', '', $o->whatsapp_number), $body, self::LINK, $inboundId); $n++;
+            if (! \App\Services\TmQueue::inWindow((int) $o->id, null, (string) $o->whatsapp_number) && ($mail = Messenger::emailOf((int) $o->id)))      // owner 16-12: his WhatsApp's 24 hours are over – the same words by e-mail at once; the WhatsApp copy comes when he taps / writes
+                Messenger::queueEmail($ent, (int) $o->id, $mail, 'MoreOrderz WhatsApp: ' . ($who !== '' ? $who : '+' . preg_replace('/\D/', '', $phone)) . ' wrote', $body . "\n\n(Your MoreOrderz WhatsApp is paused – send \"Hi\" to the MoreOrderz number and this message, with a Reply button, comes to your WhatsApp too.)", null, 'WA_RELAY_MAIL', self::LINK, $inboundId);
         }
         return $n;
     }

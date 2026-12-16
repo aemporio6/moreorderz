@@ -57,6 +57,9 @@ class WaCommands
         $text = trim((string) ($msg['text']['body'] ?? $msg['button']['text'] ?? $msg['interactive']['button_reply']['title'] ?? ($media['caption'] ?? '')));
         $ctx = (string) ($msg['context']['id'] ?? ''); $out = $ctx !== '' ? self::outOf($ctx) : null;
 
+        if (($msg['interactive']['button_reply']['id'] ?? '') === 'KEEP' || preg_match('/^(✅\s*)?keep it on$/iu', $text)) {      // owner 16-12: the one tap a day – the next 24 hours are open, what waited goes now
+            return ['KEEP_OPEN', 'ACTED', 'Kept on for 24 hours', '✓ On for the next 24 hours.' . (($w = DB::table('tm_messages')->where('channel', 'WHATSAPP')->where('fk_id_account', $acc)->where('status', 'QUEUED')->count()) ? " $w waiting message(s) come now." : ''), null, null];
+        }
         // owner 12-12 03:58: an Owner answers a message somebody wrote to the tool – it goes to that person FROM the tool
         if (\App\Services\Owners::is((int) $u->id) && ($fw = WaRelay::ownerReply($ent, $u, $msg, $text, $out)) !== null) return $fw;
         // owner 06-12: an Owner answering a sign-in request (button, "YES 1234" / "NO 1234") or stopping a login ("STOP jameela")

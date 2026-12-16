@@ -62,4 +62,30 @@ class WaRelayTest extends TestCase
         $this->assertTrue(\App\Services\TmQueue::inWindow(null, null, '447700900999'));
         $this->assertFalse(\App\Services\TmQueue::inWindow(null, null, '447700900555'));
     }
+
+    public function test_one_tap_a_day_keeps_whatsapp_on_and_a_closed_owner_gets_the_relay_by_email(): void
+    {
+        $this->actingAs($this->owner);
+        Connections::save(['adapter' => 'WHATSAPP_CLOUD', 'secrets' => ['phone_number_id' => '1055', 'access_token' => 'tok', 'app_secret' => 'appsec', 'verify_token' => 'vt']]);
+        $boss = $this->person('OWNER', 'Boss', '+447700900011', $this->owner);
+        $va = $this->person('VA', 'Omer', '+447700900012');
+        $this->f('t_account_emails', ['fk_id_account' => $boss->fk_id_account, 'email' => 'boss@demo.test', 'f_active' => 1]);
+        // Omer wrote 22 hours ago: his free 24 hours run out soon → ONE message with the button, not a second one
+        $this->f('wa_inbound', ['fk_id_ent' => 1, 'provider_msg_id' => 'in-k1', 'phone' => '447700900012', 'fk_id_account' => $va->fk_id_account, 'body' => 'ok', 'status' => 'RECEIVED', 'received_at' => now()->subHours(22)]);
+        $now = new \DateTimeImmutable();
+        $this->assertSame(1, \App\Services\TmQueue::keepOpen($now)); $this->assertSame(0, \App\Services\TmQueue::keepOpen($now));
+        $k = DB::table('tm_messages')->where('rule_code', 'WA_KEEP_OPEN')->first(); $this->assertSame('447700900012', $k->to_address); $this->assertStringContainsString('next 24 hours', $k->text);
+        // somebody who wrote 3 hours ago is not asked yet
+        $this->f('wa_inbound', ['fk_id_ent' => 1, 'provider_msg_id' => 'in-k2', 'phone' => '447700900011', 'fk_id_account' => $boss->fk_id_account, 'body' => 'x', 'status' => 'RECEIVED', 'received_at' => now()->subHours(30)]);
+        $this->assertSame(0, \App\Services\TmQueue::keepOpen($now));
+        // the tap: ✓ and the next 24 hours are open
+        $this->send('447700900012', ['type' => 'interactive', 'interactive' => ['type' => 'button_reply', 'button_reply' => ['id' => 'KEEP', 'title' => '✅ Keep it on']]]);
+        $this->assertSame('KEEP_OPEN', DB::table('wa_inbound')->orderByDesc('id')->value('action'));
+        $this->assertStringContainsString('On for the next 24 hours', last($this->out('447700900012')));
+        $this->assertTrue(\App\Services\TmQueue::inWindow((int) $va->fk_id_account, null, '447700900012'));
+        // the Owner has not written for 30 hours: Omer's message reaches him by e-mail at once (the WhatsApp copy waits for his tap)
+        $this->send('447700900012', ['type' => 'text', 'text' => ['body' => 'Invoice sent to the supplier']]);
+        $mail = DB::table('tm_messages')->where('channel', 'EMAIL')->where('rule_code', 'WA_RELAY_MAIL')->first();
+        $this->assertNotNull($mail); $this->assertSame('boss@demo.test', $mail->to_address); $this->assertStringContainsString('Invoice sent to the supplier', $mail->text);
+    }
 }

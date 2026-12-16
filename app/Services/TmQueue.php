@@ -62,6 +62,30 @@ class TmQueue
         Messenger::queueEmail($ent, $acc, $to, 'MoreOrderz: send "hi" on WhatsApp', "Assalam o alaikum,\n\n$n WhatsApp message(s) from MoreOrderz are waiting for you. Send \"hi\" to the MoreOrderz WhatsApp number and they come at once (free).\n\nMoreOrderz", null, 'WA_SAY_HI');
     }
 
+    public const KEEP_TEXT = "Your MoreOrderz messages stay on for 24 hours after you write. Tap the button to keep them coming for the next 24 hours – it is free.";
+
+    /** Owner 16-12: messages stopped for days because WhatsApp is free only for 24 hours after a person writes. ~2 hours before that runs out,
+     *  every login with a WhatsApp number (Owners first – they get the relayed messages) gets ONE free message with a button; the tap opens the next 24 hours. */
+    public static function keepOpen(?\DateTimeImmutable $now = null): int
+    {
+        $now ??= new \DateTimeImmutable(); if (! Settings::get('WA_KEEP_OPEN', null, 'ON') || Settings::get('WA_KEEP_OPEN', null, 'ON') === 'OFF') return 0;
+        $from = $now->modify('-23 hours 30 minutes')->format('Y-m-d H:i:s'); $to = $now->modify('-21 hours')->format('Y-m-d H:i:s');
+        $last = DB::table('wa_inbound')->whereNotNull('fk_id_account')->where('received_at', '>=', $now->modify('-24 hours')->format('Y-m-d H:i:s'))
+            ->groupBy('fk_id_account')->selectRaw('fk_id_account acc, MAX(received_at) at, MAX(fk_id_ent) ent')->get();
+        $n = 0;
+        foreach ($last as $r) {
+            if ($r->at < $from || $r->at > $to) continue;      // only when the 24 hours are about to run out
+            $u = DB::table('t_users')->where('fk_id_account', $r->acc)->where('f_active', 1)->first(['id']); if (! $u) continue;      // people with a login (team, Owners, partners)
+            if (DB::table('tm_messages')->where('rule_code', 'WA_KEEP_OPEN')->where('fk_id_account', $r->acc)->where('created_at', '>', $r->at)->exists()) continue;      // once per 24 hours
+            $wa = preg_replace('/\D/', '', (string) DB::table('t_account')->where('id', $r->acc)->value('whatsapp_number')); if ($wa === '') continue;
+            $ent = (int) ($r->ent ?: DB::table('t_account')->where('id', $r->acc)->value('fk_id_ent') ?: 1); if (Sandbox::is($ent)) continue;
+            $id = DB::table('tm_messages')->insertGetId(['fk_id_ent' => $ent, 'fk_id_account' => (int) $r->acc, 'user_id' => (int) $u->id, 'channel' => 'WHATSAPP', 'direction' => 'OUT', 'to_address' => $wa,
+                'template_key' => 'WA_KEEP_OPEN', 'rule_code' => 'WA_KEEP_OPEN', 'text' => self::KEEP_TEXT, 'event_key' => 'KEEP:' . $r->acc . ':' . substr(str_replace([' ', ':', '-'], '', (string) $r->at), 0, 14), 'status' => 'QUEUED', 'retry_count' => 0, 'created_at' => $now->format('Y-m-d H:i:s')]);
+            if ($id) $n++;
+        }
+        return $n;
+    }
+
     public const FLOOD_AT = 4;      // more than 3 automatic messages of one kind waiting for one person → one combined message
 
     /** Flood guard (owner 07-12 12:24): automatic messages of the same rule waiting for the same person on the same channel are joined into ONE message
@@ -95,7 +119,8 @@ class TmQueue
     {
         $now = \DateTimeImmutable::createFromInterface($now ?? new \DateTimeImmutable()); $ts = $now->format('Y-m-d H:i:s');
         $done = ['sent' => 0, 'waiting' => 0, 'retry' => 0, 'failed' => 0];
-        try { self::collapse($ts); } catch (\Throwable $e) { report($e); }      // owner 07-12: 400–500 approval messages in one go – many of one kind to one person become ONE message
+        try { self::collapse($ts); } catch (\Throwable $e) { report($e); }
+        try { self::keepOpen($now); } catch (\Throwable $e) { report($e); }      // owner 16-12: WhatsApp's free 24 hours kept open with one tap a day      // owner 07-12: 400–500 approval messages in one go – many of one kind to one person become ONE message
         $rows = DB::table('tm_messages')->where('status', 'QUEUED')->whereIn('channel', ['WHATSAPP', 'EMAIL'])->where(fn ($w) => $w->whereNull('send_after')->orWhere('send_after', '<=', $ts))->orderBy('id')->limit($max)->get();
         foreach ($rows as $m) {
             if (! DB::table('tm_messages')->where('id', $m->id)->where('status', 'QUEUED')->update(['status' => 'SENDING'])) continue;      // claimed by another run
@@ -115,7 +140,8 @@ class TmQueue
                         DB::table('tm_messages')->where('id', $m->id)->update(['status' => 'QUEUED', 'held' => 1, 'note' => self::HOLD_NOTE, 'error' => null, 'send_after' => $now->modify('+1 day')->format('Y-m-d H:i:s')]);
                         self::askToWrite($ent, $acc ?: null, $m->user_id ? (int) $m->user_id : null, $now); $done['waiting']++; continue;
                     }
-                    if ($free) $id = $ad->sendText((string) $m->to_address, Logos::plain((string) $m->text, $ent ?: 1));      // :whatsapp: → WhatsApp outside the tool
+                    if ($free && $m->template_key === 'WA_KEEP_OPEN' && method_exists($ad, 'sendButtons')) $id = $ad->sendButtons((string) $m->to_address, (string) $m->text, [['KEEP', '✅ Keep it on']]);      // owner 16-12: one tap keeps WhatsApp free for the next 24 hours
+                    elseif ($free) $id = $ad->sendText((string) $m->to_address, Logos::plain((string) $m->text, $ent ?: 1));      // :whatsapp: → WhatsApp outside the tool
                     elseif ($m->template_key === 'FREE_TEXT') throw new \DomainException('Outside the 24-hour window – template needed');
                     else {
                         $tpl = DB::table('wa_templates')->where('code', $m->template_key)->where('f_active', 1)->where('approval_status', 'APPROVED')->first();
