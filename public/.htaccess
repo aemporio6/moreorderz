@@ -5,6 +5,13 @@
 
     RewriteEngine On
 
+    # owner 17-12: typing moreorderz.com / www.moreorderz.com opens the tool (app.moreorderz.com).
+    # 302 (not 301) so browsers do not remember it for ever; SSL checks (/.well-known) stay here.
+    RewriteCond %{HTTP_HOST} ^(www\.)?moreorderz\.com$ [NC,OR]
+    RewriteCond %{HTTP_HOST} ^www\.app\.moreorderz\.com$ [NC]
+    RewriteCond %{REQUEST_URI} !^/\.well-known/
+    RewriteRule ^ https://app.moreorderz.com%{REQUEST_URI} [R=302,L]
+
     # Handle Authorization Header
     RewriteCond %{HTTP:Authorization} .
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
