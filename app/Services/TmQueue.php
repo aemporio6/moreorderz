@@ -23,10 +23,12 @@ class TmQueue
     public const ORDER = ['QUEUED' => 0, 'SENDING' => 1, 'SENT' => 2, 'DELIVERED' => 3, 'READ' => 4];
 
     /** Did this person write to us in the last 24 hours (WhatsApp lets us answer with free text)? */
-    public static function inWindow(?int $accountId, ?\DateTimeInterface $now = null): bool
+    public static function inWindow(?int $accountId, ?\DateTimeInterface $now = null, ?string $phone = null): bool
     {
-        if (! $accountId) return false;
         $since = (\DateTimeImmutable::createFromInterface($now ?? new \DateTimeImmutable()))->modify('-24 hours')->format('Y-m-d H:i:s');
+        $digits = preg_replace('/\D/', '', (string) $phone);      // owner 12-12: the 24 hours count for the number that wrote (an unknown number too) and for the person who wrote
+        if ($digits !== '' && DB::table('wa_inbound')->where('received_at', '>=', $since)->where('phone', $digits)->exists()) return true;
+        if (! $accountId) return false;
         return DB::table('wa_inbound')->where('fk_id_account', $accountId)->where('received_at', '>=', $since)->exists();
     }
 
@@ -106,7 +108,7 @@ class TmQueue
                     $c = Messenger::waConnection($ent);
                     if (! $c) { self::wait($m, 'No WhatsApp connection is set up (System › API connections). It goes out as soon as one is.'); $done['waiting']++; continue; }
                     $ad = Connections::adapter($c);
-                    $free = self::inWindow($acc ?: null, $now); $billable = $free ? 0 : 1;
+                    $free = self::inWindow($acc ?: null, $now, (string) $m->to_address); $billable = $free ? 0 : 1;
                     if (! $free && ! self::paidAllowed($ent, $now)) {      // owner 06-12 02:31: only free messages unless he says otherwise
                         if (strtotime((string) $m->created_at) < $now->getTimestamp() - self::HOLD_DAYS * 86400) {
                             DB::table('tm_messages')->where('id', $m->id)->update(['status' => 'FAILED', 'failed_at' => now(), 'held' => 0, 'error' => 'Not sent: he did not write to the MoreOrderz number in ' . self::HOLD_DAYS . ' days, and paid messages are off.']); $done['failed']++; continue; }

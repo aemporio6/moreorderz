@@ -34,7 +34,8 @@ class WaCommands
     {
         $ent = (int) $conn->fk_id_ent;
         $user = $acc ? User::where('fk_id_account', $acc)->where('f_active', 1)->orderBy('id')->first() : null;
-        if (! $user) return ['IGNORED', 'IGNORED', 'Unknown number - ignored (R13)', null, null, null];
+        if (! $user) { $hi = WaRelay::greeting($ent, $acc, $phone, trim((string) ($msg['text']['body'] ?? '')), true);
+            return ['IGNORED', 'IGNORED', 'Unknown number' . ($hi ? ' – greeting answered' : ' - ignored (R13)'), $hi, null, null]; }
         $prevUser = Auth::user(); Auth::setUser($user); Context::set($ent, (int) $user->id);
         try { return self::run($conn, $msg, $phone, (int) $acc, $user, $ent); }
         finally { if ($prevUser) Auth::setUser($prevUser); else Auth::forgetUser(); }
@@ -56,6 +57,8 @@ class WaCommands
         $text = trim((string) ($msg['text']['body'] ?? $msg['button']['text'] ?? $msg['interactive']['button_reply']['title'] ?? ($media['caption'] ?? '')));
         $ctx = (string) ($msg['context']['id'] ?? ''); $out = $ctx !== '' ? self::outOf($ctx) : null;
 
+        // owner 12-12 03:58: an Owner answers a message somebody wrote to the tool – it goes to that person FROM the tool
+        if (\App\Services\Owners::is((int) $u->id) && ($fw = WaRelay::ownerReply($ent, $u, $msg, $text, $out)) !== null) return $fw;
         // owner 06-12: an Owner answering a sign-in request (button, "YES 1234" / "NO 1234") or stopping a login ("STOP jameela")
         if ($media === null && ($la = \App\Services\LoginApproval::whatsapp($u, $msg, $text)) !== null) return ['LOGIN_APPROVAL', 'ACTED', mb_substr($la, 0, 250), $la, null, null];
 
@@ -87,7 +90,8 @@ class WaCommands
             }
         }
         // owner 06-12: plain chat ("Hi", "Salaam", "thanks", "love you", only emoji) is kept quietly – no robot answer
-        if (! $taskId && $media === null && self::chat($text)) return ['CHAT', 'RECEIVED', 'Chat – kept, no answer', null, null, null];
+        if (! $taskId && $media === null && self::chat($text)) { $hi = WaRelay::greeting($ent, $acc, $phone, $text);      // owner 12-12 03:58: a greeting gets ONE friendly answer a day
+            return ['CHAT', 'RECEIVED', $hi ? 'Greeting – answered' : 'Chat – kept, no answer', $hi, null, null]; }
         if (! $taskId) return ['NO_TASK', 'RECEIVED', 'No task named', 'Which task? Reply to the task message (swipe right on it), or start with its number, e.g. "T-0012 DONE".', null, null];
         $t = DB::table('tasks')->where('id', $taskId)->where(fn ($w) => $w->where('fk_id_ent', $ent)->orWhereNull('fk_id_ent'))->first();
         if (! $t || ! TaskFlow::canSee($t, $u)) return ['NOT_FOUND', 'RECEIVED', "Task $ref not found", "Task $ref not found for you.", null, null];
@@ -176,7 +180,7 @@ class WaCommands
     }
 
     /** The message we sent that a reply quotes (R-G_CORE-46 one queue; old outbox rows are still read). A task alert counts as linked to its task. */
-    private static function outOf(string $providerId): ?object
+    public static function outOf(string $providerId): ?object
     {
         $m = DB::table('tm_messages')->where('provider_id', $providerId)->first(['link_table', 'link_id', 'task_id']);
         if ($m) return (object) ['link_table' => $m->link_table ?: ($m->task_id ? 'tasks' : null), 'link_id' => $m->link_id ?: $m->task_id];

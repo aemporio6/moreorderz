@@ -167,7 +167,8 @@ class Messenger
                 if ($acc) \App\Services\TmQueue::release((int) $acc);      // he wrote: what waited for him goes now – free
                 [$action, $status, $note, $reply, $task, $pending] = WaCommands::handle($conn, $msg, $phone, $acc ? (int) $acc : null);      // R-G_CORE-52
                 DB::table('wa_inbound')->where('id', $rowId)->update(['action' => $action, 'status' => $status, 'note' => $note ? mb_substr($note, 0, 255) : null, 'fk_id_task' => $task, 'pending_json' => $pending]);
-                if ($reply && $acc) self::queueText((int) $conn->fk_id_ent, (int) $acc, $phone, $reply, $task ? 'tasks' : 'wa_inbound', $task ?: $rowId);
+                if ($reply) self::queueText((int) $conn->fk_id_ent, $acc ? (int) $acc : null, $phone, $reply, $task ? 'tasks' : 'wa_inbound', $task ?: $rowId);      // an unknown number gets its greeting too (owner 12-12)
+                if ($status !== 'ACTED' && ! in_array($action, ['LOGIN_APPROVAL', 'RELAYED', 'RELAY_FAILED'], true)) WaRelay::toOwners((int) $conn->fk_id_ent, $rowId, $acc ? (int) $acc : null, $phone, $text, $type);      // owner 12-12 03:58: the Owners see who wrote to the tool
                 if ($action === 'DONE') $closed++;
                 $n++;
             }

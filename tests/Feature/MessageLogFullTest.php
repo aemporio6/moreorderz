@@ -30,7 +30,7 @@ class MessageLogFullTest extends TestCase
 
     private function wrote(int $acc, \DateTimeImmutable $at): void
     {
-        DB::table('wa_inbound')->insert(RecordService::fillNotNull('wa_inbound', ['fk_id_ent' => 1, 'provider_msg_id' => 'in-' . uniqid(), 'phone' => '92300', 'fk_id_account' => $acc, 'body' => 'hi', 'status' => 'NEW', 'received_at' => $at->format('Y-m-d H:i:s')]));
+        DB::table('wa_inbound')->insert(RecordService::fillNotNull('wa_inbound', ['fk_id_ent' => 1, 'provider_msg_id' => 'in-' . uniqid(), 'phone' => '', 'fk_id_account' => $acc, 'body' => 'hi', 'status' => 'NEW', 'received_at' => $at->format('Y-m-d H:i:s')]));
     }
 
     public function test_only_free_by_default_a_message_waits_until_he_writes_then_goes_free(): void
