@@ -72,7 +72,8 @@ class WaRelayTest extends TestCase
         $this->f('t_account_emails', ['fk_id_account' => $boss->fk_id_account, 'email' => 'boss@demo.test', 'f_active' => 1]);
         // Omer wrote 22 hours ago: his free 24 hours run out soon → ONE message with the button, not a second one
         $this->f('wa_inbound', ['fk_id_ent' => 1, 'provider_msg_id' => 'in-k1', 'phone' => '447700900012', 'fk_id_account' => $va->fk_id_account, 'body' => 'ok', 'status' => 'RECEIVED', 'received_at' => now()->subHours(22)]);
-        $now = new \DateTimeImmutable();
+        $now = new \DateTimeImmutable(); $this->assertSame(0, \App\Services\TmQueue::keepOpen($now), 'off by default since every reply counts');
+        \App\Services\Settings::set('WA_KEEP_OPEN', 'ON', null); \App\Services\Settings::flush();
         $this->assertSame(1, \App\Services\TmQueue::keepOpen($now)); $this->assertSame(0, \App\Services\TmQueue::keepOpen($now));
         $k = DB::table('tm_messages')->where('rule_code', 'WA_KEEP_OPEN')->first(); $this->assertSame('447700900012', $k->to_address); $this->assertStringContainsString('next 24 hours', $k->text);
         // somebody who wrote 3 hours ago is not asked yet
@@ -138,5 +139,23 @@ class WaRelayTest extends TestCase
         $this->assertSame('IGNORED', DB::table('tm_messages')->where('id', $routine)->value('status'), 'today\'s share for routine alerts is used – by e-mail');
         $this->assertSame('omer2@demo.test', DB::table('tm_messages')->where('rule_code', 'WA_CAP_MAIL')->value('to_address'));
         $this->assertSame('SENT', DB::table('tm_messages')->where('id', $relay)->value('status'), 'the Owner\'s answer keeps WhatsApp');
+    }
+
+    public function test_only_important_messages_go_on_whatsapp(): void
+    {
+        $this->actingAs($this->owner);
+        DB::table('sys_settings')->updateOrInsert(['setting_key' => 'WA_ONLY_IMPORTANT', 'fk_id_ent' => 0], ['setting_value' => 'ON']); \App\Services\Settings::flush();
+        Connections::save(['adapter' => 'WHATSAPP_CLOUD', 'secrets' => ['phone_number_id' => '1055', 'access_token' => 'tok', 'app_secret' => 'appsec', 'verify_token' => 'vt']]);
+        $va = $this->person('VA', 'Omer', '+447700900062');
+        $this->f('t_account_emails', ['fk_id_account' => $va->fk_id_account, 'email' => 'omer3@demo.test', 'f_active' => 1]);
+        $this->f('wa_inbound', ['fk_id_ent' => 1, 'provider_msg_id' => 'in-i1', 'phone' => '447700900062', 'fk_id_account' => $va->fk_id_account, 'body' => 'Hi', 'status' => 'RECEIVED', 'received_at' => now()->subMinutes(5)]);
+        $mk = fn ($code, $k) => DB::table('tm_messages')->insertGetId(['fk_id_ent' => 1, 'fk_id_account' => $va->fk_id_account, 'channel' => 'WHATSAPP', 'direction' => 'OUT', 'to_address' => '447700900062', 'text' => $code . ' text', 'template_key' => $code, 'rule_code' => $code, 'event_key' => 'imp' . $k, 'status' => 'QUEUED', 'retry_count' => 0, 'created_at' => now()]);
+        $late = $mk('N5', 1); $digest = $mk('N13', 2); $approve = $mk('N7', 3); $watch = $mk('OWNER_WATCH', 4); $login = $mk('LOGIN_APPROVAL', 5);
+        \Illuminate\Support\Facades\Http::fake(['graph.facebook.com/*' => \Illuminate\Support\Facades\Http::response(['messages' => [['id' => 'wamid.I1']]], 200)]);
+        \App\Services\TmQueue::dispatch(50);
+        $st = fn ($id) => DB::table('tm_messages')->where('id', $id)->value('status');
+        $this->assertSame(['IGNORED', 'IGNORED'], [$st($late), $st($digest)], 'routine alerts: bell + e-mail, never WhatsApp');
+        $this->assertSame(['SENT', 'SENT', 'SENT'], [$st($approve), $st($watch), $st($login)], 'approvals, danger zone / sign-in watch keep WhatsApp');
+        $this->assertSame(2, DB::table('tm_messages')->where('channel', 'EMAIL')->where('rule_code', 'WA_CAP_MAIL')->count());
     }
 }

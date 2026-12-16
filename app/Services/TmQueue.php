@@ -49,10 +49,15 @@ class TmQueue
     public static function freeCap(): int { return max(0, (int) (Settings::get('WA_FREE_MONTH_CAP', null, '950') ?: 950)); }
 
     /** What keeps WhatsApp when the free messages run short: the Owners' relay and answers, sign-in watch, approvals, greetings, sign-in links. */
+    public const WA_IMPORTANT = 'FREE_TEXT,OWNER_WATCH,LOGIN_APPROVAL,LOGIN_CODE,PASSWORD_RESET,N7,CAPITAL_CALL,PARTNER_NOTICE,STATEMENT';
+
+    /** Owner 17-12: WhatsApp only for what matters – approvals (sign-in, waiting approval), 🔴 danger zone / ⚠️ stuck / 🔑 sign-in, the relay and his answers,
+     *  sign-in links, partners' money notices. Everything else goes to the bell and e-mail. The list: Settings WA_IMPORTANT_CODES. */
     public static function important(object $m): bool
     {
-        return in_array((string) $m->rule_code, ['', 'FREE_TEXT', 'OWNER_WATCH', 'WA_KEEP_OPEN', 'PASSWORD_RESET', 'LOGIN_APPROVAL', 'LOGIN_CODE'], true) || $m->rule_code === null
-            || in_array((string) ($m->link_table ?? ''), ['wa_inbound', 'sys_login_requests'], true);
+        $code = (string) ($m->rule_code ?: $m->template_key ?: 'FREE_TEXT');
+        $list = array_filter(array_map('trim', explode(',', (string) (Settings::get('WA_IMPORTANT_CODES', null, self::WA_IMPORTANT) ?: self::WA_IMPORTANT))));
+        return in_array($code, $list, true) || in_array((string) ($m->link_table ?? ''), ['wa_inbound', 'sys_login_requests'], true);
     }
 
     /** Routine alerts: at most their share of the month a day – (cap − 300 kept for the important ones) ÷ days in the month. */
@@ -95,7 +100,7 @@ class TmQueue
      *  every login with a WhatsApp number (Owners first – they get the relayed messages) gets ONE free message with a button; the tap opens the next 24 hours. */
     public static function keepOpen(?\DateTimeImmutable $now = null): int
     {
-        $now ??= new \DateTimeImmutable(); if (! Settings::get('WA_KEEP_OPEN', null, 'ON') || Settings::get('WA_KEEP_OPEN', null, 'ON') === 'OFF') return 0;
+        $now ??= new \DateTimeImmutable(); if ((string) Settings::get('WA_KEEP_OPEN', null, 'OFF') !== 'ON') return 0;      // owner 17-12: since 01-10-2026 every reply counts in Meta's 1,000 – off unless switched on
         $from = $now->modify('-23 hours 30 minutes')->format('Y-m-d H:i:s'); $to = $now->modify('-21 hours')->format('Y-m-d H:i:s');
         $last = DB::table('wa_inbound')->whereNotNull('fk_id_account')->where('received_at', '>=', $now->modify('-24 hours')->format('Y-m-d H:i:s'))
             ->groupBy('fk_id_account')->selectRaw('fk_id_account acc, MAX(received_at) at, MAX(fk_id_ent) ent')->get();
@@ -161,6 +166,11 @@ class TmQueue
                     if (! $c) { self::wait($m, 'No WhatsApp connection is set up (System › API connections). It goes out as soon as one is.'); $done['waiting']++; continue; }
                     $ad = Connections::adapter($c);
                     $free = self::inWindow($acc ?: null, $now, (string) $m->to_address); $billable = $free ? 0 : 1;
+                    if (! self::important($m) && (string) Settings::get('WA_ONLY_IMPORTANT', null, 'ON') !== 'OFF') {      // owner 17-12: not important → never WhatsApp; bell (already there) + e-mail
+                        DB::table('tm_messages')->where('id', $m->id)->update(['status' => 'IGNORED', 'note' => 'not sent on WhatsApp (only important messages go there) – bell and e-mail']);
+                        if ($acc && ($mail = Messenger::emailOf($acc))) Messenger::queueEmail($ent, $acc, $mail, (string) ($m->subject ?: 'MoreOrderz'), (string) $m->text, null, 'WA_CAP_MAIL', 'tm_messages', (int) $m->id, 'CAPMAIL:' . $m->id);
+                        $done['waiting']++; continue;
+                    }
                     if ($free && ! self::paidAllowed($ent, $now) && ! self::important($m) && self::freeUsed($now) < self::freeCap() && self::overDailyShare($now)) {      // owner 16-12: 998 in 11 days – routine alerts get a daily share, the rest of the day by e-mail (the important ones keep WhatsApp)
                         DB::table('tm_messages')->where('id', $m->id)->update(['status' => 'IGNORED', 'note' => 'went by e-mail – today\'s share of the free WhatsApp messages was used']);
                         if ($acc && ($mail = Messenger::emailOf($acc))) Messenger::queueEmail($ent, $acc, $mail, (string) ($m->subject ?: 'MoreOrderz'), (string) $m->text, null, 'WA_CAP_MAIL', 'tm_messages', (int) $m->id, 'CAPMAIL:' . $m->id);
