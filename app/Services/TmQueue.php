@@ -45,6 +45,16 @@ class TmQueue
         return DB::table('tm_messages')->where('channel', 'WHATSAPP')->where('billable', 1)->where('sent_at', '>=', $now->format('Y-m-01 00:00:00'))->count() < 200;
     }
 
+    /** The free WhatsApp messages a month the tool may use (Meta: 1,000 per business number; Settings WA_FREE_MONTH_CAP, default 950). */
+    public static function freeCap(): int { return max(0, (int) (Settings::get('WA_FREE_MONTH_CAP', null, '950') ?: 950)); }
+
+    /** Free WhatsApp messages that left this month (sent and not refused by Meta). */
+    public static function freeUsed(?\DateTimeInterface $now = null): int
+    {
+        $from = (\DateTimeImmutable::createFromInterface($now ?? new \DateTimeImmutable()))->format('Y-m-01 00:00:00');
+        return DB::table('tm_messages')->where('channel', 'WHATSAPP')->where('direction', 'OUT')->where('billable', 0)->whereNotNull('sent_at')->where('sent_at', '>=', $from)->where('status', '<>', 'FAILED')->count();
+    }
+
     /** He wrote: every message held for him goes now – inside his free window. */
     public static function release(int $accountId): int
     {
@@ -135,6 +145,11 @@ class TmQueue
                     if (! $c) { self::wait($m, 'No WhatsApp connection is set up (System › API connections). It goes out as soon as one is.'); $done['waiting']++; continue; }
                     $ad = Connections::adapter($c);
                     $free = self::inWindow($acc ?: null, $now, (string) $m->to_address); $billable = $free ? 0 : 1;
+                    if ($free && ! self::paidAllowed($ent, $now) && self::freeUsed($now) >= self::freeCap()) {      // owner 16-12: Meta gives 1,000 free replies a month per number – the tool stops before, so the card is never charged
+                        DB::table('tm_messages')->where('id', $m->id)->update(['status' => 'QUEUED', 'held' => 1, 'note' => 'waits: this month\'s ' . self::freeCap() . ' free WhatsApp messages are used – goes on the 1st', 'send_after' => $now->modify('first day of next month')->format('Y-m-d 00:05:00')]);
+                        if ($acc && ($mail = Messenger::emailOf($acc)) && $m->rule_code !== 'WA_KEEP_OPEN') Messenger::queueEmail($ent, $acc, $mail, (string) ($m->subject ?: 'MoreOrderz'), (string) $m->text, null, 'WA_CAP_MAIL', 'tm_messages', (int) $m->id, 'CAPMAIL:' . $m->id);
+                        $done['waiting']++; continue;
+                    }
                     if (! $free && ! self::paidAllowed($ent, $now)) {      // owner 06-12 02:31: only free messages unless he says otherwise
                         if (strtotime((string) $m->created_at) < $now->getTimestamp() - self::HOLD_DAYS * 86400) {
                             DB::table('tm_messages')->where('id', $m->id)->update(['status' => 'FAILED', 'failed_at' => now(), 'held' => 0, 'error' => 'Not sent: he did not write to the MoreOrderz number in ' . self::HOLD_DAYS . ' days, and paid messages are off.']); $done['failed']++; continue; }

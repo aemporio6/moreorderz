@@ -103,4 +103,23 @@ class WaRelayTest extends TestCase
         $this->assertStringContainsString('payment method', (string) $m->note);
         $this->assertNotSame('', (string) \App\Services\Settings::get('WA_META_CARD_MISSING', 0, ''));
     }
+
+    public function test_the_tool_stops_before_metas_free_thousand_so_the_card_is_never_charged(): void
+    {
+        $this->actingAs($this->owner);
+        Connections::save(['adapter' => 'WHATSAPP_CLOUD', 'secrets' => ['phone_number_id' => '1055', 'access_token' => 'tok', 'app_secret' => 'appsec', 'verify_token' => 'vt']]);
+        \App\Services\Settings::set('WA_FREE_MONTH_CAP', '2', null); \App\Services\Settings::flush();
+        $va = $this->person('VA', 'Omer', '+447700900042');
+        $this->f('t_account_emails', ['fk_id_account' => $va->fk_id_account, 'email' => 'omer@demo.test', 'f_active' => 1]);
+        $this->f('wa_inbound', ['fk_id_ent' => 1, 'provider_msg_id' => 'in-c1', 'phone' => '447700900042', 'fk_id_account' => $va->fk_id_account, 'body' => 'Hi', 'status' => 'RECEIVED', 'received_at' => now()->subMinutes(5)]);
+        foreach ([1, 2] as $k) DB::table('tm_messages')->insert(['fk_id_ent' => 1, 'channel' => 'WHATSAPP', 'direction' => 'OUT', 'to_address' => '447700900099', 'text' => 'x', 'event_key' => 'cap' . $k, 'status' => 'READ', 'billable' => 0, 'sent_at' => now(), 'retry_count' => 0, 'created_at' => now()]);
+        $this->assertSame(2, \App\Services\TmQueue::freeUsed());
+        $id = \App\Services\Connect\Messenger::queueText(1, (int) $va->fk_id_account, '447700900042', 'Your PO is ready');
+        \Illuminate\Support\Facades\Http::fake(['graph.facebook.com/*' => \Illuminate\Support\Facades\Http::response(['messages' => [['id' => 'wamid.C1']]], 200)]);
+        \App\Services\TmQueue::dispatch(50);
+        $m = DB::table('tm_messages')->where('id', $id)->first();
+        $this->assertSame(['QUEUED', 1], [$m->status, (int) $m->held]); $this->assertStringContainsString('free WhatsApp messages are used', (string) $m->note);
+        $this->assertSame('omer@demo.test', DB::table('tm_messages')->where('channel', 'EMAIL')->where('rule_code', 'WA_CAP_MAIL')->value('to_address'), 'the words still reach him – by e-mail');
+        $s = \App\Services\MessageLog::summary(1); $this->assertSame([2, 2], [$s['free_month'], $s['free_cap']]);
+    }
 }

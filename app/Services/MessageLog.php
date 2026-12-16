@@ -77,6 +77,7 @@ class MessageLog
             'waiting' => $out()->where('status', 'QUEUED')->where('held', 0)->count(), 'held' => $out()->where('status', 'QUEUED')->where('held', 1)->count(),
             'failed' => $out()->where('status', 'FAILED')->where('failed_at', '>=', date('Y-m-d 00:00:00', strtotime('-6 days')))->count(),
             'paid_month' => $out()->where('channel', 'WHATSAPP')->where('billable', 1)->where('sent_at', '>=', date('Y-m-01 00:00:00'))->count(),
+            'free_month' => TmQueue::freeUsed(), 'free_cap' => TmQueue::freeCap(),
             'paid_rule' => ['OFF' => 'Only free messages', 'CAP_200' => 'Paid allowed, at most 200 a month', 'ON' => 'Paid allowed, no limit'][$paid] ?? $paid];
     }
 
