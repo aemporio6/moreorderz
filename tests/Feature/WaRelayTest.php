@@ -88,4 +88,19 @@ class WaRelayTest extends TestCase
         $mail = DB::table('tm_messages')->where('channel', 'EMAIL')->where('rule_code', 'WA_RELAY_MAIL')->first();
         $this->assertNotNull($mail); $this->assertSame('boss@demo.test', $mail->to_address); $this->assertStringContainsString('Invoice sent to the supplier', $mail->text);
     }
+
+    public function test_meta_payment_block_keeps_the_message_waiting_not_lost(): void
+    {
+        $this->actingAs($this->owner);
+        Connections::save(['adapter' => 'WHATSAPP_CLOUD', 'secrets' => ['phone_number_id' => '1055', 'access_token' => 'tok', 'app_secret' => 'appsec', 'verify_token' => 'vt']]);
+        $va = $this->person('VA', 'Omer', '+447700900032');
+        $this->f('wa_inbound', ['fk_id_ent' => 1, 'provider_msg_id' => 'in-p1', 'phone' => '447700900032', 'fk_id_account' => $va->fk_id_account, 'body' => 'Hi', 'status' => 'RECEIVED', 'received_at' => now()->subMinutes(5)]);
+        $id = \App\Services\Connect\Messenger::queueText(1, (int) $va->fk_id_account, '447700900032', 'Your PO is ready');
+        \Illuminate\Support\Facades\Http::fake(['graph.facebook.com/*' => \Illuminate\Support\Facades\Http::response(['error' => ['message' => '(#131042) Business eligibility payment issue', 'code' => 131042]], 400)]);
+        \App\Services\TmQueue::dispatch(50);
+        $m = DB::table('tm_messages')->where('id', $id)->first();
+        $this->assertSame(['QUEUED', 1], [$m->status, (int) $m->held], 'Meta blocks the account until a card is added – the message waits, it is not lost');
+        $this->assertStringContainsString('payment method', (string) $m->note);
+        $this->assertNotSame('', (string) \App\Services\Settings::get('WA_META_CARD_MISSING', 0, ''));
+    }
 }

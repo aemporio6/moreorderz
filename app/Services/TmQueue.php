@@ -33,6 +33,7 @@ class TmQueue
     }
 
     public const HOLD_DAYS = 7;
+    public const META_CARD_NOTE = 'waits: Meta wants a payment method on the WhatsApp account – goes once added';
     public const HOLD_NOTE = 'waits for him to write on WhatsApp – then it goes free';
 
     /** WA_PAID_MESSAGES: OFF (only free – the default), CAP_200 (at most 200 paid a month), ON. */
@@ -174,11 +175,17 @@ class TmQueue
                     $from = trim((string) Settings::get('EMAIL_SENDER_ADDRESS', $ent ?: null, '')) ?: (string) config('mail.from.address');
                     }
                 }
+                if ($m->channel === 'WHATSAPP' && Settings::get('WA_META_CARD_MISSING', 0, '')) Settings::set('WA_META_CARD_MISSING', '', 0);      // a WhatsApp went – the account works again
                 DB::table('tm_messages')->where('id', $m->id)->update(['status' => 'SENT', 'sent_at' => now(), 'provider_id' => $id, 'error' => null, 'held' => 0, 'from_address' => mb_substr((string) $from, 0, 190), 'billable' => $billable] + (($n2 = trim(($m->note === self::HOLD_NOTE ? 'waited for him to write – went free' : '') . ($note && $m->note === self::HOLD_NOTE ? ' · ' : '') . ($note ?? ''))) !== '' ? ['note' => mb_substr($n2, 0, 120)] : []));
                 if ($m->channel === 'WHATSAPP') TaskEngine::close('SYS_WA_FAILING', [$ent], 'WhatsApp sends again');
                 $done['sent']++;
             } catch (\Throwable $e) {
                 if ($e instanceof ApiError && $e->auth && $c) DB::table('api_connections')->where('id', $c->id)->update(['status' => 'EXPIRED', 'last_error' => mb_substr($e->getMessage(), 0, 255)]);
+                if ($m->channel === 'WHATSAPP' && stripos($e->getMessage(), 'eligibility payment') !== false) {      // owner 16-12: Meta blocks the whole account until a payment method is added – nothing is lost, it waits and goes then
+                    if (strtotime((string) $m->created_at) < $now->getTimestamp() - self::HOLD_DAYS * 86400) { DB::table('tm_messages')->where('id', $m->id)->update(['status' => 'FAILED', 'failed_at' => now(), 'held' => 0, 'error' => 'Not sent in ' . self::HOLD_DAYS . ' days: Meta wants a payment method on the WhatsApp account']); $done['failed']++; continue; }
+                    DB::table('tm_messages')->where('id', $m->id)->update(['status' => 'QUEUED', 'held' => 1, 'error' => null, 'note' => self::META_CARD_NOTE, 'send_after' => $now->modify('+1 hour')->format('Y-m-d H:i:s')]);
+                    Settings::set('WA_META_CARD_MISSING', $now->format('Y-m-d H:i:s'), 0); $done['waiting']++; continue;
+                }
                 $tries = (int) $m->retry_count + 1; $max_ = (int) AlertRules::threshold('send_retry_max') ?: 3;
                 $permanent = $e instanceof \DomainException || ($e instanceof ApiError && $e->auth);
                 if ($permanent || $tries > $max_) {
