@@ -1174,7 +1174,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
       if (r.startsWith('#/carriers')) return await pageCarriers();
       if (r.startsWith('#/shop-reminders')) return await pageShopReminders();
       if (r.startsWith('#/va-statements')) return await pageVaStatements();
-      if (r.startsWith('#/payroll')) return await pagePayroll(new URLSearchParams(r.split('?')[1] || '').get('month'));
+      if (r.startsWith('#/payroll')) { const u = new URLSearchParams(r.split('?')[1] || ''); return u.get('tab') === 'contracts' ? await pagePayContracts(u.get('all') === '1') : u.get('tab') === 'old' ? await pagePayOld() : await pagePayroll(u.get('month')); }
       if (r.startsWith('#/csv-convert')) return await pageCsvConvert();
       if (r.startsWith('#/fulfilment')) return await pageFulfilment();
       if (r.startsWith('#/sale-cases')) return await pageSaleCases();
@@ -2965,6 +2965,61 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
     $$('[data-do]').forEach(b => { b.onclick = () => { const [what, id] = b.dataset.do.split(':'); act(`shop-reminders/${id}/${what}`, {}, () => pageShopReminders()); }; });      // the list stays on the tab it was on
   }
   // ---------- VA statement per shop + month: make → Owner approves → payable for Finance, statement to the VA ----------
+  /* team pay: the same tabs on every pay screen, and what each colour means (owner 17-12 14:35 – the tool's own colours, each with its meaning) */
+  function payTabs(on, missing) {
+    const t = [['slips', 'Pay slips', '#/payroll'], ['contracts', 'Contracts' + (missing ? ` <span class="chip err" style="margin-left:4px">${missing} to fill</span>` : ''), '#/payroll?tab=contracts'], ['lines', 'Lines every month', '#/list/pay_standing'], ['entries', 'Entries (one month)', '#/list/pay_entry'], ['items', 'Pay items', '#/list/pay_item'], ['loans', 'Advances & loans', '#/list/loans'], ['old', 'Old salary sheet', '#/payroll?tab=old']];
+    return `<div class="card" style="padding:6px 8px;display:flex;gap:6px;flex-wrap:wrap">${t.map(([k, l, h]) => `<a class="btn ${k === on ? 'primary' : 'ghost'}" style="font-size:15px;font-weight:650" href="${h}">${l}</a>`).join('')}</div>`;
+  }
+  function payLegend() {
+    return `<div class="small muted" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin:2px 2px 8px">What the colours mean:
+      <span><span class="chip done">green</span> paid · on · right</span><span><span class="chip warn">amber</span> waits · due · to look at</span><span><span class="chip err">red</span> held · disputed · minus · missing</span><span><span class="chip pend">grey</span> approved, to pay · off</span></div>`;
+  }
+  async function pagePayContracts(all) {
+    busy(true); let d; try { d = await api('payroll/contracts' + (all ? '?all=1' : '')); } catch (e) { busy(false); $('#main').innerHTML = `<div class="card"><div class="empty">${ic('alert')}<div>${esc(e.message)}</div></div></div>`; return; } busy(false);
+    let q = '', only = false;
+    const sel = (r, f, list, cur, now) => `<select data-c="${r.id}" data-f="${f}" ${d.can_edit ? '' : 'disabled'} style="min-width:150px"><option value="">${now ? 'As now: ' + esc((list.find(o => o.value === now) || {}).label || now) : 'Choose…'}</option>${list.map(o => `<option value="${o.value}" ${o.value === cur ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</select>`;
+    const num = (r, f, v, w = 90, ph = '') => `<input data-c="${r.id}" data-f="${f}" type="number" step="any" min="0" value="${v ?? ''}" placeholder="${ph}" style="width:${w}px" ${d.can_edit ? '' : 'disabled'}>`;
+    const curSel = r => `<select data-c="${r.id}" data-f="fk_id_currency" ${d.can_edit ? '' : 'disabled'} style="min-width:120px;${r.currency ? '' : 'border-color:var(--err)'}"><option value="">Choose…</option>${['top', 'rest'].map(g => `<optgroup label="${g === 'top' ? 'Used most' : 'Other currencies'}">${d.currencies.filter(c => (g === 'top') === c.top).map(c => `<option value="${c.id}" ${c.id === r.currency ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</optgroup>`).join('')}</select>`;
+    const draw = () => {
+      const rows = d.rows.filter(r => (!only || (r.on && r.missing.length)) && (!q || (r.person + ' ' + (r.shop || '') + ' ' + (r.marketplace || '')).toLowerCase().includes(q)));
+      $('#pcRows').innerHTML = rows.map((r, i) => `<tr style="${r.on ? '' : 'opacity:.55'}"><td class="small muted">${i + 1}</td>
+        <td><label class="switch" title="On = counts in the pay · Off = stops from now; approved months keep it"><input type="checkbox" data-on="${r.id}" ${r.on ? 'checked' : ''} ${d.can_edit ? '' : 'disabled'}> <span class="chip ${r.on ? 'done' : 'pend'}">${r.on ? 'On' : 'Off'}</span></label></td>
+        <td><b style="font-size:15px">${esc(r.person)}</b><div class="small muted">${esc([r.marketplace, r.shop || 'no shop'].filter(Boolean).join(' · '))}${r.start ? ' · from ' + esc(r.start) : ''}${r.end ? ' to ' + esc(r.end) : ''}</div>${r.missing.length && r.on ? `<div class="small" style="color:var(--err)">● missing: ${esc(r.missing.join(', '))}</div>` : ''}</td>
+        <td>${sel(r, 'pay_model', d.models, r.pay_model, r.pay_model ? null : r.model_now)}</td><td>${num(r, 'share_percentage', r.share, 70, '%')}</td><td>${num(r, 'salary', r.salary || '', 100)}</td><td>${num(r, 'fixed_amount', r.fixed_amount, 100)}</td>
+        <td>${curSel(r)}</td><td>${num(r, 'payout_rate', r.payout_rate, 80, r.shop_currency && r.currency_code && r.shop_currency !== r.currency_code ? '1 ' + r.shop_currency + ' =' : '')}<div class="small muted">${r.shop_currency && r.currency_code ? esc(r.shop_currency + ' → ' + r.currency_code) : ''}</div></td>
+        <td>${sel(r, 'cost_bearer', d.bearers, r.cost_bearer, r.cost_bearer ? null : r.bearer_now)}</td><td>${sel(r, 'loss_rule', d.losses, r.loss_rule, r.loss_rule ? null : r.loss_now)}</td><td>${num(r, 'deduct_cap_pct', r.cap, 70, d.cap_default + ' %')}</td>
+        <td><a class="btn sm ghost" href="#/rec/t_account_job_history/${r.id}" title="Open the whole contract">Open</a></td></tr>`).join('') || `<tr><td colspan="13"><div class="empty">${ic('file')}<div>No contract in this view.</div></div></td></tr>`;
+      $$('[data-c]').forEach(x => x.onchange = async () => { try { toast((await api('payroll/contracts/' + x.dataset.c, { method: 'POST', body: { field: x.dataset.f, value: x.value } })).message); } catch (e) { toast(e.message, 'err'); } pagePayContracts(all); });
+      $$('[data-on]').forEach(x => x.onchange = async () => { try { toast((await api('payroll/contracts/' + x.dataset.on, { method: 'POST', body: { field: 'f_active', value: x.checked ? 1 : 0 } })).message); } catch (e) { toast(e.message, 'err'); } pagePayContracts(all); });
+    };
+    $('#main').innerHTML = `<div class="page-head"><div><h1 style="font-size:28px">Team pay · Contracts</h1><div class="sub">One row per person × marketplace × shop (the job history). Change a box and it is saved at once, with its history; the months not approved yet are worked out again by themselves. Off = stops from now; approved months never change.</div></div>
+      <div class="actions"><a class="btn" href="#/payroll">Back to the pay slips</a></div></div>
+      ${payTabs('contracts', d.missing)}
+      <div class="card" style="padding:10px 14px;display:flex;gap:10px;flex-wrap:wrap;align-items:center"><label><input type="checkbox" id="pcOnly"> Only the ones with something missing (${d.missing})</label><label><input type="checkbox" id="pcAll" ${all ? 'checked' : ''}> Show ended contracts too</label><input id="pcQ" placeholder="Search a person or shop" style="margin-left:auto;width:240px"></div>
+      ${payLegend()}
+      <div class="card"><div class="tbl-wrap"><table class="t"><thead><tr><th>No.</th><th>On / Off</th><th>Person · shop</th><th>Pay model</th><th class="num">Share %</th><th class="num">Salary</th><th class="num">Fixed / rent</th><th>Pay currency</th><th>Pay rate</th><th>Shop costs borne by</th><th>A minus month</th><th>Most a recovery takes</th><th></th></tr></thead><tbody id="pcRows"></tbody></table></div></div>`;
+    draw();
+    $('#pcOnly').onchange = e => { only = e.target.checked; draw(); }; $('#pcAll').onchange = e => go('#/payroll?tab=contracts' + (e.target.checked ? '&all=1' : '')); $('#pcQ').oninput = e => { q = e.target.value.trim().toLowerCase(); draw(); };
+  }
+
+  async function pagePayOld() {
+    busy(true); let d; try { d = await api('payroll/import/unmatched'); } catch (e) { busy(false); $('#main').innerHTML = `<div class="card"><div class="empty">${ic('alert')}<div>${esc(e.message)}</div></div></div>`; return; } busy(false);
+    $('#main').innerHTML = `<div class="page-head"><div><h1 style="font-size:28px">Team pay · Old salary sheet</h1><div class="sub">The old workbook (one sheet per month) kept in the tool exactly: every row, every cell. Each month shows as history on the pay slips, paid as the sheet says. A name the tool could not match waits below – one choice fixes all its months.</div></div>
+      <div class="actions"><label class="btn primary">Load the workbook (.xlsx)<input type="file" id="poFile" accept=".xlsx,.xls" hidden></label></div></div>
+      ${payTabs('old')}
+      <div class="kpis"><div class="card kpi"><div class="bar"></div><div class="lbl">Rows kept</div><div class="val" style="font-size:26px;font-weight:750">${d.loaded}</div></div><div class="card kpi ${d.rows.length ? 'err' : 'done'}"><div class="bar"></div><div class="lbl">Names to match</div><div class="val" style="font-size:26px;font-weight:750">${d.rows.length}</div><div class="small muted">${d.rows.length ? 'choose the shop and / or the person' : 'all matched'}</div></div></div>
+      ${payLegend()}
+      <div class="card"><div class="tbl-wrap"><table class="t"><thead><tr><th>No.</th><th>Name in the sheet</th><th>Read as</th><th>Months</th><th>Shop</th><th>Person (VA)</th><th></th></tr></thead><tbody>
+      ${d.rows.map((r, i) => `<tr><td class="small muted">${i + 1}</td><td><b>${esc(r.raw_name)}</b></td><td class="small">${esc([r.marketplace_word, r.va_name && 'VA ' + r.va_name, r.holder_name && 'holder ' + r.holder_name, r.shop_no && 'shop ' + r.shop_no, r.shop_name].filter(Boolean).join(' · '))}</td>
+        <td class="small">${r.months} · ${esc(String(r.first).slice(0, 7))} → ${esc(String(r.last).slice(0, 7))}</td>
+        <td><select data-shop="${i}" style="min-width:200px;${r.shop ? '' : 'border-color:var(--err)'}"><option value="">Choose…</option>${d.shops.map(o => `<option value="${o.id}" ${+r.shop === o.id ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select></td>
+        <td><select data-person="${i}" style="min-width:200px;${r.person ? '' : 'border-color:var(--err)'}"><option value="">Choose…</option>${d.people.map(o => `<option value="${o.id}" ${+r.person === o.id ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select></td>
+        <td><button class="btn sm primary" data-ok="${i}">Save</button></td></tr>`).join('') || `<tr><td colspan="7"><div class="empty">${ic('check')}<div>${d.loaded ? 'Every name is matched.' : 'Load the workbook with the button above.'}</div></div></td></tr>`}</tbody></table></div></div>`;
+    $$('[data-ok]').forEach(b => b.onclick = () => { const i = +b.dataset.ok, r = d.rows[i]; act('payroll/import/choose', { name: r.raw_name, shop: $(`[data-shop="${i}"]`).value, person: $(`[data-person="${i}"]`).value }, () => pagePayOld()); });
+    $('#poFile').onchange = async e => { const f = e.target.files[0]; if (!f) return; const fd = new FormData(); fd.append('file', f); busy(true);
+      try { const r = await api('payroll/import', { method: 'POST', body: fd }); toast(r.message); } catch (x) { toast(x.message, 'err'); } busy(false); pagePayOld(); };
+  }
+
   /* owner 17-12: team pay – one slip per person and month, worked out by itself; large, clear state of every person (due, paid, held, disputed, why) */
   async function pagePayroll(month) {
     const last = new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1); month = month || `${last.getFullYear()}-${String(last.getMonth() + 1).padStart(2, '0')}`;
@@ -3000,11 +3055,13 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
       <div class="actions"><button class="btn" id="prPrev">‹</button><input type="month" id="prMonth" value="${month}" style="width:150px"><button class="btn" id="prNext">›</button>
         ${d.can_run && (!run || run.status !== 'APPROVED') ? `<button class="btn ${run ? '' : 'primary'}" id="prRun">${run ? 'Work out again' : 'Work out the month'}</button>` : ''}${d.can_approve && run && run.status === 'WAITING' ? '<button class="btn primary" id="prOk">Approve the month</button>' : ''}
         <button class="btn" id="prEntry">+ Entry (bonus, overtime, fine …)</button></div></div>
+      ${payTabs('slips')}
       <div class="kpis">${tile('People', t.people, '')}${tile('Net pay (' + d.base + ')', gbp(t.net_gbp), 'all slips')}${tile('Due – to pay', gbp(t.to_pay_gbp), 'approved, not paid yet', t.to_pay_gbp > 0 ? 'warn' : '')}${tile('Paid', t.paid, 'bank line matched', 'done')}
         ${tile('Waits for approval', t.waiting, '', t.waiting ? 'warn' : '')}${tile('Held / disputed', t.held + t.disputed, '', t.held + t.disputed ? 'err' : '')}${tile('Minus carried', gbp(t.minus_carried), 'taken from next months', t.minus_carried > 0 ? 'err' : '')}${tile('Borne by the store', gbp(t.store_bears), 'shop costs and minus')}</div>
       <div class="card" style="padding:10px 14px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">${[['ALL', 'All'], ['WAITING', 'Waits'], ['APPROVED', 'Due'], ['PAID', 'Paid'], ['HELD', 'Held'], ['DISPUTED', 'Disputed'], ['MINUS', 'Minus carried']].map(([k, l]) => `<button class="btn sm ${k === 'ALL' ? 'primary' : ''}" data-f="${k}">${l}</button>`).join('')}
         <input id="prQ" placeholder="Search a person" style="margin-left:auto;width:220px">
-        <a class="btn sm" href="#/list/pay_standing">Lines every month</a><a class="btn sm" href="#/list/pay_entry">Entries</a><a class="btn sm" href="#/list/pay_item">Pay items</a><a class="btn sm" href="#/list/loans">Advances & loans</a></div>
+</div>
+      ${payLegend()}
       <div class="card"><div class="tbl-wrap"><table class="t"><thead><tr><th>No.</th><th>Person</th><th class="num">Earnings</th><th class="num">Deductions</th><th class="num">Recoveries</th><th class="num">Minus carried</th><th class="num">Net pay</th><th>Status · why</th><th></th></tr></thead><tbody id="prRows"></tbody></table></div></div>`;
     draw();
     $$('[data-f]').forEach(b => b.onclick = () => { flt = b.dataset.f; $$('[data-f]').forEach(x => x.classList.toggle('primary', x === b)); draw(); });

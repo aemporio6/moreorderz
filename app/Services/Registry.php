@@ -277,6 +277,7 @@ class Registry
             $x = DB::table($table . ' as t')->select('t.' . $pk . ' as id', DB::raw("$expr as lbl"));
             if ($q && $face) foreach (array_filter(preg_split('/\s+/', trim($q))) as $word) $x->whereRaw("REPLACE($expr, ',', '') like ?", ['%' . str_replace(',', '', $word) . '%']);      /* a paper: every word, any order; 9193 finds 9,193.00 */
             elseif ($q) $x->where(function ($w) use ($expr, $q, $table, $ent) { $w->whereRaw("$expr like ?", ["%$q%"]); if ($table === ProductScope::TABLE) ProductFind::orListing($w, 't.id', $ent, $q, 't'); });      // owner 03-12: a product is found by ASIN / FNSKU / marketplace SKU / EAN too
+            if ($table === 'cat_currency') $x->orderByRaw("FIELD(t.currency_code, 'BDT', 'INR', 'GBP', 'PKR') DESC");      // owner 17-12 14:35: Pakistani rupee and pound first, then Indian rupee and taka
             if ($table === 'cat_country' && self::hasColumn($table, 'f_order')) { $x->orderByRaw('COALESCE(t.f_order, 2)'); if (self::hasColumn($table, 'f_active')) $x->where('t.f_active', 1); }      // R-F_SETUP-40 pinned countries first, active only, everywhere
             if ($face) $x->orderByDesc('t.' . $pk); else $x->orderByRaw($expr);      /* papers: the newest first */
             if ($table === ProductScope::TABLE) { ProductScope::apply($x, \Illuminate\Support\Facades\Auth::user(), 't');      // R-D-21: product dropdowns too

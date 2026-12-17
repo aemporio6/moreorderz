@@ -772,6 +772,11 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::get('payroll', [OrdersController::class, 'payroll']);      // owner 17-12 team pay
         Route::get('payroll/slip/{id}', [OrdersController::class, 'payrollSlip'])->whereNumber('id');
         Route::get('payroll/preview', [OrdersController::class, 'payrollPreview']);
+        Route::get('payroll/contracts', [OrdersController::class, 'payrollContracts']);
+        Route::post('payroll/import', [OrdersController::class, 'payrollImport']);
+        Route::get('payroll/import/unmatched', [OrdersController::class, 'payrollUnmatched']);
+        Route::post('payroll/import/choose', [OrdersController::class, 'payrollChoose']);
+        Route::post('payroll/contracts/{id}', [OrdersController::class, 'payrollContractSave'])->whereNumber('id');
         Route::post('payroll/run', [OrdersController::class, 'payrollRun']);
         Route::post('payroll/{id}/approve', [OrdersController::class, 'payrollApprove'])->whereNumber('id');
         Route::post('payroll/slip/{id}/mark', [OrdersController::class, 'payrollMark'])->whereNumber('id');

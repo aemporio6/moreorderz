@@ -432,7 +432,7 @@ t_account_job_history,Person › Job history,child,Job,1,6,d_contract_renewal_da
 t_account_job_history,Person › Job history,child,Job,1,7,share_percentage,Share %,number,,,,,,,OWNER_HR,,,0.5,0,100,"Optional, 0–100 in steps of 0.5; empty shows the chip ""No VA share set"" (B31).",,,t_account_job_history,share_percentage,,Y,,,,t_account
 t_account_job_history,Person › Job history,child,Job,1,8,pound_exchange_rate,Rate to base currency,number,,,,,,,OWNER_HR,,,0.000001,0,,"Optional, above 0. Empty = the latest rate of the salary currency; a typed rate is kept (and logged).",,,t_account_job_history,pound_exchange_rate,,Y,,,,t_account
 t_account_job_history,Person › Job history,child,Job,1,9,salary,Salary,money,,,,,,,OWNER_HR,,,,0,,,,,t_account_job_history,salary,,Y,,,,t_account
-t_account_job_history,Person › Job history,child,Job,1,10,fk_id_currency,Salary currency,select,table:cat_currency,,,,,,OWNER_HR,,,,,,Empty = the currency of the person's country (GBP when none).,,,t_account_job_history,fk_id_currency,cat_currency,Y,,,,t_account
+t_account_job_history,Person › Job history,child,Job,1,10,fk_id_currency,Pay currency,select,table:cat_currency,,,,,,OWNER_HR,,,,,,"The money the person is paid in. Pakistani rupee and pound first, then Indian rupee and taka; a must when a pay model is chosen.",,,t_account_job_history,fk_id_currency,cat_currency,Y,pay_model,,,t_account
 t_account_job_history,Person › Job history,child,Job,1,11,salary_date,Salary date,date,,,,,,,OWNER_HR,,,,,,,,,t_account_job_history,salary_date,,Y,,,,t_account
 t_account_employment,Person › Employment,child,Employment,1,1,fk_id_account,Person,select,table:t_account,,Y,,,,OWNER_HR,auto,,,,,,,,t_account_employment,fk_id_account,,Y,,,,t_account
 t_account_employment,Person › Employment,child,Employment,1,2,job_title,Job title,text,,,,Y,,,OWNER_HR,,,,,,Job title as written in the contract.,,,t_account_employment,job_title,,Y,,,,t_account
@@ -3284,6 +3284,8 @@ fin_loan,Loan,module,Details,1,7,repayment_schedule,Repayment schedule,textarea,
 fin_loan,Loan,module,Details,1,8,balance,Balance,money,,,,,,,all,calc,,,,,,,,fin_loans,,,Y,,,,finance_partners
 fin_loan,Loan,module,Details,1,9,note,Note,textarea,,,,,,,all,,,,,,,,,fin_loans,note,,Y,,,,finance_partners
 fin_loan,Loan,module,Details,1,10,is_active,Is active,check,,,,,,,all,,,,,,,,,fin_loans,is_active,,Y,,,,finance_partners
+fin_loan,Loan,module,Details,1,11,instalment,Instalment per month,money,,,,Y,,,all,,,,0,,"For an advance or loan to a team member: taken from his pay every month (never more than the recovery cap of his contract).",,,fin_loans,instalment,,Y,,,,finance_partners
+fin_loan,Loan,module,Details,1,12,f_payroll,Taken from team pay,check,,,,Y,,,all,,,,,,"Yes = the instalment comes off the person's monthly pay slip by itself; the balance goes down when the month is approved.",const:0,,fin_loans,f_payroll,,Y,,,,finance_partners
 fin_fx_rate,Exchange rate,module,Details,1,1,rate_date,Rate date,date,,,Y,,,,all,,,,,,,,,fin_fx_rates,rate_date,,Y,,,,finance_partners
 fin_fx_rate,Exchange rate,module,Details,1,2,currency,Currency,select,table:cat_currency,,Y,Y,,,all,,,,,,,,,fin_fx_rates,currency,cat_currency,Y,,,,finance_partners
 fin_fx_rate,Exchange rate,module,Details,1,3,rate_to_gbp,Rate to base currency,number,,,Y,Y,,,all,,,0.000001,,,,,,fin_fx_rates,rate_to_gbp,,Y,,,,finance_partners

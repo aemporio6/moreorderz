@@ -99,10 +99,54 @@ class PayrollTest extends TestCase
         $fin = \App\Models\User::find($this->f('t_users', ['fk_id_ent' => 1, 'login_id' => 'fin@demo.test', 'display_name' => 'F', 'role_code' => 'FINANCE', 'f_active' => 1]));
         $run = Payroll::run('2026-09', $fin)['run'];
         try { Payroll::approve($run, $fin); $this->fail('no error'); } catch (\Throwable $e) { $this->assertNotInstanceOf(\PHPUnit\Framework\AssertionFailedError::class, $e); }
+        $this->assertTrue(\App\Services\TaskEngine::isOpen('PAY_APPROVE', ['2026-09']));
         $this->postJson('/api/payroll/' . $run . '/approve')->assertOk();
+        $card = collect($this->getJson('/api/home')->json('cards'))->firstWhere('label', 'Team pay'); $this->assertNotNull($card);
+        $this->assertFalse(\App\Services\TaskEngine::isOpen('PAY_APPROVE', ['2026-09'])); $this->assertTrue(\App\Services\TaskEngine::isOpen('PAY_TO_PAY', ['2026-09']));
         $slip = (int) DB::table('pay_slips')->where('fk_id_run', $run)->value('id');
         $d = $this->getJson('/api/payroll/slip/' . $slip)->assertOk()->json(); $this->assertCount(4, $d['lines']);
         $this->getJson('/api/payroll/preview?person=' . $this->va . '&month=2026-09')->assertOk()->assertJsonPath('net_pay', 18682.5);
         $this->assertTrue(DB::table('sys_registry')->where('form_key', 'pay_entry')->exists()); $this->assertSame(1, DB::table('sidebar_modules')->where('url', '#/payroll')->count());
+    }
+    public function test_contracts_screen_saves_a_box_and_off_on_works_the_open_month_again_and_currencies_pinned(): void
+    {
+        $this->world(); $this->statement('2026-09', 200); $run = Payroll::run('2026-09', $this->owner)['run'];
+        $c = $this->getJson('/api/payroll/contracts')->assertOk()->json();
+        $this->assertSame(['PKR', 'GBP'], array_values(array_slice(array_column($c['currencies'], 'code'), 0, 2)));
+        $row = collect($c['rows'])->firstWhere('id', $this->job); $this->assertSame(['PROFIT_SHARE', 'PKR', 'USD', []], [$row['model_now'], $row['currency_code'], $row['shop_currency'], $row['missing']]);
+        $this->postJson('/api/payroll/contracts/' . $this->job, ['field' => 'share_percentage', 'value' => 101])->assertStatus(422);
+        $this->postJson('/api/payroll/contracts/' . $this->job, ['field' => 'payout_rate', 'value' => 250])->assertOk();
+        $this->assertSame(round(100 * 250 - 20.5 * 250, 2), (float) DB::table('pay_slips')->where('fk_id_run', $run)->value('net_pay'));      // worked out again at the new rate
+        $this->postJson('/api/payroll/contracts/' . $this->job, ['field' => 'f_active', 'value' => 0])->assertOk()->assertJsonPath('message', 'Off – no longer counts; months already approved keep it.');
+        $this->assertSame(0, DB::table('pay_slips')->where('fk_id_run', $run)->count());      // off → the person is no longer in the open month
+        $this->postJson('/api/payroll/contracts/' . $this->job, ['field' => 'f_active', 'value' => 1])->assertOk(); $this->assertSame(1, DB::table('pay_slips')->where('fk_id_run', $run)->count());
+        $this->postJson('/api/payroll/contracts/' . $this->job, ['field' => 'fk_id_currency', 'value' => ''])->assertStatus(422)->assertJsonPath('message', 'The pay currency is a must for a contract that is paid through team pay.');
+        DB::table('t_account_job_history')->where('id', $this->job)->update(['fk_id_currency' => null]);
+        $this->assertContains('pay currency', collect($this->getJson('/api/payroll/contracts')->json('rows'))->firstWhere('id', $this->job)['missing']);
+        $this->postJson('/api/payroll/contracts/' . $this->job, ['field' => 'note', 'value' => 'x'])->assertStatus(422);
+    }
+    public function test_the_old_salary_workbook_is_kept_exactly_matched_and_shown_as_history(): void
+    {
+        $this->world(); $this->cur('PKR');
+        $x = new \PhpOffice\PhpSpreadsheet\Spreadsheet(); $x->getActiveSheet()->setTitle('Template');
+        $sh = $x->createSheet(); $sh->setTitle('Oct25');
+        foreach (['EMPLOYEE NAME', 'TOTAL PROFIT', 'VA%', 'OWNER %', 'rate', 'Amazon Prime', 'IPBURGER', 'VA SHARE', 'OWNER SHARE', 'Administration Fee', 'proxy fees', 'NET PAY', 'VA Total', 'OWNER TOTAL', 'VA overtime', 'PKR expense', 'Final'] as $i => $h) $sh->setCellValue([$i + 1, 1], $h);
+        $sh->setCellValue([1, 2], 'SALARY SHEET');
+        $sh->fromArray(['Etsy Maha/Holder 261-Rainbow', 200, 50, 50, 235, 4.5, 6, '=B7*C7%', null, 10, 0, '=H7-F7-G7-J7-K7', '=L7*E7', null, 600, 2000, '=M7+O7-P7'], null, 'A7');
+        $sh->fromArray(['Ebay Nobody/Someone', 0, 0, 0, 0, 4.5, 6, '=B8*C8%', null, 10, 0, '=H8-F8-G8-J8-K8', '=L8*E8', null, null, null, '=M8+O8-P8'], null, 'A8');
+        $cp = $x->createSheet(); $cp->setTitle('Active Oct25'); $cp->setCellValue('A1', 'EMPLOYEE NAME'); $cp->setCellValue('A7', 'Etsy Maha/Holder 261-Rainbow');
+        $f = tempnam(sys_get_temp_dir(), 'ps') . '.xlsx'; (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($x))->save($f);
+        DB::table('t_account')->where('id', $this->va)->update(['first_name' => 'Maha']);
+        $r = \App\Services\PayrollImport::load($f, 'Salary-Sheets.xlsx', $this->owner); $this->assertSame([3, 1, 1], [$r['rows'], $r['matched'], $r['months']]);
+        $row = DB::table('pay_import_rows')->where('raw_name', 'Etsy Maha/Holder 261-Rainbow')->where('f_copy', 0)->first();
+        $this->assertSame([100.0, 79.5, 18682.5, 17282.5, $this->shop, $this->va], [(float) $row->va_share, (float) $row->net_pay, (float) $row->va_total, (float) $row->final, (int) $row->fk_id_branch, (int) $row->fk_id_account]);
+        $this->assertSame('Etsy Maha/Holder 261-Rainbow', json_decode($row->raw, true)['EMPLOYEE NAME']);
+        $slip = DB::table('pay_slips')->where('period_month', '2025-10-01')->where('fk_id_account', $this->va)->first(); $this->assertSame(['PAID', 'IMPORT', 17282.5], [$slip->status, $slip->source, (float) $slip->net_pay]);
+        $this->assertSame('Saved for 1 months of "Ebay Nobody/Someone".', \App\Services\PayrollImport::choose('Ebay Nobody/Someone', null, $this->va, $this->owner)['message']);
+        $this->assertSame([17282.5, 2], [(float) DB::table('pay_slips')->where('period_month', '2025-10-01')->where('fk_id_account', $this->va)->value('net_pay'), DB::table('pay_slip_lines')->where('fk_id_slip', DB::table('pay_slips')->where('period_month', '2025-10-01')->value('id'))->where('item_code', 'VA_SHARE')->count()]);      // the second name joined the same person: rate 0 → 0
+        $this->assertSame('This file is already in the tool – nothing added.', \App\Services\PayrollImport::load($f, 'again.xlsx', $this->owner)['message']);
+        try { Payroll::run('2025-10', $this->owner); $this->fail('no error'); } catch (\InvalidArgumentException $e) { $this->assertStringContainsString('approved and locked', $e->getMessage()); }
+        $this->getJson('/api/payroll/import/unmatched')->assertOk()->assertJsonPath('loaded', 3);
+        @unlink($f);
     }
 }

@@ -54,7 +54,7 @@ class Payroll
         $first = $ym . '-01'; $ids = self::jobs($ent, $ym)->pluck('fk_id_account')->all();
         $ids = array_merge($ids, DB::table('pay_entries')->where('fk_id_ent', $ent)->where('period_month', $first)->where('f_active', 1)->pluck('fk_id_account')->all());
         $ids = array_merge($ids, self::standing($ent, $ym)->whereNotNull('fk_id_account')->whereNull('fk_id_branch')->pluck('fk_id_account')->all());
-        $ids = array_merge($ids, DB::table('fin_loans')->where('company_id', $ent)->where('f_payroll', 1)->where('is_active', 1)->where('balance', '>', 0)->pluck('fk_id_account')->all());
+        $ids = array_merge($ids, DB::table('fin_loans')->where('company_id', $ent)->where('f_payroll', 1)->where('is_active', 1)->where('balance', '>', 0)->get(['fk_id_account', 'counterparty'])->map(fn ($l) => $l->fk_id_account ?: (ctype_digit((string) $l->counterparty) ? (int) $l->counterparty : null))->all());      // the loan form keeps the person in Counterparty
         return array_values(array_unique(array_filter(array_map('intval', $ids))));
     }
 
@@ -181,7 +181,7 @@ class Payroll
         // recoveries: minus carried in, then loans / advances – together never more than the cap of this month's pay
         $carryIn = self::carryIn($ent, $person, $ym); $cap = self::capPct($ent, $jobs); $room = round(max(0.0, $pre) * $cap / 100, 2); $rec = 0.0; $carryLeft = $carryIn;
         if ($carryIn > 0) { $take = min($carryIn, $room); $room -= $take; $rec += $take; $carryLeft = round($carryIn - $take, 2); $line('MINUS_RECOVERY', 'Minus carried from earlier months' . ($take < $carryIn ? ' (part; ' . number_format($carryIn - $take, 2) . " $pay stays)" : ''), -$take, null, null, null, ['keep' => true]); }
-        foreach (DB::table('fin_loans')->where('company_id', $ent)->where('fk_id_account', $person)->where('f_payroll', 1)->where('is_active', 1)->where('balance', '>', 0)->orderBy('start_date')->orderBy('id')->get() as $l) {
+        foreach (DB::table('fin_loans')->where('company_id', $ent)->where(fn ($w) => $w->where('fk_id_account', $person)->orWhere(fn ($x) => $x->whereNull('fk_id_account')->where('counterparty', (string) $person)))->where('f_payroll', 1)->where('is_active', 1)->where('balance', '>', 0)->orderBy('start_date')->orderBy('id')->get() as $l) {
             if ($l->start_date && $l->start_date > $end) continue;
             $want = min((float) $l->balance, (float) ($l->instalment ?: $l->balance)); [$wv] = self::conv($want, $l->currency ?: $pay, $mainJob, $pay, $end, $ent); $take = round(min($wv, max(0.0, $room)), 2);
             if ($take < $wv) $warn[] = 'Loan / advance ' . ($l->note ?: '#' . $l->id) . ': only ' . number_format($take, 2) . " of " . number_format($wv, 2) . " $pay taken – the $cap % cap.";
@@ -212,6 +212,7 @@ class Payroll
             [$n, $w] = self::fill($run, $ent, $ym, []);
 
             foreach (DB::table('t_users')->where('fk_id_ent', $ent)->where('role_code', 'OWNER')->where('f_active', 1)->pluck('id') as $o) Notify::push((int) $o, 'APPROVAL', 'Team pay ' . date('F Y', strtotime($first)) . " to approve: $n people" . ($w ? " · $w things to look at" : ''), '#/payroll?month=' . $ym);
+            try { TaskEngine::open('PAY_APPROVE', [$ym], 'Approve the team pay of ' . date('F Y', strtotime($first)) . " – $n people", ['ent' => $ent, 'module' => 'pay_runs', 'record_id' => $run, 'fix_url' => '#/payroll?month=' . $ym]); } catch (\Throwable $e) {}
             Audit::log('pay_runs', $run, 'INSERT', ['month' => $ym, 'version' => $v, 'people' => $n], null, $ent);
             return ['message' => "Team pay $ym version $v worked out for $n people. It waits for the Owner." . ($w ? " $w things to look at are marked." : ''), 'run' => $run, 'version' => $v, 'people' => $n];
         });
@@ -258,6 +259,62 @@ class Payroll
         try { self::refresh($ent); } catch (\Throwable $e) { \Illuminate\Support\Facades\Log::info('Payroll refresh: ' . $e->getMessage()); }
     }
 
+    /** Currencies for pay: Pakistani rupee and British pound first, then Indian rupee and Bangladeshi taka, then the rest (owner 17-12 14:35). */
+    public static function currencies(): array
+    {
+        return DB::table('cat_currency')->where(fn ($w) => $w->whereNull('f_active')->orWhere('f_active', 1))->orderByRaw("FIELD(currency_code, 'BDT', 'INR', 'GBP', 'PKR') DESC")->orderBy('currency_code')
+            ->get(['id', 'currency_code', 'currency_name'])->map(fn ($c) => ['id' => (int) $c->id, 'code' => $c->currency_code, 'name' => trim($c->currency_code . ' · ' . $c->currency_name, ' ·'), 'top' => in_array($c->currency_code, ['PKR', 'GBP'], true)])->all();
+    }
+
+    private static function opts(string $list): array
+    {
+        return DB::table('sys_field_options')->where('list_code', $list)->where('f_active', 1)->orderBy('sort')->get(['value', 'label'])->map(fn ($o) => ['value' => $o->value, 'label' => $o->label])->all();
+    }
+
+    /** Every contract (job-history row) of the company with what the pay needs; what is missing is said per row. */
+    public static function contracts(?object $u, bool $all = false): array
+    {
+        $ent = (int) Context::ent(); $today = date('Y-m-d');
+        $rows = DB::table('t_account_job_history as j')->join('t_account as a', 'a.id', '=', 'j.fk_id_account')->leftJoin('t_branches as b', 'b.id', '=', 'j.fk_id_branch')->leftJoin('cat_marketplaces as m', 'm.id', '=', 'j.fk_id_marketplace')
+            ->where(fn ($w) => $w->where('a.fk_id_ent', $ent)->orWhere('b.fk_id_ent', $ent))->when(! $all, fn ($q) => $q->where(fn ($w) => $w->whereNull('j.d_end_date')->orWhere('j.d_end_date', '>=', $today)))
+            ->orderByRaw('COALESCE(j.f_active, 1) DESC')->orderBy('a.first_name')->orderBy('b.shop_no')
+            ->get(['j.*', 'a.account_code', DB::raw("TRIM(CONCAT_WS(' ', a.first_name, a.sur_name)) as person"), 'b.shop_no', 'b.shop_name', 'b.fk_id_payout_currency', 'm.marketplace_short']);
+        $out = $rows->map(function ($j) use ($ent) {
+            $model = self::model($j); $miss = [];
+            if (! $model) $miss[] = 'pay model'; if (! $j->fk_id_currency) $miss[] = 'pay currency';
+            if (in_array($model, ['PROFIT_SHARE', 'SALARY_SHARE', 'COMMISSION'], true) && ! (float) $j->share_percentage) $miss[] = 'share %';
+            if (in_array($model, ['SALARY', 'SALARY_SHARE'], true) && ! (float) $j->salary) $miss[] = 'salary';
+            if (in_array($model, ['LUMP_SUM', 'RENT_THEIRS', 'RENT_OURS'], true) && ! (float) $j->fixed_amount) $miss[] = 'fixed amount';
+            $shopCur = $j->fk_id_payout_currency ? Fx::code((int) $j->fk_id_payout_currency, $ent) : null; $payCur = $j->fk_id_currency ? Fx::code((int) $j->fk_id_currency, $ent) : null;
+            if (in_array($model, ['PROFIT_SHARE', 'SALARY_SHARE', 'COMMISSION'], true) && $shopCur && $payCur && $shopCur !== $payCur && ! (float) $j->payout_rate) $miss[] = "pay rate ($shopCur → $payCur) – else the FX rate of the month";
+            return ['id' => (int) $j->id, 'person' => trim(($j->account_code ? $j->account_code . ' - ' : '') . $j->person), 'person_id' => (int) $j->fk_id_account, 'marketplace' => $j->marketplace_short, 'shop' => $j->shop_no ? trim($j->shop_no . ' ' . $j->shop_name) : null,
+                'on' => $j->f_active === null || (int) $j->f_active === 1, 'start' => $j->d_job_start_date, 'end' => $j->d_end_date, 'pay_model' => $j->pay_model, 'model_now' => $model, 'cost_bearer' => $j->cost_bearer, 'bearer_now' => self::bearerOf($j), 'loss_rule' => $j->loss_rule, 'loss_now' => self::lossOf($j),
+                'share' => $j->share_percentage !== null ? (float) $j->share_percentage : null, 'salary' => (float) $j->salary, 'fixed_amount' => $j->fixed_amount !== null ? (float) $j->fixed_amount : null, 'currency' => $j->fk_id_currency ? (int) $j->fk_id_currency : null, 'currency_code' => $payCur,
+                'payout_rate' => $j->payout_rate !== null ? (float) $j->payout_rate : null, 'shop_currency' => $shopCur, 'cap' => $j->deduct_cap_pct !== null ? (float) $j->deduct_cap_pct : null, 'missing' => $miss];
+        })->all();
+        $miss = count(array_filter($out, fn ($r) => $r['on'] && $r['missing']));
+        try { if ($miss) TaskEngine::open('PAY_SETUP', ['contracts'], "Team pay: $miss running contracts have something missing (pay currency, model, rate …)", ['ent' => $ent, 'fix_url' => '#/payroll?tab=contracts']); else TaskEngine::close('PAY_SETUP', ['contracts'], 'Every running contract complete'); } catch (\Throwable $e) {}
+        return ['rows' => $out, 'missing' => count(array_filter($out, fn ($r) => $r['on'] && $r['missing'])), 'models' => self::opts('PAY_MODEL'), 'bearers' => self::opts('PAY_BEARER'), 'losses' => self::opts('PAY_LOSS_RULE'), 'currencies' => self::currencies(),
+            'cap_default' => (float) (Settings::get('PAY_DEDUCT_CAP_PCT', $ent, '30') ?: 30), 'can_edit' => $u && Perm::has($u, 'money.payroll')];
+    }
+
+    /** One box of a contract changed from the team pay screen: saved through the form (checks, history), then the open months work themselves out again. */
+    public static function saveContract(int $id, string $field, mixed $value, ?object $u): array
+    {
+        Perm::need($u, 'money.payroll');
+        $ok = ['pay_model', 'cost_bearer', 'loss_rule', 'share_percentage', 'salary', 'fixed_amount', 'fk_id_currency', 'payout_rate', 'deduct_cap_pct', 'f_active', 'd_end_date'];
+        if (! in_array($field, $ok, true)) throw new \InvalidArgumentException('This box cannot be changed here.');
+        $j = DB::table('t_account_job_history as j')->join('t_account as a', 'a.id', '=', 'j.fk_id_account')->where('j.id', $id)->where('a.fk_id_ent', Context::ent())->first(['j.*']) ?? throw new \InvalidArgumentException('Contract not found.');
+        $v = $value === '' ? null : $value;
+        if ($field === 'f_active') $v = $v ? 1 : 0;
+        if ($field === 'fk_id_currency' && $v === null && self::model($j)) throw new \InvalidArgumentException('The pay currency is a must for a contract that is paid through team pay.');
+        if (in_array($field, ['share_percentage', 'deduct_cap_pct'], true) && $v !== null && ((float) $v < 0 || (float) $v > 100)) throw new \InvalidArgumentException('Use 0 to 100.');
+        if (in_array($field, ['salary', 'fixed_amount', 'payout_rate'], true) && $v !== null && (float) $v < 0) throw new \InvalidArgumentException('Use a number of 0 or more.');
+        if ($field === 'f_active') { DB::table('t_account_job_history')->where('id', $id)->update(['f_active' => $v]); Audit::log('t_account_job_history', $id, 'UPDATE', ['f_active' => ['from' => $j->f_active, 'to' => $v]], null, (int) Context::ent()); self::refresh((int) Context::ent()); }      // the On / Off switch is not a form box
+        else RecordService::save('t_account_job_history', [$field => $v], $id);
+        return ['message' => $field === 'f_active' ? ($v ? 'On – counts in the pay from now.' : 'Off – no longer counts; months already approved keep it.') : 'Saved. The months not approved yet are worked out again.'];
+    }
+
     /** Owner approves the month: locked; one payable per person; the statement payables of the same people and month give way; loan instalments booked. */
     public static function approve(int $runId, ?object $u): array
     {
@@ -285,6 +342,8 @@ class Payroll
                 }
                 $n++;
             }
+            try { TaskEngine::close('PAY_APPROVE', [$ym], 'Approved'); $due = (float) DB::table('pay_slips')->where('fk_id_run', $runId)->where('status', 'APPROVED')->where('net_pay', '>', 0)->sum('net_pay_gbp');
+                if ($due > 0) TaskEngine::open('PAY_TO_PAY', [$ym], 'Pay the team pay of ' . date('F Y', strtotime((string) $r->period_month)) . ' – ' . number_format($due, 2) . ' ' . Fx::base($ent), ['ent' => $ent, 'module' => 'pay_runs', 'record_id' => $runId, 'amount' => $due, 'fix_url' => '#/payroll?month=' . $ym]); } catch (\Throwable $e) {}
             Audit::log('pay_runs', $runId, 'APPROVE', ['month' => $ym, 'slips' => $n], null, $ent);
             EventBus::fire('PAY_RUN_APPROVED', 'pay_runs', $runId, ['month' => $ym, 'slips' => $n], $ent);
             return ['message' => "Team pay $ym approved and locked. $n pay slips; the money to pay is now in Payables for Finance.", 'slips' => $n];
@@ -318,6 +377,8 @@ class Payroll
     {
         foreach (DB::table('pay_slips as s')->join('fin_cash_commitments as c', 'c.dedupe_key', '=', DB::raw("CONCAT('PAY:', s.fk_id_account, ':', DATE_FORMAT(s.period_month, '%Y-%m'))"))->where('s.fk_id_ent', $ent)->where('s.status', 'APPROVED')->where('c.status', 'PAID')->get(['s.id', 's.net_pay']) as $s)
             DB::table('pay_slips')->where('id', $s->id)->update(['status' => 'PAID', 'paid' => $s->net_pay, 'updated_at' => now()]);
+        foreach (DB::table('pay_runs')->where('fk_id_ent', $ent)->where('status', 'APPROVED')->where('source', 'CALC')->get(['id', 'period_month']) as $r)
+            if (! DB::table('pay_slips')->where('fk_id_run', $r->id)->where('status', 'APPROVED')->where('net_pay', '>', 0)->exists()) { try { TaskEngine::close('PAY_TO_PAY', [substr((string) $r->period_month, 0, 7)], 'Every slip paid'); } catch (\Throwable $e) {} }
     }
 
     /** The month at a glance: the newest run, each person's slip with its state and why. */

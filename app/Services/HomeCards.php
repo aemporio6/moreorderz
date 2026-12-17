@@ -80,6 +80,15 @@ class HomeCards
             $n = $q()->count(); $urgent = $q()->where('priority', 'URGENT')->count();
             return ['label' => 'Needs action (everyone)', 'value' => $n, 'foot' => $urgent ? "$urgent urgent" : 'no urgent task', 'tone' => $urgent ? 'err' : ($n ? 'warn' : 'done'), 'go' => '#/tasks?scope=all'];
         });
+        self::register(['OWNER', 'FINANCE'], function ($ent, $u) {      // owner 17-12: team pay at a glance – waits, due to pay, held / disputed, minus carried
+            if (! Perm::has($u, 'money.payroll') || ! \Illuminate\Support\Facades\Schema::hasTable('pay_slips')) return null;
+            $s = DB::table('pay_slips as s')->join('pay_runs as r', 'r.id', '=', 's.fk_id_run')->where('s.fk_id_ent', $ent)->where('r.source', 'CALC')->whereNotIn('s.status', ['REPLACED', 'DRAFT'])
+                ->selectRaw("SUM(s.status = 'WAITING') w, SUM(s.status = 'APPROVED' AND s.net_pay > 0) d, SUM(CASE WHEN s.status = 'APPROVED' THEN COALESCE(s.net_pay_gbp, 0) ELSE 0 END) dv, SUM(s.status IN ('HELD', 'DISPUTED')) h")->first();
+            $miss = DB::table('tasks')->where('rule_code', 'PAY_SETUP')->whereNotIn('status', ['DONE', 'APPROVED', 'CANCELLED'])->exists();
+            if (! (int) $s->w && ! (int) $s->d && ! (int) $s->h && ! $miss) return null;
+            return ['label' => 'Team pay', 'value' => number_format((float) $s->dv, 2), 'foot' => ((int) $s->d ? (int) $s->d . ' due to pay' : 'nothing due') . ((int) $s->w ? ' · ' . (int) $s->w . ' wait for approval' : '') . ((int) $s->h ? ' · ' . (int) $s->h . ' held / disputed' : '') . ($miss ? ' · contracts to fill' : ''),
+                'tone' => (int) $s->h || $miss ? 'err' : ((int) $s->w || (int) $s->d ? 'warn' : 'done'), 'go' => '#/payroll'];
+        }, true);
         self::register(['OWNER', 'MANAGER', 'FINANCE'], function ($ent) {
             $n = DB::table('sys_approvals')->where('status', 'PENDING')->count();
             return ['label' => 'Waiting for approval', 'value' => $n, 'foot' => 'money and stock changes above the limit', 'tone' => $n ? 'warn' : 'done', 'go' => '#/approvals'];
