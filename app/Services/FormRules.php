@@ -281,7 +281,8 @@ class FormRules
         if ($rate !== null && $rate !== '' && (! is_numeric($rate) || (float) $rate <= 0)) $e['pound_exchange_rate'] = '£ rate must be a number above 0.';
         elseif (($rate === null || $rate === '') && ($c = $data['fk_id_currency'] ?? $v('fk_id_currency'))) { $code = DB::table('cat_currency')->where('id', $c)->value('currency_code');
             if ($code && $code !== Fx::base((int) Context::ent())) { try { $r = Fx::rate($code, date('Y-m-d'), (int) Context::ent()); if ($r > 0) $data['pound_exchange_rate'] = round($r, 6); } catch (\Throwable $x) { } } }      // the latest rate; a typed one is kept (and logged by the history)
-        if (! $e && ($acc = $v('fk_id_account'))) {
+        $moved = ! $id || array_filter(['fk_id_account', 'fk_id_marketplace', 'fk_id_branch', 'd_job_start_date', 'd_end_date', 'f_active'], fn ($c) => array_key_exists($c, $data) && (string) ($data[$c] ?? '') !== (string) ($old[$c] ?? ''));
+        if (! $e && $moved && ($acc = $v('fk_id_account'))) {      // the overlap is checked when the person, shop or dates of the row change – an old row that already overlaps can still get its pay boxes filled
             $clash = DB::table('t_account_job_history')->where('fk_id_account', $acc)->where('fk_id_marketplace', $v('fk_id_marketplace'))->where('f_active', 1)->when($id, fn ($q) => $q->where('id', '<>', $id))
                 ->where(fn ($q) => $shop ? $q->where('fk_id_branch', $shop)->orWhereNull('fk_id_branch') : $q)->where(fn ($q) => $q->whereNull('d_end_date')->orWhere('d_end_date', '>=', $start))
                 ->when($end, fn ($q) => $q->where('d_job_start_date', '<=', $end))->orderBy('d_job_start_date')->first(['d_job_start_date']);

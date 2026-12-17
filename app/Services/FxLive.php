@@ -40,6 +40,33 @@ class FxLive
         }
     }
 
+    /** Second source for the currencies the European Central Bank does not publish (PKR, BDT …): the open exchange-rate feed, no key. */
+    public const URL_MORE = 'https://open.er-api.com/v6/latest/';
+    public const MORE = 'PKR,BDT';
+
+    /**
+     * The team is paid in rupees and taka – the ECB file has neither. These come from the open feed, saved the same way (source OPEN). A currency the ECB gave today,
+     * or one typed by hand, is never overwritten. Which currencies: setting FX_MORE_CODES. Never throws.
+     */
+    public static function pullMore(?string $json = null): array
+    {
+        try {
+            $base = Fx::base(); $want = array_filter(array_map('trim', explode(',', strtoupper((string) (Settings::get('FX_MORE_CODES', null, self::MORE) ?: self::MORE)))));
+            $json ??= (string) Http::timeout(20)->retry(2, 2000)->get(self::URL_MORE . $base)->throw()->body(); $j = json_decode($json, true);
+            if (! is_array($j) || ($j['result'] ?? '') !== 'success' || empty($j['rates'])) return ['ok' => false, 'error' => 'The open rate feed gave no rates'];
+            $date = ! empty($j['time_last_update_unix']) ? gmdate('Y-m-d', (int) $j['time_last_update_unix']) : date('Y-m-d'); $saved = 0; $kept = 0;
+            foreach ($want as $cur) {
+                $per = (float) ($j['rates'][$cur] ?? 0); if ($cur === $base || $per <= 0) continue;
+                $row = DB::table('fin_fx_rates')->where('rate_date', $date)->where('currency', $cur)->first();
+                if ($row && strtoupper((string) $row->source) !== 'OPEN') { $kept++; continue; }
+                Fx::set($cur, $date, round(1 / $per, 10), 'OPEN'); $saved++;
+            }
+            return ['ok' => true, 'date' => $date, 'saved' => $saved, 'kept' => $kept];
+        } catch (\Throwable $e) {
+            return ['ok' => false, 'error' => mb_substr($e->getMessage(), 0, 200)];
+        }
+    }
+
     /** The thin strip on the top bar: 1 CNY = x GBP, 1 USD = …, with the date and the move since the rate before. */
     public static function strip(?int $ent = null): array
     {

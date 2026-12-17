@@ -283,6 +283,11 @@ class PayrollTest extends TestCase
         $p = collect(\App\Services\PaySetup::proposals(1))->firstWhere('key', 'job:' . $this->job); $this->assertSame('Pay currency: PKR', $p['what']);
         $r = \App\Services\PaySetup::apply([$p['key']], $this->owner); $this->assertSame([1, []], [$r['done'], $r['errors']]);
         $j = DB::table('t_account_job_history')->where('id', $this->job)->first(); $this->assertSame($this->pkr, (int) $j->fk_id_currency); $this->assertGreaterThan(0, (float) $j->pound_exchange_rate);
+        // an old row that already overlaps another one can still get its pay boxes filled; moving its dates is still checked
+        $two = $this->f('t_account_job_history', ['fk_id_account' => $this->va, 'fk_id_marketplace' => $this->mp, 'fk_id_branch' => $this->shop, 'd_job_start_date' => '2026-03-01', 'share_percentage' => 50, 'f_active' => 1]);
+        $this->assertSame(['id' => $two], array_intersect_key(RecordService::save('t_account_job_history', ['payout_rate' => 240], $two), ['id' => 1]));
+        try { RecordService::save('t_account_job_history', ['d_job_start_date' => '2026-04-01'], $two); $this->fail('no error'); } catch (\Throwable $e) { $this->assertNotInstanceOf(\PHPUnit\Framework\AssertionFailedError::class, $e); }
+        DB::table('t_account_job_history')->where('id', $two)->delete();
         // a running contract for the marketplace without a shop: the sheet's shop goes on it, no second contract
         DB::table('t_account_job_history')->where('id', $this->job)->update(['fk_id_branch' => null]);
         DB::table('pay_import_rows')->insert(['fk_id_ent' => 1, 'file_name' => 'x.xlsx', 'file_hash' => 'h5', 'sheet' => 'Aug26', 'period_month' => '2026-08-01', 'f_copy' => 0, 'row_no' => 7, 'raw_name' => 'Etsy Maha 261-Rainbow', 'fk_id_account' => $this->va, 'fk_id_branch' => $this->shop, 'profit' => 200, 'va_pct' => 50, 'rate' => 235, 'final' => 1, 'raw' => '{}']);

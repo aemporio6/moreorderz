@@ -16,6 +16,7 @@ class MoFxLive extends Command
         $r = FxLive::pull();
         if (! $r['ok']) { $this->error('Rates not brought in: ' . $r['error']); return 1; }
         $this->info("Rates of {$r['date']}: {$r['saved']} saved, {$r['kept']} typed by hand kept");
+        $m = FxLive::pullMore(); $this->line($m['ok'] ? "More currencies ({$m['date']}): {$m['saved']} saved, {$m['kept']} kept" : 'More currencies not brought in: ' . $m['error']);
         return 0;
     }
 }
