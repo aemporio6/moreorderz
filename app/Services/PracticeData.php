@@ -157,6 +157,44 @@ class PracticeData
     }
 
     /**
+     * The buy note as the drop-shipping VAs really write it (seen in the owner's files): "<supplier order number> <cost>" (spaces, a comma or a dash between), or
+     * "CODE:<order number>:<qty>:<rate>"; the supplier is the letters the SKU starts with (ALX…) or the CODE. Returns [code, ref, qty|null, total|null] or null.
+     */
+    public static function shortNote(string $note, string $sku, int $qty): ?array
+    {
+        $note = trim($note); $code = strtoupper((string) preg_replace('/[^A-Za-z].*$/s', '', trim($sku)));
+        if (preg_match('/^([A-Za-z]{2,6})\s*:\s*([0-9][0-9\-]{7,24})\s*:\s*(\d{1,4})\s*:\s*(\d+(?:\.\d{1,2})?)$/', $note, $m)) return [strtoupper($m[1]), $m[2], (int) $m[3], round((int) $m[3] * (float) $m[4], 2)];
+        if (preg_match('/^(\d{10,20})[\s,;\-]+(\d{1,5}(?:\.\d{1,2})?)$/', $note, $m)) return $code !== '' ? [$code, $m[1], $qty, round((float) $m[2], 2)] : null;
+        return null;
+    }
+
+    /**
+     * The sale lines loaded here that found no product (drop shipping): their "Bought from" record is filled from the buy note – supplier, supplier order number, quantity, cost –
+     * the same fields the tool fills for a full note (R-A_SALES-61). The supplier must be a vendor with that code; ALX (AliExpress) is made in the practice copy when it is missing.
+     * Money is kept as written (the currency of the cost is not in the note); the line's profit is not changed. $apply false = only count.
+     */
+    public static function readBuyNotes(?object $u, bool $apply): array
+    {
+        self::need($u); Auth::login($u); $ent = (int) ($u->fk_id_ent ?? 1);
+        if ($apply && ! DB::table('t_vendors')->whereRaw('UPPER(iso_vendor) = ?', ['ALX'])->exists()) DB::table('t_vendors')->insert(RecordService::fillNotNull('t_vendors', ['fk_id_ent' => $ent, 'vendor_name' => 'AliExpress', 'iso_vendor' => 'ALX', 'f_local' => 0, 'f_use_same_sku' => 0, 'f_active' => 1]));
+        $vendors = PurchaseAudit::vendorsByIso(); $st = ['lines' => 0, 'filled' => 0, 'no_note' => 0, 'not_read' => 0, 'unknown_supplier' => 0, 'cost' => 0.0, 'by_supplier' => [], 'unknown_codes' => []];
+        DB::table('t_sales')->where('sale_source', 'unmatched')->whereNull('bought_vendor_id')->where('raw_csv', 'like', '%My item note%')->orderBy('id')->chunkById(500, function ($rows) use (&$st, $vendors, $apply) {
+            foreach ($rows as $s) { $st['lines']++; $raw = (array) json_decode((string) $s->raw_csv, true); $note = ''; $label = '';
+                foreach ($raw as $k => $v) { $kk = mb_strtolower(trim((string) $k)); if ($kk === 'my item note') $note = (string) $v; if ($kk === 'custom label') $label = (string) $v; }
+                if (trim($note) === '') { $st['no_note']++; continue; }
+                $n = self::shortNote($note, $label, (int) $s->qty); if (! $n) { $st['not_read']++; continue; }
+                $v = $vendors[$n[0]] ?? ($apply ? null : ($n[0] === 'ALX' ? (object) ['id' => 0] : null));
+                if (! $v) { $st['unknown_supplier']++; $st['unknown_codes'][$n[0]] = ($st['unknown_codes'][$n[0]] ?? 0) + 1; continue; }
+                $st['filled']++; $st['cost'] += (float) $n[3]; $st['by_supplier'][$n[0]] = ($st['by_supplier'][$n[0]] ?? 0) + 1;
+                if ($apply) DB::table('t_sales')->where('id', $s->id)->update(['bought_vendor_id' => (int) $v->id, 'bought_ref' => mb_substr((string) $n[1], 0, 50), 'bought_date' => $s->d_order, 'bought_qty' => $n[2] ?: (int) $s->qty,
+                    'bought_rate' => ($n[2] ?: (int) $s->qty) > 0 ? round($n[3] / ($n[2] ?: (int) $s->qty), 2) : null, 'bought_total' => $n[3], 'bought_local' => 0, 'ds_note' => mb_substr('Bought ' . $n[0] . ' · order ' . $n[1] . ' · cost ' . number_format((float) $n[3], 2) . ' (from the buy note)', 0, 250)]);
+            }
+        });
+        $st['cost'] = round($st['cost'], 2); arsort($st['unknown_codes']); $st['unknown_codes'] = array_slice($st['unknown_codes'], 0, 12, true); $st['apply'] = $apply;
+        return $st;
+    }
+
+    /**
      * Every eBay orders report kept → Sales import, month by month. $apply false = only say what would happen. Returns one line per file and month.
      * $shops: ['file name' => shop id] for the files whose shop the tool could not find by itself.
      */

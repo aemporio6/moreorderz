@@ -47,6 +47,14 @@ class PracticeDataTest extends TestCase
         $h2 = $head . ',My item note'; $r2 = []; foreach (array_slice($rows, 0, 24) as $i => $x) $r2[] = str_replace('BOWL-01', $i === 23 ? 'B20-LOCAL' : 'ALX-77', $x) . ',' . ($i < 20 ? 'ALX:REF' . $i . ':05-10-26:1:4.50' : ($i < 22 ? '' : 'call the buyer'));
         file_put_contents(storage_path('app/practice_in/data1/bay 1.csv'), "$h2\n" . implode("\n", $r2) . "\n"); unlink(storage_path('app/practice_in/data1/bay 1 again.csv'));
         $a = $this->postJson('/api/practice/load-audit', ['apply' => 0])->assertOk()->json('lines'); $this->assertCount(1, $a);
+        // the buy note as the VAs really write it: "<supplier order number> <cost>" – the supplier is the letters the SKU starts with
+        $this->assertSame(['ALX', '8201234567890123', 2, 14.5], PracticeData::shortNote('8201234567890123   14.50', 'ALX-77', 2)); $this->assertSame(['ALX', '8201234567890123', 3, 13.5], PracticeData::shortNote('alx:8201234567890123:3:4.50', 'X', 1));
+        $this->assertSame(['MON', '8201234567890123', 1, 9.0], PracticeData::shortNote('8201234567890123, 9', 'MON12', 1)); $this->assertNull(PracticeData::shortNote('DONE', 'ALX-1', 1)); $this->assertNull(PracticeData::shortNote('8201234567890123 9', '12345', 1));
+        DB::table('t_vendors')->where('iso_vendor', 'ALX')->delete(); $one = (int) DB::table('t_sales')->where('fk_id_branch', $shop)->where('fk_id_import', '>', 0)->orderBy('id')->value('id');
+        DB::table('t_sales')->where('id', $one)->update(['sale_source' => 'unmatched', 'fk_product_id' => 0, 'qty' => 2, 'raw_csv' => json_encode(['Custom label' => 'ALX-77', 'My item note' => '8201234567890123 - 14.50'])]);
+        $c = $this->postJson('/api/practice/buy-notes', ['apply' => 0])->assertOk()->json('stats'); $this->assertSame([1, 1, 14.5], [$c['lines'], $c['filled'], (float) $c['cost']]); $this->assertNull(DB::table('t_sales')->where('id', $one)->value('bought_vendor_id'));
+        $this->postJson('/api/practice/buy-notes', ['apply' => 1])->assertOk(); $b = DB::table('t_sales')->where('id', $one)->first(); $alx = (int) DB::table('t_vendors')->where('iso_vendor', 'ALX')->value('id');
+        $this->assertSame([$alx, '8201234567890123', 2, 7.25, 14.5], [(int) $b->bought_vendor_id, $b->bought_ref, (int) $b->bought_qty, (float) $b->bought_rate, (float) $b->bought_total]); $this->assertSame(0, $this->postJson('/api/practice/buy-notes', ['apply' => 1])->json('stats.lines'));
         $this->assertSame(['2026-10', 24, 20, 2, 1, 1, 90.0, 'WOULD_LOAD'], [$a[0]['month'], $a[0]['rows'], $a[0]['supplier'], $a[0]['no_note'], $a[0]['not_read'], $a[0]['local'], (float) $a[0]['buy'], $a[0]['state']]); @unlink($zip);
     }
 }

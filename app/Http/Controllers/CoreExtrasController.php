@@ -62,6 +62,7 @@ class CoreExtrasController extends Controller
     public function practiceDrop(Request $r) { $r->validate(['file' => 'required|file']); $f = $r->file('file'); return $this->pd(fn () => \App\Services\PracticeData::drop($f->getRealPath(), (string) $f->getClientOriginalName(), $r->user())); }
     public function practiceLoadEbay(Request $r) { @set_time_limit(900); return $this->pd(fn () => ['lines' => \App\Services\PracticeData::loadEbayOrders($r->user(), $r->boolean('apply'), array_map('intval', (array) $r->input('shops', [])))]); }
 
+    public function practiceBuyNotes(Request $r) { @set_time_limit(900); return $this->pd(function () use ($r) { $s = \App\Services\PracticeData::readBuyNotes($r->user(), $r->boolean('apply')); return ['stats' => $s, 'message' => ($s['apply'] ? 'Bought-from filled on ' : 'Would fill bought-from on ') . $s['filled'] . ' of ' . $s['lines'] . ' drop-shipping lines · no note ' . $s['no_note'] . ' · note not read ' . $s['not_read'] . ' · supplier code not known ' . $s['unknown_supplier'] . '.']; }); }
     public function practiceLoadAudit(Request $r) { @set_time_limit(900); return $this->pd(fn () => ['lines' => \App\Services\PracticeData::loadEbayAudit($r->user(), $r->boolean('apply'), array_map('intval', (array) $r->input('shops', [])))]); }
 
     /** MR-1266 / MR-1418 documents of any record. */
