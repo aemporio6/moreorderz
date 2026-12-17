@@ -29,6 +29,7 @@ class MoPracticeRefresh extends Command
         $b = self::cnf((string) $own['host'], (string) ($own['port'] ?? '3306'), (string) $own['username'], (string) $own['password']);
         try {
             $cmd = 'mysqldump --defaults-extra-file=' . escapeshellarg($a) . ' --single-transaction --quick --no-tablespaces --skip-lock-tables --routines=0 ' . escapeshellarg($src['DB_DATABASE'])
+                . " | sed -E 's/DEFINER=`[^`]+`@`[^`]+`//g'"      // triggers and views of the real tool name its database user as their maker – the practice user makes them as its own
                 . ' | mysql --defaults-extra-file=' . escapeshellarg($b) . ' ' . escapeshellarg((string) $own['database']) . ' 2>&1';
             $p = proc_open(['bash', '-c', 'set -o pipefail; ' . $cmd], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
             if (! is_resource($p)) { $this->error('The copy could not start on this server.'); return 1; }
