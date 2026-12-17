@@ -275,4 +275,18 @@ class PayrollTest extends TestCase
         $this->assertNull(collect($s['lines'])->firstWhere('source_table', 'pay_estimates')); $this->assertSame(round((150 - 20.5) * 235, 2), $s['net_pay']);
         $this->assertSame(1, $this->postJson('/api/payroll/estimate', ['month' => '2026-09', 'clear' => 1])->assertOk()->json('rows')); $this->assertSame(0, DB::table('pay_estimates')->count());
     }
+
+    public function test_the_setup_proposals_go_through_on_old_rows(): void
+    {
+        $this->world(['pound_exchange_rate' => 0]);      // an old row kept 0 as its £ rate: taking a proposal must still save
+        DB::table('t_account_job_history')->where('id', $this->job)->update(['fk_id_currency' => null]);
+        $p = collect(\App\Services\PaySetup::proposals(1))->firstWhere('key', 'job:' . $this->job); $this->assertSame('Pay currency: PKR', $p['what']);
+        $r = \App\Services\PaySetup::apply([$p['key']], $this->owner); $this->assertSame([1, []], [$r['done'], $r['errors']]);
+        $j = DB::table('t_account_job_history')->where('id', $this->job)->first(); $this->assertSame($this->pkr, (int) $j->fk_id_currency); $this->assertGreaterThan(0, (float) $j->pound_exchange_rate);
+        // a running contract for the marketplace without a shop: the sheet's shop goes on it, no second contract
+        DB::table('t_account_job_history')->where('id', $this->job)->update(['fk_id_branch' => null]);
+        DB::table('pay_import_rows')->insert(['fk_id_ent' => 1, 'file_name' => 'x.xlsx', 'file_hash' => 'h5', 'sheet' => 'Aug26', 'period_month' => '2026-08-01', 'f_copy' => 0, 'row_no' => 7, 'raw_name' => 'Etsy Maha 261-Rainbow', 'fk_id_account' => $this->va, 'fk_id_branch' => $this->shop, 'profit' => 200, 'va_pct' => 50, 'rate' => 235, 'final' => 1, 'raw' => '{}']);
+        $all = \App\Services\PaySetup::proposals(1); $this->assertNull(collect($all)->first(fn ($x) => str_starts_with($x['key'], 'job:new:'))); $p = collect($all)->firstWhere('key', 'job:' . $this->job); $this->assertStringStartsWith('Put the shop on his running contract', $p['what']);
+        $r = \App\Services\PaySetup::apply([$p['key']], $this->owner); $this->assertSame([1, []], [$r['done'], $r['errors']]); $this->assertSame($this->shop, (int) DB::table('t_account_job_history')->where('id', $this->job)->value('fk_id_branch'));
+    }
 }

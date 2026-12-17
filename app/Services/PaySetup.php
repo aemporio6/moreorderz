@@ -26,7 +26,15 @@ class PaySetup
             ->get(['r.*', DB::raw("TRIM(CONCAT_WS(' ', a.first_name, a.sur_name)) as person"), DB::raw("TRIM(CONCAT_WS(' ', b.shop_no, b.shop_name)) as shop"), 'b.fk_id_marketplace']) as $r) {
             $who = "{$r->person} · {$r->shop}"; $sheet = date('M Y', strtotime((string) $r->period_month));
             $j = $jobs->first(fn ($x) => (int) $x->fk_id_account === (int) $r->fk_id_account && (int) $x->fk_id_branch === (int) $r->fk_id_branch);
-            if (! $j && ! isset($seen["c{$r->fk_id_account}-{$r->fk_id_branch}"])) {
+            $open = $j ? null : $jobs->first(fn ($x) => (int) $x->fk_id_account === (int) $r->fk_id_account && (int) $x->fk_id_marketplace === (int) $r->fk_id_marketplace && ! $x->fk_id_branch);
+            if ($open && ! isset($seen["j{$open->id}"])) {      // he has a running contract for the marketplace without a shop: the shop goes on it – a second contract would overlap
+                $seen["j{$open->id}"] = 1; $set = ['fk_id_branch' => (int) $r->fk_id_branch];
+                if (! $open->pay_model && (float) $r->va_pct > 0) $set['pay_model'] = (float) $open->salary > 0 ? 'SALARY_SHARE' : 'PROFIT_SHARE';
+                if (! (float) $open->share_percentage && (float) $r->va_pct > 0) $set['share_percentage'] = (float) $r->va_pct;
+                if (! (float) $open->payout_rate && (float) $r->rate > 0) $set['payout_rate'] = (float) $r->rate;
+                if (! $open->fk_id_currency && $pkr) $set['fk_id_currency'] = $pkr;
+                $out[] = ['key' => "job:{$open->id}", 'kind' => 'Contract', 'who' => $who, 'what' => 'Put the shop on his running contract' . (count($set) > 1 ? ' · ' . self::say(array_diff_key($set, ['fk_id_branch' => 1])) : ''), 'why' => "The old sheet paid him for this shop in $sheet; his running contract for the marketplace has no shop yet.", 'set' => $set];
+            } elseif (! $j && ! $open && ! isset($seen["c{$r->fk_id_account}-{$r->fk_id_branch}"])) {
                 $seen["c{$r->fk_id_account}-{$r->fk_id_branch}"] = 1;
                 $out[] = ['key' => "job:new:{$r->fk_id_account}:{$r->fk_id_branch}", 'kind' => 'Contract', 'who' => $who, 'what' => 'New contract: profit share ' . (float) $r->va_pct . ' %, pay rate ' . (float) $r->rate . ', paid in PKR',
                     'why' => "The old sheet paid this person for this shop in $sheet; the tool has no running contract.", 'set' => ['fk_id_account' => (int) $r->fk_id_account, 'fk_id_marketplace' => (int) $r->fk_id_marketplace, 'fk_id_branch' => (int) $r->fk_id_branch,

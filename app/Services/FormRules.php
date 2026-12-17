@@ -277,6 +277,7 @@ class FormRules
             $data['fk_id_currency'] = (int) ($cur ?: DB::table('cat_currency')->where('currency_code', 'GBP')->value('id')) ?: null;
         }
         $rate = $v('pound_exchange_rate');
+        if (! array_key_exists('pound_exchange_rate', $data) && is_numeric($rate) && (float) $rate <= 0) $rate = null;      // an old row kept 0 as "no rate": it is not a typing mistake of this save – the latest rate is filled below
         if ($rate !== null && $rate !== '' && (! is_numeric($rate) || (float) $rate <= 0)) $e['pound_exchange_rate'] = '£ rate must be a number above 0.';
         elseif (($rate === null || $rate === '') && ($c = $data['fk_id_currency'] ?? $v('fk_id_currency'))) { $code = DB::table('cat_currency')->where('id', $c)->value('currency_code');
             if ($code && $code !== Fx::base((int) Context::ent())) { try { $r = Fx::rate($code, date('Y-m-d'), (int) Context::ent()); if ($r > 0) $data['pound_exchange_rate'] = round($r, 6); } catch (\Throwable $x) { } } }      // the latest rate; a typed one is kept (and logged by the history)
