@@ -24,7 +24,7 @@ class PayrollTest extends TestCase
         $this->mp = $this->f('cat_marketplaces', ['fk_id_ent' => 1, 'marketplace_short' => 'Etsy', 'marketplace_descr' => 'Etsy', 'f_active' => 1]);
         $this->va = $this->f('t_account', ['fk_id_ent' => 1, 'account_code' => 'VA-9', 'first_name' => 'Maha', 'sur_name' => 'Test', 'f_active' => 1]);
         $this->shop = $this->f('t_branches', ['fk_id_ent' => 1, 'fk_id_marketplace' => $this->mp, 'shop_no' => '261', 'shop_name' => 'Rainbow', 'iso_branch' => 'R1', 'f_active' => 1, 'fk_id_seller' => $this->va, 'fk_id_payout_currency' => $this->usd]);
-        $this->job = $this->f('t_account_job_history', $job + ['fk_id_account' => $this->va, 'fk_id_marketplace' => $this->mp, 'fk_id_branch' => $this->shop, 'd_job_start_date' => '2025-01-01', 'share_percentage' => 50, 'fk_id_currency' => $this->pkr, 'payout_rate' => 235, 'pay_model' => 'PROFIT_SHARE', 'f_active' => 1]);
+        $this->job = $this->f('t_account_job_history', $job + ['fk_id_account' => $this->va, 'fk_id_marketplace' => $this->mp, 'fk_id_branch' => $this->shop, 'd_job_start_date' => '2026-01-01', 'share_percentage' => 50, 'fk_id_currency' => $this->pkr, 'payout_rate' => 235, 'pay_model' => 'PROFIT_SHARE', 'f_active' => 1]);
         foreach (['AMAZON_PRIME' => 4.5, 'IPBURGER' => 6, 'ADMIN_FEE' => 10] as $c => $a) $this->f('pay_standing', ['fk_id_ent' => 1, 'fk_id_pay_item' => $this->item($c), 'fk_id_branch' => $this->shop, 'amount' => $a, 'f_active' => 1]);
     }
 
@@ -225,5 +225,22 @@ class PayrollTest extends TestCase
         $r = \App\Services\PaySetup::apply([$p['key']], $this->owner); $this->assertSame(1, $r['done'], json_encode($r['errors']));
         $this->assertSame(1, DB::table('pay_standing')->where('fk_id_account', $this->va)->where('fk_id_pay_item', $this->item('RENT'))->where('month_from', $m0)->count());
         $this->assertNull(collect(\App\Services\PaySetup::proposals(1))->firstWhere('kind', 'Learned from your entries'));
+    }
+
+    public function test_the_minus_carried_rule_runs_only_for_the_people_who_came_from_2026(): void
+    {
+        $this->world(); $this->statement('2026-09', 0);      // a minus month: costs 4,817.50, no profit
+        $this->assertTrue(Payroll::carries($this->va)); $this->assertSame(4817.5, Payroll::slip(1, $this->va, '2026-09')['carry_out']);
+        DB::table('t_account_job_history')->where('id', $this->job)->update(['d_job_start_date' => '2024-03-01']);      // he came before 2026: his account runs its own way
+        $s = Payroll::slip(1, $this->va, '2026-09'); $this->assertFalse(Payroll::carries($this->va)); $this->assertSame([0.0, 0.0, 4817.5], [$s['net_pay'], $s['carry_out'], $s['store_bears']]);
+        DB::table('pay_import_rows')->insert(['fk_id_ent' => 1, 'file_name' => 'x.xlsx', 'file_hash' => 'h3', 'sheet' => 'Aug26', 'period_month' => '2026-08-01', 'f_copy' => 0, 'row_no' => 7, 'raw_name' => 'Etsy Maha 261-Rainbow', 'fk_id_account' => $this->va, 'fk_id_branch' => $this->shop, 'va_total' => -4817.5, 'final' => -4817.5, 'raw' => '{}']);
+        \App\Services\PayrollImport::history(1, '2026-08', $this->owner); $old = DB::table('pay_slips')->where('source', 'IMPORT')->where('period_month', '2026-08-01')->first();
+        $this->assertSame(0.0, (float) $old->carry_out); $this->assertStringContainsString('not carried: this person came before 2026', $old->reason); $this->assertSame(0.0, Payroll::slip(1, $this->va, '2026-09')['carry_in']);
+        DB::table('t_account_job_history')->where('id', $this->job)->update(['loss_rule' => 'CARRY']);      // what the contract says always wins
+        $this->assertSame(4817.5, Payroll::slip(1, $this->va, '2026-09')['carry_out']);
+        $this->postJson('/api/payroll/rules', ['carry_from' => '2024-01-01', 'cap' => 25])->assertOk(); $this->assertTrue(Payroll::carries($this->va));      // the day is a rule the Owner sets on the screen
+        $c = $this->getJson('/api/payroll/contracts')->assertOk()->json(); $this->assertSame(['2024-01-01', 25.0, true], [$c['carry_from'], (float) $c['cap_default'], $c['rows'][0]['carries']]);
+        Payroll::run('2026-09', $this->owner); $o = $this->getJson('/api/payroll?month=2026-09')->assertOk()->json();      // the filters get their values from the rows
+        $this->assertSame([['261 Rainbow'], ['Etsy'], ['PROFIT_SHARE'], true], [$o['rows'][0]['shops'], $o['rows'][0]['marketplaces'], $o['rows'][0]['models'], $o['rows'][0]['carries']]);
     }
 }

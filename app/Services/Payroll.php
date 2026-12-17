@@ -33,8 +33,29 @@ class Payroll
 
     public static function lossOf(object $j): string
     {
-        if (! empty($j->loss_rule)) return (string) $j->loss_rule;
+        if (! empty($j->loss_rule)) return (string) $j->loss_rule;      // what the contract says always wins
+        if (! self::carries((int) $j->fk_id_account)) return 'STORE';      // owner 17-12 20:11: the carry rule runs only for the people who came from 2026
         return in_array(self::model($j), ['PROFIT_SHARE', 'SALARY_SHARE', 'RENT_THEIRS', 'COMMISSION'], true) ? 'CARRY' : 'STORE';
+    }
+
+    /** The day the minus-carried rule starts (setting PAY_CARRY_FROM, 2026-01-01). */
+    public static function carryFrom(): string
+    {
+        $d = (string) (Settings::get('PAY_CARRY_FROM', (int) Context::ent() ?: null, '2026-01-01') ?: '2026-01-01'); return preg_match('/^\d{4}-\d{2}-\d{2}$/', $d) ? $d : '2026-01-01';
+    }
+
+    /** When the person came: his earliest contract start or his first month in the old salary sheet (null = not known). */
+    public static function cameOn(int $person): ?string
+    {
+        $a = DB::table('t_account_job_history')->where('fk_id_account', $person)->whereNotNull('d_job_start_date')->min('d_job_start_date');
+        $b = DB::table('pay_import_rows')->where('fk_id_account', $person)->where('f_copy', 0)->min('period_month');
+        $all = array_filter([$a ? substr((string) $a, 0, 10) : null, $b ? substr((string) $b, 0, 10) : null], fn ($d) => $d && $d > '1900-01-01'); return $all ? min($all) : null;
+    }
+
+    /** Does the minus-carried rule run for this person by itself? Yes for the people who came on or after PAY_CARRY_FROM (and when the day is not known – a new person). */
+    public static function carries(int $person): bool
+    {
+        $d = self::cameOn($person); return $d === null || $d >= self::carryFrom();
     }
 
     /** Contract rows running at the end of the month (On only). */
@@ -322,14 +343,14 @@ class Payroll
             $shopCur = $j->fk_id_payout_currency ? Fx::code((int) $j->fk_id_payout_currency, $ent) : null; $payCur = $j->fk_id_currency ? Fx::code((int) $j->fk_id_currency, $ent) : null;
             if (in_array($model, ['PROFIT_SHARE', 'SALARY_SHARE', 'COMMISSION'], true) && $shopCur && $payCur && $shopCur !== $payCur && ! (float) $j->payout_rate) $miss[] = "pay rate ($shopCur → $payCur) – else the FX rate of the month";
             return ['id' => (int) $j->id, 'person' => trim(($j->account_code ? $j->account_code . ' - ' : '') . $j->person), 'person_id' => (int) $j->fk_id_account, 'marketplace' => $j->marketplace_short, 'shop' => $j->shop_no ? trim($j->shop_no . ' ' . $j->shop_name) : null,
-                'on' => $j->f_active === null || (int) $j->f_active === 1, 'start' => $j->d_job_start_date, 'end' => $j->d_end_date, 'pay_model' => $j->pay_model, 'model_now' => $model, 'cost_bearer' => $j->cost_bearer, 'bearer_now' => self::bearerOf($j), 'loss_rule' => $j->loss_rule, 'loss_now' => self::lossOf($j),
+                'on' => $j->f_active === null || (int) $j->f_active === 1, 'start' => $j->d_job_start_date, 'end' => $j->d_end_date, 'pay_model' => $j->pay_model, 'model_now' => $model, 'cost_bearer' => $j->cost_bearer, 'bearer_now' => self::bearerOf($j), 'loss_rule' => $j->loss_rule, 'loss_now' => self::lossOf($j), 'came' => self::cameOn((int) $j->fk_id_account), 'carries' => self::carries((int) $j->fk_id_account),
                 'share' => $j->share_percentage !== null ? (float) $j->share_percentage : null, 'salary' => (float) $j->salary, 'fixed_amount' => $j->fixed_amount !== null ? (float) $j->fixed_amount : null, 'currency' => $j->fk_id_currency ? (int) $j->fk_id_currency : null, 'currency_code' => $payCur,
                 'payout_rate' => $j->payout_rate !== null ? (float) $j->payout_rate : null, 'shop_currency' => $shopCur, 'cap' => $j->deduct_cap_pct !== null ? (float) $j->deduct_cap_pct : null, 'missing' => $miss];
         })->all();
         $miss = count(array_filter($out, fn ($r) => $r['on'] && $r['missing']));
         try { if ($miss) TaskEngine::open('PAY_SETUP', ['contracts'], "Team pay: $miss running contracts have something missing (pay currency, model, rate …)", ['ent' => $ent, 'fix_url' => '#/payroll?tab=contracts']); else TaskEngine::close('PAY_SETUP', ['contracts'], 'Every running contract complete'); } catch (\Throwable $e) {}
         return ['rows' => $out, 'missing' => count(array_filter($out, fn ($r) => $r['on'] && $r['missing'])), 'models' => self::opts('PAY_MODEL'), 'bearers' => self::opts('PAY_BEARER'), 'losses' => self::opts('PAY_LOSS_RULE'), 'currencies' => self::currencies(),
-            'cap_default' => (float) (Settings::get('PAY_DEDUCT_CAP_PCT', $ent, '30') ?: 30), 'can_edit' => $u && Perm::has($u, 'money.payroll')];
+            'cap_default' => (float) (Settings::get('PAY_DEDUCT_CAP_PCT', $ent, '30') ?: 30), 'carry_from' => self::carryFrom(), 'can_rules' => $u && Perm::has($u, 'money.payrollApprove'), 'can_edit' => $u && Perm::has($u, 'money.payroll')];
     }
 
     /** One box of a contract changed from the team pay screen: saved through the form (checks, history), then the open months work themselves out again. */
@@ -347,6 +368,17 @@ class Payroll
         if ($field === 'f_active') { DB::table('t_account_job_history')->where('id', $id)->update(['f_active' => $v]); Audit::log('t_account_job_history', $id, 'UPDATE', ['f_active' => ['from' => $j->f_active, 'to' => $v]], null, (int) Context::ent()); self::refresh((int) Context::ent()); }      // the On / Off switch is not a form box
         else RecordService::save('t_account_job_history', [$field => $v], $id);
         return ['message' => $field === 'f_active' ? ($v ? 'On – counts in the pay from now.' : 'Off – no longer counts; months already approved keep it.') : 'Saved. The months not approved yet are worked out again.'];
+    }
+
+    /** The two rules of the whole team pay (Owner): the most a recovery takes from one pay, and the day from which the minus-carried rule runs. The open months work themselves out again. */
+    public static function saveRules(array $in, ?object $u): array
+    {
+        Perm::need($u, 'money.payrollApprove'); $ent = (int) Context::ent(); $ch = [];
+        if (array_key_exists('cap', $in) && $in['cap'] !== null && $in['cap'] !== '') { $c = (float) $in['cap']; if ($c < 0 || $c > 100) throw new \InvalidArgumentException('The cap is 0 to 100 %.'); Settings::set('PAY_DEDUCT_CAP_PCT', rtrim(rtrim(number_format($c, 2, '.', ''), '0'), '.'), $ent, $u->id ?? null); $ch['cap'] = $c; }
+        if (! empty($in['carry_from'])) { $d = (string) $in['carry_from']; if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $d) || ! strtotime($d)) throw new \InvalidArgumentException('Give the day as a date.'); Settings::set('PAY_CARRY_FROM', $d, $ent, $u->id ?? null); $ch['carry_from'] = $d; }
+        if (! $ch) throw new \InvalidArgumentException('Nothing to save.');
+        Settings::flush(); Audit::log('sys_settings', 0, 'UPDATE', ['team_pay_rules' => $ch], null, $ent); self::refresh($ent);
+        return ['message' => 'Rules saved. The months not approved yet are worked out again.'];
     }
 
     /** Owner approves the month: locked; one payable per person; the statement payables of the same people and month give way; loan instalments booked. */
@@ -475,11 +507,17 @@ class Payroll
                 'id' => (int) $s->id, 'person_id' => (int) $s->fk_id_account, 'name' => trim(($s->account_code ? $s->account_code . ' - ' : '') . $s->person), 'currency' => $s->pay_currency,
                 'earnings' => (float) $s->earnings, 'deductions' => (float) $s->deductions, 'recoveries' => (float) $s->recoveries, 'carry_in' => (float) $s->carry_in, 'carry_out' => (float) $s->carry_out, 'net' => (float) $s->net_pay, 'net_gbp' => $s->net_pay_gbp !== null ? (float) $s->net_pay_gbp : null,
                 'store_bears' => (float) $s->store_bears, 'status' => $s->status, 'reason' => $s->reason ?: self::why($s), 'warnings' => json_decode((string) $s->warnings, true) ?: [], 'source' => $s->source])->all() : [];
+        if ($rows) {      // what the filters need: the shops, marketplaces and pay models of every slip, and whether the person came from the carry day
+            $of = []; foreach (DB::table('pay_slip_lines as l')->join('t_branches as b', 'b.id', '=', 'l.fk_id_branch')->leftJoin('cat_marketplaces as m', 'm.id', '=', 'b.fk_id_marketplace')->whereIn('l.fk_id_slip', array_column($rows, 'id'))
+                ->distinct()->get(['l.fk_id_slip', 'b.shop_no', 'b.shop_name', 'm.marketplace_short']) as $l) { $of[$l->fk_id_slip]['shops'][] = trim($l->shop_no . ' ' . $l->shop_name); if ($l->marketplace_short) $of[$l->fk_id_slip]['mps'][] = $l->marketplace_short; }
+            $mod = []; foreach (self::jobs($ent, $ym) as $j) $mod[(int) $j->fk_id_account][] = self::model($j);
+            foreach ($rows as &$r) { $r['shops'] = array_values(array_unique($of[$r['id']]['shops'] ?? [])); $r['marketplaces'] = array_values(array_unique($of[$r['id']]['mps'] ?? [])); $r['models'] = array_values(array_unique($mod[$r['person_id']] ?? [])); $r['carries'] = self::carries($r['person_id']); } unset($r);
+        }
         $by = fn ($st) => count(array_filter($rows, fn ($r) => $r['status'] === $st));
         return ['month' => $ym, 'run' => $run ? ['id' => (int) $run->id, 'version' => (int) $run->version_no, 'status' => $run->status, 'source' => $run->source] : null, 'rows' => $rows,
             'tiles' => ['people' => count($rows), 'net_gbp' => round(array_sum(array_map(fn ($r) => (float) $r['net_gbp'], $rows)), 2), 'to_pay_gbp' => round(array_sum(array_map(fn ($r) => in_array($r['status'], ['APPROVED', 'PARTLY_PAID'], true) ? (float) $r['net_gbp'] : 0, $rows)), 2),
                 'paid' => $by('PAID'), 'waiting' => $by('WAITING'), 'held' => $by('HELD'), 'disputed' => $by('DISPUTED'), 'minus_carried' => round(array_sum(array_map(fn ($r) => $r['carry_out'], $rows)), 2), 'store_bears' => round(array_sum(array_map(fn ($r) => $r['store_bears'], $rows)), 2)],
-            'base' => Fx::base($ent), 'can_run' => $u && Perm::has($u, 'money.payroll'), 'can_approve' => $u && Perm::has($u, 'money.payrollApprove')];
+            'models' => self::opts('PAY_MODEL'), 'carry_from' => self::carryFrom(), 'base' => Fx::base($ent), 'can_run' => $u && Perm::has($u, 'money.payroll'), 'can_approve' => $u && Perm::has($u, 'money.payrollApprove')];
     }
 
     private static function why(object $s): ?string

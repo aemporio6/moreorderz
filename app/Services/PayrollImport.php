@@ -169,7 +169,7 @@ class PayrollImport
             $run = (int) DB::table('pay_runs')->insertGetId(['fk_id_ent' => $ent, 'period_month' => $first, 'status' => 'APPROVED', 'version_no' => 1, 'source' => 'IMPORT', 'note' => 'From the old salary sheet', 'created_by' => $u->id ?? null, 'approved_by' => $u->id ?? null, 'approved_at' => now(), 'created_at' => now(), 'updated_at' => now()]);
             $n = 0; $tot = 0.0;
             foreach ($rows->groupBy('fk_id_account') as $person => $g) {
-                $lines = []; $earn = 0.0; $ded = 0.0; $final = 0.0; $sheetFinal = 0.0;      // the minus carried comes only from the sheet's own Final cells, never from a row whose Final is empty
+                $lines = []; $earn = 0.0; $ded = 0.0; $final = 0.0; $sheetFinal = 0.0; $carries = Payroll::carries((int) $person);      // the minus carried comes only from the sheet's own Final cells, never from a row whose Final is empty
                 foreach ($g as $r) {
                     $label = $r->raw_name; $costs = array_sum(array_map(fn ($c) => (float) $r->$c, ['prime', 'ipburger', 'admin_fee', 'proxy_fee', 'other_deductible', 'seller_fee', 'proxy_orders']));
                     $share = (float) ($r->va_share ?? 0); $tot_pk = (float) ($r->va_total ?? 0);
@@ -183,8 +183,8 @@ class PayrollImport
                 $warn = abs(round($earn - $ded, 2) - round($final, 2)) > 0.01 ? [json_encode(['The sheet\'s Final ' . round($final, 2) . ' differs from its own lines ' . round($earn - $ded, 2) . ' – the sheet\'s Final is kept.'])] : [];
                 try { $gbp = $pkr === Fx::base($ent) ? $final : round($final * Fx::rate($pkr, date('Y-m-t', strtotime($first)), $ent), 2); } catch (\RuntimeException) { $gbp = null; }
                 $id = (int) DB::table('pay_slips')->insertGetId(['fk_id_run' => $run, 'fk_id_ent' => $ent, 'fk_id_account' => (int) $person, 'period_month' => $first, 'pay_currency' => $pkr, 'earnings' => round($earn, 2), 'deductions' => round($ded, 2), 'net_pay' => max(0, round($final, 2)), 'net_pay_gbp' => $final > 0 ? $gbp : 0,
-                    'carry_out' => $sheetFinal < 0 ? round(-$sheetFinal, 2) : 0, 'paid' => max(0, round($final, 2)), 'status' => 'PAID', 'source' => 'IMPORT',
-                    'reason' => $sheetFinal < 0 ? 'Old sheet: minus ' . number_format(-$sheetFinal, 2) . ' owed by the person – taken from the next months unless forgiven' : 'From the old salary sheet', 'warnings' => $warn ? '[' . implode(',', $warn) . ']' : null, 'created_at' => now(), 'updated_at' => now()]);
+                    'carry_out' => $sheetFinal < 0 && $carries ? round(-$sheetFinal, 2) : 0, 'paid' => max(0, round($final, 2)), 'status' => 'PAID', 'source' => 'IMPORT',
+                    'reason' => $sheetFinal < 0 ? 'Old sheet: minus ' . number_format(-$sheetFinal, 2) . ($carries ? ' owed by the person – taken from the next months unless forgiven' : ' – not carried: this person came before ' . date('Y', strtotime(Payroll::carryFrom())) . ', his account runs its own way') : 'From the old salary sheet', 'warnings' => $warn ? '[' . implode(',', $warn) . ']' : null, 'created_at' => now(), 'updated_at' => now()]);
                 foreach ($lines as $l) DB::table('pay_slip_lines')->insert(['fk_id_slip' => $id] + $l);
                 $n++; $tot += (float) $gbp;
             }

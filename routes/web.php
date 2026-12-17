@@ -782,6 +782,7 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::post('payroll/import', [OrdersController::class, 'payrollImport']);
         Route::get('payroll/import/unmatched', [OrdersController::class, 'payrollUnmatched']);
         Route::post('payroll/import/choose', [OrdersController::class, 'payrollChoose']);
+        Route::post('payroll/rules', [OrdersController::class, 'payrollRules']);
         Route::post('payroll/import/skip', [OrdersController::class, 'payrollSkip']);
         Route::post('payroll/import/rematch', [OrdersController::class, 'payrollRematch']);
         Route::get('payroll/import/months', [OrdersController::class, 'payrollImportMonths']);

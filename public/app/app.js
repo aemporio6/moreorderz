@@ -2974,17 +2974,37 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
     return `<div class="small muted" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin:2px 2px 8px">What the colours mean:
       <span><span class="chip done">Green</span> paid · on · complete</span><span><span class="chip accent">Teal</span> approved – due to pay</span><span><span class="chip warn">Amber</span> waits for approval · to look at</span><span><span class="chip err">Red</span> held · disputed · minus · missing</span><span><span class="chip">Grey</span> off · history from the old sheet</span></div>`;
   }
+  /* owner 17-12 20:12: every pay screen has the same filter bar – dropdowns filled from what the rows really hold, remembered while you work, one press clears them */
+  const payF = { slips: {}, contracts: {} };
+  function payFilterBar(page, defs, rows) {
+    const st = payF[page];
+    return `<div class="card" id="pfBar" style="padding:10px 14px;display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">${defs.map(f => { const have = new Map(); rows.forEach(r => [].concat(f.get(r)).filter(v => v !== null && v !== undefined && v !== '').forEach(v => have.set(String(v), (have.get(String(v)) || 0) + 1)));
+      const opts = [...have.keys()].sort((a, b) => (f.label ? f.label(a) : a).localeCompare(f.label ? f.label(b) : b)); if (st[f.key] && !have.has(st[f.key])) delete st[f.key];
+      return `<label class="small" style="display:flex;flex-direction:column;gap:3px;font-weight:650">${f.name}<select data-pf="${f.key}" style="min-width:150px;${st[f.key] ? 'border-color:var(--accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 25%,transparent)' : ''}"><option value="">All (${rows.length})</option>${opts.map(v => `<option value="${esc(v)}" ${st[f.key] === v ? 'selected' : ''}>${esc(f.label ? f.label(v) : v)} (${have.get(v)})</option>`).join('')}</select></label>`; }).join('')}
+      <button class="btn sm ghost" id="pfClear" style="${Object.keys(st).length ? '' : 'visibility:hidden'}">Clear the filters</button><span class="small muted" id="pfCount" style="margin-left:auto"></span></div>`;
+  }
+  function payFilterOk(page, defs, r) { const st = payF[page]; return defs.every(f => !st[f.key] || [].concat(f.get(r)).map(String).includes(st[f.key])); }
+  function payFilterWire(page, redraw) {
+    $$('[data-pf]').forEach(x => x.onchange = () => { if (x.value) payF[page][x.dataset.pf] = x.value; else delete payF[page][x.dataset.pf]; redraw(true); });
+    if ($('#pfClear')) $('#pfClear').onclick = () => { payF[page] = {}; redraw(true); };
+  }
+  const payCame = from => v => v === 'new' ? 'Came from ' + from.slice(0, 4) + ' – minus is carried' : 'Came before ' + from.slice(0, 4) + ' – own account';
+
   async function pagePayContracts(all) {
     busy(true); let d; try { d = await api('payroll/contracts' + (all ? '?all=1' : '')); } catch (e) { busy(false); $('#main').innerHTML = `<div class="card"><div class="empty">${ic('alert')}<div>${esc(e.message)}</div></div></div>`; return; } busy(false);
-    let q = '', only = false;
+    let q = '', only = false; const lab = list => v => (list.find(o => o.value === v) || {}).label || v;
+    const FD = [{ key: 'mp', name: 'Marketplace', get: r => r.marketplace }, { key: 'shop', name: 'Shop', get: r => r.shop || 'No shop' }, { key: 'person', name: 'Person', get: r => r.person },
+      { key: 'model', name: 'Pay model', get: r => r.model_now, label: lab(d.models) }, { key: 'cur', name: 'Pay currency', get: r => r.currency_code || 'Not chosen' }, { key: 'bearer', name: 'Shop costs borne by', get: r => r.bearer_now, label: lab(d.bearers) },
+      { key: 'loss', name: 'A minus month', get: r => r.loss_now, label: lab(d.losses) }, { key: 'came', name: 'People', get: r => r.carries ? 'new' : 'old', label: payCame(d.carry_from) }, { key: 'state', name: 'State', get: r => [r.on ? 'On' : 'Off'].concat(r.on && r.missing.length ? ['Something missing'] : []) }];
     const sel = (r, f, list, cur, now) => `<select data-c="${r.id}" data-f="${f}" ${d.can_edit ? '' : 'disabled'} style="min-width:150px"><option value="">${now ? 'As now: ' + esc((list.find(o => o.value === now) || {}).label || now) : 'Choose…'}</option>${list.map(o => `<option value="${o.value}" ${o.value === cur ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</select>`;
     const num = (r, f, v, w = 90, ph = '') => `<input data-c="${r.id}" data-f="${f}" type="number" step="any" min="0" value="${v ?? ''}" placeholder="${ph}" style="width:${w}px" ${d.can_edit ? '' : 'disabled'}>`;
     const curSel = r => `<select data-c="${r.id}" data-f="fk_id_currency" ${d.can_edit ? '' : 'disabled'} style="min-width:120px;${r.currency ? '' : 'border-color:var(--err)'}"><option value="">Choose…</option>${['top', 'rest'].map(g => `<optgroup label="${g === 'top' ? 'Used most' : 'Other currencies'}">${d.currencies.filter(c => (g === 'top') === c.top).map(c => `<option value="${c.id}" ${c.id === r.currency ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</optgroup>`).join('')}</select>`;
-    const draw = () => {
-      const rows = d.rows.filter(r => (!only || (r.on && r.missing.length)) && (!q || (r.person + ' ' + (r.shop || '') + ' ' + (r.marketplace || '')).toLowerCase().includes(q)));
+    const draw = bar => {
+      const rows = d.rows.filter(r => payFilterOk('contracts', FD, r) && (!only || (r.on && r.missing.length)) && (!q || (r.person + ' ' + (r.shop || '') + ' ' + (r.marketplace || '')).toLowerCase().includes(q)));
+      if (bar === true) { $('#pcBar').innerHTML = payFilterBar('contracts', FD, d.rows); payFilterWire('contracts', draw); } if ($('#pfCount')) $('#pfCount').textContent = rows.length + ' of ' + d.rows.length + ' contracts';
       $('#pcRows').innerHTML = rows.map((r, i) => `<tr style="${r.on ? '' : 'opacity:.55'}"><td class="small muted">${i + 1}</td>
         <td><label class="switch" title="On = counts in the pay · Off = stops from now; approved months keep it"><input type="checkbox" data-on="${r.id}" ${r.on ? 'checked' : ''} ${d.can_edit ? '' : 'disabled'}> <span class="chip ${r.on ? 'done' : ''}">${r.on ? 'On' : 'Off'}</span></label></td>
-        <td><b style="font-size:15px">${esc(r.person)}</b><div class="small muted">${esc([r.marketplace, r.shop || 'no shop'].filter(Boolean).join(' · '))}${r.start ? ' · from ' + esc(r.start) : ''}${r.end ? ' to ' + esc(r.end) : ''}</div>${r.missing.length && r.on ? `<div class="small" style="color:var(--err)">● missing: ${esc(r.missing.join(', '))}</div>` : ''}</td>
+        <td><b style="font-size:15px">${esc(r.person)}</b><div class="small muted">${esc([r.marketplace, r.shop || 'no shop'].filter(Boolean).join(' · '))}${r.start ? ' · from ' + esc(r.start) : ''}${r.end ? ' to ' + esc(r.end) : ''}</div><span class="chip ${r.carries ? 'accent' : 'plain'}" title="${r.carries ? 'The minus of a month is taken from his next months' : 'His account runs its own way – a minus is not carried by itself. A choice in the box “A minus month” of this row wins.'}">${r.carries ? 'From ' + d.carry_from.slice(0, 4) + ' · minus carried' : 'Before ' + d.carry_from.slice(0, 4) + ' · own account'}</span>${r.missing.length && r.on ? `<div class="small" style="color:var(--err)">● missing: ${esc(r.missing.join(', '))}</div>` : ''}</td>
         <td>${sel(r, 'pay_model', d.models, r.pay_model, r.pay_model ? null : r.model_now)}</td><td>${num(r, 'share_percentage', r.share, 70, '%')}</td><td>${num(r, 'salary', r.salary || '', 100)}</td><td>${num(r, 'fixed_amount', r.fixed_amount, 100)}</td>
         <td>${curSel(r)}</td><td>${num(r, 'payout_rate', r.payout_rate, 80, r.shop_currency && r.currency_code && r.shop_currency !== r.currency_code ? '1 ' + r.shop_currency + ' =' : '')}<div class="small muted">${r.shop_currency && r.currency_code ? esc(r.shop_currency + ' → ' + r.currency_code) : ''}</div></td>
         <td>${sel(r, 'cost_bearer', d.bearers, r.cost_bearer, r.cost_bearer ? null : r.bearer_now)}</td><td>${sel(r, 'loss_rule', d.losses, r.loss_rule, r.loss_rule ? null : r.loss_now)}</td><td>${num(r, 'deduct_cap_pct', r.cap, 70, d.cap_default + ' %')}</td>
@@ -2996,10 +3016,16 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
       <div class="actions"><a class="btn" href="#/payroll">Back to the pay slips</a></div></div>
       ${payTabs('contracts', d.missing)}
       <div id="pcSug"></div>
+      <div class="card" style="padding:10px 14px;display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end"><b style="font-size:15px">Rules of the whole team pay</b>
+        <label class="small" style="display:flex;flex-direction:column;gap:3px">The minus-carried rule runs for people who came from<input type="date" id="prlFrom" value="${esc(d.carry_from)}" ${d.can_rules ? '' : 'disabled'}></label>
+        <label class="small" style="display:flex;flex-direction:column;gap:3px">Most a recovery takes from one pay (%)<input type="number" id="prlCap" min="0" max="100" step="any" value="${d.cap_default}" style="width:110px" ${d.can_rules ? '' : 'disabled'}></label>
+        ${d.can_rules ? '<button class="btn sm primary" id="prlSave">Save the rules</button>' : ''}<span class="small muted" style="flex-basis:100%">People who came before that day keep their own account: a minus month is not carried by itself. One contract can still say otherwise in its box “A minus month”. Old months keep the rate and the numbers of their own day – they are locked.</span></div>
+      <div id="pcBar"></div>
       <div class="card" style="padding:10px 14px;display:flex;gap:10px;flex-wrap:wrap;align-items:center"><label><input type="checkbox" id="pcOnly"> Only the ones with something missing (${d.missing})</label><label><input type="checkbox" id="pcAll" ${all ? 'checked' : ''}> Show ended contracts too</label><input id="pcQ" placeholder="Search a person or shop" style="margin-left:auto;width:240px"></div>
       ${payLegend()}
       <div class="card"><div class="tbl-wrap"><table class="t"><thead><tr><th>No.</th><th>On / Off</th><th>Person · shop</th><th>Pay model</th><th class="num">Share %</th><th class="num">Salary</th><th class="num">Fixed / rent</th><th>Pay currency</th><th>Pay rate</th><th>Shop costs borne by</th><th>A minus month</th><th>Most a recovery takes</th><th></th></tr></thead><tbody id="pcRows"></tbody></table></div></div>`;
-    draw();
+    draw(true);
+    if ($('#prlSave')) $('#prlSave').onclick = () => act('payroll/rules', { cap: $('#prlCap').value, carry_from: $('#prlFrom').value }, () => pagePayContracts(all));
     api('payroll/setup').then(x => { if (!x.rows.length || !$('#pcSug')) return;
       $('#pcSug').innerHTML = `<div class="card" style="border-left:4px solid var(--accent);padding:12px 14px"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b style="font-size:17px">The tool can fill ${x.rows.length} things for you</b><span class="small muted">from the old salary sheet and the rules – an empty box only, nothing set is changed</span>
         <span style="margin-left:auto"></span><button class="btn" id="sgSel">Take the ticked</button><button class="btn primary" id="sgAll">Take all ${x.rows.length}</button></div>
@@ -3055,11 +3081,14 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
     const name = new Date(month + '-01T00:00:00').toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }), t = d.tiles, run = d.run;
     const ST = { WAITING: ['warn', 'Waits for approval'], APPROVED: ['accent', 'Due – to pay'], PAID: ['done', 'Paid'], PARTLY_PAID: ['prog', 'Partly paid'], HELD: ['err', 'Held'], DISPUTED: ['err', 'Disputed'] };
     const chip = s => `<span class="chip ${(ST[s] || ['pend'])[0]}" style="font-size:13px;padding:4px 10px">${(ST[s] || [0, s])[1]}</span>`;
-    let flt = 'ALL', q = '';
-    const tile = (l, v, sub, cls = '') => `<div class="card kpi ${cls}"><div class="bar"></div><div class="lbl">${l}</div><div class="val" style="font-size:26px;font-weight:750">${v}</div>${sub ? `<div class="small muted">${sub}</div>` : ''}</div>`;
-    const draw = () => {
-      const rows = d.rows.filter(r => (flt === 'ALL' || r.status === flt || (flt === 'MINUS' && r.carry_out > 0)) && (!q || r.name.toLowerCase().includes(q)));
-      $('#prRows').innerHTML = rows.map((r, i) => `<tr><td class="small muted">${i + 1}</td><td><b style="font-size:15px">${esc(r.name)}</b>${r.warnings.length ? `<div class="small" style="color:var(--warn)">● ${r.warnings.length} to look at</div>` : ''}</td>
+    let flt = 'ALL', q = ''; const mlab = v => ((d.models || []).find(o => o.value === v) || {}).label || v;
+    const FD = [{ key: 'mp', name: 'Marketplace', get: r => r.marketplaces || [] }, { key: 'shop', name: 'Shop', get: r => r.shops || [] }, { key: 'model', name: 'Pay model', get: r => r.models || [], label: mlab }, { key: 'cur', name: 'Pay currency', get: r => r.currency },
+      { key: 'came', name: 'People', get: r => r.carries ? 'new' : 'old', label: payCame(d.carry_from || '2026') }, { key: 'look', name: 'Checks', get: r => r.warnings.length ? 'Something to look at' : 'Nothing to look at' }];
+    const tile = (l, v, sub, cls = '', f = '') => `<div class="card kpi ${cls}" ${f ? `data-tf="${f}" style="cursor:pointer" title="Show only these"` : ''}><div class="bar"></div><div class="lbl">${l}</div><div class="val" style="font-size:26px;font-weight:750">${v}</div>${sub ? `<div class="small muted">${sub}</div>` : ''}</div>`;
+    const draw = bar => {
+      const rows = d.rows.filter(r => payFilterOk('slips', FD, r) && (flt === 'ALL' || r.status === flt || (flt === 'MINUS' && r.carry_out > 0) || (flt === 'STOPPED' && ['HELD', 'DISPUTED'].includes(r.status))) && (!q || (r.name + ' ' + (r.shops || []).join(' ')).toLowerCase().includes(q)));
+      if (bar === true) { $('#prBar').innerHTML = payFilterBar('slips', FD, d.rows); payFilterWire('slips', draw); } if ($('#pfCount')) $('#pfCount').textContent = rows.length + ' of ' + d.rows.length + ' people · net ' + gbp(rows.reduce((a, r) => a + (+r.net_gbp || 0), 0)) + ' ' + d.base;
+      $('#prRows').innerHTML = rows.map((r, i) => `<tr><td class="small muted">${i + 1}</td><td><b style="font-size:15px">${esc(r.name)}</b>${(r.shops || []).length ? `<div class="small muted">${esc((r.marketplaces || []).join(', '))}${(r.marketplaces || []).length ? ' · ' : ''}${esc(r.shops.slice(0, 3).join(', '))}${r.shops.length > 3 ? ' +' + (r.shops.length - 3) : ''}</div>` : ''}${r.warnings.length ? `<div class="small" style="color:var(--warn)">● ${r.warnings.length} to look at</div>` : ''}</td>
         <td class="num">${gbp(r.earnings)}</td><td class="num">${r.deductions ? '−' + gbp(r.deductions) : '0.00'}</td><td class="num">${r.recoveries ? '−' + gbp(r.recoveries) : '–'}</td><td class="num" style="color:${r.carry_out > 0 ? 'var(--err)' : 'inherit'}">${r.carry_out > 0 ? gbp(r.carry_out) : '–'}</td>
         <td class="num"><div style="font-size:18px;font-weight:750">${gbp(r.net)} <span class="small muted">${esc(r.currency)}</span></div>${r.net_gbp !== null && r.currency !== d.base ? `<div class="small muted">${d.base} ${gbp(r.net_gbp)}</div>` : ''}</td>
         <td>${r.source === 'IMPORT' ? (r.carry_out > 0 ? '<span class="chip err" style="font-size:13px;padding:4px 10px">Minus · old sheet</span>' : '<span class="chip" style="font-size:13px;padding:4px 10px">Paid · old sheet</span>') : chip(r.status)}${r.reason ? `<div class="small muted" style="max-width:260px">${esc(r.reason)}</div>` : ''}</td>
@@ -3086,15 +3115,17 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
         ${d.can_run && (!run || run.status !== 'APPROVED') ? `<button class="btn ${run ? '' : 'primary'}" id="prRun">${run ? 'Work out again' : 'Work out the month'}</button>` : ''}${d.can_approve && run && run.status === 'WAITING' ? '<button class="btn primary" id="prOk">Approve the month</button>' : ''}${d.can_approve && run && run.status === 'APPROVED' && run.source === 'CALC' ? '<button class="btn" id="prReopen">Open the month again</button>' : ''}
         <button class="btn" id="prEntry">+ Entry (bonus, overtime, fine …)</button></div></div>
       ${payTabs('slips')}
-      <div class="kpis">${tile('People', t.people, '')}${tile('Net pay (' + d.base + ')', gbp(t.net_gbp), 'all slips')}${tile('Due – to pay', gbp(t.to_pay_gbp), 'approved, not paid yet', t.to_pay_gbp > 0 ? 'warn' : '')}${tile('Paid', t.paid, 'bank line matched', 'done')}
-        ${tile('Waits for approval', t.waiting, '', t.waiting ? 'warn' : '')}${tile('Held / disputed', t.held + t.disputed, '', t.held + t.disputed ? 'err' : '')}${tile('Minus carried', gbp(t.minus_carried), 'taken from next months', t.minus_carried > 0 ? 'err' : '')}${tile('Borne by the store', gbp(t.store_bears), 'shop costs and minus')}</div>
+      <div class="kpis">${tile('People', t.people, '')}${tile('Net pay (' + d.base + ')', gbp(t.net_gbp), 'all slips')}${tile('Due – to pay', gbp(t.to_pay_gbp), 'approved, not paid yet', t.to_pay_gbp > 0 ? 'warn' : '', 'APPROVED')}${tile('Paid', t.paid, 'bank line matched', 'done', 'PAID')}
+        ${tile('Waits for approval', t.waiting, '', t.waiting ? 'warn' : '', 'WAITING')}${tile('Held / disputed', t.held + t.disputed, '', t.held + t.disputed ? 'err' : '', 'STOPPED')}${tile('Minus carried', gbp(t.minus_carried), 'taken from next months', t.minus_carried > 0 ? 'err' : '', 'MINUS')}${tile('Borne by the store', gbp(t.store_bears), 'shop costs and minus')}</div>
       <div class="card" style="padding:10px 14px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">${[['ALL', 'All'], ['WAITING', 'Waits'], ['APPROVED', 'Due'], ['PAID', 'Paid'], ['HELD', 'Held'], ['DISPUTED', 'Disputed'], ['MINUS', 'Minus carried']].map(([k, l]) => `<button class="btn sm ${k === 'ALL' ? 'primary' : ''}" data-f="${k}">${l}</button>`).join('')}
-        <input id="prQ" placeholder="Search a person" style="margin-left:auto;width:220px">
+        <input id="prQ" placeholder="Search a person or shop" style="margin-left:auto;width:240px">
 </div>
+      <div id="prBar"></div>
       ${payLegend()}
       <div class="card"><div class="tbl-wrap"><table class="t"><thead><tr><th>No.</th><th>Person</th><th class="num">Earnings</th><th class="num">Deductions</th><th class="num">Recoveries</th><th class="num">Minus carried</th><th class="num">Net pay</th><th>Status · why</th><th></th></tr></thead><tbody id="prRows"></tbody></table></div></div>`;
-    draw();
-    $$('[data-f]').forEach(b => b.onclick = () => { flt = b.dataset.f; $$('[data-f]').forEach(x => x.classList.toggle('primary', x === b)); draw(); });
+    draw(true);
+    const setF = k => { flt = k; $$('[data-f]').forEach(x => x.classList.toggle('primary', x.dataset.f === k)); draw(); };
+    $$('[data-f]').forEach(b => b.onclick = () => setF(b.dataset.f)); $$('[data-tf]').forEach(c => c.onclick = () => setF(flt === c.dataset.tf ? 'ALL' : c.dataset.tf));
     $('#prQ').oninput = e => { q = e.target.value.trim().toLowerCase(); draw(); };
     $('#prPrev').onclick = () => go('#/payroll?month=' + shift(-1)); $('#prNext').onclick = () => go('#/payroll?month=' + shift(1)); $('#prMonth').onchange = e => e.target.value && go('#/payroll?month=' + e.target.value);
     if ($('#prRun')) $('#prRun').onclick = () => act('payroll/run', { month }, () => pagePayroll(month));
