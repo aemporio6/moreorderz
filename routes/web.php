@@ -769,6 +769,12 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::post('shop-reminders/template', [OrdersController::class, 'shopReminderTemplate']);
         Route::post('shop-reminders/{id}/{what}', [OrdersController::class, 'shopReminderDo'])->whereNumber('id')->where('what', 'resolve|revert|remove');
         Route::get('va-statements', [OrdersController::class, 'vaStatements']);
+        Route::get('payroll', [OrdersController::class, 'payroll']);      // owner 17-12 team pay
+        Route::get('payroll/slip/{id}', [OrdersController::class, 'payrollSlip'])->whereNumber('id');
+        Route::get('payroll/preview', [OrdersController::class, 'payrollPreview']);
+        Route::post('payroll/run', [OrdersController::class, 'payrollRun']);
+        Route::post('payroll/{id}/approve', [OrdersController::class, 'payrollApprove'])->whereNumber('id');
+        Route::post('payroll/slip/{id}/mark', [OrdersController::class, 'payrollMark'])->whereNumber('id');
         Route::get('va-statements/preview', [OrdersController::class, 'vaStatementPreview']);
         Route::post('va-statements', [OrdersController::class, 'vaStatementMake']);
         Route::post('va-statements/{id}/approve', [OrdersController::class, 'vaStatementApprove'])->whereNumber('id');

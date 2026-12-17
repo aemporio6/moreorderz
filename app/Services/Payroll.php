@@ -1,0 +1,352 @@
+<?php
+
+namespace App\Services;
+
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Team pay (owner 17-12): one pay slip per person and month, built by itself from what the tool already knows.
+ * - Contract = the job-history row (person × marketplace × shop, dated, On/Off): pay model, who bears the shop costs, a minus month, recovery cap, fixed amount, pay rate.
+ * - Earnings: approved VA statement share (profit share), salary, commission on sales, lump sum; one-off entries (bonus, overtime …) and standing person lines.
+ * - Shop costs (Prime, IPBurger, admin fee, proxy …): standing lines of the shop; the bearer decides: the person, the store, or split by the share %.
+ * - A minus shop: the loss rule decides (carried to the next months, store, split). A minus month of the person is carried and recovered later.
+ * - Recoveries (minus carried, advance, loan instalment) never take more than the cap % of the month's pay.
+ * - Pay run → WAITING → Owner approves (locked) → one payable per person (bank match closes it) → loan instalments booked.
+ */
+class Payroll
+{
+    public static function month(string $m): string { if (! preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $m)) throw new \InvalidArgumentException('Choose the month.'); return $m; }
+
+    /** Model of a contract row; an old row without a model is read from what it has. */
+    public static function model(object $j): ?string
+    {
+        if (! empty($j->pay_model)) return (string) $j->pay_model;
+        $share = (float) ($j->share_percentage ?? 0) > 0; $sal = (float) ($j->salary ?? 0) > 0;
+        return $share && $sal ? 'SALARY_SHARE' : ($share ? 'PROFIT_SHARE' : ($sal ? 'SALARY' : null));
+    }
+
+    public static function bearerOf(object $j): string
+    {
+        if (! empty($j->cost_bearer)) return (string) $j->cost_bearer;
+        return in_array(self::model($j), ['SALARY', 'LUMP_SUM', 'RENT_OURS'], true) ? 'STORE' : 'VA';      // the old sheet: costs came off the VA share
+    }
+
+    public static function lossOf(object $j): string
+    {
+        if (! empty($j->loss_rule)) return (string) $j->loss_rule;
+        return in_array(self::model($j), ['PROFIT_SHARE', 'SALARY_SHARE', 'RENT_THEIRS', 'COMMISSION'], true) ? 'CARRY' : 'STORE';
+    }
+
+    /** Contract rows running at the end of the month (On only). */
+    public static function jobs(int $ent, string $ym, ?int $person = null): \Illuminate\Support\Collection
+    {
+        $end = date('Y-m-t', strtotime($ym . '-01'));
+        return DB::table('t_account_job_history as j')->join('t_account as a', 'a.id', '=', 'j.fk_id_account')->leftJoin('t_branches as b', 'b.id', '=', 'j.fk_id_branch')
+            ->where(fn ($w) => $w->whereNull('j.f_active')->orWhere('j.f_active', 1))->where(fn ($w) => $w->where('a.fk_id_ent', $ent)->orWhere('b.fk_id_ent', $ent))
+            ->where(fn ($w) => $w->whereNull('j.d_job_start_date')->orWhere('j.d_job_start_date', '<=', $end))->where(fn ($w) => $w->whereNull('j.d_end_date')->orWhere('j.d_end_date', '>=', $ym . '-01'))
+            ->when($person, fn ($q) => $q->where('j.fk_id_account', $person))->orderBy('j.fk_id_account')->orderBy('j.id')
+            ->get(['j.*', 'b.shop_no', 'b.shop_name', 'b.fk_id_payout_currency'])->filter(fn ($j) => self::model($j) !== null)->values();
+    }
+
+    /** Everyone who has pay in the month: a running contract, an entry, a person line or a loan taken from the pay. */
+    public static function people(int $ent, string $ym): array
+    {
+        $first = $ym . '-01'; $ids = self::jobs($ent, $ym)->pluck('fk_id_account')->all();
+        $ids = array_merge($ids, DB::table('pay_entries')->where('fk_id_ent', $ent)->where('period_month', $first)->where('f_active', 1)->pluck('fk_id_account')->all());
+        $ids = array_merge($ids, self::standing($ent, $ym)->whereNotNull('fk_id_account')->whereNull('fk_id_branch')->pluck('fk_id_account')->all());
+        $ids = array_merge($ids, DB::table('fin_loans')->where('company_id', $ent)->where('f_payroll', 1)->where('is_active', 1)->where('balance', '>', 0)->pluck('fk_id_account')->all());
+        return array_values(array_unique(array_filter(array_map('intval', $ids))));
+    }
+
+    private static function standing(int $ent, string $ym): \Illuminate\Support\Collection
+    {
+        $first = $ym . '-01';
+        return DB::table('pay_standing as s')->join('pay_items as i', 'i.id', '=', 's.fk_id_pay_item')->where('s.fk_id_ent', $ent)->where('s.f_active', 1)
+            ->where(fn ($w) => $w->whereNull('s.month_from')->orWhere('s.month_from', '<=', date('Y-m-t', strtotime($first))))->where(fn ($w) => $w->whereNull('s.month_to')->orWhere('s.month_to', '>=', $first))
+            ->get(['s.*', 'i.code', 'i.name', 'i.kind', 'i.f_shop_cost', 'i.default_currency']);
+    }
+
+    /** Amount in the pay currency: the contract's pay rate for the shop's money, else FX through the base currency. Returns [value, rate]. */
+    private static function conv(float $amt, ?string $cur, ?object $job, string $pay, string $end, int $ent): array
+    {
+        $cur = strtoupper((string) ($cur ?: $pay));
+        if ($cur === $pay || $amt == 0.0) return [round($amt, 2), 1.0];
+        if ($job && (float) ($job->payout_rate ?? 0) > 0 && $cur === self::shopCur($job, $ent)) return [round($amt * (float) $job->payout_rate, 2), (float) $job->payout_rate];
+        $r = Fx::rate($cur, $end, $ent) / Fx::rate($pay, $end, $ent);
+        return [round($amt * $r, 2), round($r, 6)];
+    }
+
+    private static function shopCur(?object $job, int $ent): string { return $job && ! empty($job->fk_id_payout_currency) ? Fx::code((int) $job->fk_id_payout_currency, $ent) : Fx::base($ent); }
+
+    private static function payCur(\Illuminate\Support\Collection $jobs, int $ent): string
+    {
+        foreach ($jobs as $j) if ($j->fk_id_currency) return Fx::code((int) $j->fk_id_currency, $ent);
+        return Fx::base($ent);
+    }
+
+    /** Minus still owed by the person before this month: the newest slip of an earlier month that counts. */
+    public static function carryIn(int $ent, int $person, string $ym): float
+    {
+        $s = DB::table('pay_slips')->where('fk_id_ent', $ent)->where('fk_id_account', $person)->where('period_month', '<', $ym . '-01')->whereNotIn('status', ['REPLACED', 'DRAFT'])->orderByDesc('period_month')->orderByDesc('id')->first();
+        return $s ? round(max(0.0, (float) $s->carry_out - (float) DB::table('pay_slip_lines')->where('fk_id_slip', $s->id)->where('item_code', 'CARRY_OUT')->sum('src_amount')), 2) : 0.0;      // the shop minus is taken shop by shop (shopCarryIn)
+    }
+
+    /** Minus of one shop still to be taken from the person's next months there (the newest earlier slip that counts). */
+    public static function shopCarryIn(int $ent, int $person, int $branch, string $ym): float
+    {
+        $s = DB::table('pay_slips')->where('fk_id_ent', $ent)->where('fk_id_account', $person)->where('period_month', '<', $ym . '-01')->whereNotIn('status', ['REPLACED', 'DRAFT'])
+            ->whereExists(fn ($q) => $q->from('pay_slip_lines as l')->whereColumn('l.fk_id_slip', 'pay_slips.id')->where('l.fk_id_branch', $branch))->orderByDesc('period_month')->orderByDesc('id')->first();
+        return $s ? round((float) DB::table('pay_slip_lines')->where('fk_id_slip', $s->id)->where('fk_id_branch', $branch)->where('item_code', 'CARRY_OUT')->sum('src_amount'), 2) : 0.0;
+    }
+
+    public static function capPct(int $ent, \Illuminate\Support\Collection $jobs): float
+    {
+        foreach ($jobs as $j) if ($j->deduct_cap_pct !== null && $j->deduct_cap_pct !== '') return max(0.0, min(100.0, (float) $j->deduct_cap_pct));
+        return max(0.0, min(100.0, (float) (Settings::get('PAY_DEDUCT_CAP_PCT', $ent, '30') ?: 30)));
+    }
+
+    /** The pay slip of one person and month, worked out now (nothing saved). */
+    public static function slip(int $ent, int $person, string $ym): array
+    {
+        $ym = self::month($ym); $first = $ym . '-01'; $end = date('Y-m-t', strtotime($first));
+        $jobs = self::jobs($ent, $ym, $person); $pay = self::payCur($jobs, $ent); $lines = []; $warn = []; $storeBears = 0.0;
+        $items = DB::table('pay_items')->where(fn ($w) => $w->where('fk_id_ent', $ent)->orWhereNull('fk_id_ent'))->get()->keyBy('code');
+        $line = function (string $code, string $label, float $amt, ?float $src = null, ?string $cur = null, ?float $rate = null, array $x = []) use (&$lines, $items) {
+            if (round($amt, 2) == 0.0 && empty($x['keep'])) return; unset($x['keep']);
+            $lines[] = ['item_code' => $code, 'fk_id_pay_item' => $items[$code]->id ?? null, 'label' => mb_substr($label, 0, 160), 'amount' => round($amt, 2), 'src_amount' => $src !== null ? round($src, 2) : null, 'src_currency' => $cur, 'rate' => $rate] + $x;
+        };
+        $standing = self::standing($ent, $ym);
+        foreach ($jobs as $j) {
+            $model = self::model($j); $shop = $j->shop_no ? trim($j->shop_no . ' ' . $j->shop_name) : 'no shop'; $sc = self::shopCur($j, $ent); $pct = (float) $j->share_percentage;
+            $base = ['fk_id_job' => (int) $j->id, 'fk_id_branch' => $j->fk_id_branch ?: null];
+            $rowPart = 0.0;      // what this shop gives / takes before the loss rule (share, commission, rent, shop costs)
+            $st = $j->fk_id_branch ? DB::table('va_statements')->where('fk_id_ent', $ent)->where('fk_id_branch', $j->fk_id_branch)->where('period_month', $first)->whereIn('status', ['APPROVED', 'WAITING'])->orderByRaw("status = 'APPROVED' DESC")->orderByDesc('version_no')->first() : null;
+            if (in_array($model, ['PROFIT_SHARE', 'SALARY_SHARE'], true)) {
+                if (! $st) $warn[] = "$shop: no VA statement for the month yet – the profit share is 0 until it is made and approved.";
+                elseif ((int) $st->fk_id_va !== $person) $warn[] = "$shop: the VA statement is for another person – the share is not counted here.";
+                else {
+                    if ($st->status !== 'APPROVED') $warn[] = "$shop: VA statement version {$st->version_no} waits for the Owner – the share may change.";
+                    if ($pct > 0 && abs((float) $st->va_share_pct - $pct) > 0.001) $warn[] = "$shop: the statement used {$st->va_share_pct} % but the contract says $pct %.";
+                    [$v, $r] = self::conv((float) $st->va_share_amount, $sc, $j, $pay, $end, $ent); $rowPart += $v;
+                    $line('VA_SHARE', "VA share $shop · " . rtrim(rtrim(number_format((float) $st->va_share_pct, 2, '.', ''), '0'), '.') . ' % of ' . number_format((float) $st->after_fee_profit, 2) . " $sc", $v, (float) $st->va_share_amount, $sc, $r, $base + ['source_table' => 'va_statements', 'source_id' => (int) $st->id, 'keep' => true]);
+                }
+            }
+            if ($model === 'COMMISSION') {
+                if (! $st) $warn[] = "$shop: no VA statement – the commission needs the month's sales.";
+                else { $c = round((float) $st->sale_total * $pct / 100, 2); [$v, $r] = self::conv($c, $sc, $j, $pay, $end, $ent); $rowPart += $v; $line('COMMISSION', "Commission $shop · $pct % of sales " . number_format((float) $st->sale_total, 2) . " $sc", $v, $c, $sc, $r, $base + ['source_table' => 'va_statements', 'source_id' => (int) $st->id]); }
+            }
+            if (in_array($model, ['SALARY', 'SALARY_SHARE'], true) && (float) $j->salary > 0) {
+                [$v, $r] = self::conv((float) $j->salary, Fx::code((int) $j->fk_id_currency ?: null, $ent), $j, $pay, $end, $ent);
+                $line('SALARY', 'Salary' . ($j->fk_id_branch ? " · $shop" : ''), $v, (float) $j->salary, Fx::code((int) $j->fk_id_currency ?: null, $ent), $r, $base + ['source_table' => 't_account_job_history', 'source_id' => (int) $j->id]);
+            }
+            if ($model === 'LUMP_SUM' && (float) $j->fixed_amount > 0) $line('SALARY', 'Fixed amount' . ($j->fk_id_branch ? " · $shop" : ''), (float) $j->fixed_amount, null, null, null, $base + ['source_table' => 't_account_job_history', 'source_id' => (int) $j->id]);
+            if (in_array($model, ['RENT_THEIRS', 'RENT_OURS'], true) && (float) $j->fixed_amount > 0) { $rowPart -= (float) $j->fixed_amount; $line('RENT', "Rent $shop", -(float) $j->fixed_amount, null, null, null, $base + ['source_table' => 't_account_job_history', 'source_id' => (int) $j->id]); }
+            // shop costs of this shop
+            if ($j->fk_id_branch) foreach ($standing->where('fk_id_branch', (int) $j->fk_id_branch) as $s) {
+                $cur = $s->currency_code ?: ($s->default_currency === 'SHOP' ? $sc : ($s->default_currency ?: $pay)); [$v, $r] = self::conv((float) $s->amount, $cur, $j, $pay, $end, $ent);
+                $bearer = $s->bearer ?: self::bearerOf($j); $kindSign = $s->kind === 'EARNING' ? 1 : -1;
+                if (! (int) $s->f_shop_cost && $s->kind === 'EARNING') { $rowPart += $v; $line($s->code, "{$s->name} $shop", $v, (float) $s->amount, $cur, $r, $base + ['source_table' => 'pay_standing', 'source_id' => (int) $s->id]); continue; }
+                $part = $bearer === 'STORE' ? 0.0 : ($bearer === 'SHARE' ? round($v * $pct / 100, 2) : $v); $storeBears += round($v - $part, 2);
+                $rowPart += $kindSign * $part;
+                $line($s->code, "{$s->name} $shop" . ($bearer === 'SHARE' ? " · $pct % of " . number_format((float) $s->amount, 2) . " $cur" : ''), $kindSign * $part, (float) $s->amount, $cur, $r, $base + ['bearer' => $bearer, 'source_table' => 'pay_standing', 'source_id' => (int) $s->id, 'keep' => $bearer === 'STORE']);
+            }
+            // owner 17-12 14:02: a minus of the shop is taken from the same shop's next months first, before the share is paid
+            $carryShop = $j->fk_id_branch ? self::shopCarryIn($ent, $person, (int) $j->fk_id_branch, $ym) : 0.0;
+            if ($carryShop > 0) { $rowPart -= $carryShop; $line('MINUS_RECOVERY', "Minus of $shop from earlier months", -$carryShop, null, null, null, $base + ['keep' => true]); }
+            if ($rowPart < 0) {
+                $rule = self::lossOf($j);
+                if ($rule === 'STORE') { $storeBears += -$rowPart; $line('ADJUSTMENT_PLUS', "Minus of $shop borne by the store", -$rowPart, null, null, null, $base + ['bearer' => 'STORE']); }
+                else {
+                    $keep = $rule === 'SHARE' && $pct < 100 ? round(-$rowPart * $pct / 100, 2) : round(-$rowPart, 2); $back = round(-$rowPart - $keep, 2);
+                    if ($back > 0) { $storeBears += $back; $line('ADJUSTMENT_PLUS', "Minus of $shop: store bears " . (100 - $pct) . ' %', $back, null, null, null, $base + ['bearer' => 'SHARE']); }
+                    $line('ADJUSTMENT_PLUS', "Minus of $shop carried to next month", $keep, null, null, null, $base);
+                    $line('CARRY_OUT', "Minus of $shop to take from next month", 0.0, $keep, $pay, null, $base + ['keep' => true]);
+                    $warn[] = "$shop: the month is minus " . number_format($keep, 2) . " $pay – taken from this shop's next months.";
+                }
+            }
+        }
+        // person lines every month (allowance, fixed deduction …)
+        $mainJob = $jobs->first();
+        foreach ($standing->where('fk_id_account', $person)->whereNull('fk_id_branch') as $s) {
+            $cur = $s->currency_code ?: ($s->default_currency === 'SHOP' ? self::shopCur($mainJob, $ent) : ($s->default_currency ?: $pay)); [$v, $r] = self::conv((float) $s->amount, $cur, $mainJob, $pay, $end, $ent);
+            $line($s->code, $s->name . ($s->note ? ' · ' . $s->note : ''), $s->kind === 'EARNING' ? $v : -$v, (float) $s->amount, $cur, $r, ['source_table' => 'pay_standing', 'source_id' => (int) $s->id]);
+        }
+        foreach (DB::table('pay_entries as e')->join('pay_items as i', 'i.id', '=', 'e.fk_id_pay_item')->where('e.fk_id_ent', $ent)->where('e.fk_id_account', $person)->where('e.period_month', $first)->where('e.f_active', 1)->get(['e.*', 'i.code', 'i.name', 'i.kind', 'i.default_currency']) as $e) {
+            $job = $e->fk_id_branch ? ($jobs->firstWhere('fk_id_branch', (int) $e->fk_id_branch) ?? $mainJob) : $mainJob;
+            $cur = $e->currency_code ?: ($e->default_currency === 'SHOP' ? self::shopCur($job, $ent) : ($e->default_currency ?: $pay)); [$v, $r] = self::conv((float) $e->amount, $cur, $job, $pay, $end, $ent);
+            $line($e->code, $e->name . ($e->note ? ' · ' . $e->note : ''), $e->kind === 'EARNING' ? $v : -$v, (float) $e->amount, $cur, $r, ['fk_id_branch' => $e->fk_id_branch ?: null, 'source_table' => 'pay_entries', 'source_id' => (int) $e->id]);
+        }
+        $earn = round(array_sum(array_map(fn ($l) => max(0, $l['amount']), $lines)), 2); $ded = round(-array_sum(array_map(fn ($l) => min(0, $l['amount']), $lines)), 2);
+        $pre = round($earn - $ded, 2);
+        // recoveries: minus carried in, then loans / advances – together never more than the cap of this month's pay
+        $carryIn = self::carryIn($ent, $person, $ym); $cap = self::capPct($ent, $jobs); $room = round(max(0.0, $pre) * $cap / 100, 2); $rec = 0.0; $carryLeft = $carryIn;
+        if ($carryIn > 0) { $take = min($carryIn, $room); $room -= $take; $rec += $take; $carryLeft = round($carryIn - $take, 2); $line('MINUS_RECOVERY', 'Minus carried from earlier months' . ($take < $carryIn ? ' (part; ' . number_format($carryIn - $take, 2) . " $pay stays)" : ''), -$take, null, null, null, ['keep' => true]); }
+        foreach (DB::table('fin_loans')->where('company_id', $ent)->where('fk_id_account', $person)->where('f_payroll', 1)->where('is_active', 1)->where('balance', '>', 0)->orderBy('start_date')->orderBy('id')->get() as $l) {
+            if ($l->start_date && $l->start_date > $end) continue;
+            $want = min((float) $l->balance, (float) ($l->instalment ?: $l->balance)); [$wv] = self::conv($want, $l->currency ?: $pay, $mainJob, $pay, $end, $ent); $take = round(min($wv, max(0.0, $room)), 2);
+            if ($take < $wv) $warn[] = 'Loan / advance ' . ($l->note ?: '#' . $l->id) . ': only ' . number_format($take, 2) . " of " . number_format($wv, 2) . " $pay taken – the $cap % cap.";
+            if ($take > 0) { $room -= $take; $rec += $take; $line(str_contains(strtoupper((string) $l->note), 'ADVANCE') ? 'ADVANCE_RECOVERY' : 'LOAN_INSTALMENT', 'Instalment · ' . ($l->note ?: 'loan #' . $l->id) . ' · balance after ' . number_format(max(0, (float) $l->balance - ($wv > 0 ? $take * $want / $wv : 0)), 2) . ' ' . ($l->currency ?: $pay), -$take, null, null, null, ['source_table' => 'fin_loans', 'source_id' => (int) $l->id]); }
+        }
+        $net = round($pre - $rec, 2); $carryOut = $carryLeft;
+        if ($net < 0) { $carryOut = round($carryOut - $net, 2); $warn[] = 'The month is minus ' . number_format(-$net, 2) . " $pay – carried to the next months."; $net = 0.0; }
+        $carryOut = round($carryOut + array_sum(array_map(fn ($l) => $l['item_code'] === 'CARRY_OUT' ? (float) $l['src_amount'] : 0.0, $lines)), 2);      // all the minus still owed: person part + shop parts
+        $acc = DB::table('t_account')->where('id', $person)->first();
+        try { $gbp = $pay === Fx::base($ent) ? $net : round($net * Fx::rate($pay, $end, $ent), 2); } catch (\RuntimeException) { $gbp = null; $warn[] = "No FX rate for $pay – the base amount is left empty."; }
+        return ['person' => $person, 'name' => $acc ? trim(($acc->account_code ? $acc->account_code . ' - ' : '') . trim($acc->first_name . ' ' . $acc->sur_name)) : "#$person", 'month' => $ym, 'pay_currency' => $pay,
+            'earnings' => $earn, 'deductions' => $ded, 'recoveries' => round($rec, 2), 'store_bears' => round($storeBears, 2), 'carry_in' => $carryIn, 'carry_out' => $carryOut, 'net_pay' => $net, 'net_pay_gbp' => $gbp, 'cap_pct' => $cap,
+            'shops' => $jobs->map(fn ($j) => ['job' => (int) $j->id, 'shop' => $j->shop_no ? trim($j->shop_no . ' ' . $j->shop_name) : null, 'model' => self::model($j), 'bearer' => self::bearerOf($j), 'loss' => self::lossOf($j), 'pct' => (float) $j->share_percentage])->all(),
+            'lines' => $lines, 'warnings' => array_values(array_unique($warn))];
+    }
+
+    /** Work out the month for everyone and save it as a new version that waits for the Owner. */
+    public static function run(string $ym, ?object $u): array
+    {
+        Perm::need($u, 'money.payroll'); $ym = self::month($ym); $ent = (int) Context::ent(); $first = $ym . '-01';
+        return DB::transaction(function () use ($ym, $first, $ent, $u) {
+            $locked = DB::table('pay_runs')->where('fk_id_ent', $ent)->where('period_month', $first)->where('status', 'APPROVED')->lockForUpdate()->first();
+            if ($locked) throw new \InvalidArgumentException(date('F Y', strtotime($first)) . ' is approved and locked. A change goes into the next month as an adjustment, or the Owner reopens it.');
+            $v = (int) DB::table('pay_runs')->where('fk_id_ent', $ent)->where('period_month', $first)->max('version_no') + 1;
+            $old = DB::table('pay_runs')->where('fk_id_ent', $ent)->where('period_month', $first)->whereIn('status', ['DRAFT', 'WAITING'])->pluck('id');
+            DB::table('pay_runs')->whereIn('id', $old)->update(['status' => 'REPLACED', 'updated_at' => now()]); DB::table('pay_slips')->whereIn('fk_id_run', $old)->update(['status' => 'REPLACED', 'updated_at' => now()]);
+            $run = (int) DB::table('pay_runs')->insertGetId(['fk_id_ent' => $ent, 'period_month' => $first, 'status' => 'WAITING', 'version_no' => $v, 'created_by' => $u->id ?? null, 'created_at' => now(), 'updated_at' => now()]);
+            [$n, $w] = self::fill($run, $ent, $ym, []);
+
+            foreach (DB::table('t_users')->where('fk_id_ent', $ent)->where('role_code', 'OWNER')->where('f_active', 1)->pluck('id') as $o) Notify::push((int) $o, 'APPROVAL', 'Team pay ' . date('F Y', strtotime($first)) . " to approve: $n people" . ($w ? " · $w things to look at" : ''), '#/payroll?month=' . $ym);
+            Audit::log('pay_runs', $run, 'INSERT', ['month' => $ym, 'version' => $v, 'people' => $n], null, $ent);
+            return ['message' => "Team pay $ym version $v worked out for $n people. It waits for the Owner." . ($w ? " $w things to look at are marked." : ''), 'run' => $run, 'version' => $v, 'people' => $n];
+        });
+    }
+
+    /** Slips of a run from the inputs of now; a hold / dispute of a person stays. Returns [people, warnings]. */
+    private static function fill(int $run, int $ent, string $ym, array $marks): array
+    {
+        $first = $ym . '-01'; $n = 0; $tot = 0.0; $w = 0;
+        foreach (self::people($ent, $ym) as $p) {
+            $s = self::slip($ent, $p, $ym); if (! $s['lines'] && ! $s['carry_in']) continue; $m = $marks[$p] ?? null;
+            $id = (int) DB::table('pay_slips')->insertGetId(['fk_id_run' => $run, 'fk_id_ent' => $ent, 'fk_id_account' => $p, 'period_month' => $first, 'pay_currency' => $s['pay_currency'], 'earnings' => $s['earnings'], 'deductions' => $s['deductions'], 'recoveries' => $s['recoveries'],
+                'store_bears' => $s['store_bears'], 'carry_in' => $s['carry_in'], 'carry_out' => $s['carry_out'], 'net_pay' => $s['net_pay'], 'net_pay_gbp' => $s['net_pay_gbp'], 'status' => $m->status ?? 'WAITING', 'reason' => $m->reason ?? null,
+                'warnings' => $s['warnings'] ? json_encode($s['warnings']) : null, 'created_at' => now(), 'updated_at' => now()]);
+            foreach ($s['lines'] as $l) DB::table('pay_slip_lines')->insert(['fk_id_slip' => $id] + array_intersect_key($l, array_flip(['fk_id_job', 'fk_id_branch', 'fk_id_pay_item', 'item_code', 'label', 'amount', 'src_amount', 'src_currency', 'rate', 'bearer', 'source_table', 'source_id', 'note'])));
+            $n++; $tot += (float) $s['net_pay_gbp']; $w += count($s['warnings']);
+        }
+        DB::table('pay_runs')->where('id', $run)->update(['people' => $n, 'net_total' => round($tot, 2), 'updated_at' => now()]);
+        return [$n, $w];
+    }
+
+    /**
+     * Owner 17-12 14:02: switch a thing Off / On, change a contract, add an entry → the month that is not approved yet works itself out again at once,
+     * from that point; approved months never move (a change goes into the next month). Holds and disputes stay.
+     */
+    public static function refresh(?int $ent = null, ?string $fromYm = null): int
+    {
+        $ent ??= (int) Context::ent(); if (! $ent || ! \Illuminate\Support\Facades\Schema::hasTable('pay_runs')) return 0; $done = 0;
+        foreach (DB::table('pay_runs')->where('fk_id_ent', $ent)->where('status', 'WAITING')->when($fromYm, fn ($q) => $q->where('period_month', '>=', $fromYm . '-01'))->orderBy('period_month')->get() as $r) {
+            DB::transaction(function () use ($r, $ent) {
+                $ids = DB::table('pay_slips')->where('fk_id_run', $r->id)->pluck('id'); $marks = DB::table('pay_slips')->where('fk_id_run', $r->id)->whereIn('status', ['HELD', 'DISPUTED'])->get(['fk_id_account', 'status', 'reason'])->keyBy('fk_id_account')->all();
+                DB::table('pay_slip_lines')->whereIn('fk_id_slip', $ids)->delete(); DB::table('pay_slips')->whereIn('id', $ids)->delete();
+                self::fill((int) $r->id, $ent, substr((string) $r->period_month, 0, 7), $marks);
+            });
+            $done++;
+        }
+        return $done;
+    }
+
+    /** A save in one of the inputs of the pay: work the open months out again (never fails the save). */
+    public static function inputChanged(string $table, ?int $ent = null): void
+    {
+        if (! in_array($table, ['pay_entries', 'pay_standing', 'pay_items', 't_account_job_history', 'fin_loans', 'va_statements'], true)) return;
+        try { self::refresh($ent); } catch (\Throwable $e) { \Illuminate\Support\Facades\Log::info('Payroll refresh: ' . $e->getMessage()); }
+    }
+
+    /** Owner approves the month: locked; one payable per person; the statement payables of the same people and month give way; loan instalments booked. */
+    public static function approve(int $runId, ?object $u): array
+    {
+        Perm::need($u, 'money.payrollApprove');
+        return DB::transaction(function () use ($runId, $u) {
+            $r = DB::table('pay_runs')->where('id', $runId)->where('fk_id_ent', Context::ent())->lockForUpdate()->first() ?? throw new \InvalidArgumentException('Pay run not found.');
+            if ($r->status !== 'WAITING') throw new \InvalidArgumentException('Only the newest pay run that waits can be approved. This one is ' . strtolower($r->status) . '.');
+            $ent = (int) $r->fk_id_ent; $ym = substr((string) $r->period_month, 0, 7); $end = date('Y-m-t', strtotime((string) $r->period_month)); $n = 0;
+            DB::table('pay_runs')->where('id', $runId)->update(['status' => 'APPROVED', 'approved_by' => $u->id, 'approved_at' => now(), 'updated_at' => now()]);
+            foreach (DB::table('pay_slips')->where('fk_id_run', $runId)->whereIn('status', ['WAITING', 'HELD', 'DISPUTED'])->get() as $s) {
+                $held = in_array($s->status, ['HELD', 'DISPUTED'], true); if (! $held) DB::table('pay_slips')->where('id', $s->id)->update(['status' => 'APPROVED', 'updated_at' => now()]);
+                DB::table('fin_cash_commitments')->where('fk_id_enterprise', $ent)->where('fk_id_payee', $s->fk_id_account)->where('status', 'COMMITTED')->whereIn('category_code', ['VA_SHARE_PAYOUT', 'SALARY_VA'])
+                    ->where(fn ($w) => $w->where('dedupe_key', 'like', "VA_SHARE:{$s->fk_id_account}:%:$ym")->orWhere('dedupe_key', 'like', "SALARY:{$s->fk_id_account}:%:$ym"))->update(['status' => 'CANCELLED', 'updated_at' => now()]);
+                if ((float) $s->net_pay > 0 && ! $held) {
+                    $key = "PAY:{$s->fk_id_account}:$ym"; $d = ['source_table' => 'pay_slips', 'source_id' => $s->id, 'what' => mb_substr('Team pay ' . date('M Y', strtotime((string) $s->period_month)), 0, 120), 'due_on' => $end, 'amount' => (float) $s->net_pay,
+                        'amount_gbp' => (float) ($s->net_pay_gbp ?? $s->net_pay), 'fk_id_payee' => $s->fk_id_account, 'category_code' => 'SALARY_VA', 'fk_id_currency' => DB::table('cat_currency')->where('currency_code', $s->pay_currency)->value('id')];
+                    $have = DB::table('fin_cash_commitments')->where('dedupe_key', $key)->first();
+                    if ($have) { if ($have->status !== 'PAID') DB::table('fin_cash_commitments')->where('id', $have->id)->update($d + ['status' => 'COMMITTED', 'updated_at' => now()]); }
+                    else DB::table('fin_cash_commitments')->insert($d + ['fk_id_enterprise' => $ent, 'dedupe_key' => $key, 'status' => 'COMMITTED', 'updated_at' => now()]);
+                }
+                foreach (DB::table('pay_slip_lines')->where('fk_id_slip', $s->id)->where('source_table', 'fin_loans')->get() as $l) {
+                    $loan = DB::table('fin_loans')->where('id', $l->source_id)->lockForUpdate()->first(); if (! $loan) continue;
+                    $amt = round(-(float) $l->amount, 2); DB::table('fin_loan_payments')->insert(RecordService::fillNotNull('fin_loan_payments', ['fk_id_loan' => $loan->id, 'pay_date' => $end, 'principal' => $amt, 'interest' => 0, 'note' => mb_substr("Taken from team pay $ym (slip {$s->id})", 0, 255), 'created_by' => $u->id ?? null, 'created_at' => now()]));
+                    $bal = round(max(0, (float) $loan->balance - $amt), 2); DB::table('fin_loans')->where('id', $loan->id)->update(['balance' => $bal, 'is_active' => $bal > 0 ? 1 : 0]);
+                }
+                $n++;
+            }
+            Audit::log('pay_runs', $runId, 'APPROVE', ['month' => $ym, 'slips' => $n], null, $ent);
+            EventBus::fire('PAY_RUN_APPROVED', 'pay_runs', $runId, ['month' => $ym, 'slips' => $n], $ent);
+            return ['message' => "Team pay $ym approved and locked. $n pay slips; the money to pay is now in Payables for Finance.", 'slips' => $n];
+        });
+    }
+
+    /** Hold or dispute one slip (with a reason), or release it. */
+    public static function mark(int $slipId, string $status, ?string $reason, ?object $u): array
+    {
+        Perm::need($u, 'money.payrollApprove');
+        if (! in_array($status, ['HELD', 'DISPUTED', 'WAITING', 'APPROVED'], true)) throw new \InvalidArgumentException('Choose hold, dispute or release.');
+        if (in_array($status, ['HELD', 'DISPUTED'], true) && mb_strlen(trim((string) $reason)) < 3) throw new \InvalidArgumentException('Write the reason.');
+        $s = DB::table('pay_slips')->where('id', $slipId)->where('fk_id_ent', Context::ent())->first() ?? throw new \InvalidArgumentException('Pay slip not found.');
+        if (in_array($s->status, ['REPLACED', 'PAID'], true)) throw new \InvalidArgumentException('This pay slip is ' . strtolower($s->status) . '.');
+        $run = DB::table('pay_runs')->where('id', $s->fk_id_run)->first(); $to = $status === 'WAITING' && $run->status === 'APPROVED' ? 'APPROVED' : $status;
+        DB::table('pay_slips')->where('id', $slipId)->update(['status' => $to, 'reason' => in_array($to, ['HELD', 'DISPUTED'], true) ? mb_substr(trim((string) $reason), 0, 255) : null, 'updated_at' => now()]);
+        $key = 'PAY:' . $s->fk_id_account . ':' . substr((string) $s->period_month, 0, 7);
+        if (in_array($to, ['HELD', 'DISPUTED'], true)) DB::table('fin_cash_commitments')->where('dedupe_key', $key)->where('status', 'COMMITTED')->update(['status' => 'PLANNED', 'updated_at' => now()]);
+        elseif ($to === 'APPROVED') {
+            $have = DB::table('fin_cash_commitments')->where('dedupe_key', $key)->first();
+            if ($have && $have->status === 'PLANNED') DB::table('fin_cash_commitments')->where('id', $have->id)->update(['status' => 'COMMITTED', 'updated_at' => now()]);
+            elseif (! $have && (float) $s->net_pay > 0) DB::table('fin_cash_commitments')->insert(['fk_id_enterprise' => $s->fk_id_ent, 'dedupe_key' => $key, 'source_table' => 'pay_slips', 'source_id' => $s->id, 'what' => 'Team pay ' . date('M Y', strtotime((string) $s->period_month)), 'due_on' => date('Y-m-t', strtotime((string) $s->period_month)),
+                'amount' => (float) $s->net_pay, 'amount_gbp' => (float) ($s->net_pay_gbp ?? $s->net_pay), 'fk_id_payee' => $s->fk_id_account, 'category_code' => 'SALARY_VA', 'status' => 'COMMITTED', 'updated_at' => now()]);
+        }
+        Audit::log('pay_slips', $slipId, in_array($to, ['HELD', 'DISPUTED'], true) ? 'LOCK' : 'UNLOCK', ['status' => $to], $reason, (int) $s->fk_id_ent);
+        return ['message' => ['HELD' => 'Held – not paid until released.', 'DISPUTED' => 'Marked as disputed.', 'APPROVED' => 'Released – ready to pay.', 'WAITING' => 'Back to waiting.'][$to] ?? 'Saved.'];
+    }
+
+    /** Paid status of approved slips from their payable (bank match closes the payable). */
+    public static function syncPaid(int $ent): void
+    {
+        foreach (DB::table('pay_slips as s')->join('fin_cash_commitments as c', 'c.dedupe_key', '=', DB::raw("CONCAT('PAY:', s.fk_id_account, ':', DATE_FORMAT(s.period_month, '%Y-%m'))"))->where('s.fk_id_ent', $ent)->where('s.status', 'APPROVED')->where('c.status', 'PAID')->get(['s.id', 's.net_pay']) as $s)
+            DB::table('pay_slips')->where('id', $s->id)->update(['status' => 'PAID', 'paid' => $s->net_pay, 'updated_at' => now()]);
+    }
+
+    /** The month at a glance: the newest run, each person's slip with its state and why. */
+    public static function overview(string $ym, ?object $u): array
+    {
+        $ym = self::month($ym); $ent = (int) Context::ent(); $first = $ym . '-01'; self::syncPaid($ent);
+        $run = DB::table('pay_runs')->where('fk_id_ent', $ent)->where('period_month', $first)->where('status', '<>', 'REPLACED')->orderByDesc('version_no')->first();
+        $rows = $run ? DB::table('pay_slips as s')->join('t_account as a', 'a.id', '=', 's.fk_id_account')->where('s.fk_id_run', $run->id)->orderBy('a.first_name')
+            ->get(['s.*', 'a.account_code', DB::raw("TRIM(CONCAT_WS(' ', a.first_name, a.sur_name)) as person")])->map(fn ($s) => [
+                'id' => (int) $s->id, 'person_id' => (int) $s->fk_id_account, 'name' => trim(($s->account_code ? $s->account_code . ' - ' : '') . $s->person), 'currency' => $s->pay_currency,
+                'earnings' => (float) $s->earnings, 'deductions' => (float) $s->deductions, 'recoveries' => (float) $s->recoveries, 'carry_in' => (float) $s->carry_in, 'carry_out' => (float) $s->carry_out, 'net' => (float) $s->net_pay, 'net_gbp' => $s->net_pay_gbp !== null ? (float) $s->net_pay_gbp : null,
+                'store_bears' => (float) $s->store_bears, 'status' => $s->status, 'reason' => $s->reason ?: self::why($s), 'warnings' => json_decode((string) $s->warnings, true) ?: [], 'source' => $s->source])->all() : [];
+        $by = fn ($st) => count(array_filter($rows, fn ($r) => $r['status'] === $st));
+        return ['month' => $ym, 'run' => $run ? ['id' => (int) $run->id, 'version' => (int) $run->version_no, 'status' => $run->status, 'source' => $run->source] : null, 'rows' => $rows,
+            'tiles' => ['people' => count($rows), 'net_gbp' => round(array_sum(array_map(fn ($r) => (float) $r['net_gbp'], $rows)), 2), 'to_pay_gbp' => round(array_sum(array_map(fn ($r) => in_array($r['status'], ['APPROVED', 'PARTLY_PAID'], true) ? (float) $r['net_gbp'] : 0, $rows)), 2),
+                'paid' => $by('PAID'), 'waiting' => $by('WAITING'), 'held' => $by('HELD'), 'disputed' => $by('DISPUTED'), 'minus_carried' => round(array_sum(array_map(fn ($r) => $r['carry_out'], $rows)), 2), 'store_bears' => round(array_sum(array_map(fn ($r) => $r['store_bears'], $rows)), 2)],
+            'base' => Fx::base($ent), 'can_run' => $u && Perm::has($u, 'money.payroll'), 'can_approve' => $u && Perm::has($u, 'money.payrollApprove')];
+    }
+
+    private static function why(object $s): ?string
+    {
+        return match ($s->status) {
+            'WAITING' => 'Waits for the Owner to approve the month.', 'APPROVED' => (float) $s->net_pay > 0 ? 'Approved – Finance pays it; the bank line closes it.' : ((float) $s->carry_out > 0 ? 'Nothing to pay – the month is minus and is carried.' : 'Nothing to pay.'),
+            'PAID' => 'Paid – the bank line matched.', default => null };
+    }
+
+    public static function detail(int $slipId): array
+    {
+        $s = DB::table('pay_slips')->where('id', $slipId)->where('fk_id_ent', Context::ent())->first() ?? throw new \InvalidArgumentException('Pay slip not found.');
+        return ['slip' => $s, 'warnings' => json_decode((string) $s->warnings, true) ?: [], 'lines' => DB::table('pay_slip_lines')->where('fk_id_slip', $slipId)->orderBy('id')->get()->all()];
+    }
+}

@@ -1174,6 +1174,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
       if (r.startsWith('#/carriers')) return await pageCarriers();
       if (r.startsWith('#/shop-reminders')) return await pageShopReminders();
       if (r.startsWith('#/va-statements')) return await pageVaStatements();
+      if (r.startsWith('#/payroll')) return await pagePayroll(new URLSearchParams(r.split('?')[1] || '').get('month'));
       if (r.startsWith('#/csv-convert')) return await pageCsvConvert();
       if (r.startsWith('#/fulfilment')) return await pageFulfilment();
       if (r.startsWith('#/sale-cases')) return await pageSaleCases();
@@ -2964,6 +2965,56 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
     $$('[data-do]').forEach(b => { b.onclick = () => { const [what, id] = b.dataset.do.split(':'); act(`shop-reminders/${id}/${what}`, {}, () => pageShopReminders()); }; });      // the list stays on the tab it was on
   }
   // ---------- VA statement per shop + month: make → Owner approves → payable for Finance, statement to the VA ----------
+  /* owner 17-12: team pay – one slip per person and month, worked out by itself; large, clear state of every person (due, paid, held, disputed, why) */
+  async function pagePayroll(month) {
+    const last = new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1); month = month || `${last.getFullYear()}-${String(last.getMonth() + 1).padStart(2, '0')}`;
+    busy(true); let d; try { d = await api('payroll?month=' + month); } catch (e) { busy(false); $('#main').innerHTML = `<div class="card"><div class="empty">${ic('alert')}<div>${esc(e.message)}</div></div></div>`; return; } busy(false);
+    const shift = k => { const [y, m] = month.split('-').map(Number), t = new Date(y, m - 1 + k, 1); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}`; };
+    const name = new Date(month + '-01T00:00:00').toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }), t = d.tiles, run = d.run;
+    const ST = { WAITING: ['warn', 'Waits for approval'], APPROVED: ['pend', 'Due – to pay'], PAID: ['done', 'Paid'], PARTLY_PAID: ['warn', 'Partly paid'], HELD: ['err', 'Held'], DISPUTED: ['err', 'Disputed'] };
+    const chip = s => `<span class="chip ${(ST[s] || ['pend'])[0]}" style="font-size:13px;padding:4px 10px">${(ST[s] || [0, s])[1]}</span>`;
+    let flt = 'ALL', q = '';
+    const tile = (l, v, sub, cls = '') => `<div class="card kpi ${cls}"><div class="bar"></div><div class="lbl">${l}</div><div class="val" style="font-size:26px;font-weight:750">${v}</div>${sub ? `<div class="small muted">${sub}</div>` : ''}</div>`;
+    const draw = () => {
+      const rows = d.rows.filter(r => (flt === 'ALL' || r.status === flt || (flt === 'MINUS' && r.carry_out > 0)) && (!q || r.name.toLowerCase().includes(q)));
+      $('#prRows').innerHTML = rows.map((r, i) => `<tr><td class="small muted">${i + 1}</td><td><b style="font-size:15px">${esc(r.name)}</b>${r.warnings.length ? `<div class="small" style="color:var(--warn)">● ${r.warnings.length} to look at</div>` : ''}</td>
+        <td class="num">${gbp(r.earnings)}</td><td class="num">${r.deductions ? '−' + gbp(r.deductions) : '0.00'}</td><td class="num">${r.recoveries ? '−' + gbp(r.recoveries) : '–'}</td><td class="num" style="color:${r.carry_out > 0 ? 'var(--err)' : 'inherit'}">${r.carry_out > 0 ? gbp(r.carry_out) : '–'}</td>
+        <td class="num"><div style="font-size:18px;font-weight:750">${gbp(r.net)} <span class="small muted">${esc(r.currency)}</span></div>${r.net_gbp !== null && r.currency !== d.base ? `<div class="small muted">${d.base} ${gbp(r.net_gbp)}</div>` : ''}</td>
+        <td>${chip(r.status)}${r.reason ? `<div class="small muted" style="max-width:260px">${esc(r.reason)}</div>` : ''}</td>
+        <td style="white-space:nowrap"><button class="btn sm" data-slip="${r.id}">Pay slip</button>${d.can_approve && !['PAID'].includes(r.status) ? (['HELD', 'DISPUTED'].includes(r.status) ? ` <button class="btn sm" data-rel="${r.id}">Release</button>` : ` <button class="btn sm" data-hold="${r.id}">Hold</button> <button class="btn sm" data-disp="${r.id}">Dispute</button>`) : ''}</td></tr>`).join('')
+        || `<tr><td colspan="9"><div class="empty">${ic('file')}<div>${run ? 'No one in this view.' : 'The month is not worked out yet.' + (d.can_run ? ' Press “Work out the month”.' : '')}</div></div></td></tr>`;
+      $$('[data-slip]').forEach(b => b.onclick = () => slip(+b.dataset.slip));
+      const mark = (id, status, title) => miniForm(title, 'The reason shows on the pay slip and in the list.', [{ name: 'reason', label: 'Reason', required: true }], async v => { const r = await api(`payroll/slip/${id}/mark`, { method: 'POST', body: { status, reason: v.reason } }); pagePayroll(month); return r; }, title);
+      $$('[data-hold]').forEach(b => b.onclick = () => mark(+b.dataset.hold, 'HELD', 'Hold the pay'));
+      $$('[data-disp]').forEach(b => b.onclick = () => mark(+b.dataset.disp, 'DISPUTED', 'Mark as disputed'));
+      $$('[data-rel]').forEach(b => b.onclick = () => act(`payroll/slip/${b.dataset.rel}/mark`, { status: 'WAITING' }, () => pagePayroll(month)));
+    };
+    const slip = async id => { let x; try { x = await api('payroll/slip/' + id); } catch (e) { return toast(e.message, 'err'); } const s = x.slip, c = s.pay_currency;
+      modal('Pay slip · ' + name, 'Every line says where it comes from. Approved months never change; a correction goes into the next month.', `
+        ${x.warnings.length ? `<div class="card" style="border-left:4px solid var(--warn);padding:10px 14px;margin-bottom:12px">${x.warnings.map(w => `<div>● ${esc(w)}</div>`).join('')}</div>` : ''}
+        <table class="t"><thead><tr><th>What</th><th>Who bears it</th><th class="num">Given as</th><th class="num">${esc(c)}</th></tr></thead><tbody>
+        ${x.lines.map(l => `<tr style="${l.item_code === 'CARRY_OUT' ? 'color:var(--err)' : ''}"><td>${esc(l.label)}</td><td class="small">${esc(({ VA: 'Person', STORE: 'Store', SHARE: 'Split by share %' })[l.bearer] || '')}</td><td class="num small muted">${l.src_amount !== null && l.src_currency && l.src_currency !== c ? gbp(l.src_amount) + ' ' + esc(l.src_currency) + (l.rate ? ' × ' + (+l.rate) : '') : (l.item_code === 'CARRY_OUT' ? gbp(l.src_amount) + ' to next month' : '')}</td><td class="num" style="font-weight:600;color:${+l.amount < 0 ? 'var(--err)' : 'inherit'}">${l.item_code === 'CARRY_OUT' ? '' : gbp(l.amount)}</td></tr>`).join('')}
+        </tbody><tfoot><tr><td colspan="3"><b>Earnings</b></td><td class="num">${gbp(s.earnings)}</td></tr><tr><td colspan="3">Deductions</td><td class="num">−${gbp(s.deductions)}</td></tr><tr><td colspan="3">Recoveries (minus carried, advance, loan)</td><td class="num">−${gbp(s.recoveries)}</td></tr>
+        <tr><td colspan="3"><b style="font-size:17px">Net pay</b></td><td class="num"><b style="font-size:20px">${gbp(s.net_pay)} ${esc(c)}</b></td></tr>${+s.carry_out > 0 ? `<tr><td colspan="3" style="color:var(--err)">Still minus – taken from the next months</td><td class="num" style="color:var(--err)">${gbp(s.carry_out)}</td></tr>` : ''}${+s.store_bears > 0 ? `<tr><td colspan="3" class="muted">Borne by the store (not on the person)</td><td class="num muted">${gbp(s.store_bears)}</td></tr>` : ''}</tfoot></table>`); };
+    $('#main').innerHTML = `<div class="page-head"><div><h1 style="font-size:28px">Team pay · ${esc(name)}</h1><div class="sub">One pay slip per person: profit share from the approved VA statements, salary and fixed amounts from the contract (job history), shop costs by who bears them, one-off entries, and recoveries – all by itself. ${run ? `Version ${run.version} · ${esc(({ WAITING: 'waits for the Owner', APPROVED: 'approved and locked' })[run.status] || run.status.toLowerCase())}.` : ''}</div></div>
+      <div class="actions"><button class="btn" id="prPrev">‹</button><input type="month" id="prMonth" value="${month}" style="width:150px"><button class="btn" id="prNext">›</button>
+        ${d.can_run && (!run || run.status !== 'APPROVED') ? `<button class="btn ${run ? '' : 'primary'}" id="prRun">${run ? 'Work out again' : 'Work out the month'}</button>` : ''}${d.can_approve && run && run.status === 'WAITING' ? '<button class="btn primary" id="prOk">Approve the month</button>' : ''}
+        <button class="btn" id="prEntry">+ Entry (bonus, overtime, fine …)</button></div></div>
+      <div class="kpis">${tile('People', t.people, '')}${tile('Net pay (' + d.base + ')', gbp(t.net_gbp), 'all slips')}${tile('Due – to pay', gbp(t.to_pay_gbp), 'approved, not paid yet', t.to_pay_gbp > 0 ? 'warn' : '')}${tile('Paid', t.paid, 'bank line matched', 'done')}
+        ${tile('Waits for approval', t.waiting, '', t.waiting ? 'warn' : '')}${tile('Held / disputed', t.held + t.disputed, '', t.held + t.disputed ? 'err' : '')}${tile('Minus carried', gbp(t.minus_carried), 'taken from next months', t.minus_carried > 0 ? 'err' : '')}${tile('Borne by the store', gbp(t.store_bears), 'shop costs and minus')}</div>
+      <div class="card" style="padding:10px 14px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">${[['ALL', 'All'], ['WAITING', 'Waits'], ['APPROVED', 'Due'], ['PAID', 'Paid'], ['HELD', 'Held'], ['DISPUTED', 'Disputed'], ['MINUS', 'Minus carried']].map(([k, l]) => `<button class="btn sm ${k === 'ALL' ? 'primary' : ''}" data-f="${k}">${l}</button>`).join('')}
+        <input id="prQ" placeholder="Search a person" style="margin-left:auto;width:220px">
+        <a class="btn sm" href="#/list/pay_standing">Lines every month</a><a class="btn sm" href="#/list/pay_entry">Entries</a><a class="btn sm" href="#/list/pay_item">Pay items</a><a class="btn sm" href="#/list/loans">Advances & loans</a></div>
+      <div class="card"><div class="tbl-wrap"><table class="t"><thead><tr><th>No.</th><th>Person</th><th class="num">Earnings</th><th class="num">Deductions</th><th class="num">Recoveries</th><th class="num">Minus carried</th><th class="num">Net pay</th><th>Status · why</th><th></th></tr></thead><tbody id="prRows"></tbody></table></div></div>`;
+    draw();
+    $$('[data-f]').forEach(b => b.onclick = () => { flt = b.dataset.f; $$('[data-f]').forEach(x => x.classList.toggle('primary', x === b)); draw(); });
+    $('#prQ').oninput = e => { q = e.target.value.trim().toLowerCase(); draw(); };
+    $('#prPrev').onclick = () => go('#/payroll?month=' + shift(-1)); $('#prNext').onclick = () => go('#/payroll?month=' + shift(1)); $('#prMonth').onchange = e => e.target.value && go('#/payroll?month=' + e.target.value);
+    if ($('#prRun')) $('#prRun').onclick = () => act('payroll/run', { month }, () => pagePayroll(month));
+    if ($('#prOk')) $('#prOk').onclick = () => act(`payroll/${run.id}/approve`, {}, () => pagePayroll(month));
+    $('#prEntry').onclick = () => openForm('pay_entry');
+  }
+
   async function pageVaStatements() {
     busy(true); let d; try { d = await api('va-statements'); } catch (e) { busy(false); $('#main').innerHTML = `<div class="card"><div class="empty">${ic('alert')}<div>${esc(e.message)}</div></div></div>`; return; } busy(false);
     const chip = s => `<span class="chip ${({ APPROVED: 'done', WAITING: 'warn', REJECTED: 'err' })[s] || 'pend'}">${({ APPROVED: 'Approved', WAITING: 'Waits for the Owner', REJECTED: 'Sent back', REPLACED: 'Replaced', DRAFT: 'Draft' })[s] || s}</span>`;

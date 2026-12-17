@@ -109,6 +109,7 @@ class VaStatements
                     'fk_id_payee' => $s->fk_id_va, 'category_code' => 'SALARY_VA', 'fk_id_currency' => (int) $job->fk_id_currency ?: null, 'fk_id_va_statement' => $id]);
             }
             self::pdf($id); $sent = self::send($id);
+            Payroll::inputChanged('va_statements', $ent);
             Audit::log('va_statements', $id, 'APPROVE', ['va_share' => (float) $s->va_share_amount, 'salary_gbp' => $salary], null, $ent);
             EventBus::fire('VA_STATEMENT_APPROVED', 'va_statements', $id, ['shop' => (int) $s->fk_id_branch, 'month' => $ym, 'va' => (int) $s->fk_id_va, 'va_share' => (float) $s->va_share_amount, 'version' => (int) $s->version_no], $ent);
             if ($s->created_by) Notify::push((int) $s->created_by, 'APPROVAL', 'VA statement approved: ' . SalesImport::label($shop) . ' ' . date('M Y', strtotime((string) $s->period_month)), '#/va-statements');

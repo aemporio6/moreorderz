@@ -558,6 +558,12 @@ class OrdersController extends Controller
 
     // ---------- VA statement per shop + month (R-A_SALES-65) ----------
     public function vaStatements(Request $r) { $this->can($r, 'orders.SEE'); return \App\Services\VaStatements::list($r->user(), $r->only(['shop', 'all'])); }
+    public function payroll(Request $r) { return $this->run(function () use ($r) { $this->can($r, 'money.payroll'); return \App\Services\Payroll::overview((string) ($r->query('month') ?: date('Y-m', strtotime('first day of last month'))), $r->user()); }); }
+    public function payrollSlip(Request $r, int $id) { return $this->run(function () use ($r, $id) { $this->can($r, 'money.payroll'); return \App\Services\Payroll::detail($id); }); }
+    public function payrollPreview(Request $r) { return $this->run(function () use ($r) { $this->can($r, 'money.payroll'); return \App\Services\Payroll::slip((int) \App\Services\Context::ent(), (int) $r->query('person'), (string) $r->query('month')); }); }
+    public function payrollRun(Request $r) { return $this->run(fn () => \App\Services\Payroll::run((string) $r->input('month'), $r->user())); }
+    public function payrollApprove(Request $r, int $id) { return $this->run(fn () => \App\Services\Payroll::approve($id, $r->user())); }
+    public function payrollMark(Request $r, int $id) { return $this->run(fn () => \App\Services\Payroll::mark($id, (string) $r->input('status'), $r->input('reason'), $r->user())); }
     public function vaStatementPreview(Request $r) { return $this->run(function () use ($r) { $this->can($r, 'orders.vaStatement'); return \App\Services\VaStatements::preview((int) $r->query('shop'), (string) $r->query('month'), (float) $r->query('expenses', 0)); }); }
     public function vaStatementMake(Request $r) { return $this->run(fn () => \App\Services\VaStatements::generate((int) $r->input('shop'), (string) $r->input('month'), $r->input('expenses'), $r->input('detail'), $r->user())); }
     public function vaStatementApprove(Request $r, int $id) { return $this->run(fn () => \App\Services\VaStatements::approve($id, $r->user())); }

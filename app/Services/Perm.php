@@ -228,6 +228,8 @@ class Perm
         $c['setup.carriers'] = ['Set carriers, packages, services, presets, packings and their rates', 'Setup', ['OWNER', 'MANAGER']];
         $c['orders.vaStatement'] = ['Make the VA statement of a shop and month', 'Orders and dispatch', ['OWNER', 'MANAGER', 'FINANCE', 'TL']];
         $c['orders.vaStatementApprove'] = ['Approve or send back a VA statement', 'Orders and dispatch', ['OWNER']];
+        $c['money.payroll'] = ['Work out the team pay of a month (pay run, entries, lines every month)', 'Money', ['OWNER', 'FINANCE']];
+        $c['money.payrollApprove'] = ['Approve, hold or release the team pay of a month', 'Money', ['OWNER']];
         $c['orders.saleReports'] = ['See the Annual and the Detailed sale report', 'Orders and dispatch', ['OWNER', 'MANAGER', 'TL', 'FINANCE']];
         $c['orders.saleExport'] = ['Export the sales list (PDF, Word, Excel, CSV)', 'Orders and dispatch', ['OWNER', 'MANAGER', 'TL', 'FINANCE']];
         $c['orders.saleBulkDelete'] = ['Delete the Pending sales of a shop between two dates (bulk)', 'Orders and dispatch', ['OWNER']];
