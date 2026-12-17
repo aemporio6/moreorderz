@@ -223,7 +223,9 @@ class MoneyService
             $in = (float) $l->amount > 0;
             if ($cat->direction !== 'BOTH' && ($cat->direction === 'IN') !== $in) throw new \InvalidArgumentException("\"{$cat->name}\" is for money " . ($cat->direction === 'IN' ? 'in' : 'out') . ', this line is money ' . ($in ? 'in' : 'out') . '.');
             if (in_array($cat->code, ['IMPORT_FREIGHT', 'IMPORT_DUTY'], true) && ! DB::table('t_src_cycles')->where('id', (int) ($d['cycle'] ?? 0))->where('fk_id_ent', $ent)->exists()) throw new \InvalidArgumentException('Choose the purchase cycle this import cost belongs to – it goes into the landed cost of its products.');
-            $acc = self::accountFor($cat->code); $sub = DB::table('gl_accounts')->where('code', $acc)->value('sub_ledger'); $base = abs((float) $l->amount_gbp); $ref = null; $noRef = false;
+            $acc = self::accountFor($cat->code);
+            if ($cat->code === 'SALARY_VA' && ! $in && (int) ($d['party'] ?? 0) && Payroll::accrued($ent, (int) $d['party'])) $acc = '2300';      // the pay was put in the books at approval: the bank pays the payable, not a second cost
+            $sub = DB::table('gl_accounts')->where('code', $acc)->value('sub_ledger'); $base = abs((float) $l->amount_gbp); $ref = null; $noRef = false;
             if ($sub === 'SHOP') { $ref = (int) ($d['branch'] ?? 0); if (! $ref || ! DB::table('t_branches')->where('id', $ref)->where('fk_id_ent', $ent)->exists()) throw new \InvalidArgumentException('Choose the shop this money belongs to.'); }
             elseif ($sub === 'PARTY') { $ref = (int) ($d['party'] ?? 0) ?: null; $noRef = $ref === null; }
             $memo = $cat->name . ' · ' . mb_substr((string) $l->description, 0, 80);

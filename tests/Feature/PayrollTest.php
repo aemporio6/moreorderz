@@ -227,20 +227,37 @@ class PayrollTest extends TestCase
         $this->assertNull(collect(\App\Services\PaySetup::proposals(1))->firstWhere('kind', 'Learned from your entries'));
     }
 
-    public function test_the_minus_carried_rule_runs_only_for_the_people_who_came_from_2026(): void
+    public function test_the_minus_is_carried_for_everyone_still_running_whatever_year_he_came(): void
     {
         $this->world(); $this->statement('2026-09', 0);      // a minus month: costs 4,817.50, no profit
+        DB::table('t_account_job_history')->where('id', $this->job)->update(['d_job_start_date' => '2022-03-01']);      // he came in 2022 and still runs: the rule is his too
         $this->assertTrue(Payroll::carries($this->va)); $this->assertSame(4817.5, Payroll::slip(1, $this->va, '2026-09')['carry_out']);
-        DB::table('t_account_job_history')->where('id', $this->job)->update(['d_job_start_date' => '2024-03-01']);      // he came before 2026: his account runs its own way
-        $s = Payroll::slip(1, $this->va, '2026-09'); $this->assertFalse(Payroll::carries($this->va)); $this->assertSame([0.0, 0.0, 4817.5], [$s['net_pay'], $s['carry_out'], $s['store_bears']]);
-        DB::table('pay_import_rows')->insert(['fk_id_ent' => 1, 'file_name' => 'x.xlsx', 'file_hash' => 'h3', 'sheet' => 'Aug26', 'period_month' => '2026-08-01', 'f_copy' => 0, 'row_no' => 7, 'raw_name' => 'Etsy Maha 261-Rainbow', 'fk_id_account' => $this->va, 'fk_id_branch' => $this->shop, 'va_total' => -4817.5, 'final' => -4817.5, 'raw' => '{}']);
-        \App\Services\PayrollImport::history(1, '2026-08', $this->owner); $old = DB::table('pay_slips')->where('source', 'IMPORT')->where('period_month', '2026-08-01')->first();
-        $this->assertSame(0.0, (float) $old->carry_out); $this->assertStringContainsString('not carried: this person came before 2026', $old->reason); $this->assertSame(0.0, Payroll::slip(1, $this->va, '2026-09')['carry_in']);
-        DB::table('t_account_job_history')->where('id', $this->job)->update(['loss_rule' => 'CARRY']);      // what the contract says always wins
-        $this->assertSame(4817.5, Payroll::slip(1, $this->va, '2026-09')['carry_out']);
-        $this->postJson('/api/payroll/rules', ['carry_from' => '2024-01-01', 'cap' => 25])->assertOk(); $this->assertTrue(Payroll::carries($this->va));      // the day is a rule the Owner sets on the screen
-        $c = $this->getJson('/api/payroll/contracts')->assertOk()->json(); $this->assertSame(['2024-01-01', 25.0, true], [$c['carry_from'], (float) $c['cap_default'], $c['rows'][0]['carries']]);
+        DB::table('t_account_job_history')->where('id', $this->job)->update(['d_end_date' => '2025-06-30']);      // he stopped before 2026: his account runs its own way
+        $this->assertFalse(Payroll::carries($this->va)); $this->assertSame('2025-06-30', Payroll::lastSeen($this->va));
+        DB::table('pay_import_rows')->insert(['fk_id_ent' => 1, 'file_name' => 'x.xlsx', 'file_hash' => 'h3', 'sheet' => 'May25', 'period_month' => '2025-05-01', 'f_copy' => 0, 'row_no' => 7, 'raw_name' => 'Etsy Maha 261-Rainbow', 'fk_id_account' => $this->va, 'fk_id_branch' => $this->shop, 'va_total' => -4817.5, 'final' => -4817.5, 'raw' => '{}']);
+        \App\Services\PayrollImport::history(1, '2025-05', $this->owner); $old = DB::table('pay_slips')->where('source', 'IMPORT')->where('period_month', '2025-05-01')->first();
+        $this->assertSame(0.0, (float) $old->carry_out); $this->assertStringContainsString('not carried: this person stopped before 2026', $old->reason);
+        $this->postJson('/api/payroll/rules', ['carry_from' => '2025-01-01', 'cap' => 25])->assertOk(); $this->assertTrue(Payroll::carries($this->va));      // the day is a rule the Owner sets on the screen
+        DB::table('t_account_job_history')->where('id', $this->job)->update(['d_end_date' => null]);
+        $c = $this->getJson('/api/payroll/contracts')->assertOk()->json(); $this->assertSame(['2025-01-01', 25.0, true, 'APPROVAL'], [$c['carry_from'], (float) $c['cap_default'], $c['rows'][0]['carries'], $c['expense_at']]); $this->assertCount(2, $c['expense_opts']);
         Payroll::run('2026-09', $this->owner); $o = $this->getJson('/api/payroll?month=2026-09')->assertOk()->json();      // the filters get their values from the rows
         $this->assertSame([['261 Rainbow'], ['Etsy'], ['PROFIT_SHARE'], true], [$o['rows'][0]['shops'], $o['rows'][0]['marketplaces'], $o['rows'][0]['models'], $o['rows'][0]['carries']]);
+    }
+
+    public function test_the_pay_is_a_cost_at_approval_or_at_payment_as_the_owner_chooses(): void
+    {
+        $this->world(); $this->statement('2026-09', 200); $bal = fn ($a) => round(\App\Services\Ledger::balance(1, $a), 2);
+        $run = Payroll::run('2026-09', $this->owner)['run']; $a = Payroll::approve($run, $this->owner); $gbp = round((float) DB::table('pay_slips')->where('fk_id_run', $run)->value('net_pay_gbp'), 2);
+        $this->assertNotNull($a['journal']); $this->assertSame([$gbp, -$gbp], [$bal('6100'), $bal('2300')]); $this->assertTrue(Payroll::accrued(1, $this->va));      // recommended: the cost sits in the month it was earned
+        // the bank pays it: the payable is cleared, the cost is NOT counted a second time
+        $bank = DB::table('fin_bank_accounts')->insertGetId(['company_id' => 1, 'bank_name' => 'Test Bank', 'account_label' => 'Pay bank', 'currency' => 'GBP', 'is_active' => 1]);
+        $line = fn () => DB::table('fin_bank_transactions')->insertGetId(['batch_id' => 0, 'company_id' => 1, 'bank_account_id' => $bank, 'txn_date' => '2026-10-05', 'description' => 'Pay Maha', 'amount' => -$gbp, 'currency' => 'GBP', 'amount_gbp' => -$gbp, 'match_status' => 'UNMATCHED', 'bank_txn_id' => 'PB' . uniqid()]);
+        $l1 = $line(); \App\Services\MoneyService::categorise(1, $l1, ['category' => 'SALARY_VA', 'party' => $this->va]); $this->assertSame([$gbp, 0.0], [$bal('6100'), $bal('2300')]);
+        \App\Services\Ledger::reverse((int) DB::table('gl_journals')->whereIn('source_type', ['EXPENSE', 'BANK_LINE'])->orderByDesc('id')->value('id'), '2026-10-05'); DB::table('fin_cash_commitments')->where('dedupe_key', "PAY:{$this->va}:2026-09")->update(['status' => 'COMMITTED']); DB::table('pay_slips')->where('fk_id_run', $run)->update(['status' => 'APPROVED', 'paid' => 0]);
+        Payroll::reopen($run, 'check again', $this->owner); $this->assertSame([0.0, 0.0], [$bal('6100'), $bal('2300')]); $this->assertFalse(Payroll::accrued(1, $this->va));      // opened again: the journal is reversed
+        $this->postJson('/api/payroll/rules', ['expense_at' => 'PAYMENT'])->assertOk();      // as it ran before: nothing in the books until the bank pays
+        $run = (int) DB::table('pay_runs')->where('period_month', '2026-09-01')->where('status', 'WAITING')->value('id'); $a = Payroll::approve($run, $this->owner);
+        $this->assertNull($a['journal']); $this->assertSame(0.0, $bal('6100')); $this->assertFalse(Payroll::accrued(1, $this->va));
+        $this->postJson('/api/payroll/rules', ['expense_at' => 'SOMETIME'])->assertStatus(422);
     }
 }
