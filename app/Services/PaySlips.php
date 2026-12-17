@@ -65,7 +65,9 @@ class PaySlips
     {
         $made = 0; $sent = 0;
         foreach (DB::table('pay_slips')->where('fk_id_run', $runId)->where('status', 'APPROVED')->where('source', 'CALC')->pluck('id') as $id) {
-            try { self::pdf((int) $id); $made++; if (self::send((int) $id)) $sent++; } catch (\Throwable $e) { report($e); }
+            try { self::pdf((int) $id); $made++;
+                if (DB::table('pay_slip_lines')->where('fk_id_slip', $id)->where('source_table', 'pay_estimates')->exists()) continue;      // a slip that rests on an estimate is never sent by itself – the person gets real numbers only (Send to the person stays, by hand)
+                if (self::send((int) $id)) $sent++; } catch (\Throwable $e) { report($e); }
         }
         return ['pdf' => $made, 'sent' => $sent];
     }
