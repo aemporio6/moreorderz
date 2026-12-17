@@ -276,3 +276,11 @@ Live = 4b51d00 + this note. Suite 1000 tests OK. Done today: bank codes + merge/
 - Colours: teal (accent) = approved, due to pay · amber = waits · green = paid / on · red = held, disputed, minus, missing · grey = off / old sheet; legend on every pay screen.
 - Suite ser362 OK (1274 tests). Live: contracts screen shows 21 contracts, 20 to fill.
 - Waiting for the owner: load the workbook with "Load the workbook (.xlsx)" on Old salary sheet (the browser upload of the attachment is not allowed from here); fill the contracts (pay currency etc.).
+
+## 17-12 19:40 – Team pay part 3 – 0755e01, 41ff35e, live
+- Menu: Team pay had screen 9.11 like Loans and opened a list → own screen 9.20, route #/payroll (migration 000310 + AppController::route).
+- Owner loaded the old workbook on live: 1,994 month rows + 52 rows of copy sheets kept, 40 months. All 40 month totals of Final and row counts = the workbook exactly (checked against a local read of the same file).
+- Better matching (shop by name inside its marketplace, VA by any word of his name, VA account first when two fit) + Match again: live 553 more rows matched → person 865 / shop 546 / both 239 of 1,994; 77 names left for the owner.
+- Old sheet tab: month by month, the sheet's own totals, each row checked against its formula (marked, never changed).
+- Rights: one Finance user given money.payroll, money.payrollApprove and the job-history form (owner's request, Perm::setUser GRANTED with reason).
+- Team guide doc "Team Pay – How It Works" → PDF sent to the owner. Suites ser363, ser364 OK (1,275 tests).
