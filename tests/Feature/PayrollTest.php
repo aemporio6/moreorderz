@@ -194,6 +194,9 @@ class PayrollTest extends TestCase
             'profit' => 0, 'va_pct' => 50, 'rate' => 235, 'prime' => 4.5, 'ipburger' => 6, 'admin_fee' => 10, 'va_share' => 0, 'net_pay' => -20.5, 'va_total' => -4817.5, 'final' => -4817.5, 'raw' => '{}']);
         \App\Services\PayrollImport::history(1, '2026-10', $this->owner);
         $old = DB::table('pay_slips')->where('source', 'IMPORT')->where('period_month', '2026-10-01')->first(); $this->assertSame([0.0, 4817.5, 'PAID'], [(float) $old->net_pay, (float) $old->carry_out, $old->status]);
+        DB::table('pay_import_rows')->insert(['fk_id_ent' => 1, 'file_name' => 'x.xlsx', 'file_hash' => 'h2', 'sheet' => 'Oct26', 'period_month' => '2026-10-01', 'f_copy' => 0, 'row_no' => 8, 'raw_name' => 'Etsy Maha other', 'fk_id_account' => $this->va,
+            'va_total' => -9000, 'final' => null, 'raw' => '{}']);      // the sheet's Final is empty: the tool never makes a minus of its own
+        \App\Services\PayrollImport::history(1, '2026-10', $this->owner); $old = DB::table('pay_slips')->where('source', 'IMPORT')->where('period_month', '2026-10-01')->first(); $this->assertSame(4817.5, (float) $old->carry_out);
         $this->statement('2026-11', 200); $this->assertSame(4817.5, Payroll::slip(1, $this->va, '2026-11')['carry_in']);
         Payroll::waive((int) $old->id, 'old sheet error', $this->owner); $this->assertSame(0.0, Payroll::slip(1, $this->va, '2026-11')['carry_in']);
         // the tool fills the set-up from the old sheet: empty boxes only, shop costs every month, never twice

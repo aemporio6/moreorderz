@@ -169,7 +169,7 @@ class PayrollImport
             $run = (int) DB::table('pay_runs')->insertGetId(['fk_id_ent' => $ent, 'period_month' => $first, 'status' => 'APPROVED', 'version_no' => 1, 'source' => 'IMPORT', 'note' => 'From the old salary sheet', 'created_by' => $u->id ?? null, 'approved_by' => $u->id ?? null, 'approved_at' => now(), 'created_at' => now(), 'updated_at' => now()]);
             $n = 0; $tot = 0.0;
             foreach ($rows->groupBy('fk_id_account') as $person => $g) {
-                $lines = []; $earn = 0.0; $ded = 0.0; $final = 0.0;
+                $lines = []; $earn = 0.0; $ded = 0.0; $final = 0.0; $sheetFinal = 0.0;      // the minus carried comes only from the sheet's own Final cells, never from a row whose Final is empty
                 foreach ($g as $r) {
                     $label = $r->raw_name; $costs = array_sum(array_map(fn ($c) => (float) $r->$c, ['prime', 'ipburger', 'admin_fee', 'proxy_fee', 'other_deductible', 'seller_fee', 'proxy_orders']));
                     $share = (float) ($r->va_share ?? 0); $tot_pk = (float) ($r->va_total ?? 0);
@@ -177,14 +177,14 @@ class PayrollImport
                         'amount' => round($tot_pk, 2), 'src_amount' => $r->net_pay !== null ? round((float) $r->net_pay, 2) : null, 'src_currency' => 'USD', 'rate' => $r->rate, 'source_table' => 'pay_import_rows', 'source_id' => $r->id];
                     if ((float) $r->overtime) $lines[] = ['fk_id_branch' => $r->fk_id_branch, 'item_code' => 'OVERTIME', 'label' => 'Overtime · ' . $label, 'amount' => round((float) $r->overtime, 2), 'source_table' => 'pay_import_rows', 'source_id' => $r->id];
                     if ((float) $r->pkr_expense) $lines[] = ['fk_id_branch' => $r->fk_id_branch, 'item_code' => 'PKR_EXPENSE', 'label' => 'Local expense · ' . $label, 'amount' => -round((float) $r->pkr_expense, 2), 'source_table' => 'pay_import_rows', 'source_id' => $r->id];
-                    $final += (float) ($r->final ?? ($tot_pk + (float) $r->overtime - (float) $r->pkr_expense));
+                    $final += (float) ($r->final ?? ($tot_pk + (float) $r->overtime - (float) $r->pkr_expense)); $sheetFinal += (float) ($r->final ?? 0);
                 }
                 foreach ($lines as $l) { if ($l['amount'] >= 0) $earn += $l['amount']; else $ded -= $l['amount']; }
                 $warn = abs(round($earn - $ded, 2) - round($final, 2)) > 0.01 ? [json_encode(['The sheet\'s Final ' . round($final, 2) . ' differs from its own lines ' . round($earn - $ded, 2) . ' – the sheet\'s Final is kept.'])] : [];
                 try { $gbp = $pkr === Fx::base($ent) ? $final : round($final * Fx::rate($pkr, date('Y-m-t', strtotime($first)), $ent), 2); } catch (\RuntimeException) { $gbp = null; }
                 $id = (int) DB::table('pay_slips')->insertGetId(['fk_id_run' => $run, 'fk_id_ent' => $ent, 'fk_id_account' => (int) $person, 'period_month' => $first, 'pay_currency' => $pkr, 'earnings' => round($earn, 2), 'deductions' => round($ded, 2), 'net_pay' => max(0, round($final, 2)), 'net_pay_gbp' => $final > 0 ? $gbp : 0,
-                    'carry_out' => $final < 0 ? round(-$final, 2) : 0, 'paid' => max(0, round($final, 2)), 'status' => 'PAID', 'source' => 'IMPORT',
-                    'reason' => $final < 0 ? 'Old sheet: minus ' . number_format(-$final, 2) . ' owed by the person – taken from the next months unless forgiven' : 'From the old salary sheet', 'warnings' => $warn ? '[' . implode(',', $warn) . ']' : null, 'created_at' => now(), 'updated_at' => now()]);
+                    'carry_out' => $sheetFinal < 0 ? round(-$sheetFinal, 2) : 0, 'paid' => max(0, round($final, 2)), 'status' => 'PAID', 'source' => 'IMPORT',
+                    'reason' => $sheetFinal < 0 ? 'Old sheet: minus ' . number_format(-$sheetFinal, 2) . ' owed by the person – taken from the next months unless forgiven' : 'From the old salary sheet', 'warnings' => $warn ? '[' . implode(',', $warn) . ']' : null, 'created_at' => now(), 'updated_at' => now()]);
                 foreach ($lines as $l) DB::table('pay_slip_lines')->insert(['fk_id_slip' => $id] + $l);
                 $n++; $tot += (float) $gbp;
             }
