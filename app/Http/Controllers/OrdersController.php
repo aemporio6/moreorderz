@@ -577,7 +577,8 @@ class OrdersController extends Controller
     public function payrollReopen(Request $r, int $id) { return $this->run(fn () => \App\Services\Payroll::reopen($id, $r->input('reason'), $r->user())); }
     public function payrollWaive(Request $r, int $id) { return $this->run(fn () => \App\Services\Payroll::waive($id, $r->input('reason'), $r->user())); }
     public function payrollRun(Request $r) { return $this->run(fn () => \App\Services\Payroll::run((string) $r->input('month'), $r->user())); }
-    public function payrollApprove(Request $r, int $id) { return $this->run(fn () => \App\Services\Payroll::approve($id, $r->user())); }
+    public function payrollApprove(Request $r, int $id) { return $this->run(fn () => \App\Services\Payroll::approve($id, $r->user(), $r->boolean('with_estimates'))); }
+    public function payrollEstimate(Request $r) { return $this->run(fn () => \App\Services\Payroll::estimate((string) $r->input('month'), $r->user(), $r->boolean('clear'))); }
     public function payrollMark(Request $r, int $id) { return $this->run(fn () => \App\Services\Payroll::mark($id, (string) $r->input('status'), $r->input('reason'), $r->user())); }
     public function vaStatementPreview(Request $r) { return $this->run(function () use ($r) { $this->can($r, 'orders.vaStatement'); return \App\Services\VaStatements::preview((int) $r->query('shop'), (string) $r->query('month'), (float) $r->query('expenses', 0)); }); }
     public function vaStatementMake(Request $r) { return $this->run(fn () => \App\Services\VaStatements::generate((int) $r->input('shop'), (string) $r->input('month'), $r->input('expenses'), $r->input('detail'), $r->user())); }

@@ -174,7 +174,13 @@ class Payroll
             $rowPart = 0.0;      // what this shop gives / takes before the loss rule (share, commission, rent, shop costs)
             $st = $j->fk_id_branch ? DB::table('va_statements')->where('fk_id_ent', $ent)->where('fk_id_branch', $j->fk_id_branch)->where('period_month', $first)->whereIn('status', ['APPROVED', 'WAITING'])->orderByRaw("status = 'APPROVED' DESC")->orderByDesc('version_no')->first() : null;
             if (in_array($model, ['PROFIT_SHARE', 'SALARY_SHARE'], true)) {
-                if (! $st) $warn[] = "$shop: no VA statement for the month yet – the profit share is 0 until it is made and approved.";
+                $est = ! $st && $j->fk_id_branch ? DB::table('pay_estimates')->where('fk_id_ent', $ent)->where('fk_id_account', $person)->where('fk_id_branch', $j->fk_id_branch)->where('period_month', $first)->where('f_active', 1)->first() : null;
+                if ($est) {      // owner 17-12 22:24: the month runs on an estimate until the real statement comes – marked on the line, and the statement takes its place by itself
+                    $amt = round((float) $est->profit * $pct / 100, 2); [$v, $r] = self::conv($amt, $sc, $j, $pay, $end, $ent); $rowPart += $v;
+                    $line('VA_SHARE', "ESTIMATE · VA share $shop · " . rtrim(rtrim(number_format($pct, 2, '.', ''), '0'), '.') . ' % of ' . number_format((float) $est->profit, 2) . " $sc" . ($est->note ? " ({$est->note})" : ''), $v, $amt, $sc, $r, $base + ['source_table' => 'pay_estimates', 'source_id' => (int) $est->id, 'keep' => true]);
+                    $warn[] = "$shop: ESTIMATE – no VA statement yet; the share is worked from " . ($est->note ?: 'an estimate') . '. The real statement takes its place by itself.';
+                }
+                elseif (! $st) $warn[] = "$shop: no VA statement for the month yet – the profit share is 0 until it is made and approved.";
                 elseif ((int) $st->fk_id_va !== $person) $warn[] = "$shop: the VA statement is for another person – the share is not counted here.";
                 else {
                     if ($st->status !== 'APPROVED') $warn[] = "$shop: VA statement version {$st->version_no} waits for the Owner – the share may change.";
@@ -388,9 +394,10 @@ class Payroll
     }
 
     /** Owner approves the month: locked; one payable per person; the statement payables of the same people and month give way; loan instalments booked. */
-    public static function approve(int $runId, ?object $u): array
+    public static function approve(int $runId, ?object $u, bool $withEstimates = false): array
     {
         Perm::need($u, 'money.payrollApprove');
+        if (! $withEstimates && ($e = self::estimated($runId))) throw new \InvalidArgumentException("$e pay slip(s) rest on an ESTIMATE, not on the real VA statement. Make the statements first – or approve knowingly, then the estimate is paid as it stands.");
         $res = self::approveRun($runId, $u); $p = PaySlips::afterApprove($runId);
         if (! empty($res['journal'])) $res['message'] .= ' The cost is in the books of the month.';      // paper + message to every person – after the lock, a failed message never undoes the approval
         $res['message'] .= ' ' . $p['pdf'] . ' pay slips made as PDF' . ($p['sent'] ? ', ' . $p['sent'] . ' sent to the person' : '') . '.'; return $res + ['papers' => $p];
@@ -428,6 +435,34 @@ class Payroll
             EventBus::fire('PAY_RUN_APPROVED', 'pay_runs', $runId, ['month' => $ym, 'slips' => $n], $ent);
             return ['message' => "Team pay $ym approved and locked. $n pay slips; the money to pay is now in Payables for Finance.", 'slips' => $n, 'journal' => $jid];
         });
+    }
+
+    /**
+     * Fill a month with estimates (owner 17-12 22:24): the profit of each person × shop from the newest earlier month of the old salary sheet, only where the month has
+     * no VA statement and no estimate yet. Nothing is counted: the month still waits for approval, every line says ESTIMATE, the real statement replaces it by itself.
+     */
+    public static function estimate(string $ym, ?object $u, bool $clear = false): array
+    {
+        Perm::need($u, 'money.payroll'); $ym = self::month($ym); $ent = (int) Context::ent(); $first = $ym . '-01';
+        if (DB::table('pay_runs')->where('fk_id_ent', $ent)->where('period_month', $first)->where('status', 'APPROVED')->exists()) throw new \InvalidArgumentException(date('F Y', strtotime($first)) . ' is approved and locked.');
+        if ($clear) { $n = DB::table('pay_estimates')->where('fk_id_ent', $ent)->where('period_month', $first)->delete(); Audit::log('pay_estimates', 0, 'UPDATE', ['month' => $ym, 'removed' => $n], null, $ent); self::refresh($ent); return ['message' => "$n estimates removed. The month is worked out again without them.", 'rows' => $n]; }
+        $src = DB::table('pay_import_rows')->where('fk_id_ent', $ent)->where('f_copy', 0)->where('period_month', '<', $first)->whereNotNull('fk_id_account')->whereNotNull('fk_id_branch')->max('period_month');
+        if (! $src) throw new \InvalidArgumentException('The old salary sheet has no earlier month with matched names to estimate from.');
+        $note = 'from ' . date('M Y', strtotime((string) $src)) . ' of the old sheet'; $n = 0;
+        foreach (DB::table('pay_import_rows')->where('fk_id_ent', $ent)->where('f_copy', 0)->where('period_month', $src)->whereNotNull('fk_id_account')->whereNotNull('fk_id_branch')->groupBy('fk_id_account', 'fk_id_branch')->get(['fk_id_account', 'fk_id_branch', DB::raw('SUM(profit) as profit')]) as $r) {
+            if (DB::table('va_statements')->where('fk_id_ent', $ent)->where('fk_id_branch', $r->fk_id_branch)->where('period_month', $first)->whereIn('status', ['APPROVED', 'WAITING'])->exists()) continue;
+            if (DB::table('pay_estimates')->where('fk_id_ent', $ent)->where('fk_id_account', $r->fk_id_account)->where('fk_id_branch', $r->fk_id_branch)->where('period_month', $first)->exists()) continue;
+            DB::table('pay_estimates')->insert(['fk_id_ent' => $ent, 'fk_id_account' => $r->fk_id_account, 'fk_id_branch' => $r->fk_id_branch, 'period_month' => $first, 'profit' => round((float) $r->profit, 2), 'note' => $note, 'f_active' => 1, 'created_by' => $u->id ?? null, 'created_at' => now(), 'updated_at' => now()]); $n++;
+        }
+        Audit::log('pay_estimates', 0, 'INSERT', ['month' => $ym, 'rows' => $n, 'source' => substr((string) $src, 0, 7)], null, $ent);
+        $run = $n ? self::run($ym, $u) : null;
+        return ['message' => $n ? "$n shops filled with an estimate $note. The month is worked out and waits – nothing is counted until it is approved." : 'Nothing to fill: every shop has its statement or an estimate already.', 'rows' => $n, 'run' => $run['run'] ?? null];
+    }
+
+    /** How many slips of a run rest on an estimate. */
+    public static function estimated(int $runId): int
+    {
+        return (int) DB::table('pay_slip_lines as l')->join('pay_slips as s', 's.id', '=', 'l.fk_id_slip')->where('s.fk_id_run', $runId)->where('l.source_table', 'pay_estimates')->distinct()->count('s.id');
     }
 
     /** When the team pay becomes a cost in the books: APPROVAL (the month it was earned – recommended) or PAYMENT (when the bank pays – as before). Setting PAY_EXPENSE_AT. */
@@ -558,7 +593,7 @@ class Payroll
         return ['month' => $ym, 'run' => $run ? ['id' => (int) $run->id, 'version' => (int) $run->version_no, 'status' => $run->status, 'source' => $run->source] : null, 'rows' => $rows,
             'tiles' => ['people' => count($rows), 'net_gbp' => round(array_sum(array_map(fn ($r) => (float) $r['net_gbp'], $rows)), 2), 'to_pay_gbp' => round(array_sum(array_map(fn ($r) => in_array($r['status'], ['APPROVED', 'PARTLY_PAID'], true) ? (float) $r['net_gbp'] : 0, $rows)), 2),
                 'paid' => $by('PAID'), 'waiting' => $by('WAITING'), 'held' => $by('HELD'), 'disputed' => $by('DISPUTED'), 'minus_carried' => round(array_sum(array_map(fn ($r) => $r['carry_out'], $rows)), 2), 'store_bears' => round(array_sum(array_map(fn ($r) => $r['store_bears'], $rows)), 2)],
-            'models' => self::opts('PAY_MODEL'), 'carry_from' => self::carryFrom(), 'base' => Fx::base($ent), 'can_run' => $u && Perm::has($u, 'money.payroll'), 'can_approve' => $u && Perm::has($u, 'money.payrollApprove')];
+            'estimates' => $run ? self::estimated((int) $run->id) : 0, 'estimates_kept' => (int) DB::table('pay_estimates')->where('fk_id_ent', $ent)->where('period_month', $first)->count(), 'models' => self::opts('PAY_MODEL'), 'carry_from' => self::carryFrom(), 'base' => Fx::base($ent), 'can_run' => $u && Perm::has($u, 'money.payroll'), 'can_approve' => $u && Perm::has($u, 'money.payrollApprove')];
     }
 
     private static function why(object $s): ?string

@@ -260,4 +260,19 @@ class PayrollTest extends TestCase
         $this->assertNull($a['journal']); $this->assertSame(0.0, $bal('6100')); $this->assertFalse(Payroll::accrued(1, $this->va));
         $this->postJson('/api/payroll/rules', ['expense_at' => 'SOMETIME'])->assertStatus(422);
     }
+
+    public function test_a_month_runs_on_an_estimate_until_the_real_statement_takes_its_place(): void
+    {
+        $this->world();
+        DB::table('pay_import_rows')->insert(['fk_id_ent' => 1, 'file_name' => 'x.xlsx', 'file_hash' => 'h4', 'sheet' => 'Aug26', 'period_month' => '2026-08-01', 'f_copy' => 0, 'row_no' => 7, 'raw_name' => 'Etsy Maha 261-Rainbow', 'fk_id_account' => $this->va, 'fk_id_branch' => $this->shop, 'profit' => 200, 'va_pct' => 50, 'final' => 18682.5, 'raw' => '{}']);
+        $r = $this->postJson('/api/payroll/estimate', ['month' => '2026-09'])->assertOk()->json(); $this->assertSame(1, $r['rows']); $this->assertStringContainsString('from Aug 2026 of the old sheet', $r['message']);
+        $s = Payroll::slip(1, $this->va, '2026-09'); $l = collect($s['lines'])->firstWhere('source_table', 'pay_estimates'); $this->assertStringStartsWith('ESTIMATE · VA share', $l['label']); $this->assertSame(18682.5, $s['net_pay']);      // 200 × 50 % = 100 − 20.50 costs = 79.50 × 235
+        $o = $this->getJson('/api/payroll?month=2026-09')->assertOk()->json(); $this->assertSame([1, 1, 'WAITING'], [$o['estimates'], $o['estimates_kept'], $o['run']['status']]);
+        $this->assertSame(0, DB::table('fin_cash_commitments')->where('dedupe_key', "PAY:{$this->va}:2026-09")->count());      // nothing owed while it waits
+        $this->postJson('/api/payroll/' . $o['run']['id'] . '/approve')->assertStatus(422);      // not approved by accident
+        $this->assertSame(0, $this->postJson('/api/payroll/estimate', ['month' => '2026-09'])->assertOk()->json('rows'));      // never twice
+        $this->statement('2026-09', 300); $s = Payroll::slip(1, $this->va, '2026-09');      // the real statement comes: it takes the estimate's place by itself
+        $this->assertNull(collect($s['lines'])->firstWhere('source_table', 'pay_estimates')); $this->assertSame(round((150 - 20.5) * 235, 2), $s['net_pay']);
+        $this->assertSame(1, $this->postJson('/api/payroll/estimate', ['month' => '2026-09', 'clear' => 1])->assertOk()->json('rows')); $this->assertSame(0, DB::table('pay_estimates')->count());
+    }
 }
