@@ -63,6 +63,8 @@ class PayrollTest extends TestCase
         // salary model: costs default to the store, the salary in its own currency
         DB::table('t_account_job_history')->where('id', $this->job)->update(['pay_model' => 'SALARY', 'salary' => 60000, 'cost_bearer' => null, 'loss_rule' => null]);
         $s = Payroll::slip(1, $this->va, '2026-09'); $this->assertSame([60000.0, 0.0, 60000.0], [$s['earnings'], $s['deductions'], $s['net_pay']]);
+        DB::table('t_account_job_history')->where('id', $this->job)->update(['d_job_start_date' => '2026-09-16']);      // started in the month: 15 of 30 days
+        $s = Payroll::slip(1, $this->va, '2026-09'); $this->assertSame(30000.0, $s['net_pay']); $this->assertStringContainsString('15 of 30 days (16 Sep – 30 Sep)', collect($s['lines'])->firstWhere('item_code', 'SALARY')['label']);
     }
 
     public function test_entries_loans_with_the_cap_and_off_works_the_open_month_out_again(): void
@@ -80,6 +82,9 @@ class PayrollTest extends TestCase
         $after = (float) DB::table('pay_slips')->where('fk_id_run', $run)->value('net_pay'); $this->assertSame(round(13497.75 + 1410 * 0.7, 2), $after);      // 6 $ × 235 back, less the 30 % cap that grew with it
         // approve: locked, one payable per person, loan instalment booked, a second run of the month refused
         $a = Payroll::approve($run, $this->owner); $this->assertSame(1, $a['slips']);
+        $sl = DB::table('pay_slips')->where('fk_id_run', $run)->first(); $this->assertSame(1, $a['papers']['pdf']); $this->assertFileExists(storage_path('app/' . $sl->pdf_file));      // the paper is made by itself
+        $this->assertStringStartsWith('%PDF', $this->get('/api/payroll/slip/' . $sl->id . '/pdf')->assertOk()->getContent());
+        $this->postJson('/api/payroll/slip/' . $sl->id . '/send')->assertOk()->assertJsonStructure(['message', 'ways']);
         $c = DB::table('fin_cash_commitments')->where('dedupe_key', "PAY:{$this->va}:2026-09")->first(); $this->assertSame(['COMMITTED', 'SALARY_VA', $after], [$c->status, $c->category_code, (float) $c->amount]);
         $this->assertSame(1, DB::table('fin_loan_payments')->where('fk_id_loan', $loan)->count()); $this->assertLessThan(50000, (float) DB::table('fin_loans')->where('id', $loan)->value('balance'));
         try { Payroll::run('2026-09', $this->owner); $this->fail('no error'); } catch (\InvalidArgumentException $e) { $this->assertStringContainsString('approved and locked', $e->getMessage()); }
@@ -148,6 +153,9 @@ class PayrollTest extends TestCase
         $this->assertSame('This file is already in the tool – nothing added.', \App\Services\PayrollImport::load($f, 'again.xlsx', $this->owner)['message']);
         try { Payroll::run('2025-10', $this->owner); $this->fail('no error'); } catch (\InvalidArgumentException $e) { $this->assertStringContainsString('approved and locked', $e->getMessage()); }
         $this->getJson('/api/payroll/import/unmatched')->assertOk()->assertJsonPath('loaded', 3);
+        $this->postJson('/api/payroll/import/skip', ['name' => 'Ebay Nobody/Someone', 'skip' => 1])->assertOk();      // not ours: it stops waiting, it is still kept
+        $u = $this->getJson('/api/payroll/import/unmatched')->assertOk()->json(); $this->assertNotContains('Ebay Nobody/Someone', array_column($u['rows'], 'raw_name')); $this->assertSame(['Ebay Nobody/Someone'], $u['skipped']); $this->assertSame(3, $u['loaded']);
+        $this->postJson('/api/payroll/import/skip', ['name' => 'Ebay Nobody/Someone', 'skip' => 0])->assertOk(); $this->assertSame([], \App\Services\PayrollImport::skipped());
         @unlink($f);
     }
     public function test_matching_by_shop_name_and_person_word_rematch_and_the_month_view(): void
@@ -165,5 +173,54 @@ class PayrollTest extends TestCase
         $m = $this->getJson('/api/payroll/import/months')->assertOk()->json();
         $this->assertSame(['2025-10', 1, 18000.0], [$m['month'], $m['months'][0]['people_ok'], (float) $m['months'][0]['final']]);
         $this->assertSame(['final ≠ total + overtime − expense'], $m['rows'][0]['check']);      // the sheet's own number is kept, the row is marked
+    }
+    public function test_never_twice_reopen_forgive_old_minus_carried_and_the_tool_fills_the_setup(): void
+    {
+        $this->world(); $this->statement('2026-09', 200);
+        // a statement payable of the person already paid from the bank comes off – never paid twice
+        $this->f('fin_cash_commitments', ['fk_id_enterprise' => 1, 'dedupe_key' => "VA_SHARE:{$this->va}:{$this->shop}:2026-09", 'what' => 'VA share Sep', 'due_on' => '2026-09-30', 'amount' => 100, 'amount_gbp' => 28, 'fk_id_payee' => $this->va, 'category_code' => 'VA_SHARE_PAYOUT', 'status' => 'PAID']);
+        $s = Payroll::slip(1, $this->va, '2026-09'); $this->assertContains('ALREADY_PAID', array_column($s['lines'], 'item_code')); $this->assertSame(round(18682.5 - 10000, 2), $s['net_pay']);      // 28 GBP / 0.0028 = 10,000 PKR
+        // approve, then open again (nothing paid yet) → payable back, month waits again
+        $loan = $this->f('fin_loans', ['company_id' => 1, 'counterparty' => (string) $this->va, 'direction' => 'GIVEN', 'amount' => 1000, 'currency' => 'PKR', 'start_date' => '2026-08-01', 'balance' => 1000, 'instalment' => 500, 'is_active' => 1, 'f_payroll' => 1, 'note' => 'Advance']);
+        $run = Payroll::run('2026-09', $this->owner)['run']; Payroll::approve($run, $this->owner);
+        $this->assertSame(500.0, (float) DB::table('fin_loans')->where('id', $loan)->value('balance'));      // read the person from Counterparty, instalment booked
+        try { Payroll::reopen($run, '', $this->owner); $this->fail('no error'); } catch (\InvalidArgumentException $e) { $this->assertSame('Write why the month is opened again.', $e->getMessage()); }
+        Payroll::reopen($run, 'wrong bonus', $this->owner);
+        $this->assertSame(['WAITING', 'CANCELLED', 1000.0], [DB::table('pay_runs')->where('id', $run)->value('status'), DB::table('fin_cash_commitments')->where('dedupe_key', "PAY:{$this->va}:2026-09")->value('status'), (float) DB::table('fin_loans')->where('id', $loan)->value('balance')]);
+        Payroll::approve($run, $this->owner); DB::table('fin_cash_commitments')->where('dedupe_key', "PAY:{$this->va}:2026-09")->update(['status' => 'PAID']);
+        try { Payroll::reopen($run, 'again', $this->owner); $this->fail('no error'); } catch (\InvalidArgumentException $e) { $this->assertStringContainsString('already paid from the bank', $e->getMessage()); }
+        // the old sheet's minus is carried (not paid) and taken from the first month in the tool; the Owner may forgive it
+        DB::table('pay_import_rows')->insert(['fk_id_ent' => 1, 'file_name' => 'x.xlsx', 'file_hash' => 'h2', 'sheet' => 'Oct26', 'period_month' => '2026-10-01', 'f_copy' => 0, 'row_no' => 7, 'raw_name' => 'Etsy Maha 261-Rainbow', 'fk_id_account' => $this->va, 'fk_id_branch' => $this->shop,
+            'profit' => 0, 'va_pct' => 50, 'rate' => 235, 'prime' => 4.5, 'ipburger' => 6, 'admin_fee' => 10, 'va_share' => 0, 'net_pay' => -20.5, 'va_total' => -4817.5, 'final' => -4817.5, 'raw' => '{}']);
+        \App\Services\PayrollImport::history(1, '2026-10', $this->owner);
+        $old = DB::table('pay_slips')->where('source', 'IMPORT')->where('period_month', '2026-10-01')->first(); $this->assertSame([0.0, 4817.5, 'PAID'], [(float) $old->net_pay, (float) $old->carry_out, $old->status]);
+        $this->statement('2026-11', 200); $this->assertSame(4817.5, Payroll::slip(1, $this->va, '2026-11')['carry_in']);
+        Payroll::waive((int) $old->id, 'old sheet error', $this->owner); $this->assertSame(0.0, Payroll::slip(1, $this->va, '2026-11')['carry_in']);
+        // the tool fills the set-up from the old sheet: empty boxes only, shop costs every month, never twice
+        DB::table('t_account_job_history')->where('id', $this->job)->update(['payout_rate' => null, 'fk_id_currency' => null]);
+        DB::table('pay_standing')->where('fk_id_branch', $this->shop)->delete();
+        $p = \App\Services\PaySetup::proposals(1); $keys = array_column($p, 'key');
+        $this->assertContains("job:{$this->job}", $keys); $this->assertContains("line:{$this->shop}:AMAZON_PRIME", $keys);
+        $r = \App\Services\PaySetup::apply([], $this->owner); $this->assertSame(count($p), $r['done'], json_encode($r['errors']));
+        $j = DB::table('t_account_job_history')->where('id', $this->job)->first(); $this->assertSame([235.0, $this->pkr], [(float) $j->payout_rate, (int) $j->fk_id_currency]);
+        $this->assertSame(3, DB::table('pay_standing')->where('fk_id_branch', $this->shop)->where('f_active', 1)->count()); $this->assertSame([], \App\Services\PaySetup::proposals(1));
+    }
+
+    public function test_checks_before_approval_and_the_tool_learns_a_repeated_entry(): void
+    {
+        $this->world(); $this->statement('2026-09', 200);
+        foreach (['2026-06', '2026-07', '2026-08'] as $i => $m) {      // 3 earlier months paid about 10,000
+            $run = $this->f('pay_runs', ['fk_id_ent' => 1, 'period_month' => "$m-01", 'version_no' => 1, 'status' => 'APPROVED']);
+            $this->f('pay_slips', ['fk_id_run' => $run, 'fk_id_ent' => 1, 'fk_id_account' => $this->va, 'period_month' => "$m-01", 'pay_currency' => 'PKR', 'net_pay' => 10000, 'status' => 'PAID']);
+        }
+        foreach ([1, 2] as $x) $this->f('pay_entries', ['fk_id_ent' => 1, 'fk_id_account' => $this->va, 'fk_id_pay_item' => $this->item('OVERTIME'), 'period_month' => '2026-09-01', 'amount' => 600, 'f_active' => 1]);
+        $w = implode(' | ', Payroll::slip(1, $this->va, '2026-09')['warnings']);
+        $this->assertStringContainsString('more than the average of the last 3 months (10,000.00)', $w); $this->assertStringContainsString('The same entry twice: Overtime 600.00', $w);
+        // learning: the same entry in 3 months in a row → a proposed every-month line
+        $m0 = date('Y-m-01'); foreach ([1, 2, 3] as $k) $this->f('pay_entries', ['fk_id_ent' => 1, 'fk_id_account' => $this->va, 'fk_id_pay_item' => $this->item('RENT'), 'period_month' => date('Y-m-01', strtotime("$m0 -$k months")), 'amount' => 5000, 'currency_code' => 'PKR', 'f_active' => 1]);
+        $p = collect(\App\Services\PaySetup::proposals(1))->firstWhere('kind', 'Learned from your entries'); $this->assertNotNull($p); $this->assertSame('Rent 5,000.00 PKR every month', $p['what']);
+        $r = \App\Services\PaySetup::apply([$p['key']], $this->owner); $this->assertSame(1, $r['done'], json_encode($r['errors']));
+        $this->assertSame(1, DB::table('pay_standing')->where('fk_id_account', $this->va)->where('fk_id_pay_item', $this->item('RENT'))->where('month_from', $m0)->count());
+        $this->assertNull(collect(\App\Services\PaySetup::proposals(1))->firstWhere('kind', 'Learned from your entries'));
     }
 }

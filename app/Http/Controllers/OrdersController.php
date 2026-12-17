@@ -565,11 +565,16 @@ class OrdersController extends Controller
     public function payrollContractSave(Request $r, int $id) { return $this->run(fn () => \App\Services\Payroll::saveContract($id, (string) $r->input('field'), $r->input('value'), $r->user())); }
     public function payrollImport(Request $r) { return $this->run(function () use ($r) { $f = $r->file('file'); abort_unless($f && in_array(strtolower($f->getClientOriginalExtension()), ['xlsx', 'xls'], true), 422, 'Choose the old salary workbook (.xlsx).'); return \App\Services\PayrollImport::load($f->getRealPath(), $f->getClientOriginalName(), $r->user()); }); }
     public function payrollUnmatched(Request $r) { return $this->run(function () use ($r) { $this->can($r, 'money.payroll'); $ent = (int) \App\Services\Context::ent();
-        return ['rows' => \App\Services\PayrollImport::unmatched(), 'loaded' => \Illuminate\Support\Facades\DB::table('pay_import_rows')->where('fk_id_ent', $ent)->count(), 'shops' => array_map(fn ($x) => ['id' => $x['id'], 'name' => $x['label']], \App\Services\ShopLabel::list($r->user(), [])),
+        return ['rows' => \App\Services\PayrollImport::unmatched(), 'skipped' => \App\Services\PayrollImport::skipped(), 'loaded' => \Illuminate\Support\Facades\DB::table('pay_import_rows')->where('fk_id_ent', $ent)->count(), 'shops' => array_map(fn ($x) => ['id' => $x['id'], 'name' => $x['label']], \App\Services\ShopLabel::list($r->user(), [])),
             'people' => \Illuminate\Support\Facades\DB::table('t_account')->where('fk_id_ent', $ent)->orderBy('first_name')->get(['id', 'account_code', 'first_name', 'sur_name'])->map(fn ($a) => ['id' => (int) $a->id, 'name' => trim(($a->account_code ? $a->account_code . ' - ' : '') . trim($a->first_name . ' ' . $a->sur_name))])->all()]; }); }
     public function payrollChoose(Request $r) { return $this->run(fn () => \App\Services\PayrollImport::choose((string) $r->input('name'), $r->integer('shop') ?: null, $r->integer('person') ?: null, $r->user())); }
+    public function payrollSkip(Request $r) { return $this->run(fn () => \App\Services\PayrollImport::skip((string) $r->input('name'), (bool) $r->integer('skip'), $r->user())); }
     public function payrollRematch(Request $r) { return $this->run(fn () => \App\Services\PayrollImport::rematch($r->user())); }
     public function payrollImportMonths(Request $r) { return $this->run(function () use ($r) { $this->can($r, 'money.payroll'); return \App\Services\PayrollImport::months($r->query('month') ?: null); }); }
+    public function paySetup(Request $r) { return $this->run(function () use ($r) { $this->can($r, 'money.payroll'); return ['rows' => \App\Services\PaySetup::proposals((int) \App\Services\Context::ent())]; }); }
+    public function paySetupApply(Request $r) { return $this->run(fn () => \App\Services\PaySetup::apply(array_values(array_filter((array) $r->input('keys', []), 'is_string')), $r->user())); }
+    public function payrollReopen(Request $r, int $id) { return $this->run(fn () => \App\Services\Payroll::reopen($id, $r->input('reason'), $r->user())); }
+    public function payrollWaive(Request $r, int $id) { return $this->run(fn () => \App\Services\Payroll::waive($id, $r->input('reason'), $r->user())); }
     public function payrollRun(Request $r) { return $this->run(fn () => \App\Services\Payroll::run((string) $r->input('month'), $r->user())); }
     public function payrollApprove(Request $r, int $id) { return $this->run(fn () => \App\Services\Payroll::approve($id, $r->user())); }
     public function payrollMark(Request $r, int $id) { return $this->run(fn () => \App\Services\Payroll::mark($id, (string) $r->input('status'), $r->input('reason'), $r->user())); }
@@ -577,6 +582,14 @@ class OrdersController extends Controller
     public function vaStatementMake(Request $r) { return $this->run(fn () => \App\Services\VaStatements::generate((int) $r->input('shop'), (string) $r->input('month'), $r->input('expenses'), $r->input('detail'), $r->user())); }
     public function vaStatementApprove(Request $r, int $id) { return $this->run(fn () => \App\Services\VaStatements::approve($id, $r->user())); }
     public function vaStatementReject(Request $r, int $id) { return $this->run(fn () => \App\Services\VaStatements::reject($id, (string) $r->input('reason'), $r->user())); }
+    public function payrollSlipPdf(Request $r, int $id)
+    {
+        $this->can($r, 'money.payroll'); $s = DB::table('pay_slips')->where('id', $id)->where('fk_id_ent', (int) \App\Services\Context::ent())->first() ?? abort(404);
+        $path = $s->pdf_file ? storage_path('app/' . $s->pdf_file) : ''; if (! $path || ! is_file($path)) $path = storage_path('app/' . \App\Services\PaySlips::pdf($id));
+        return response(file_get_contents($path), 200, ['Content-Type' => 'application/pdf', 'Content-Disposition' => 'inline; filename="' . \App\Services\PaySlips::fileName($s) . '"']);
+    }
+    public function payrollSlipSend(Request $r, int $id) { return $this->run(function () use ($r, $id) { $this->can($r, 'money.payroll'); DB::table('pay_slips')->where('id', $id)->where('fk_id_ent', (int) \App\Services\Context::ent())->whereIn('status', ['APPROVED', 'PAID'])->exists() || throw new \InvalidArgumentException('Only an approved or paid slip goes to the person.');
+        \App\Services\PaySlips::pdf($id); $w = \App\Services\PaySlips::send($id); return ['message' => $w ? 'Pay slip sent by ' . implode(' and ', $w) . '.' : 'This person has no WhatsApp number or e-mail in the tool – add it on his record.', 'ways' => $w]; }); }
     public function vaStatementPdf(Request $r, int $id)
     {
         $this->can($r, 'orders.SEE'); $row = collect(\App\Services\VaStatements::list($r->user(), ['all' => 1])['rows'])->firstWhere('id', $id) ?? abort(404);      // only what this person may see

@@ -49,7 +49,7 @@ class TmQueue
     public static function freeCap(): int { return max(0, (int) (Settings::get('WA_FREE_MONTH_CAP', null, '950') ?: 950)); }
 
     /** What keeps WhatsApp when the free messages run short: the Owners' relay and answers, sign-in watch, approvals, greetings, sign-in links. */
-    public const WA_IMPORTANT = 'FREE_TEXT,OWNER_WATCH,LOGIN_APPROVAL,LOGIN_CODE,PASSWORD_RESET,N7,CAPITAL_CALL,PARTNER_NOTICE,STATEMENT';
+    public const WA_IMPORTANT = 'FREE_TEXT,OWNER_WATCH,LOGIN_APPROVAL,LOGIN_CODE,PASSWORD_RESET,N7,CAPITAL_CALL,PARTNER_NOTICE,STATEMENT,PAY_SLIP';
 
     /** Owner 17-12: WhatsApp only for what matters – approvals (sign-in, waiting approval), 🔴 danger zone / ⚠️ stuck / 🔑 sign-in, the relay and his answers,
      *  sign-in links, partners' money notices. Everything else goes to the bell and e-mail. The list: Settings WA_IMPORTANT_CODES. */

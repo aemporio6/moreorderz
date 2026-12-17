@@ -48,6 +48,32 @@ class Payroll
             ->get(['j.*', 'b.shop_no', 'b.shop_name', 'b.fk_id_payout_currency'])->filter(fn ($j) => self::model($j) !== null)->values();
     }
 
+    /**
+     * Checks before approval (owner 17-12 19:35 – the system points at what looks wrong): the net pay far from the last months,
+     * the same entry twice, a payout rate far from the last month's. Only warnings – nothing is changed.
+     */
+    public static function checks(int $ent, int $person, string $ym, float $net, string $pay, array $lines): array
+    {
+        $w = []; $from = date('Y-m-01', strtotime($ym . '-01 -3 months'));
+        $last = DB::table('pay_slips')->where('fk_id_ent', $ent)->where('fk_id_account', $person)->where('period_month', '>=', $from)->where('period_month', '<', $ym . '-01')->whereIn('status', ['APPROVED', 'PAID'])->where('pay_currency', $pay)->pluck('net_pay')->map(fn ($v) => (float) $v)->filter(fn ($v) => $v > 0);
+        if ($last->count() >= 2 && $net > 0) { $avg = $last->avg(); $d = ($net - $avg) / $avg * 100;
+            if (abs($d) >= 50) $w[] = 'Net pay ' . number_format($net, 2) . " $pay is " . round(abs($d)) . ' % ' . ($d > 0 ? 'more' : 'less') . ' than the average of the last ' . $last->count() . ' months (' . number_format($avg, 2) . ') – check before approval.'; }
+        $seen = [];
+        foreach ($lines as $l) if (in_array($l['source_table'] ?? '', ['pay_entries', 'pay_standing'], true)) { $k = $l['item_code'] . '|' . round((float) $l['amount'], 2) . '|' . ($l['fk_id_branch'] ?? ''); if (isset($seen[$k])) $w[] = 'The same entry twice: ' . $l['label'] . ' ' . number_format((float) $l['amount'], 2) . ' – check it is not a double.'; $seen[$k] = 1; }
+        $prev = DB::table('pay_slip_lines as l')->join('pay_slips as s', 's.id', '=', 'l.fk_id_slip')->where('s.fk_id_ent', $ent)->where('s.fk_id_account', $person)->where('s.period_month', date('Y-m-01', strtotime($ym . '-01 -1 month')))->whereIn('s.status', ['APPROVED', 'PAID'])->whereNotNull('l.rate')->where('l.rate', '>', 0)->pluck('l.rate', 'l.src_currency');
+        foreach ($lines as $l) { $c = $l['src_currency'] ?? null; $r = (float) ($l['rate'] ?? 0); if ($c && $r > 0 && isset($prev[$c]) && abs($r - (float) $prev[$c]) / (float) $prev[$c] >= 0.15) { $w[] = "Rate $c " . rtrim(rtrim(number_format($r, 4), '0'), '.') . ' is far from last month (' . rtrim(rtrim(number_format((float) $prev[$c], 4), '0'), '.') . ') – check the payout rate.'; unset($prev[$c]); } }
+        return $w;
+    }
+
+    /** The part of the month a contract runs: [share 0..1, label]. Calendar days, as the month has them; a whole month is [1, '']. */
+    public static function part(object $j, string $ym): array
+    {
+        $from = strtotime($ym . '-01'); $to = strtotime(date('Y-m-t', $from)); $all = (int) date('t', $from);
+        $a = $j->d_job_start_date ? max($from, strtotime((string) $j->d_job_start_date)) : $from; $b = $j->d_end_date ? min($to, strtotime((string) $j->d_end_date)) : $to;
+        $n = max(0, (int) round(($b - $a) / 86400) + 1); if ($n >= $all) return [1.0, ''];
+        return [$n / $all, " · $n of $all days (" . date('j M', $a) . ' – ' . date('j M', $b) . ')'];
+    }
+
     /** Everyone who has pay in the month: a running contract, an entry, a person line or a loan taken from the pay. */
     public static function people(int $ent, string $ym): array
     {
@@ -135,11 +161,12 @@ class Payroll
                 if (! $st) $warn[] = "$shop: no VA statement – the commission needs the month's sales.";
                 else { $c = round((float) $st->sale_total * $pct / 100, 2); [$v, $r] = self::conv($c, $sc, $j, $pay, $end, $ent); $rowPart += $v; $line('COMMISSION', "Commission $shop · $pct % of sales " . number_format((float) $st->sale_total, 2) . " $sc", $v, $c, $sc, $r, $base + ['source_table' => 'va_statements', 'source_id' => (int) $st->id]); }
             }
+            [$part, $days] = self::part($j, $ym);      // started or ended inside the month: only the days worked
             if (in_array($model, ['SALARY', 'SALARY_SHARE'], true) && (float) $j->salary > 0) {
-                [$v, $r] = self::conv((float) $j->salary, Fx::code((int) $j->fk_id_currency ?: null, $ent), $j, $pay, $end, $ent);
-                $line('SALARY', 'Salary' . ($j->fk_id_branch ? " · $shop" : ''), $v, (float) $j->salary, Fx::code((int) $j->fk_id_currency ?: null, $ent), $r, $base + ['source_table' => 't_account_job_history', 'source_id' => (int) $j->id]);
+                $sal = round((float) $j->salary * $part, 2); [$v, $r] = self::conv($sal, Fx::code((int) $j->fk_id_currency ?: null, $ent), $j, $pay, $end, $ent);
+                $line('SALARY', 'Salary' . ($j->fk_id_branch ? " · $shop" : '') . $days, $v, $sal, Fx::code((int) $j->fk_id_currency ?: null, $ent), $r, $base + ['source_table' => 't_account_job_history', 'source_id' => (int) $j->id]);
             }
-            if ($model === 'LUMP_SUM' && (float) $j->fixed_amount > 0) $line('SALARY', 'Fixed amount' . ($j->fk_id_branch ? " · $shop" : ''), (float) $j->fixed_amount, null, null, null, $base + ['source_table' => 't_account_job_history', 'source_id' => (int) $j->id]);
+            if ($model === 'LUMP_SUM' && (float) $j->fixed_amount > 0) $line('SALARY', 'Fixed amount' . ($j->fk_id_branch ? " · $shop" : '') . $days, round((float) $j->fixed_amount * $part, 2), null, null, null, $base + ['source_table' => 't_account_job_history', 'source_id' => (int) $j->id]);
             if (in_array($model, ['RENT_THEIRS', 'RENT_OURS'], true) && (float) $j->fixed_amount > 0) { $rowPart -= (float) $j->fixed_amount; $line('RENT', "Rent $shop", -(float) $j->fixed_amount, null, null, null, $base + ['source_table' => 't_account_job_history', 'source_id' => (int) $j->id]); }
             // shop costs of this shop
             if ($j->fk_id_branch) foreach ($standing->where('fk_id_branch', (int) $j->fk_id_branch) as $s) {
@@ -176,6 +203,12 @@ class Payroll
             $cur = $e->currency_code ?: ($e->default_currency === 'SHOP' ? self::shopCur($job, $ent) : ($e->default_currency ?: $pay)); [$v, $r] = self::conv((float) $e->amount, $cur, $job, $pay, $end, $ent);
             $line($e->code, $e->name . ($e->note ? ' · ' . $e->note : ''), $e->kind === 'EARNING' ? $v : -$v, (float) $e->amount, $cur, $r, ['fk_id_branch' => $e->fk_id_branch ?: null, 'source_table' => 'pay_entries', 'source_id' => (int) $e->id]);
         }
+        // owner 17-12 19:35: never pay twice – a VA-statement share or salary payable of the same person and month already paid from the bank comes off
+        foreach (DB::table('fin_cash_commitments')->where('fk_id_enterprise', $ent)->where('fk_id_payee', $person)->where('status', 'PAID')->whereIn('category_code', ['VA_SHARE_PAYOUT', 'SALARY_VA'])
+            ->where(fn ($w) => $w->where('dedupe_key', 'like', "VA_SHARE:$person:%:$ym")->orWhere('dedupe_key', 'like', "SALARY:$person:%:$ym"))->get() as $c) {
+            try { $v = round((float) $c->amount_gbp / Fx::rate($pay, $end, $ent), 2); } catch (\RuntimeException) { $v = (float) $c->amount; }
+            $line('ALREADY_PAID', 'Already paid from the bank · ' . ($c->what ?: $c->dedupe_key), -$v, (float) $c->amount_gbp, Fx::base($ent), null, ['source_table' => 'fin_cash_commitments', 'source_id' => (int) $c->id]);
+        }
         $earn = round(array_sum(array_map(fn ($l) => max(0, $l['amount']), $lines)), 2); $ded = round(-array_sum(array_map(fn ($l) => min(0, $l['amount']), $lines)), 2);
         $pre = round($earn - $ded, 2);
         // recoveries: minus carried in, then loans / advances – together never more than the cap of this month's pay
@@ -190,6 +223,7 @@ class Payroll
         $net = round($pre - $rec, 2); $carryOut = $carryLeft;
         if ($net < 0) { $carryOut = round($carryOut - $net, 2); $warn[] = 'The month is minus ' . number_format(-$net, 2) . " $pay – carried to the next months."; $net = 0.0; }
         $carryOut = round($carryOut + array_sum(array_map(fn ($l) => $l['item_code'] === 'CARRY_OUT' ? (float) $l['src_amount'] : 0.0, $lines)), 2);      // all the minus still owed: person part + shop parts
+        foreach (self::checks($ent, $person, $ym, $net, $pay, $lines) as $w) $warn[] = $w;      // the tool looks before the owner approves
         $acc = DB::table('t_account')->where('id', $person)->first();
         try { $gbp = $pay === Fx::base($ent) ? $net : round($net * Fx::rate($pay, $end, $ent), 2); } catch (\RuntimeException) { $gbp = null; $warn[] = "No FX rate for $pay – the base amount is left empty."; }
         return ['person' => $person, 'name' => $acc ? trim(($acc->account_code ? $acc->account_code . ' - ' : '') . trim($acc->first_name . ' ' . $acc->sur_name)) : "#$person", 'month' => $ym, 'pay_currency' => $pay,
@@ -319,6 +353,12 @@ class Payroll
     public static function approve(int $runId, ?object $u): array
     {
         Perm::need($u, 'money.payrollApprove');
+        $res = self::approveRun($runId, $u); $p = PaySlips::afterApprove($runId);      // paper + message to every person – after the lock, a failed message never undoes the approval
+        $res['message'] .= ' ' . $p['pdf'] . ' pay slips made as PDF' . ($p['sent'] ? ', ' . $p['sent'] . ' sent to the person' : '') . '.'; return $res + ['papers' => $p];
+    }
+
+    private static function approveRun(int $runId, ?object $u): array
+    {
         return DB::transaction(function () use ($runId, $u) {
             $r = DB::table('pay_runs')->where('id', $runId)->where('fk_id_ent', Context::ent())->lockForUpdate()->first() ?? throw new \InvalidArgumentException('Pay run not found.');
             if ($r->status !== 'WAITING') throw new \InvalidArgumentException('Only the newest pay run that waits can be approved. This one is ' . strtolower($r->status) . '.');
@@ -348,6 +388,50 @@ class Payroll
             EventBus::fire('PAY_RUN_APPROVED', 'pay_runs', $runId, ['month' => $ym, 'slips' => $n], $ent);
             return ['message' => "Team pay $ym approved and locked. $n pay slips; the money to pay is now in Payables for Finance.", 'slips' => $n];
         });
+    }
+
+    /**
+     * Owner reopens an approved month (owner 17-12 19:35): only while nothing of it is paid; the payables of the month are taken back, the loan instalments
+     * booked by it are undone, and the month works itself out again from the inputs of now. The reason is kept.
+     */
+    public static function reopen(int $runId, ?string $reason, ?object $u): array
+    {
+        Perm::need($u, 'money.payrollApprove');
+        if (mb_strlen(trim((string) $reason)) < 3) throw new \InvalidArgumentException('Write why the month is opened again.');
+        return DB::transaction(function () use ($runId, $reason, $u) {
+            $r = DB::table('pay_runs')->where('id', $runId)->where('fk_id_ent', Context::ent())->lockForUpdate()->first() ?? throw new \InvalidArgumentException('Pay run not found.');
+            if ($r->status !== 'APPROVED' || $r->source !== 'CALC') throw new \InvalidArgumentException('Only an approved month worked out in the tool can be opened again.');
+            $ym = substr((string) $r->period_month, 0, 7); $slips = DB::table('pay_slips')->where('fk_id_run', $runId)->get();
+            $paid = DB::table('fin_cash_commitments')->whereIn('dedupe_key', $slips->map(fn ($s) => "PAY:{$s->fk_id_account}:$ym")->all())->where('status', 'PAID')->count();
+            if ($paid || $slips->where('status', 'PAID')->count()) throw new \InvalidArgumentException("$paid pay slip(s) of $ym are already paid from the bank – the month stays closed. A correction goes into the next month as an adjustment.");
+            if (DB::table('pay_runs')->where('fk_id_ent', $r->fk_id_ent)->where('period_month', '>', $r->period_month)->where('status', 'APPROVED')->where('source', 'CALC')->exists()) throw new \InvalidArgumentException('A later month is approved already – open that one first.');
+            DB::table('fin_cash_commitments')->whereIn('dedupe_key', $slips->map(fn ($s) => "PAY:{$s->fk_id_account}:$ym")->all())->whereIn('status', ['COMMITTED', 'PLANNED'])->update(['status' => 'CANCELLED', 'updated_at' => now()]);
+            foreach (DB::table('pay_slip_lines')->whereIn('fk_id_slip', $slips->pluck('id'))->where('source_table', 'fin_loans')->get() as $l) {
+                $pay = DB::table('fin_loan_payments')->where('fk_id_loan', $l->source_id)->where('note', 'like', "%(slip {$l->fk_id_slip})%")->first(); if (! $pay) continue;
+                DB::table('fin_loan_payments')->where('id', $pay->id)->delete(); DB::table('fin_loans')->where('id', $l->source_id)->update(['balance' => DB::raw('balance + ' . (float) $pay->principal), 'is_active' => 1]);
+            }
+            DB::table('pay_runs')->where('id', $runId)->update(['status' => 'WAITING', 'approved_by' => null, 'approved_at' => null, 'note' => mb_substr('Opened again: ' . trim((string) $reason), 0, 255), 'updated_at' => now()]);
+            DB::table('pay_slips')->where('fk_id_run', $runId)->where('status', 'APPROVED')->update(['status' => 'WAITING', 'updated_at' => now()]);
+            Audit::log('pay_runs', $runId, 'UNLOCK', ['month' => $ym], $reason, (int) $r->fk_id_ent);
+            try { TaskEngine::close('PAY_TO_PAY', [$ym], 'Opened again'); } catch (\Throwable $e) {}
+            self::refresh((int) $r->fk_id_ent);
+            return ['message' => "$ym is open again and worked out from the inputs of now. Approve it again when it is right."];
+        });
+    }
+
+    /** Owner forgives the minus a person still owes (from the old sheet or a month here): the newest slip's carried minus goes to 0, with the reason. */
+    public static function waive(int $slipId, ?string $reason, ?object $u): array
+    {
+        Perm::need($u, 'money.payrollApprove');
+        if (mb_strlen(trim((string) $reason)) < 3) throw new \InvalidArgumentException('Write why the minus is forgiven.');
+        $s = DB::table('pay_slips')->where('id', $slipId)->where('fk_id_ent', Context::ent())->first() ?? throw new \InvalidArgumentException('Pay slip not found.');
+        if (DB::table('pay_slips')->where('fk_id_ent', $s->fk_id_ent)->where('fk_id_account', $s->fk_id_account)->where('period_month', '>', $s->period_month)->whereNotIn('status', ['REPLACED', 'DRAFT'])->exists()) throw new \InvalidArgumentException('Forgive it on the newest month of the person.');
+        if ((float) $s->carry_out <= 0) throw new \InvalidArgumentException('Nothing is carried on this slip.');
+        DB::table('pay_slip_lines')->where('fk_id_slip', $slipId)->where('item_code', 'CARRY_OUT')->update(['src_amount' => 0]);
+        DB::table('pay_slips')->where('id', $slipId)->update(['carry_out' => 0, 'reason' => mb_substr('Minus ' . number_format((float) $s->carry_out, 2) . ' forgiven: ' . trim((string) $reason), 0, 255), 'updated_at' => now()]);
+        Audit::log('pay_slips', $slipId, 'UPDATE', ['carry_out' => ['from' => (float) $s->carry_out, 'to' => 0]], $reason, (int) $s->fk_id_ent);
+        self::refresh((int) $s->fk_id_ent);
+        return ['message' => 'Forgiven – no longer taken from the next months.'];
     }
 
     /** Hold or dispute one slip (with a reason), or release it. */

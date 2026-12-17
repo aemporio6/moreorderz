@@ -773,9 +773,16 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::get('payroll/slip/{id}', [OrdersController::class, 'payrollSlip'])->whereNumber('id');
         Route::get('payroll/preview', [OrdersController::class, 'payrollPreview']);
         Route::get('payroll/contracts', [OrdersController::class, 'payrollContracts']);
+        Route::get('payroll/setup', [OrdersController::class, 'paySetup']);
+        Route::post('payroll/setup/apply', [OrdersController::class, 'paySetupApply']);
+        Route::post('payroll/{id}/reopen', [OrdersController::class, 'payrollReopen'])->whereNumber('id');
+        Route::get('payroll/slip/{id}/pdf', [OrdersController::class, 'payrollSlipPdf'])->whereNumber('id');
+        Route::post('payroll/slip/{id}/send', [OrdersController::class, 'payrollSlipSend'])->whereNumber('id');
+        Route::post('payroll/slip/{id}/waive', [OrdersController::class, 'payrollWaive'])->whereNumber('id');
         Route::post('payroll/import', [OrdersController::class, 'payrollImport']);
         Route::get('payroll/import/unmatched', [OrdersController::class, 'payrollUnmatched']);
         Route::post('payroll/import/choose', [OrdersController::class, 'payrollChoose']);
+        Route::post('payroll/import/skip', [OrdersController::class, 'payrollSkip']);
         Route::post('payroll/import/rematch', [OrdersController::class, 'payrollRematch']);
         Route::get('payroll/import/months', [OrdersController::class, 'payrollImportMonths']);
         Route::post('payroll/contracts/{id}', [OrdersController::class, 'payrollContractSave'])->whereNumber('id');

@@ -284,3 +284,14 @@ Live = 4b51d00 + this note. Suite 1000 tests OK. Done today: bank codes + merge/
 - Old sheet tab: month by month, the sheet's own totals, each row checked against its formula (marked, never changed).
 - Rights: one Finance user given money.payroll, money.payrollApprove and the job-history form (owner's request, Perm::setUser GRANTED with reason).
 - Team guide doc "Team Pay – How It Works" → PDF sent to the owner. Suites ser363, ser364 OK (1,275 tests).
+
+## 17-12 night – Team pay part 4 (owner 19:35: do all the recommendations, easy, the system guides, learns, no error chance)
+- Never paid twice: PAID VA_SHARE / SALARY commitments of the person + month come off the slip as ALREADY_PAID lines (pay item, migration 000311).
+- Owner can open an approved month again (Payroll::reopen – only while nothing paid; payables back, loan instalments undone, reason kept) and forgive a minus (Payroll::waive).
+- Old sheet: a negative Final is carried as minus to the next month (history carry_out), chip "Minus · old sheet".
+- PaySetup: the tool proposes the set-up from the newest old-sheet month (new contracts, empty boxes, PKR, shop costs every month) + LEARNED proposals (same entry typed 3 months in a row → every-month line). Contracts tab: tick list, Take the ticked / Take all.
+- PaySlips: PDF per approved slip after approval (storage/app/pay_slips/{id}), sent to the person by WhatsApp / e-mail (template PAY_SLIP, in WA_IMPORTANT; WhatsApp needs the template approved at Meta), slip modal: Open the PDF / Send to the person.
+- Checks before approval (slip warnings): net pay ±50 % vs last 3 months, the same entry twice (entries + every-month lines), payout rate 15 % off last month.
+- Part month: salary / fixed amount prorated by calendar days when the contract starts or ends inside the month (label "15 of 30 days").
+- Old sheet names: searchable boxes (type to search), "Not ours" sets a name aside (pay_import_rows.f_skip), ↺ brings it back.
+- Not done on purpose: ledger journals on approval – bank category SALARY_VA already posts to 6100 on payment (cash basis); accruing at approval too would count twice. Needs a one-time choice (accrual vs cash) before it is switched.

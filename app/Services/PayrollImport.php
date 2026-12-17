@@ -182,8 +182,9 @@ class PayrollImport
                 foreach ($lines as $l) { if ($l['amount'] >= 0) $earn += $l['amount']; else $ded -= $l['amount']; }
                 $warn = abs(round($earn - $ded, 2) - round($final, 2)) > 0.01 ? [json_encode(['The sheet\'s Final ' . round($final, 2) . ' differs from its own lines ' . round($earn - $ded, 2) . ' – the sheet\'s Final is kept.'])] : [];
                 try { $gbp = $pkr === Fx::base($ent) ? $final : round($final * Fx::rate($pkr, date('Y-m-t', strtotime($first)), $ent), 2); } catch (\RuntimeException) { $gbp = null; }
-                $id = (int) DB::table('pay_slips')->insertGetId(['fk_id_run' => $run, 'fk_id_ent' => $ent, 'fk_id_account' => (int) $person, 'period_month' => $first, 'pay_currency' => $pkr, 'earnings' => round($earn, 2), 'deductions' => round($ded, 2), 'net_pay' => round($final, 2), 'net_pay_gbp' => $gbp,
-                    'paid' => max(0, round($final, 2)), 'status' => 'PAID', 'source' => 'IMPORT', 'reason' => 'From the old salary sheet', 'warnings' => $warn ? '[' . implode(',', $warn) . ']' : null, 'created_at' => now(), 'updated_at' => now()]);
+                $id = (int) DB::table('pay_slips')->insertGetId(['fk_id_run' => $run, 'fk_id_ent' => $ent, 'fk_id_account' => (int) $person, 'period_month' => $first, 'pay_currency' => $pkr, 'earnings' => round($earn, 2), 'deductions' => round($ded, 2), 'net_pay' => max(0, round($final, 2)), 'net_pay_gbp' => $final > 0 ? $gbp : 0,
+                    'carry_out' => $final < 0 ? round(-$final, 2) : 0, 'paid' => max(0, round($final, 2)), 'status' => 'PAID', 'source' => 'IMPORT',
+                    'reason' => $final < 0 ? 'Old sheet: minus ' . number_format(-$final, 2) . ' owed by the person – taken from the next months unless forgiven' : 'From the old salary sheet', 'warnings' => $warn ? '[' . implode(',', $warn) . ']' : null, 'created_at' => now(), 'updated_at' => now()]);
                 foreach ($lines as $l) DB::table('pay_slip_lines')->insert(['fk_id_slip' => $id] + $l);
                 $n++; $tot += (float) $gbp;
             }
@@ -195,7 +196,7 @@ class PayrollImport
     public static function unmatched(): array
     {
         $ent = (int) Context::ent();
-        return DB::table('pay_import_rows')->where('fk_id_ent', $ent)->where('f_copy', 0)->where(fn ($w) => $w->whereNull('fk_id_branch')->orWhereNull('fk_id_account'))
+        return DB::table('pay_import_rows')->where('fk_id_ent', $ent)->where('f_copy', 0)->where('f_skip', 0)->where(fn ($w) => $w->whereNull('fk_id_branch')->orWhereNull('fk_id_account'))
             ->groupBy('raw_name', 'marketplace_word', 'va_name', 'holder_name', 'shop_no', 'shop_name')->orderBy('raw_name')
             ->get(['raw_name', 'marketplace_word', 'va_name', 'holder_name', 'shop_no', 'shop_name', DB::raw('COUNT(*) as months'), DB::raw('MAX(fk_id_branch) as shop'), DB::raw('MAX(fk_id_account) as person'), DB::raw('MIN(period_month) as first'), DB::raw('MAX(period_month) as last')])
             ->map(fn ($r) => (array) $r)->all();
@@ -210,5 +211,21 @@ class PayrollImport
         $months = (clone $q)->distinct()->pluck('period_month')->all(); (clone $q)->update($set);
         foreach ($months as $m) self::history($ent, substr((string) $m, 0, 7), $u);
         return ['message' => 'Saved for ' . count($months) . ' months of "' . $rawName . '".'];
+    }
+
+    /** A name in the old sheet that is not ours (closed shop of somebody else, a test row): it stops showing as a name to match; it can be brought back. */
+    public static function skip(string $rawName, bool $skip, ?object $u): array
+    {
+        Perm::need($u, 'money.payrollApprove'); $ent = (int) Context::ent();
+        $n = DB::table('pay_import_rows')->where('fk_id_ent', $ent)->where('raw_name', $rawName)->update(['f_skip' => $skip ? 1 : 0]);
+        if (! $n) throw new \InvalidArgumentException('Name not found in the old sheet.');
+        Audit::log('pay_import_rows', 0, 'UPDATE', ['raw_name' => $rawName, 'f_skip' => $skip ? 1 : 0], null, $ent);
+        return ['message' => ($skip ? 'Set aside: "' : 'Brought back: "') . $rawName . '" (' . $n . ' rows).'];
+    }
+
+    /** Names set aside as not ours. */
+    public static function skipped(): array
+    {
+        return DB::table('pay_import_rows')->where('fk_id_ent', (int) Context::ent())->where('f_skip', 1)->groupBy('raw_name')->orderBy('raw_name')->pluck('raw_name')->all();
     }
 }
