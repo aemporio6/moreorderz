@@ -128,7 +128,7 @@ return new class extends Migration
 
         if (Schema::hasTable('sidebar_modules') && ! DB::table('sidebar_modules')->where('module_key', 'M_9_PAYROLL')->exists() && ($tpl = DB::table('sidebar_modules')->where('module_key', 'M_9_11_LOANS')->first())) {
             $row = (array) $tpl; unset($row['id_module']);
-            DB::table('sidebar_modules')->insert(array_merge($row, ['module_key' => 'M_9_PAYROLL', 'module_name' => 'Team pay (payroll)', 'url' => '#/payroll', 'sort_order' => 10, 'roles' => 'FINANCE, OWNER', 'forms' => 'pay_entry(C) pay_standing(C) pay_item(C)', 'created_at' => now(), 'updated_at' => now()]));
+            DB::table('sidebar_modules')->insert(array_merge($row, ['module_key' => 'M_9_PAYROLL', 'module_name' => 'Team pay', 'url' => '#/payroll', 'sort_order' => 10, 'screen_no' => '9.20', 'roles' => 'FINANCE, OWNER', 'forms' => 'pay_entry(C) pay_standing(C) pay_item(C)', 'created_at' => now(), 'updated_at' => now()]));
         }
         if (! DB::table('sys_settings')->where('setting_key', 'PAY_DEDUCT_CAP_PCT')->exists() && Schema::hasTable('sys_settings'))
             DB::table('sys_settings')->insert(\App\Services\RecordService::fillNotNull('sys_settings', ['setting_key' => 'PAY_DEDUCT_CAP_PCT', 'setting_value' => '30']));
