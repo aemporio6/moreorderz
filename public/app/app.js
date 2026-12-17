@@ -3016,10 +3016,10 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
       <div class="actions"><a class="btn" href="#/payroll">Back to the pay slips</a></div></div>
       ${payTabs('contracts', d.missing)}
       <div id="pcSug"></div>
-      <div class="card" style="padding:10px 14px;display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end"><b style="font-size:15px">Rules of the whole team pay</b>
+      <div class="card" style="padding:12px 14px"><div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-end"><b style="font-size:17px;flex-basis:100%">Rules of the whole team pay</b>
         <div style="display:flex;flex-direction:column;gap:3px"><span class="small" style="font-weight:650">The minus is carried for people who came from</span><input type="date" id="prlFrom" value="${esc(d.carry_from)}" style="width:190px" ${d.can_rules ? '' : 'disabled'}></div>
         <div style="display:flex;flex-direction:column;gap:3px"><span class="small" style="font-weight:650">Most a recovery takes from one pay (%)</span><input type="number" id="prlCap" min="0" max="100" step="any" value="${d.cap_default}" style="width:190px" ${d.can_rules ? '' : 'disabled'}></div>
-        ${d.can_rules ? '<button class="btn sm primary" id="prlSave">Save the rules</button>' : ''}<span class="small muted" style="flex-basis:100%">People who came before that day keep their own account: a minus month is not carried by itself. One contract can still say otherwise in its box “A minus month”. Old months keep the rate and the numbers of their own day – they are locked.</span></div>
+        ${d.can_rules ? '<button class="btn sm primary" id="prlSave">Save the rules</button>' : ''}<span class="small muted" style="flex-basis:100%">People who came before that day keep their own account: a minus month is not carried by itself. One contract can still say otherwise in its box “A minus month”. Old months keep the rate and the numbers of their own day – they are locked.</span></div></div>
       <div id="pcBar"></div>
       <div class="card" style="padding:10px 14px;display:flex;gap:10px;flex-wrap:wrap;align-items:center"><label class="chk"><input type="checkbox" id="pcOnly"> Only the ones with something missing (${d.missing})</label><label class="chk" style="margin-left:14px"><input type="checkbox" id="pcAll" ${all ? 'checked' : ''}> Show ended contracts too</label><input id="pcQ" class="q" placeholder="Search a person or shop" style="margin-left:auto;width:240px;flex:0 0 240px"></div>
       ${payLegend()}
