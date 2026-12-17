@@ -46,7 +46,7 @@ class PracticeData
     {
         self::need($u); $out = []; $base = self::dir();
         $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($base, \FilesystemIterator::SKIP_DOTS));
-        foreach ($it as $f) { if (! $f->isFile() || in_array($f->getFilename(), ['report.json', 'report_audit.json'], true)) continue; $p = $f->getPathname();
+        foreach ($it as $f) { if (! $f->isFile() || in_array($f->getFilename(), ['report.json', 'report_audit.json', 'report_money.json', 'shops.json'], true)) continue; $p = $f->getPathname();
             $out[] = ['file' => ltrim(str_replace($base, '', $p), '/'), 'size' => $f->getSize(), 'kind' => self::kind($p)]; }
         usort($out, fn ($a, $b) => strcmp($a['file'], $b['file'])); return $out;
     }
@@ -97,11 +97,11 @@ class PracticeData
     }
 
     /** The shop a report belongs to: the shop that already holds most of its order numbers (at least 20 of a sample of 400). */
-    public static function shopOf(array $orderNos): ?object
+    public static function shopOf(array $orderNos, int $min = 20): ?object
     {
         $s = array_values(array_unique(array_filter(array_map('trim', $orderNos)))); if (! $s) return null; if (count($s) > 400) { $step = (int) floor(count($s) / 400); $s = array_values(array_filter($s, fn ($k) => $k % $step === 0, ARRAY_FILTER_USE_KEY)); }
         $best = DB::table('t_sales')->whereIn('order_no', $s)->whereNotNull('fk_id_branch')->groupBy('fk_id_branch')->orderByDesc('n')->limit(2)->get(['fk_id_branch', DB::raw('COUNT(DISTINCT order_no) as n')]);
-        if ($best->isEmpty() || (int) $best[0]->n < 20 || (isset($best[1]) && (int) $best[1]->n * 3 > (int) $best[0]->n)) return null;
+        if ($best->isEmpty() || (int) $best[0]->n < $min || (isset($best[1]) && (int) $best[1]->n * 3 > (int) $best[0]->n)) return null;
         return DB::table('t_branches')->where('id', $best[0]->fk_id_branch)->first();
     }
 
@@ -133,7 +133,7 @@ class PracticeData
      */
     public static function loadEbayAudit(?object $u, bool $apply, array $shops = []): array
     {
-        self::need($u); Auth::login($u); $out = []; $skip = []; $parts = self::ebayParts($u, $shops, $skip); $vendors = PurchaseAudit::vendorsByIso();
+        self::need($u); Auth::login($u); $shops = self::remember($shops); $out = []; $skip = []; $parts = self::ebayParts($u, $shops, $skip); $vendors = PurchaseAudit::vendorsByIso();
         foreach ($parts as $months) { ksort($months);
             foreach ($months as $ym => $p) {
                 $shop = $p['shop']; $head = $p['head']; Context::set((int) $shop->fk_id_ent, (int) $u->id); $l = array_map(fn ($c) => mb_strtolower(trim((string) $c)), $head);
@@ -223,7 +223,7 @@ class PracticeData
      */
     public static function loadEbayOrders(?object $u, bool $apply, array $shops = []): array
     {
-        self::need($u); Auth::login($u); $out = []; $parts = self::ebayParts($u, $shops, $out);
+        self::need($u); Auth::login($u); $shops = self::remember($shops); $out = []; $parts = self::ebayParts($u, $shops, $out);
         foreach ($parts as $months) { ksort($months);
             foreach ($months as $ym => $p) {
                 $shop = $p['shop']; $part = $p['rows']; $head = $p['head']; Context::set((int) $shop->fk_id_ent, (int) $u->id);
@@ -242,6 +242,48 @@ class PracticeData
         }
         usort($out, fn ($a, $b) => [$a['shop'] ?? 'zz', $a['month'] ?? '', $a['file']] <=> [$b['shop'] ?? 'zz', $b['month'] ?? '', $b['file']]);
         file_put_contents(self::dir() . '/report.json', json_encode(['at' => now()->toDateTimeString(), 'apply' => $apply, 'lines' => $out], JSON_PRETTY_PRINT));
+        return $out;
+    }
+    /** The shop a person chose for a file is kept (beside the files), so Check and then Load need the choice once. */
+    private static function remember(array $shops): array
+    {
+        $f = self::dir() . '/shops.json'; $old = is_file($f) ? (array) json_decode((string) file_get_contents($f), true) : []; $all = array_filter(array_map('intval', $shops)) + array_map('intval', $old);
+        if ($all != $old) file_put_contents($f, json_encode($all, JSON_PRETTY_PRINT)); return $all;
+    }
+
+    /** Every active shop, for the money files whose shop the tool cannot tell by itself. */
+    public static function allShops(): array
+    {
+        return DB::table('t_branches')->where('f_active', 1)->orderBy('shop_no')->get(['id', 'shop_no', 'shop_name'])->map(fn ($b) => ['id' => (int) $b->id, 'name' => SalesImport::label($b)])->all();
+    }
+
+    public static function moneyReport(?object $u): ?array { self::need($u); $f = self::dir() . '/report_money.json'; return is_file($f) ? json_decode((string) file_get_contents($f), true) : null; }
+
+    /**
+     * The marketplace money files kept here (TikTok settlement workbook, Amazon date range report, Amazon settlement V2, eBay transaction report) → Money › Settlements,
+     * through the same reader and the same checks as the Settlements screen (MarketplaceFiles::import). The shop is found from the order numbers the tool already knows,
+     * or given in $shops ['file name' => shop id]. $apply false = everything is done and then undone, so the count is the true count and nothing is kept.
+     */
+    public static function loadMoney(?object $u, bool $apply, array $shops = []): array
+    {
+        self::need($u); Auth::login($u); $shops = self::remember($shops); $out = []; $seen = [];
+        foreach (self::files($u) as $f) {
+            $path = self::dir() . '/' . $f['file']; $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION)); if (! in_array($ext, ['csv', 'txt', 'xlsx'], true) || $f['kind'] === 'eBay orders report') continue;
+            try { $x = MarketplaceFiles::read($path, $ext, []); } catch (\Throwable $e) { continue; }      // not a money file the tool reads
+            if (! isset(MarketplaceFiles::FORMATS[$x['format']]) || $x['format'] === 'MAPPED') continue;
+            $line = ['file' => $f['file'], 'format' => MarketplaceFiles::FORMATS[$x['format']]]; $hash = md5_file($path);
+            if (isset($seen[$hash])) { $out[] = $line + ['state' => 'SAME', 'message' => 'The same file as ' . $seen[$hash] . ' – taken once.']; continue; } $seen[$hash] = $f['file'];
+            try { $orders = $x['format'] === 'TIKTOK' ? array_column(SettlementService::readTikTok($path)['rows'], 'order_id') : array_column($x['lines'] ?? [], 'order_id'); } catch (\Throwable $e) { $out[] = $line + ['state' => 'REFUSED', 'message' => mb_substr($e->getMessage(), 0, 240)]; continue; }
+            $orders = array_values(array_unique(array_filter(array_map(fn ($o) => trim((string) $o), $orders)))); $line['orders'] = count($orders); unset($x);
+            $shop = isset($shops[basename($f['file'])]) ? DB::table('t_branches')->where('id', (int) $shops[basename($f['file'])])->first() : self::shopOf($orders, max(2, min(20, intdiv(count($orders), 2))));
+            if (! $shop) { $out[] = $line + ['state' => 'NO_SHOP', 'message' => 'The tool does not know these order numbers – say which shop this file is.']; continue; }
+            $line['shop'] = SalesImport::label($shop); Context::set((int) $shop->fk_id_ent, (int) $u->id); DB::beginTransaction();
+            try { $r = MarketplaceFiles::import((int) $shop->fk_id_ent, (int) $shop->id, $path, basename($f['file'])); $apply ? DB::commit() : DB::rollBack();
+                $out[] = $line + ['state' => $apply ? 'LOADED' : 'WOULD_LOAD', 'statements' => (int) ($r['statements_new'] ?? 0), 'statements_already' => (int) ($r['statements_already'] ?? 0), 'lines' => (int) ($r['lines_new'] ?? 0), 'lines_already' => (int) ($r['lines_already'] ?? 0),
+                    'refund_proposals' => (int) ($r['refund_proposals'] ?? 0), 'period' => isset($r['period']) ? implode(' → ', array_filter((array) $r['period'])) : null];
+            } catch (\Throwable $e) { DB::rollBack(); $out[] = $line + ['state' => 'REFUSED', 'message' => mb_substr($e->getMessage(), 0, 240)]; }
+        }
+        file_put_contents(self::dir() . '/report_money.json', json_encode(['at' => now()->toDateTimeString(), 'apply' => $apply, 'lines' => $out], JSON_PRETTY_PRINT));
         return $out;
     }
 }

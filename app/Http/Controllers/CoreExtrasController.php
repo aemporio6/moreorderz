@@ -58,11 +58,12 @@ class CoreExtrasController extends Controller
 
     /** Owner 18-12: real files into the PRACTICE copy (only there) – keep the files, see what each is, load the eBay orders reports month by month. */
     private function pd(callable $f) { try { return $f(); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); } }
-    public function practiceFiles(Request $r) { return $this->pd(fn () => ['files' => \App\Services\PracticeData::files($r->user()), 'report' => \App\Services\PracticeData::report($r->user()), 'shops' => \App\Services\PracticeData::ebayShops()]); }
+    public function practiceFiles(Request $r) { return $this->pd(fn () => ['files' => \App\Services\PracticeData::files($r->user()), 'report' => \App\Services\PracticeData::report($r->user()), 'shops' => \App\Services\PracticeData::ebayShops(), 'all_shops' => \App\Services\PracticeData::allShops(), 'money' => \App\Services\PracticeData::moneyReport($r->user())]); }
     public function practiceDrop(Request $r) { $r->validate(['file' => 'required|file']); $f = $r->file('file'); return $this->pd(fn () => \App\Services\PracticeData::drop($f->getRealPath(), (string) $f->getClientOriginalName(), $r->user())); }
     public function practiceLoadEbay(Request $r) { @set_time_limit(900); return $this->pd(fn () => ['lines' => \App\Services\PracticeData::loadEbayOrders($r->user(), $r->boolean('apply'), array_map('intval', (array) $r->input('shops', [])))]); }
 
     public function practiceBuyNotes(Request $r) { @set_time_limit(900); return $this->pd(function () use ($r) { $s = \App\Services\PracticeData::readBuyNotes($r->user(), $r->boolean('apply')); return ['stats' => $s, 'message' => ($s['apply'] ? 'Bought-from filled on ' : 'Would fill bought-from on ') . $s['filled'] . ' of ' . $s['lines'] . ' drop-shipping lines · supplier from the SKU only ' . $s['supplier_only'] . ' · no note ' . $s['no_note'] . ' · note not read ' . $s['not_read'] . ' · supplier code not known ' . $s['unknown_supplier'] . '.']; }); }
+    public function practiceLoadMoney(Request $r) { @set_time_limit(900); @ini_set('memory_limit', '1024M'); return $this->pd(fn () => ['lines' => \App\Services\PracticeData::loadMoney($r->user(), $r->boolean('apply'), array_map('intval', (array) $r->input('shops', [])))]); }
     public function practiceLoadAudit(Request $r) { @set_time_limit(900); return $this->pd(fn () => ['lines' => \App\Services\PracticeData::loadEbayAudit($r->user(), $r->boolean('apply'), array_map('intval', (array) $r->input('shops', [])))]); }
 
     /** MR-1266 / MR-1418 documents of any record. */

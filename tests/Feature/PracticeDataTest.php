@@ -66,4 +66,23 @@ class PracticeDataTest extends TestCase
         $g = collect($this->postJson('/api/practice/load-ebay', ['apply' => 1])->assertOk()->json('lines'))->firstWhere('month', '2026-11'); $this->assertSame(['LOADED', 4, 1, 1], [$g['state'], $g['saved'], $g['in_history'], $g['other_currency']], json_encode($g));
         $this->assertSame(['2026-10', 24, 20, 2, 1, 1, 90.0, 'WOULD_LOAD'], [$a[0]['month'], $a[0]['rows'], $a[0]['supplier'], $a[0]['no_note'], $a[0]['not_read'], $a[0]['local'], (float) $a[0]['buy'], $a[0]['state']]); @unlink($zip);
     }
+    public function test_the_money_files_go_into_settlements_with_the_shop_found_from_the_orders(): void
+    {
+        config(['app.practice' => true]); $this->clean(); $this->actingAs($this->owner); $f = fn (string $t, array $d) => (int) DB::table($t)->insertGetId(RecordService::fillNotNull($t, $d));
+        $mp = $f('cat_marketplaces', ['fk_id_ent' => 1, 'marketplace_short' => 'Amazon', 'marketplace_descr' => 'Amazon', 'f_active' => 1]);
+        $shop = $f('t_branches', ['fk_id_ent' => 1, 'fk_id_marketplace' => $mp, 'shop_no' => '201A', 'shop_name' => 'Bowls', 'iso_branch' => 'B1', 'f_active' => 1, 'fulfilment_channel' => 'FBA']);
+        foreach (['AMZ-1', 'AMZ-2'] as $o) $f('t_sales', ['fk_id_ent' => 1, 'fk_id_branch' => $shop, 'order_no' => $o, 'sku' => 'BOWL-01', 'qty' => 1, 'total_amount' => 20, 'd_order' => '2026-09-01']);
+        $h = '"date/time","settlement id","type","order id","sku","description","quantity","marketplace","fulfilment","order city","order state","order postal","tax collection model","product sales","product sales tax","postage credits","shipping credits tax","gift wrap credits","giftwrap credits tax","promotional rebates","promotional rebates tax","marketplace withheld tax","selling fees","fba fees","other transaction fees","other","total","Transaction status","Transaction Release Date"';
+        $row = fn (string $date, string $sid, string $type, string $order, array $a, string $total) => '"' . implode('","', [$date, $sid, $type, $order, $order ? 'BOWL-01' : '', 'Dog bowl', $order ? '1' : '', 'amazon.co.uk', 'Amazon', 'Town', '', 'AB1 2CD', '', ...array_map(fn ($k) => $a[$k] ?? '0', ['ps', 'pst', 'pc', 'sct', 'gw', 'gwt', 'pr', 'prt', 'mwt', 'sf', 'fba', 'otf', 'oth']), $total, 'Released', $date]) . '"';
+        $csv = "\"All amounts in GBP, unless specified\"\n\"Definitions:\"\n\"Date/Time: Posted date/time of the transaction\"\n$h\n" . implode("\n", [$row('1 Sept 2026 10:00:00 UTC', '5001', 'Order', 'AMZ-1', ['ps' => '20.00', 'sf' => '-3.06'], '16.94'), $row('8 Sept 2026 09:30:00 UTC', '5002', 'Order', 'AMZ-2', ['ps' => '30.00', 'sf' => '-4.50'], '25.50')]) . "\n";
+        @mkdir(storage_path('app/practice_in/d'), 0775, true); file_put_contents(storage_path('app/practice_in/d/trans uk.csv'), $csv); file_put_contents(storage_path('app/practice_in/d/trans uk again.csv'), $csv); file_put_contents(storage_path('app/practice_in/d/notes.csv'), "a,b\n1,2\n");
+        $c = $this->postJson('/api/practice/load-money', ['apply' => 0])->assertOk()->json('lines'); $this->assertSame(['WOULD_LOAD', 'SAME'], array_column($c, 'state'), json_encode($c));
+        $this->assertSame(['201A (Bowls)', 2, 2, 2], [$c[0]['shop'], $c[0]['orders'], $c[0]['statements'], $c[0]['lines'] > 0 ? 2 : 0]); $this->assertSame(0, DB::table('mo_settlements')->count() + DB::table('fin_settlement_lines')->count(), 'a check keeps nothing');
+        $g = $this->postJson('/api/practice/load-money', ['apply' => 1])->assertOk()->json('lines'); $this->assertSame('LOADED', $g[0]['state']); $this->assertSame(2, DB::table('mo_settlements')->where('fk_id_branch', $shop)->count());
+        $again = $this->postJson('/api/practice/load-money', ['apply' => 1])->assertOk()->json('lines'); $this->assertSame([0, 2, 0], [$again[0]['statements'], $again[0]['statements_already'], $again[0]['lines']], 'the same file twice doubles nothing');
+        DB::table('t_sales')->where('fk_id_branch', $shop)->delete();      // orders the tool does not know: the shop is asked, then given
+        $this->assertSame('NO_SHOP', $this->postJson('/api/practice/load-money', ['apply' => 0])->json('lines.0.state')); $this->assertSame('WOULD_LOAD', $this->postJson('/api/practice/load-money', ['apply' => 0, 'shops' => ['trans uk again.csv' => $shop, 'trans uk.csv' => $shop]])->json('lines.0.state'));
+        $this->assertSame('LOADED', $this->getJson('/api/practice/files')->assertOk()->json('money.lines.0.state') === 'WOULD_LOAD' ? 'LOADED' : 'x'); $this->assertNotEmpty($this->getJson('/api/practice/files')->json('all_shops'));
+        config(['app.practice' => false]); $this->postJson('/api/practice/load-money', ['apply' => 1])->assertStatus(422);
+    }
 }
