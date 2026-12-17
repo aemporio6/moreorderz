@@ -41,6 +41,12 @@ class PracticeDataTest extends TestCase
         $chk = $this->postJson('/api/practice/load-ebay', ['apply' => 0])->assertOk()->json('lines'); $this->assertSame(1, count(array_filter($chk, fn ($x) => $x["state"] === "FULLER_ELSEWHERE" && $x["rows"] === 22))); unlink(storage_path('app/practice_in/data1/short.csv'));
         $got = $this->postJson('/api/practice/load-ebay', ['apply' => 1])->assertOk()->json('lines'); $this->assertSame(['LOADED', 'LOADED', 'SAME'], array_column($got, 'state'), json_encode($got));
         $this->assertSame([24, 6], [$got[0]['saved'], $got[1]['saved']]); $this->assertSame(2, DB::table('t_sale_imports')->where('fk_id_branch', $shop)->count()); $this->assertSame('101A (Pets)', $got[0]['shop']);
-        $this->assertTrue($this->getJson('/api/practice/files')->assertOk()->json('report.apply')); @unlink($zip);
+        $this->assertTrue($this->getJson('/api/practice/files')->assertOk()->json('report.apply'));
+        // the same reports for the purchase audit: the buy note of every line is read (supplier : ref : date : qty : rate; B… = local stock)
+        $f('t_vendors', ['fk_id_ent' => 1, 'vendor_name' => 'AliExpress', 'iso_vendor' => 'ALX', 'f_active' => 1]);
+        $h2 = $head . ',My item note'; $r2 = []; foreach (array_slice($rows, 0, 24) as $i => $x) $r2[] = str_replace('BOWL-01', $i === 23 ? 'B20-LOCAL' : 'ALX-77', $x) . ',' . ($i < 20 ? 'ALX:REF' . $i . ':05-10-26:1:4.50' : ($i < 22 ? '' : 'call the buyer'));
+        file_put_contents(storage_path('app/practice_in/data1/bay 1.csv'), "$h2\n" . implode("\n", $r2) . "\n"); unlink(storage_path('app/practice_in/data1/bay 1 again.csv'));
+        $a = $this->postJson('/api/practice/load-audit', ['apply' => 0])->assertOk()->json('lines'); $this->assertCount(1, $a);
+        $this->assertSame(['2026-10', 24, 20, 2, 1, 1, 90.0, 'WOULD_LOAD'], [$a[0]['month'], $a[0]['rows'], $a[0]['supplier'], $a[0]['no_note'], $a[0]['not_read'], $a[0]['local'], (float) $a[0]['buy'], $a[0]['state']]); @unlink($zip);
     }
 }

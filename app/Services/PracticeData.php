@@ -46,7 +46,7 @@ class PracticeData
     {
         self::need($u); $out = []; $base = self::dir();
         $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($base, \FilesystemIterator::SKIP_DOTS));
-        foreach ($it as $f) { if (! $f->isFile() || $f->getFilename() === 'report.json') continue; $p = $f->getPathname();
+        foreach ($it as $f) { if (! $f->isFile() || in_array($f->getFilename(), ['report.json', 'report_audit.json'], true)) continue; $p = $f->getPathname();
             $out[] = ['file' => ltrim(str_replace($base, '', $p), '/'), 'size' => $f->getSize(), 'kind' => self::kind($p)]; }
         usort($out, fn ($a, $b) => strcmp($a['file'], $b['file'])); return $out;
     }
@@ -105,13 +105,10 @@ class PracticeData
         return DB::table('t_branches')->where('id', $best[0]->fk_id_branch)->first();
     }
 
-    /**
-     * Every eBay orders report kept → Sales import, month by month. $apply false = only say what would happen. Returns one line per file and month.
-     * $shops: ['file name' => shop id] for the files whose shop the tool could not find by itself.
-     */
-    public static function loadEbayOrders(?object $u, bool $apply, array $shops = []): array
+    /** Every eBay orders report cut into [shop id][month] => the fullest file's lines of that shop and month; what is left out is written to $out. */
+    private static function ebayParts(?object $u, array $shops, array &$out): array
     {
-        self::need($u); Auth::login($u); $out = []; $seen = []; $parts = [];      // [shop id][month] => the fullest file's lines of that shop and month
+        $seen = []; $parts = [];
         foreach (self::files($u) as $f) {
             if ($f['kind'] !== 'eBay orders report') continue; $path = self::dir() . '/' . $f['file']; $hash = md5_file($path);
             if (isset($seen[$hash])) { $out[] = ['file' => $f['file'], 'state' => 'SAME', 'message' => 'The same file as ' . $seen[$hash] . ' – taken once.']; continue; } $seen[$hash] = $f['file'];
@@ -127,6 +124,45 @@ class PracticeData
                 $parts[(int) $shop->id][$ym] = ['file' => $f['file'], 'shop' => $shop, 'head' => $head, 'rows' => $part];
             }
         }
+        return $parts;
+    }
+
+    /**
+     * The same reports → Purchase audit (R-A_SALES-60 / 61): one audit run per shop and month, every line with its buy note read ("VENDOR:ref:dd-mm-yy:qty:rate", [sku], {reason};
+     * a SKU that starts with B or VAL = local stock). This is how the drop-shipping lines get their supplier, order ref, buy date, quantity and rate. $apply false = only count.
+     */
+    public static function loadEbayAudit(?object $u, bool $apply, array $shops = []): array
+    {
+        self::need($u); Auth::login($u); $out = []; $skip = []; $parts = self::ebayParts($u, $shops, $skip); $vendors = PurchaseAudit::vendorsByIso();
+        foreach ($parts as $months) { ksort($months);
+            foreach ($months as $ym => $p) {
+                $shop = $p['shop']; $head = $p['head']; Context::set((int) $shop->fk_id_ent, (int) $u->id); $l = array_map(fn ($c) => mb_strtolower(trim((string) $c)), $head);
+                $in = array_search('my item note', $l, true); $ic = array_search('custom label', $l, true); $iq = array_search('quantity', $l, true); $it = array_search('transaction id', $l, true);
+                $line = ['shop' => SalesImport::label($shop), 'month' => $ym, 'file' => $p['file'], 'rows' => count($p['rows']), 'supplier' => 0, 'local' => 0, 'no_note' => 0, 'not_read' => 0, 'mistake' => 0, 'buy' => 0.0];
+                foreach ($p['rows'] as $r) { if ($it !== false && trim((string) ($r[$it] ?? '')) === '') continue;      // the master line of an order with several items
+                    [$f, $err] = PurchaseAudit::parseNote((string) ($in !== false ? ($r[$in] ?? '') : ''), (string) ($ic !== false ? ($r[$ic] ?? '') : ''), $ym . '-01', (int) ($iq !== false ? ($r[$iq] ?? 1) : 1), $vendors);
+                    if ($err) $line['mistake']++; elseif ($f['f_local']) $line['local']++; elseif ($f['fk_id_vendor']) { $line['supplier']++; $line['buy'] += (float) $f['tot_pur_amount']; } elseif (trim((string) $f['item_note']) === '') $line['no_note']++; else $line['not_read']++; }
+                $line['buy'] = round($line['buy'], 2);
+                if ($apply) {
+                    try { $h = fopen('php://temp', 'w+'); fputcsv($h, $head, ',', '"', ''); foreach ($p['rows'] as $r) fputcsv($h, $r, ',', '"', ''); rewind($h); $text = stream_get_contents($h); fclose($h);
+                        $run = PurchaseAudit::createRun((int) $shop->id, $ym, $u); $res = PurchaseAudit::importEbay($run, $shop->shop_no . '_' . $ym . '.csv', $text, $u);
+                        $line += ['state' => 'LOADED', 'run' => $run, 'message' => mb_substr((string) ($res['message'] ?? ''), 0, 200)];
+                    } catch (\Throwable $e) { $line += ['state' => 'REFUSED', 'message' => mb_substr($e->getMessage(), 0, 240)]; }
+                } else $line['state'] = 'WOULD_LOAD';
+                $out[] = $line;
+            }
+        }
+        file_put_contents(self::dir() . '/report_audit.json', json_encode(['at' => now()->toDateTimeString(), 'apply' => $apply, 'lines' => $out], JSON_PRETTY_PRINT));
+        return $out;
+    }
+
+    /**
+     * Every eBay orders report kept → Sales import, month by month. $apply false = only say what would happen. Returns one line per file and month.
+     * $shops: ['file name' => shop id] for the files whose shop the tool could not find by itself.
+     */
+    public static function loadEbayOrders(?object $u, bool $apply, array $shops = []): array
+    {
+        self::need($u); Auth::login($u); $out = []; $parts = self::ebayParts($u, $shops, $out);
         foreach ($parts as $months) { ksort($months);
             foreach ($months as $ym => $p) {
                 $shop = $p['shop']; $part = $p['rows']; $head = $p['head']; Context::set((int) $shop->fk_id_ent, (int) $u->id);

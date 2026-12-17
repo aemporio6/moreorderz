@@ -118,6 +118,7 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::get('practice/files', [\App\Http\Controllers\CoreExtrasController::class, 'practiceFiles']);      // owner 18-12: real files into the practice copy only
         Route::post('practice/drop', [\App\Http\Controllers\CoreExtrasController::class, 'practiceDrop']);
         Route::post('practice/load-ebay', [\App\Http\Controllers\CoreExtrasController::class, 'practiceLoadEbay']);
+        Route::post('practice/load-audit', [\App\Http\Controllers\CoreExtrasController::class, 'practiceLoadAudit']);
         Route::get('intake', [\App\Http\Controllers\IntakeController::class, 'index']);      // owner 26-11 22:28 the one importer
         Route::post('intake', [\App\Http\Controllers\IntakeController::class, 'take'])->middleware('throttle:60,1');
         Route::post('intake/{id}', [\App\Http\Controllers\IntakeController::class, 'decide'])->whereNumber('id');

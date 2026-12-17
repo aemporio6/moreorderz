@@ -62,6 +62,8 @@ class CoreExtrasController extends Controller
     public function practiceDrop(Request $r) { $r->validate(['file' => 'required|file']); $f = $r->file('file'); return $this->pd(fn () => \App\Services\PracticeData::drop($f->getRealPath(), (string) $f->getClientOriginalName(), $r->user())); }
     public function practiceLoadEbay(Request $r) { @set_time_limit(900); return $this->pd(fn () => ['lines' => \App\Services\PracticeData::loadEbayOrders($r->user(), $r->boolean('apply'), array_map('intval', (array) $r->input('shops', [])))]); }
 
+    public function practiceLoadAudit(Request $r) { @set_time_limit(900); return $this->pd(fn () => ['lines' => \App\Services\PracticeData::loadEbayAudit($r->user(), $r->boolean('apply'), array_map('intval', (array) $r->input('shops', [])))]); }
+
     /** MR-1266 / MR-1418 documents of any record. */
     private function docRight(Request $r, string $key, string $act): void { abort_unless(\App\Services\Registry::exists($key), 404, 'Unknown form.'); Perm::need($r->user(), "form:$key:$act"); }
     private function docRun(callable $fn) { try { return $fn(); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); } }
