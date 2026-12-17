@@ -1,0 +1,130 @@
+<?php
+
+namespace App\Services;
+
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Owner 18-12 02:01: real files (marketplace reports, sheets) are put into the PRACTICE copy so every screen can be tried with real figures. Only on the practice copy.
+ * drop() keeps an uploaded file (a zip is unpacked, also a zip inside it); files() says what each file looks like; loadEbayOrders() puts every eBay orders report into
+ * Sales import – the shop is found from the order numbers the tool already knows, the file is cut into its months, each month goes through the normal import with all its checks.
+ */
+class PracticeData
+{
+    public static function dir(): string { $d = storage_path('app/practice_in'); if (! is_dir($d)) mkdir($d, 0775, true); return $d; }
+
+    private static function need(?object $u): void
+    {
+        if (! Sandbox::site()) throw new \InvalidArgumentException('Files for trying are taken only on the practice copy – this is the real tool.');
+        if (($u->role_code ?? '') !== 'OWNER') throw new \InvalidArgumentException('Only the Owner puts files into the practice copy.');
+    }
+
+    /** Keep one uploaded file; a zip is unpacked into its own folder (no path of the zip is trusted). */
+    public static function drop(string $tmp, string $name, ?object $u): array
+    {
+        self::need($u); $safe = preg_replace('/[^A-Za-z0-9 ._()+\-]/', '_', basename($name)) ?: 'file'; $n = 0;
+        if (strtolower(pathinfo($safe, PATHINFO_EXTENSION)) === 'zip') { $n = self::unzip($tmp, self::dir() . '/' . pathinfo($safe, PATHINFO_FILENAME)); if (! $n) throw new \InvalidArgumentException("\"$safe\" is an empty zip – nothing in it."); }
+        else { copy($tmp, self::dir() . '/' . $safe); $n = 1; }
+        return ['message' => "$n file(s) kept from \"$safe\".", 'files' => $n] + ['list' => self::files($u)];
+    }
+
+    private static function unzip(string $zip, string $to, int $depth = 0): int
+    {
+        $z = new \ZipArchive(); if ($z->open($zip) !== true) return 0; if (! is_dir($to)) mkdir($to, 0775, true); $n = 0;
+        for ($i = 0; $i < $z->numFiles; $i++) {
+            $e = (string) $z->getNameIndex($i); if (str_ends_with($e, '/') || str_contains($e, '__MACOSX') || str_starts_with(basename($e), '._')) continue;
+            $safe = preg_replace('/[^A-Za-z0-9 ._()+\-]/', '_', basename($e)); if ($safe === '' || $safe === '.' || $safe === '..') continue;
+            $data = $z->getFromIndex($i); if ($data === false) continue; $out = $to . '/' . $safe; file_put_contents($out, $data);
+            if ($depth < 2 && strtolower(pathinfo($safe, PATHINFO_EXTENSION)) === 'zip') { $n += self::unzip($out, $to . '/' . pathinfo($safe, PATHINFO_FILENAME), $depth + 1); @unlink($out); } else $n++;
+        }
+        $z->close(); return $n;
+    }
+
+    /** Every kept file with what it looks like (read from its heading only). */
+    public static function files(?object $u): array
+    {
+        self::need($u); $out = []; $base = self::dir();
+        $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($base, \FilesystemIterator::SKIP_DOTS));
+        foreach ($it as $f) { if (! $f->isFile() || $f->getFilename() === 'report.json') continue; $p = $f->getPathname();
+            $out[] = ['file' => ltrim(str_replace($base, '', $p), '/'), 'size' => $f->getSize(), 'kind' => self::kind($p)]; }
+        usort($out, fn ($a, $b) => strcmp($a['file'], $b['file'])); return $out;
+    }
+
+    public static function kind(string $path): string
+    {
+        $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION)); if (! in_array($ext, ['csv', 'txt'], true)) return strtoupper($ext) . ' file';
+        $head = mb_strtolower((string) file_get_contents($path, false, null, 0, 6000));
+        return match (true) {
+            str_contains($head, 'sales record number') && str_contains($head, 'order number') => 'eBay orders report',
+            str_contains($head, 'my item note') => 'eBay profit sheet',
+            str_contains($head, 'settlement id') || str_contains($head, 'numéro de versement') => 'Amazon transactions',
+            str_contains($head, 'starting warehouse balance') => 'Amazon inventory ledger',
+            str_contains($head, 'removal-order-type') || str_contains($head, 'requested-quantity') => 'Amazon removals',
+            str_contains($head, 'reimbursement-id') => 'Amazon reimbursements',
+            str_contains($head, 'opening balance') => 'OnBuy balance report',
+            str_contains($head, 'transaction status') => 'Amazon transactions (seller view)',
+            default => 'Other sheet' };
+    }
+
+    /** Rows of an eBay orders report: [header, rows] – the heading is the first line that names the order number; lines without an order number (totals, notes) are left out. */
+    public static function ebayRows(string $path): array
+    {
+        $h = fopen($path, 'r'); $head = null; $rows = []; $io = null;
+        while (($r = fgetcsv($h, 0, ',', '"', '')) !== false) {
+            if ($head === null) { $l = array_map(fn ($c) => mb_strtolower(trim(preg_replace('/^\xEF\xBB\xBF/', '', (string) $c))), $r); $io = array_search('order number', $l, true); if ($io !== false && in_array('sales record number', $l, true)) $head = $r; continue; }
+            if (trim((string) ($r[$io] ?? '')) === '') continue; $rows[] = $r;
+        }
+        fclose($h); return [$head, $rows, $io];
+    }
+
+    /** "30-Nov-26", "Nov-13-26", "1-Jan-26" → 2026-11 (null when it is not a date). */
+    public static function ym(string $v): ?string
+    {
+        $v = trim($v); $mon = ['jan' => 1, 'feb' => 2, 'mar' => 3, 'apr' => 4, 'may' => 5, 'jun' => 6, 'jul' => 7, 'aug' => 8, 'sep' => 9, 'oct' => 10, 'nov' => 11, 'dec' => 12];
+        if (preg_match('/^(\d{1,2})-([A-Za-z]{3})-(\d{2,4})/', $v, $m) || (preg_match('/^([A-Za-z]{3})-(\d{1,2})-(\d{2,4})/', $v, $x) && ($m = [$x[0], $x[2], $x[1], $x[3]]))) {
+            $mm = $mon[strtolower($m[2])] ?? 0; if (! $mm) return null; $y = (int) $m[3]; if ($y < 100) $y += 2000; return sprintf('%04d-%02d', $y, $mm); }
+        return null;
+    }
+
+    /** The shop a report belongs to: the shop that already holds most of its order numbers (at least 20 of a sample of 400). */
+    public static function shopOf(array $orderNos): ?object
+    {
+        $s = array_values(array_unique(array_filter(array_map('trim', $orderNos)))); if (! $s) return null; if (count($s) > 400) { $step = (int) floor(count($s) / 400); $s = array_values(array_filter($s, fn ($k) => $k % $step === 0, ARRAY_FILTER_USE_KEY)); }
+        $best = DB::table('t_sales')->whereIn('order_no', $s)->whereNotNull('fk_id_branch')->groupBy('fk_id_branch')->orderByDesc('n')->limit(2)->get(['fk_id_branch', DB::raw('COUNT(DISTINCT order_no) as n')]);
+        if ($best->isEmpty() || (int) $best[0]->n < 20 || (isset($best[1]) && (int) $best[1]->n * 3 > (int) $best[0]->n)) return null;
+        return DB::table('t_branches')->where('id', $best[0]->fk_id_branch)->first();
+    }
+
+    /**
+     * Every eBay orders report kept → Sales import, month by month. $apply false = only say what would happen. Returns one line per file and month.
+     * $shops: ['file name' => shop id] for the files whose shop the tool could not find by itself.
+     */
+    public static function loadEbayOrders(?object $u, bool $apply, array $shops = []): array
+    {
+        self::need($u); Auth::login($u); $out = []; $seen = [];
+        foreach (self::files($u) as $f) {
+            if ($f['kind'] !== 'eBay orders report') continue; $path = self::dir() . '/' . $f['file']; $hash = md5_file($path);
+            if (isset($seen[$hash])) { $out[] = ['file' => $f['file'], 'state' => 'SAME', 'message' => 'The same file as ' . $seen[$hash] . ' – taken once.']; continue; } $seen[$hash] = $f['file'];
+            [$head, $rows, $io] = self::ebayRows($path); if (! $head || ! $rows) { $out[] = ['file' => $f['file'], 'state' => 'UNREADABLE', 'message' => 'No order lines read.']; continue; }
+            $l = array_map(fn ($c) => mb_strtolower(trim((string) $c)), $head); $id = array_search('sale date', $l, true);
+            $shop = isset($shops[basename($f['file'])]) ? DB::table('t_branches')->where('id', (int) $shops[basename($f['file'])])->first() : self::shopOf(array_column($rows, $io));
+            if (! $shop) { $out[] = ['file' => $f['file'], 'state' => 'NO_SHOP', 'rows' => count($rows), 'message' => 'The tool does not know these order numbers – say which shop this file is.']; continue; }
+            Context::set((int) $shop->fk_id_ent, (int) $u->id);
+            $by = []; foreach ($rows as $r) { $ym = $id !== false ? self::ym((string) ($r[$id] ?? '')) : null; $by[$ym ?? 'no date'][] = $r; } ksort($by);
+            foreach ($by as $ym => $part) {
+                $line = ['file' => $f['file'], 'shop' => SalesImport::label($shop), 'month' => $ym, 'rows' => count($part)];
+                if ($ym === 'no date') { $out[] = $line + ['state' => 'NO_DATE', 'message' => 'Lines without a sale date (the second lines of an order with several items) – they follow their order.']; continue; }
+                $tmp = tempnam(sys_get_temp_dir(), 'mopd'); $name = preg_replace('/[^A-Za-z0-9\-]/', '', (string) $shop->shop_no) . '_' . strtolower(date('M', strtotime($ym . '-01'))) . substr($ym, 2, 2) . '.csv';
+                $h = fopen($tmp, 'w'); fputcsv($h, $head, ',', '"', ''); foreach ($part as $r) fputcsv($h, $r, ',', '"', ''); fclose($h);
+                try {
+                    $res = SalesImport::run($tmp, $name, filesize($tmp), ['nature' => 'Normal', 'marketplace' => (int) $shop->fk_id_marketplace, 'shop' => (int) $shop->id, 'month' => (int) substr($ym, 5, 2), 'year' => (int) substr($ym, 0, 4), 'fee' => '0', 'replace' => true, 'sure' => true, 'out_mode' => 'keep'], $u, $apply);
+                    $out[] = $line + ['state' => $apply ? 'LOADED' : 'WOULD_LOAD', 'saved' => $res['saved'] ?? ($res['stats']['saved'] ?? null), 'errors' => $res['errors'] ?? ($res['stats']['errors'] ?? null), 'message' => mb_substr((string) ($res['message'] ?? ''), 0, 200)];
+                } catch (\Throwable $e) { $out[] = $line + ['state' => 'REFUSED', 'message' => mb_substr($e->getMessage(), 0, 240)]; }
+                @unlink($tmp);
+            }
+        }
+        file_put_contents(self::dir() . '/report.json', json_encode(['at' => now()->toDateTimeString(), 'apply' => $apply, 'lines' => $out], JSON_PRETTY_PRINT));
+        return $out;
+    }
+}
