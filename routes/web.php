@@ -115,6 +115,9 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::get('docs/{key}/{id}', [\App\Http\Controllers\CoreExtrasController::class, 'docs'])->whereNumber('id'); Route::post('docs/{key}/{id}', [\App\Http\Controllers\CoreExtrasController::class, 'docAdd'])->whereNumber('id');      // MR-1266 / MR-1418
         Route::post('doc/{doc}', [\App\Http\Controllers\CoreExtrasController::class, 'docEdit'])->whereNumber('doc'); Route::post('doc/{doc}/version', [\App\Http\Controllers\CoreExtrasController::class, 'docVersion'])->whereNumber('doc'); Route::post('doc/{doc}/remove', [\App\Http\Controllers\CoreExtrasController::class, 'docRemove'])->whereNumber('doc');
         Route::post('practice-company', [\App\Http\Controllers\CoreExtrasController::class, 'sandbox']);      // MR-1541
+        Route::get('practice/files', [\App\Http\Controllers\CoreExtrasController::class, 'practiceFiles']);      // owner 18-12: real files into the practice copy only
+        Route::post('practice/drop', [\App\Http\Controllers\CoreExtrasController::class, 'practiceDrop']);
+        Route::post('practice/load-ebay', [\App\Http\Controllers\CoreExtrasController::class, 'practiceLoadEbay']);
         Route::get('intake', [\App\Http\Controllers\IntakeController::class, 'index']);      // owner 26-11 22:28 the one importer
         Route::post('intake', [\App\Http\Controllers\IntakeController::class, 'take'])->middleware('throttle:60,1');
         Route::post('intake/{id}', [\App\Http\Controllers\IntakeController::class, 'decide'])->whereNumber('id');

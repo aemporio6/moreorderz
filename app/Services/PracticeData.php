@@ -67,6 +67,15 @@ class PracticeData
             default => 'Other sheet' };
     }
 
+    /** The last result of a check or a load (kept beside the files). */
+    public static function report(?object $u): ?array { self::need($u); $f = self::dir() . '/report.json'; return is_file($f) ? json_decode((string) file_get_contents($f), true) : null; }
+
+    /** The eBay shops, for the files whose shop the tool cannot tell by itself. */
+    public static function ebayShops(): array
+    {
+        return DB::table('t_branches as b')->join('cat_marketplaces as m', 'm.id', '=', 'b.fk_id_marketplace')->where('m.marketplace_short', 'like', '%bay%')->where('b.f_active', 1)->orderBy('b.shop_no')->get(['b.id', 'b.shop_no', 'b.shop_name'])->map(fn ($b) => ['id' => (int) $b->id, 'name' => SalesImport::label($b)])->all();
+    }
+
     /** Rows of an eBay orders report: [header, rows] – the heading is the first line that names the order number; lines without an order number (totals, notes) are left out. */
     public static function ebayRows(string $path): array
     {
@@ -102,7 +111,7 @@ class PracticeData
      */
     public static function loadEbayOrders(?object $u, bool $apply, array $shops = []): array
     {
-        self::need($u); Auth::login($u); $out = []; $seen = [];
+        self::need($u); Auth::login($u); $out = []; $seen = []; $parts = [];      // [shop id][month] => the fullest file's lines of that shop and month
         foreach (self::files($u) as $f) {
             if ($f['kind'] !== 'eBay orders report') continue; $path = self::dir() . '/' . $f['file']; $hash = md5_file($path);
             if (isset($seen[$hash])) { $out[] = ['file' => $f['file'], 'state' => 'SAME', 'message' => 'The same file as ' . $seen[$hash] . ' – taken once.']; continue; } $seen[$hash] = $f['file'];
@@ -110,20 +119,29 @@ class PracticeData
             $l = array_map(fn ($c) => mb_strtolower(trim((string) $c)), $head); $id = array_search('sale date', $l, true);
             $shop = isset($shops[basename($f['file'])]) ? DB::table('t_branches')->where('id', (int) $shops[basename($f['file'])])->first() : self::shopOf(array_column($rows, $io));
             if (! $shop) { $out[] = ['file' => $f['file'], 'state' => 'NO_SHOP', 'rows' => count($rows), 'message' => 'The tool does not know these order numbers – say which shop this file is.']; continue; }
-            Context::set((int) $shop->fk_id_ent, (int) $u->id);
-            $by = []; foreach ($rows as $r) { $ym = $id !== false ? self::ym((string) ($r[$id] ?? '')) : null; $by[$ym ?? 'no date'][] = $r; } ksort($by);
+            $by = []; foreach ($rows as $r) { $ym = $id !== false ? self::ym((string) ($r[$id] ?? '')) : null; if ($ym) $by[$ym][] = $r; } ksort($by);
             foreach ($by as $ym => $part) {
-                $line = ['file' => $f['file'], 'shop' => SalesImport::label($shop), 'month' => $ym, 'rows' => count($part)];
-                if ($ym === 'no date') { $out[] = $line + ['state' => 'NO_DATE', 'message' => 'Lines without a sale date (the second lines of an order with several items) – they follow their order.']; continue; }
+                $have = $parts[(int) $shop->id][$ym] ?? null;
+                if ($have && count($have['rows']) >= count($part)) { $out[] = ['file' => $f['file'], 'shop' => SalesImport::label($shop), 'month' => $ym, 'rows' => count($part), 'state' => 'FULLER_ELSEWHERE', 'message' => 'A fuller file of the same shop and month is taken: ' . $have['file'] . ' (' . count($have['rows']) . ' lines).']; continue; }
+                if ($have) $out[] = ['file' => $have['file'], 'shop' => SalesImport::label($shop), 'month' => $ym, 'rows' => count($have['rows']), 'state' => 'FULLER_ELSEWHERE', 'message' => 'A fuller file of the same shop and month is taken: ' . $f['file'] . ' (' . count($part) . ' lines).'];
+                $parts[(int) $shop->id][$ym] = ['file' => $f['file'], 'shop' => $shop, 'head' => $head, 'rows' => $part];
+            }
+        }
+        foreach ($parts as $months) { ksort($months);
+            foreach ($months as $ym => $p) {
+                $shop = $p['shop']; $part = $p['rows']; $head = $p['head']; Context::set((int) $shop->fk_id_ent, (int) $u->id);
+                $line = ['file' => $p['file'], 'shop' => SalesImport::label($shop), 'month' => $ym, 'rows' => count($part)];
                 $tmp = tempnam(sys_get_temp_dir(), 'mopd'); $name = preg_replace('/[^A-Za-z0-9\-]/', '', (string) $shop->shop_no) . '_' . strtolower(date('M', strtotime($ym . '-01'))) . substr($ym, 2, 2) . '.csv';
                 $h = fopen($tmp, 'w'); fputcsv($h, $head, ',', '"', ''); foreach ($part as $r) fputcsv($h, $r, ',', '"', ''); fclose($h);
                 try {
                     $res = SalesImport::run($tmp, $name, filesize($tmp), ['nature' => 'Normal', 'marketplace' => (int) $shop->fk_id_marketplace, 'shop' => (int) $shop->id, 'month' => (int) substr($ym, 5, 2), 'year' => (int) substr($ym, 0, 4), 'fee' => '0', 'replace' => true, 'sure' => true, 'out_mode' => 'keep'], $u, $apply);
-                    $out[] = $line + ['state' => $apply ? 'LOADED' : 'WOULD_LOAD', 'saved' => $res['saved'] ?? ($res['stats']['saved'] ?? null), 'errors' => $res['errors'] ?? ($res['stats']['errors'] ?? null), 'message' => mb_substr((string) ($res['message'] ?? ''), 0, 200)];
+                    $st = $res['stats'] ?? [];
+                    $out[] = $line + ['state' => isset($res['stats']) ? ($apply ? 'LOADED' : 'WOULD_LOAD') : 'ASKS', 'saved' => $st['saved'] ?? null, 'errors' => $st['errors'] ?? null, 'unmatched' => $st['unmatched'] ?? null, 'sale' => isset($st['sale']) ? round((float) $st['sale'], 2) : null, 'message' => mb_substr((string) ($res['message'] ?? ''), 0, 200)];
                 } catch (\Throwable $e) { $out[] = $line + ['state' => 'REFUSED', 'message' => mb_substr($e->getMessage(), 0, 240)]; }
                 @unlink($tmp);
             }
         }
+        usort($out, fn ($a, $b) => [$a['shop'] ?? 'zz', $a['month'] ?? '', $a['file']] <=> [$b['shop'] ?? 'zz', $b['month'] ?? '', $b['file']]);
         file_put_contents(self::dir() . '/report.json', json_encode(['at' => now()->toDateTimeString(), 'apply' => $apply, 'lines' => $out], JSON_PRETTY_PRINT));
         return $out;
     }

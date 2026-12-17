@@ -1,0 +1,46 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Services\PracticeData;
+use App\Services\RecordService;
+use App\Services\SalesImport;
+use Illuminate\Support\Facades\DB;
+use Tests\TestCase;
+
+/** Owner 18-12 02:01: real files into the practice copy only – kept, named by kind, eBay orders loaded month by month into the shop the tool finds by itself. */
+class PracticeDataTest extends TestCase
+{
+    private function clean(): void { $d = storage_path('app/practice_in'); if (is_dir($d)) { foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($d, \FilesystemIterator::SKIP_DOTS), \RecursiveIteratorIterator::CHILD_FIRST) as $f) $f->isDir() ? rmdir($f) : unlink($f); } }
+    protected function tearDown(): void { $this->clean(); parent::tearDown(); }
+
+    public function test_the_real_tool_takes_no_practice_files(): void
+    {
+        $this->actingAs($this->owner)->getJson('/api/practice/files')->assertStatus(422)->assertJsonFragment(['message' => 'Files for trying are taken only on the practice copy – this is the real tool.']);
+    }
+
+    public function test_a_zip_is_kept_named_and_the_ebay_orders_go_into_their_shop_month_by_month(): void
+    {
+        config(['app.practice' => true]); $this->clean(); $this->actingAs($this->owner); $f = fn (string $t, array $d) => (int) DB::table($t)->insertGetId(RecordService::fillNotNull($t, $d));
+        $mp = $f('cat_marketplaces', ['fk_id_ent' => 1, 'marketplace_short' => 'eBay', 'marketplace_descr' => 'eBay', 'f_active' => 1]);
+        $shop = $f('t_branches', ['fk_id_ent' => 1, 'fk_id_marketplace' => $mp, 'shop_no' => '101A', 'shop_name' => 'Pets', 'iso_branch' => 'P1', 'f_active' => 1, 'fulfilment_channel' => 'OTHER']);
+        DB::table('t_branches')->where('id', $shop)->update(['fk_id_mp_profile' => \App\Services\Profiles::ensureForMarketplace($mp)]);
+        $f('t_product_vendors', ['fk_id_ent' => 1, 'SKU_VENDOR' => 'BOWL-01', 'product_name_vendor' => 'Dog bowl', 'f_active' => 1, 'raw_price' => 4, 'sale_price' => 9]);
+        SalesImport::saveColumns($mp, 'SALE', ['order_no' => 'Order number', 'order_date' => 'Sale date', 'cust_name' => 'Buyer name', 'cust_contacts' => 'Buyer email', 'sku' => 'Custom label', 'product_info' => 'Item title', 'qty' => 'Quantity', 'sale_rate' => 'Sold for', 'total_amount' => 'Total price']);
+        $head = 'Sales record number,Order number,Buyer username,Buyer name,Buyer email,Custom label,Item title,Quantity,Sold for,Total price,Sale date'; $rows = []; $n = 0;
+        foreach (['05-Oct-26' => 24, '12-Nov-26' => 6] as $day => $k) for ($i = 0; $i < $k; $i++) { $n++; $rows[] = "$n,26-10000-$n,buyer$n,Ann Lee,a@b.com,BOWL-01,Dog bowl,1,£9.00,£9.00,$day"; }
+        for ($i = 1; $i <= 24; $i++) $f('t_sales', ['fk_id_ent' => 1, 'fk_id_branch' => $shop, 'order_no' => "26-10000-$i", 'sku' => 'BOWL-01', 'qty' => 1, 'total_amount' => 9, 'd_order' => '2025-10-05']);      // the tool already knows these orders: that is how the shop is found
+        $csv = ",,,,\n$head\n" . implode("\n", $rows) . "\n\n2 record(s) downloaded,,,\n"; $zip = tempnam(sys_get_temp_dir(), 'pz') . '.zip'; $z = new \ZipArchive(); $z->open($zip, \ZipArchive::CREATE);
+        $z->addFromString('bay 1.csv', $csv); $z->addFromString('copy/bay 1 again.csv', $csv); $z->addFromString('__MACOSX/._bay 1.csv', 'x'); $z->addFromString('notes.pdf', '%PDF'); $z->addFromString('../evil.csv', 'a,b'); $z->close();
+        $r = $this->post('/api/practice/drop', ['file' => new \Illuminate\Http\UploadedFile($zip, 'data1.zip', 'application/zip', null, true)], ['Accept' => 'application/json'])->assertOk()->json(); $this->assertSame(4, $r['files']);
+        $this->assertFileDoesNotExist(storage_path('app/evil.csv')); $kinds = array_count_values(array_column($r['list'], 'kind')); $this->assertSame(2, $kinds['eBay orders report']); $this->assertSame(1, $kinds['PDF file']);
+        $this->assertSame(['2026-11', '2026-01', null], [PracticeData::ym('30-Nov-26'), PracticeData::ym('Jan-01-26'), PracticeData::ym('x')]);
+        $chk = $this->postJson('/api/practice/load-ebay', ['apply' => 0])->assertOk()->json('lines'); $this->assertSame(0, DB::table('t_sale_imports')->count());      // a check keeps nothing
+        $this->assertSame(['WOULD_LOAD', 'WOULD_LOAD', 'SAME'], array_column($chk, 'state'), json_encode($chk)); $this->assertSame(['2026-10', '2026-11'], [$chk[0]['month'], $chk[1]['month']]); $this->assertSame([24, 6], [$chk[0]['rows'], $chk[1]['rows']]);
+        file_put_contents(storage_path('app/practice_in/data1/short.csv'), "$head\n" . implode("\n", array_slice($rows, 0, 22)) . "\n");      // a shorter report of the same shop and month: the fuller one is taken
+        $chk = $this->postJson('/api/practice/load-ebay', ['apply' => 0])->assertOk()->json('lines'); $this->assertSame(1, count(array_filter($chk, fn ($x) => $x["state"] === "FULLER_ELSEWHERE" && $x["rows"] === 22))); unlink(storage_path('app/practice_in/data1/short.csv'));
+        $got = $this->postJson('/api/practice/load-ebay', ['apply' => 1])->assertOk()->json('lines'); $this->assertSame(['LOADED', 'LOADED', 'SAME'], array_column($got, 'state'), json_encode($got));
+        $this->assertSame([24, 6], [$got[0]['saved'], $got[1]['saved']]); $this->assertSame(2, DB::table('t_sale_imports')->where('fk_id_branch', $shop)->count()); $this->assertSame('101A (Pets)', $got[0]['shop']);
+        $this->assertTrue($this->getJson('/api/practice/files')->assertOk()->json('report.apply')); @unlink($zip);
+    }
+}

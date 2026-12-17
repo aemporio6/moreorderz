@@ -56,6 +56,12 @@ class CoreExtrasController extends Controller
 
     public function sandbox(Request $r) { try { return \App\Services\Sandbox::create($r->user()); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); } }      // MR-1541
 
+    /** Owner 18-12: real files into the PRACTICE copy (only there) – keep the files, see what each is, load the eBay orders reports month by month. */
+    private function pd(callable $f) { try { return $f(); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); } }
+    public function practiceFiles(Request $r) { return $this->pd(fn () => ['files' => \App\Services\PracticeData::files($r->user()), 'report' => \App\Services\PracticeData::report($r->user()), 'shops' => \App\Services\PracticeData::ebayShops()]); }
+    public function practiceDrop(Request $r) { $r->validate(['file' => 'required|file']); $f = $r->file('file'); return $this->pd(fn () => \App\Services\PracticeData::drop($f->getRealPath(), (string) $f->getClientOriginalName(), $r->user())); }
+    public function practiceLoadEbay(Request $r) { @set_time_limit(900); return $this->pd(fn () => ['lines' => \App\Services\PracticeData::loadEbayOrders($r->user(), $r->boolean('apply'), array_map('intval', (array) $r->input('shops', [])))]); }
+
     /** MR-1266 / MR-1418 documents of any record. */
     private function docRight(Request $r, string $key, string $act): void { abort_unless(\App\Services\Registry::exists($key), 404, 'Unknown form.'); Perm::need($r->user(), "form:$key:$act"); }
     private function docRun(callable $fn) { try { return $fn(); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); } }
