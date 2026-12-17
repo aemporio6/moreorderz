@@ -2972,7 +2972,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
   }
   function payLegend() {
     return `<div class="small muted" style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin:2px 2px 8px">What the colours mean:
-      <span><span class="chip done">green</span> paid · on · right</span><span><span class="chip warn">amber</span> waits · due · to look at</span><span><span class="chip err">red</span> held · disputed · minus · missing</span><span><span class="chip pend">grey</span> approved, to pay · off</span></div>`;
+      <span><span class="chip done">Green</span> paid · on · complete</span><span><span class="chip accent">Teal</span> approved – due to pay</span><span><span class="chip warn">Amber</span> waits for approval · to look at</span><span><span class="chip err">Red</span> held · disputed · minus · missing</span><span><span class="chip">Grey</span> off · history from the old sheet</span></div>`;
   }
   async function pagePayContracts(all) {
     busy(true); let d; try { d = await api('payroll/contracts' + (all ? '?all=1' : '')); } catch (e) { busy(false); $('#main').innerHTML = `<div class="card"><div class="empty">${ic('alert')}<div>${esc(e.message)}</div></div></div>`; return; } busy(false);
@@ -2983,7 +2983,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
     const draw = () => {
       const rows = d.rows.filter(r => (!only || (r.on && r.missing.length)) && (!q || (r.person + ' ' + (r.shop || '') + ' ' + (r.marketplace || '')).toLowerCase().includes(q)));
       $('#pcRows').innerHTML = rows.map((r, i) => `<tr style="${r.on ? '' : 'opacity:.55'}"><td class="small muted">${i + 1}</td>
-        <td><label class="switch" title="On = counts in the pay · Off = stops from now; approved months keep it"><input type="checkbox" data-on="${r.id}" ${r.on ? 'checked' : ''} ${d.can_edit ? '' : 'disabled'}> <span class="chip ${r.on ? 'done' : 'pend'}">${r.on ? 'On' : 'Off'}</span></label></td>
+        <td><label class="switch" title="On = counts in the pay · Off = stops from now; approved months keep it"><input type="checkbox" data-on="${r.id}" ${r.on ? 'checked' : ''} ${d.can_edit ? '' : 'disabled'}> <span class="chip ${r.on ? 'done' : ''}">${r.on ? 'On' : 'Off'}</span></label></td>
         <td><b style="font-size:15px">${esc(r.person)}</b><div class="small muted">${esc([r.marketplace, r.shop || 'no shop'].filter(Boolean).join(' · '))}${r.start ? ' · from ' + esc(r.start) : ''}${r.end ? ' to ' + esc(r.end) : ''}</div>${r.missing.length && r.on ? `<div class="small" style="color:var(--err)">● missing: ${esc(r.missing.join(', '))}</div>` : ''}</td>
         <td>${sel(r, 'pay_model', d.models, r.pay_model, r.pay_model ? null : r.model_now)}</td><td>${num(r, 'share_percentage', r.share, 70, '%')}</td><td>${num(r, 'salary', r.salary || '', 100)}</td><td>${num(r, 'fixed_amount', r.fixed_amount, 100)}</td>
         <td>${curSel(r)}</td><td>${num(r, 'payout_rate', r.payout_rate, 80, r.shop_currency && r.currency_code && r.shop_currency !== r.currency_code ? '1 ' + r.shop_currency + ' =' : '')}<div class="small muted">${r.shop_currency && r.currency_code ? esc(r.shop_currency + ' → ' + r.currency_code) : ''}</div></td>
@@ -3026,7 +3026,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
     busy(true); let d; try { d = await api('payroll?month=' + month); } catch (e) { busy(false); $('#main').innerHTML = `<div class="card"><div class="empty">${ic('alert')}<div>${esc(e.message)}</div></div></div>`; return; } busy(false);
     const shift = k => { const [y, m] = month.split('-').map(Number), t = new Date(y, m - 1 + k, 1); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}`; };
     const name = new Date(month + '-01T00:00:00').toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }), t = d.tiles, run = d.run;
-    const ST = { WAITING: ['warn', 'Waits for approval'], APPROVED: ['pend', 'Due – to pay'], PAID: ['done', 'Paid'], PARTLY_PAID: ['warn', 'Partly paid'], HELD: ['err', 'Held'], DISPUTED: ['err', 'Disputed'] };
+    const ST = { WAITING: ['warn', 'Waits for approval'], APPROVED: ['accent', 'Due – to pay'], PAID: ['done', 'Paid'], PARTLY_PAID: ['prog', 'Partly paid'], HELD: ['err', 'Held'], DISPUTED: ['err', 'Disputed'] };
     const chip = s => `<span class="chip ${(ST[s] || ['pend'])[0]}" style="font-size:13px;padding:4px 10px">${(ST[s] || [0, s])[1]}</span>`;
     let flt = 'ALL', q = '';
     const tile = (l, v, sub, cls = '') => `<div class="card kpi ${cls}"><div class="bar"></div><div class="lbl">${l}</div><div class="val" style="font-size:26px;font-weight:750">${v}</div>${sub ? `<div class="small muted">${sub}</div>` : ''}</div>`;
@@ -3035,7 +3035,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
       $('#prRows').innerHTML = rows.map((r, i) => `<tr><td class="small muted">${i + 1}</td><td><b style="font-size:15px">${esc(r.name)}</b>${r.warnings.length ? `<div class="small" style="color:var(--warn)">● ${r.warnings.length} to look at</div>` : ''}</td>
         <td class="num">${gbp(r.earnings)}</td><td class="num">${r.deductions ? '−' + gbp(r.deductions) : '0.00'}</td><td class="num">${r.recoveries ? '−' + gbp(r.recoveries) : '–'}</td><td class="num" style="color:${r.carry_out > 0 ? 'var(--err)' : 'inherit'}">${r.carry_out > 0 ? gbp(r.carry_out) : '–'}</td>
         <td class="num"><div style="font-size:18px;font-weight:750">${gbp(r.net)} <span class="small muted">${esc(r.currency)}</span></div>${r.net_gbp !== null && r.currency !== d.base ? `<div class="small muted">${d.base} ${gbp(r.net_gbp)}</div>` : ''}</td>
-        <td>${chip(r.status)}${r.reason ? `<div class="small muted" style="max-width:260px">${esc(r.reason)}</div>` : ''}</td>
+        <td>${r.source === 'IMPORT' ? '<span class="chip" style="font-size:13px;padding:4px 10px">Paid · old sheet</span>' : chip(r.status)}${r.reason ? `<div class="small muted" style="max-width:260px">${esc(r.reason)}</div>` : ''}</td>
         <td style="white-space:nowrap"><button class="btn sm" data-slip="${r.id}">Pay slip</button>${d.can_approve && !['PAID'].includes(r.status) ? (['HELD', 'DISPUTED'].includes(r.status) ? ` <button class="btn sm" data-rel="${r.id}">Release</button>` : ` <button class="btn sm" data-hold="${r.id}">Hold</button> <button class="btn sm" data-disp="${r.id}">Dispute</button>`) : ''}</td></tr>`).join('')
         || `<tr><td colspan="9"><div class="empty">${ic('file')}<div>${run ? 'No one in this view.' : 'The month is not worked out yet.' + (d.can_run ? ' Press “Work out the month”.' : '')}</div></div></td></tr>`;
       $$('[data-slip]').forEach(b => b.onclick = () => slip(+b.dataset.slip));
