@@ -14,7 +14,13 @@ class Sandbox
 {
     public static function id(): ?int { return Schema::hasColumn('t_enterprise', 'f_sandbox') ? (DB::table('t_enterprise')->where('f_sandbox', 1)->value('id') ?: null) : null; }
 
-    public static function is(?int $ent): bool { static $c = []; if (! $ent) return false; return $c[$ent] ??= Schema::hasColumn('t_enterprise', 'f_sandbox') && (bool) DB::table('t_enterprise')->where('id', $ent)->value('f_sandbox'); }
+    /** Owner 18-12: is this whole site the practice copy (the real tool copied into its own folder and database)? Then every company in it is practice. */
+    public static function site(): bool { return (bool) config('app.practice'); }
+
+    /** When the practice copy was last taken from the real tool (null = never / not the copy). */
+    public static function copiedAt(): ?string { $f = storage_path('app/practice_copied.txt'); return self::site() && is_file($f) ? trim((string) file_get_contents($f)) : null; }
+
+    public static function is(?int $ent): bool { static $c = []; if (self::site()) return true; if (! $ent) return false; return $c[$ent] ??= Schema::hasColumn('t_enterprise', 'f_sandbox') && (bool) DB::table('t_enterprise')->where('id', $ent)->value('f_sandbox'); }
 
     /** Make the practice company once (Owner) with a warehouse, three products and opening stock; returns its id. */
     public static function create(object $u): array

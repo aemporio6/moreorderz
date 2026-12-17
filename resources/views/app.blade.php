@@ -10,6 +10,10 @@
 <link rel="stylesheet" href="/app/app.css?v={{ filemtime(public_path('app/app.css')) }}">
 </head>
 <body>
+@if (\App\Services\Sandbox::site())
+<div id="practiceBar" style="position:fixed;left:0;right:0;bottom:0;z-index:9999;background:#b45309;color:#fff;font:600 14px/1.3 system-ui,sans-serif;padding:7px 14px;text-align:center">PRACTICE COPY – real names and figures{{ \App\Services\Sandbox::copiedAt() ? ', copied ' . \App\Services\Sandbox::copiedAt() : '' }}. Nothing here counts, nothing leaves the tool (no e-mail, WhatsApp, marketplace or bank). Try anything.</div>
+<style>body{padding-bottom:36px}</style>
+@endif
 <header id="top"></header>
 <nav id="side"></nav>
 <main id="main"><div class="boot-wait"><div class="boot-dot"></div><b>Opening MoreOrderz…</b><small>After an update the first opening takes a few seconds – then it comes from memory.</small></div></main>

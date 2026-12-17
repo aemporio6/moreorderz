@@ -17,6 +17,10 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         // Stock arrived (GRN posted, opening stock) → orders that were short get their units, oldest dispatch date first.
+        if (\App\Services\Sandbox::site()) {      // owner 18-12: the practice copy never reaches outside – no marketplace, carrier, bank, WhatsApp or rate call, no e-mail
+            \Illuminate\Support\Facades\Http::fake(fn () => \Illuminate\Support\Facades\Http::response(['practice' => 'The practice copy does not reach outside.'], 503));
+            config(['mail.default' => 'array']);
+        }
         \App\Services\FourEyes::register();      // THE BIG PLAN 3.4
         \App\Services\Approvals::handler('WITHDRAWAL', function (object $a, bool $ok) {
             if ($ok) { $w = \Illuminate\Support\Facades\DB::table('fin_withdrawals')->where('id', $a->entity_id)->first(['investor_id', 'company_id', 'amount']);
