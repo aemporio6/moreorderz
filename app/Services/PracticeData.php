@@ -177,12 +177,17 @@ class PracticeData
     {
         self::need($u); Auth::login($u); $ent = (int) ($u->fk_id_ent ?? 1);
         if ($apply && ! DB::table('t_vendors')->whereRaw('UPPER(iso_vendor) = ?', ['ALX'])->exists()) DB::table('t_vendors')->insert(RecordService::fillNotNull('t_vendors', ['fk_id_ent' => $ent, 'vendor_name' => 'AliExpress', 'iso_vendor' => 'ALX', 'f_local' => 0, 'f_use_same_sku' => 0, 'f_active' => 1]));
-        $vendors = PurchaseAudit::vendorsByIso(); $st = ['lines' => 0, 'filled' => 0, 'no_note' => 0, 'not_read' => 0, 'unknown_supplier' => 0, 'cost' => 0.0, 'by_supplier' => [], 'unknown_codes' => []];
-        DB::table('t_sales')->where('sale_source', 'unmatched')->whereNull('bought_vendor_id')->where('raw_csv', 'like', '%My item note%')->orderBy('id')->chunkById(500, function ($rows) use (&$st, $vendors, $apply) {
+        $vendors = PurchaseAudit::vendorsByIso(); $st = ['lines' => 0, 'filled' => 0, 'supplier_only' => 0, 'no_note' => 0, 'not_read' => 0, 'unknown_supplier' => 0, 'cost' => 0.0, 'by_supplier' => [], 'unknown_codes' => []];
+        DB::table('t_sales')->where('sale_source', 'unmatched')->whereNull('bought_ref')->where('raw_csv', 'like', '%My item note%')->orderBy('id')->chunkById(500, function ($rows) use (&$st, $vendors, $apply) {
             foreach ($rows as $s) { $st['lines']++; $raw = (array) json_decode((string) $s->raw_csv, true); $note = ''; $label = '';
                 foreach ($raw as $k => $v) { $kk = mb_strtolower(trim((string) $k)); if ($kk === 'my item note') $note = (string) $v; if ($kk === 'custom label') $label = (string) $v; }
-                if (trim($note) === '') { $st['no_note']++; continue; }
-                $n = self::shortNote($note, $label, (int) $s->qty); if (! $n) { $st['not_read']++; continue; }
+                $n = trim($note) === '' ? null : self::shortNote($note, $label, (int) $s->qty);
+                if (! $n) {      // no cost to read – the SKU still says who the supplier is (ALX-…): the line gets its supplier, the cost stays open
+                    $code = strtoupper((string) preg_replace('/[^A-Za-z].*$/s', '', trim($label !== '' ? $label : (string) $s->sku))); $v = $code !== '' ? ($vendors[$code] ?? ($apply || $code !== 'ALX' ? null : (object) ['id' => 0])) : null;
+                    if (! $v) { $st[trim($note) === '' ? 'no_note' : 'not_read']++; if ($code !== '') $st['unknown_codes'][$code] = ($st['unknown_codes'][$code] ?? 0) + 1; continue; }
+                    $st['supplier_only']++; $st['by_supplier'][$code] = ($st['by_supplier'][$code] ?? 0) + 1;
+                    if ($apply && ! $s->bought_vendor_id) DB::table('t_sales')->where('id', $s->id)->update(['bought_vendor_id' => (int) $v->id, 'bought_local' => 0, 'ds_note' => mb_substr('Supplier ' . $code . ' from the SKU · ' . (trim($note) === '' ? 'no buy note' : 'buy note not readable: ' . trim($note)), 0, 250)]);
+                    continue; }
                 $v = $vendors[$n[0]] ?? ($apply ? null : ($n[0] === 'ALX' ? (object) ['id' => 0] : null));
                 if (! $v) { $st['unknown_supplier']++; $st['unknown_codes'][$n[0]] = ($st['unknown_codes'][$n[0]] ?? 0) + 1; continue; }
                 $st['filled']++; $st['cost'] += (float) $n[3]; $st['by_supplier'][$n[0]] = ($st['by_supplier'][$n[0]] ?? 0) + 1;
@@ -192,6 +197,24 @@ class PracticeData
         });
         $st['cost'] = round($st['cost'], 2); arsort($st['unknown_codes']); $st['unknown_codes'] = array_slice($st['unknown_codes'], 0, 12, true); $st['apply'] = $apply;
         return $st;
+    }
+
+    /**
+     * Lines that must not go into the month: (1) the order line is already in the sales history of this shop (the old years the tool holds) – loading it again would be the same sale twice;
+     * (2) the price is in another currency than most of the file (a $ sale in a £ report) – the tool would read the number as pounds. Both are counted and said, never dropped silently.
+     */
+    private static function setAside(array $rows, array $head, int $shop): array
+    {
+        $l = array_map(fn ($c) => mb_strtolower(trim((string) $c)), $head); $io = array_search('order number', $l, true); $ic = array_search('custom label', $l, true); $ip = array_search('sold for', $l, true);
+        $cur = fn ($r) => $ip === false ? '' : mb_strtoupper((string) preg_replace('/[\d.,\s\-]/u', '', (string) ($r[$ip] ?? ''))); $n = []; foreach ($rows as $r) { $c = $cur($r); if ($c !== '') $n[$c] = ($n[$c] ?? 0) + 1; } arsort($n); $main = (string) array_key_first($n);
+        $hist = []; if ($io !== false) foreach (array_chunk(array_values(array_unique(array_map(fn ($r) => (string) $r[$io], $rows))), 500) as $ch)
+            foreach (DB::table('t_sales')->where('fk_id_branch', $shop)->where('sale_source', 'history')->whereIn('order_no', $ch)->get(['order_no', 'sku']) as $h) $hist[mb_strtolower($h->order_no . '|' . $h->sku)] = 1;
+        $keep = []; $st = ['in_history' => 0, 'other_currency' => 0];
+        foreach ($rows as $r) { $c = $cur($r);
+            if ($c !== '' && $main !== '' && $c !== $main) { $st['other_currency']++; continue; }
+            if ($io !== false && $ic !== false && isset($hist[mb_strtolower((string) $r[$io] . '|' . trim((string) ($r[$ic] ?? '')))])) { $st['in_history']++; continue; }
+            $keep[] = $r; }
+        return [$keep, $st];
     }
 
     /**
@@ -205,6 +228,8 @@ class PracticeData
             foreach ($months as $ym => $p) {
                 $shop = $p['shop']; $part = $p['rows']; $head = $p['head']; Context::set((int) $shop->fk_id_ent, (int) $u->id);
                 $line = ['file' => $p['file'], 'shop' => SalesImport::label($shop), 'month' => $ym, 'rows' => count($part)];
+                [$part, $aside] = self::setAside($part, $head, (int) $shop->id); $line += $aside;
+                if (! $part) { $out[] = $line + ['state' => 'NOTHING_NEW', 'message' => 'Every line of this month is already in the sales history of the shop, or is in another currency.']; continue; }
                 $tmp = tempnam(sys_get_temp_dir(), 'mopd'); $name = preg_replace('/[^A-Za-z0-9\-]/', '', (string) $shop->shop_no) . '_' . strtolower(date('M', strtotime($ym . '-01'))) . substr($ym, 2, 2) . '.csv';
                 $h = fopen($tmp, 'w'); fputcsv($h, $head, ',', '"', ''); foreach ($part as $r) fputcsv($h, $r, ',', '"', ''); fclose($h);
                 try {

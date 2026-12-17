@@ -55,6 +55,15 @@ class PracticeDataTest extends TestCase
         $c = $this->postJson('/api/practice/buy-notes', ['apply' => 0])->assertOk()->json('stats'); $this->assertSame([1, 1, 14.5], [$c['lines'], $c['filled'], (float) $c['cost']]); $this->assertNull(DB::table('t_sales')->where('id', $one)->value('bought_vendor_id'));
         $this->postJson('/api/practice/buy-notes', ['apply' => 1])->assertOk(); $b = DB::table('t_sales')->where('id', $one)->first(); $alx = (int) DB::table('t_vendors')->where('iso_vendor', 'ALX')->value('id');
         $this->assertSame([$alx, '8201234567890123', 2, 7.25, 14.5], [(int) $b->bought_vendor_id, $b->bought_ref, (int) $b->bought_qty, (float) $b->bought_rate, (float) $b->bought_total]); $this->assertSame(0, $this->postJson('/api/practice/buy-notes', ['apply' => 1])->json('stats.lines'));
+        // no buy note at all: the SKU still names the supplier – the line gets its supplier, the cost stays open; a second run does not touch it again
+        $two = (int) DB::table('t_sales')->where('fk_id_branch', $shop)->where('fk_id_import', '>', 0)->where('id', '>', $one)->orderBy('id')->value('id');
+        DB::table('t_sales')->where('id', $two)->update(['sale_source' => 'unmatched', 'fk_product_id' => 0, 'raw_csv' => json_encode(['Custom Label' => 'ALX-101A-5', 'My Item Note' => ''])]);
+        $c = $this->postJson('/api/practice/buy-notes', ['apply' => 1])->assertOk()->json('stats'); $this->assertSame([1, 0, 1], [$c['lines'], $c['filled'], $c['supplier_only']]); $t = DB::table('t_sales')->where('id', $two)->first();
+        $this->assertSame([$alx, null, null], [(int) $t->bought_vendor_id, $t->bought_ref, $t->bought_total]); $this->assertStringContainsString('from the SKU', (string) $t->ds_note);
+        // a line the shop already has in its sales history is not loaded twice, and a $ line in a £ report is kept aside – both are counted
+        DB::table('t_sales')->where('fk_id_branch', $shop)->where('order_no', '26-10000-25')->update(['sale_source' => 'history', 'fk_id_import' => 0]);
+        $r3 = array_slice($rows, 24); $r3[1] = str_replace('£', '$', $r3[1]); file_put_contents(storage_path('app/practice_in/data1/bay 1.csv'), "$head\n" . implode("\n", array_merge(array_slice($rows, 0, 24), $r3)) . "\n");
+        $g = collect($this->postJson('/api/practice/load-ebay', ['apply' => 1])->assertOk()->json('lines'))->firstWhere('month', '2026-11'); $this->assertSame(['LOADED', 4, 1, 1], [$g['state'], $g['saved'], $g['in_history'], $g['other_currency']], json_encode($g));
         $this->assertSame(['2026-10', 24, 20, 2, 1, 1, 90.0, 'WOULD_LOAD'], [$a[0]['month'], $a[0]['rows'], $a[0]['supplier'], $a[0]['no_note'], $a[0]['not_read'], $a[0]['local'], (float) $a[0]['buy'], $a[0]['state']]); @unlink($zip);
     }
 }
