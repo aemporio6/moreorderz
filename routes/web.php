@@ -776,6 +776,8 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::post('payroll/import', [OrdersController::class, 'payrollImport']);
         Route::get('payroll/import/unmatched', [OrdersController::class, 'payrollUnmatched']);
         Route::post('payroll/import/choose', [OrdersController::class, 'payrollChoose']);
+        Route::post('payroll/import/rematch', [OrdersController::class, 'payrollRematch']);
+        Route::get('payroll/import/months', [OrdersController::class, 'payrollImportMonths']);
         Route::post('payroll/contracts/{id}', [OrdersController::class, 'payrollContractSave'])->whereNumber('id');
         Route::post('payroll/run', [OrdersController::class, 'payrollRun']);
         Route::post('payroll/{id}/approve', [OrdersController::class, 'payrollApprove'])->whereNumber('id');

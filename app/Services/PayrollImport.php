@@ -64,21 +64,78 @@ class PayrollImport
         return $out;
     }
 
-    /** Shop and person for a row name: shop by its number (or name), VA by first name – the newest unique match. */
+    private static array $shops = []; private static array $people = [];
+
+    private static function norm(?string $s): string { return preg_replace('/[^a-z0-9]/', '', strtolower((string) $s)); }
+
+    /**
+     * Shop and person for a row name (owner 17-12 18:38: match as much as can be matched by itself):
+     * shop by its number, else by its name inside the same marketplace (either name inside the other); VA by his name – first name, full name,
+     * or one whole word of the name – the VA account first when two people fit. Only a single answer is taken; else it waits for a choice.
+     */
     public static function match(int $ent, array $p): array
     {
-        $shop = null;
-        if ($p['shop_no']) $shop = DB::table('t_branches')->where('fk_id_ent', $ent)->where('shop_no', $p['shop_no'])->value('id');
-        if (! $shop && $p['shop_name']) { $c = DB::table('t_branches')->where('fk_id_ent', $ent)->where('shop_name', 'like', '%' . $p['shop_name'] . '%')->pluck('id'); if ($c->count() === 1) $shop = $c->first(); }
-        $va = null;
-        if ($p['va']) { $c = DB::table('t_account')->where('fk_id_ent', $ent)->where(fn ($w) => $w->where('first_name', $p['va'])->orWhere(DB::raw("TRIM(CONCAT_WS(' ', first_name, sur_name))"), $p['va']))->pluck('id'); if ($c->count() === 1) $va = $c->first(); }
+        $shops = &self::$shops; $people = &self::$people;
+        $shops[$ent] ??= DB::table('t_branches as b')->leftJoin('cat_marketplaces as m', 'm.id', '=', 'b.fk_id_marketplace')->where('b.fk_id_ent', $ent)->get(['b.id', 'b.shop_no', 'b.shop_name', 'm.marketplace_short']);
+        $people[$ent] ??= DB::table('t_account')->where('fk_id_ent', $ent)->get(['id', 'account_code', 'first_name', 'sur_name']);
+        $shop = null; $mp = strtoupper((string) $p['marketplace']);
+        if ($p['shop_no']) { $c = $shops[$ent]->filter(fn ($b) => strcasecmp((string) $b->shop_no, $p['shop_no']) === 0); if ($c->count() === 1) $shop = $c->first()->id; }
+        if (! $shop && ($n = self::norm($p['shop_name'])) !== '' && strlen($n) >= 4) {
+            $c = $shops[$ent]->filter(fn ($b) => (! $mp || strtoupper((string) $b->marketplace_short) === $mp) && ($t = self::norm($b->shop_name)) !== '' && (str_contains($t, $n) || (strlen($t) >= 4 && str_contains($n, $t))));
+            if ($c->count() === 1) $shop = $c->first()->id;
+        }
+        $va = null; $w = self::norm($p['va']);
+        if ($w !== '' && strlen($w) >= 3) {
+            $fit = $people[$ent]->filter(function ($a) use ($w) {
+                if (self::norm($a->first_name) === $w || self::norm($a->first_name . $a->sur_name) === $w) return true;
+                foreach (preg_split('/\s+/', trim($a->first_name . ' ' . $a->sur_name)) as $part) if (self::norm($part) === $w) return true;
+                return false;
+            });
+            if ($fit->count() > 1) { $v = $fit->filter(fn ($a) => str_contains(strtoupper((string) $a->account_code), 'VA')); if ($v->count() === 1) $fit = $v; }
+            if ($fit->count() === 1) $va = $fit->first()->id;
+        }
         return [$shop ? (int) $shop : null, $va ? (int) $va : null];
+    }
+
+    /** Match again every row that still waits (an owner's choice is never changed); its months are built again. */
+    public static function rematch(?object $u): array
+    {
+        Perm::need($u, 'money.payrollApprove'); $ent = (int) Context::ent(); $fixed = 0; $months = []; self::$shops = self::$people = [];
+        foreach (DB::table('pay_import_rows')->where('fk_id_ent', $ent)->where(fn ($w) => $w->whereNull('fk_id_branch')->orWhereNull('fk_id_account'))->get() as $r) {
+            [$shop, $va] = self::match($ent, ['marketplace' => $r->marketplace_word, 'va' => $r->va_name, 'holder' => $r->holder_name, 'shop_no' => $r->shop_no, 'shop_name' => $r->shop_name]);
+            $set = []; if (! $r->fk_id_branch && $shop) $set['fk_id_branch'] = $shop; if (! $r->fk_id_account && $va) $set['fk_id_account'] = $va;
+            if ($set) { DB::table('pay_import_rows')->where('id', $r->id)->update($set); $fixed++; if (! $r->f_copy) $months[substr((string) $r->period_month, 0, 7)] = true; }
+        }
+        foreach (array_keys($months) as $ym) self::history($ent, $ym, $u);
+        return ['message' => $fixed ? "$fixed rows matched more by themselves; " . count($months) . ' months built again.' : 'Nothing more could be matched by itself – choose below.', 'rows' => $fixed];
+    }
+
+    /** The old sheet month by month: rows, matched, the sheet's own total of Final; and one month in full, as the sheet has it, with each row checked against its own formula. */
+    public static function months(?string $ym): array
+    {
+        $ent = (int) Context::ent();
+        $list = DB::table('pay_import_rows')->where('fk_id_ent', $ent)->where('f_copy', 0)->groupBy('period_month', 'sheet')->orderByDesc('period_month')
+            ->get(['period_month', 'sheet', DB::raw('COUNT(*) as rows_n'), DB::raw('SUM(fk_id_account IS NOT NULL) as people_ok'), DB::raw('SUM(fk_id_branch IS NOT NULL) as shops_ok'), DB::raw('SUM(COALESCE(final, 0)) as final_total'), DB::raw('SUM(COALESCE(va_total, 0)) as va_total'), DB::raw('SUM(COALESCE(profit, 0)) as profit')])
+            ->map(fn ($m) => ['month' => substr((string) $m->period_month, 0, 7), 'sheet' => $m->sheet, 'rows' => (int) $m->rows_n, 'people_ok' => (int) $m->people_ok, 'shops_ok' => (int) $m->shops_ok, 'final' => round((float) $m->final_total, 2), 'va_total' => round((float) $m->va_total, 2), 'profit' => round((float) $m->profit, 2)])->all();
+        $ym ??= $list[0]['month'] ?? null; $rows = [];
+        if ($ym) foreach (DB::table('pay_import_rows as r')->leftJoin('t_account as a', 'a.id', '=', 'r.fk_id_account')->leftJoin('t_branches as b', 'b.id', '=', 'r.fk_id_branch')->where('r.fk_id_ent', $ent)->where('r.f_copy', 0)->where('r.period_month', $ym . '-01')->orderBy('r.row_no')
+            ->get(['r.*', DB::raw("TRIM(CONCAT_WS(' ', a.first_name, a.sur_name)) as person"), DB::raw("TRIM(CONCAT_WS(' ', b.shop_no, b.shop_name)) as shop")]) as $r) {
+            $costs = array_sum(array_map(fn ($c) => (float) $r->$c, ['prime', 'ipburger', 'admin_fee', 'proxy_fee', 'other_deductible', 'seller_fee', 'proxy_orders']));
+            $chk = []; $share = round((float) $r->profit * (float) $r->va_pct / 100, 2);
+            if ($r->va_share !== null && abs($share - (float) $r->va_share) > 0.02) $chk[] = 'share ≠ profit × %';
+            if ($r->net_pay !== null && $r->va_share !== null && abs(round((float) $r->va_share - $costs, 2) - (float) $r->net_pay) > 0.02) $chk[] = 'net pay ≠ share − costs';
+            if ($r->va_total !== null && $r->net_pay !== null && $r->rate !== null && abs(round((float) $r->net_pay * (float) $r->rate, 2) - (float) $r->va_total) > 0.5) $chk[] = 'total ≠ net × rate';
+            if ($r->final !== null && $r->va_total !== null && abs(round((float) $r->va_total + (float) $r->overtime - (float) $r->pkr_expense, 2) - (float) $r->final) > 0.5) $chk[] = 'final ≠ total + overtime − expense';
+            $rows[] = ['row' => (int) $r->row_no, 'name' => $r->raw_name, 'person' => $r->person ?: null, 'shop' => $r->shop ?: null, 'profit' => $r->profit, 'pct' => $r->va_pct, 'share' => $r->va_share, 'costs' => round($costs, 2), 'net' => $r->net_pay, 'rate' => $r->rate,
+                'total' => $r->va_total, 'overtime' => $r->overtime, 'expense' => $r->pkr_expense, 'final' => $r->final, 'check' => $chk];
+        }
+        return ['months' => $list, 'month' => $ym, 'rows' => $rows];
     }
 
     /** Load the workbook: rows kept exactly; matched; each month a pay run from the old sheet. A second load of the same file changes nothing. */
     public static function load(string $path, string $fileName, ?object $u): array
     {
-        Perm::need($u, 'money.payrollApprove'); $ent = (int) Context::ent(); $rows = self::read($path);
+        Perm::need($u, 'money.payrollApprove'); $ent = (int) Context::ent(); $rows = self::read($path); self::$shops = self::$people = [];
         if (! $rows) throw new \InvalidArgumentException('No month sheet found (sheet names like Aug23, Sept24, DEC25).');
         $hash = hash_file('sha256', $path);
         if (DB::table('pay_import_rows')->where('fk_id_ent', $ent)->where('file_hash', $hash)->exists()) return ['message' => 'This file is already in the tool – nothing added.', 'rows' => 0];

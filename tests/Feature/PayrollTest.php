@@ -150,4 +150,20 @@ class PayrollTest extends TestCase
         $this->getJson('/api/payroll/import/unmatched')->assertOk()->assertJsonPath('loaded', 3);
         @unlink($f);
     }
+    public function test_matching_by_shop_name_and_person_word_rematch_and_the_month_view(): void
+    {
+        $this->world();
+        DB::table('t_branches')->where('id', $this->shop)->update(['shop_no' => '101D', 'shop_name' => 'Rainbow-Doors-MAHA']); DB::table('cat_marketplaces')->where('id', $this->mp)->update(['marketplace_short' => 'ETSY']);
+        DB::table('t_account')->where('id', $this->va)->update(['account_code' => '120-VA', 'first_name' => 'MAHA', 'sur_name' => 'Noor']);
+        $this->f('t_account', ['fk_id_ent' => 1, 'account_code' => '300-SO', 'first_name' => 'Maha', 'sur_name' => 'Other', 'f_active' => 1]);      // two Mahas – the VA account wins
+        $this->assertSame([$this->shop, $this->va], \App\Services\PayrollImport::match(1, \App\Services\PayrollImport::parseName('Etsy Maha/Holder 261-RainbowDoors')));
+        $this->assertSame([null, null], \App\Services\PayrollImport::match(1, \App\Services\PayrollImport::parseName('Ebay Nobody/Someone')));
+        DB::table('pay_import_rows')->insert(['fk_id_ent' => 1, 'file_name' => 'x.xlsx', 'file_hash' => 'h', 'sheet' => 'Oct25', 'period_month' => '2025-10-01', 'f_copy' => 0, 'row_no' => 7, 'raw_name' => 'Etsy Maha/Holder 261-RainbowDoors', 'marketplace_word' => 'Etsy', 'va_name' => 'Maha', 'holder_name' => 'Holder', 'shop_no' => '261', 'shop_name' => 'RainbowDoors',
+            'profit' => 200, 'va_pct' => 50, 'rate' => 235, 'prime' => 4.5, 'ipburger' => 6, 'admin_fee' => 10, 'va_share' => 100, 'net_pay' => 79.5, 'va_total' => 18682.5, 'final' => 18000, 'raw' => '{}']);
+        $this->assertSame(1, \App\Services\PayrollImport::rematch($this->owner)['rows']);
+        $this->assertSame(18000.0, (float) DB::table('pay_slips')->where('period_month', '2025-10-01')->where('fk_id_account', $this->va)->value('net_pay'));
+        $m = $this->getJson('/api/payroll/import/months')->assertOk()->json();
+        $this->assertSame(['2025-10', 1, 18000.0], [$m['month'], $m['months'][0]['people_ok'], (float) $m['months'][0]['final']]);
+        $this->assertSame(['final ≠ total + overtime − expense'], $m['rows'][0]['check']);      // the sheet's own number is kept, the row is marked
+    }
 }

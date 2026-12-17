@@ -568,6 +568,8 @@ class OrdersController extends Controller
         return ['rows' => \App\Services\PayrollImport::unmatched(), 'loaded' => \Illuminate\Support\Facades\DB::table('pay_import_rows')->where('fk_id_ent', $ent)->count(), 'shops' => array_map(fn ($x) => ['id' => $x['id'], 'name' => $x['label']], \App\Services\ShopLabel::list($r->user(), [])),
             'people' => \Illuminate\Support\Facades\DB::table('t_account')->where('fk_id_ent', $ent)->orderBy('first_name')->get(['id', 'account_code', 'first_name', 'sur_name'])->map(fn ($a) => ['id' => (int) $a->id, 'name' => trim(($a->account_code ? $a->account_code . ' - ' : '') . trim($a->first_name . ' ' . $a->sur_name))])->all()]; }); }
     public function payrollChoose(Request $r) { return $this->run(fn () => \App\Services\PayrollImport::choose((string) $r->input('name'), $r->integer('shop') ?: null, $r->integer('person') ?: null, $r->user())); }
+    public function payrollRematch(Request $r) { return $this->run(fn () => \App\Services\PayrollImport::rematch($r->user())); }
+    public function payrollImportMonths(Request $r) { return $this->run(function () use ($r) { $this->can($r, 'money.payroll'); return \App\Services\PayrollImport::months($r->query('month') ?: null); }); }
     public function payrollRun(Request $r) { return $this->run(fn () => \App\Services\Payroll::run((string) $r->input('month'), $r->user())); }
     public function payrollApprove(Request $r, int $id) { return $this->run(fn () => \App\Services\Payroll::approve($id, $r->user())); }
     public function payrollMark(Request $r, int $id) { return $this->run(fn () => \App\Services\Payroll::mark($id, (string) $r->input('status'), $r->input('reason'), $r->user())); }
