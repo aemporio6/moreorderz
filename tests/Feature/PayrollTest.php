@@ -273,7 +273,7 @@ class PayrollTest extends TestCase
         $this->f('t_account_emails', ['fk_id_account' => $this->va, 'email' => 'maha@example.test', 'f_active' => 1]);      // approved knowingly: the paper is made, but an estimate is never sent to the person by itself
         $a = $this->postJson('/api/payroll/' . $o['run']['id'] . '/approve', ['with_estimates' => 1])->assertOk()->json(); $this->assertSame([1, 0], [$a['papers']['pdf'], $a['papers']['sent']]); $this->assertSame(0, DB::table('tm_messages')->where('template_key', 'PAY_SLIP')->count());
         Payroll::reopen((int) $o['run']['id'], 'back to waiting', $this->owner);
-        $this->assertStringContainsString('/app/mod/', (string) file_get_contents(public_path('app/app.js'))); $this->assertFileExists(public_path('app/mod/pay.js')); $this->assertSame(\App\Http\Middleware\SlowLog::appV(), (string) max(filemtime(public_path('app/app.js')), filemtime(public_path('app/mod/pay.js'))));
+        $this->assertStringContainsString('/app/mod/', (string) file_get_contents(public_path('app/app.js'))); $this->assertFileExists(public_path('app/mod/pay.js')); $this->assertSame(\App\Http\Middleware\SlowLog::appV(), (string) max(array_map('filemtime', array_merge([public_path('app/app.js')], glob(public_path('app/mod/*.js'))))));
         $this->assertSame(0, $this->postJson('/api/payroll/estimate', ['month' => '2026-09'])->assertOk()->json('rows'));      // never twice
         $this->statement('2026-09', 300); $s = Payroll::slip(1, $this->va, '2026-09');      // the real statement comes: it takes the estimate's place by itself
         $this->assertNull(collect($s['lines'])->firstWhere('source_table', 'pay_estimates')); $this->assertSame(round((150 - 20.5) * 235, 2), $s['net_pay']);

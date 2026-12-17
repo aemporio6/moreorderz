@@ -57,8 +57,8 @@ class InvitationEmailTest extends TestCase
     /** owner 05-12 15:24: his page was open before the update – the old screen never showed the new window. Every answer now carries the version. */
     public function test_an_open_page_learns_of_an_update(): void
     {
-        $this->actingAs($this->owner)->getJson('/api/boot')->assertOk()->assertHeader('X-App-V', (string) filemtime(public_path('app/app.js')));
-        $this->get('/')->assertSee("window.MO_V = '" . filemtime(public_path('app/app.js')) . "'", false);
+        $this->actingAs($this->owner)->getJson('/api/boot')->assertOk()->assertHeader('X-App-V', \App\Http\Middleware\SlowLog::appV());      // the newest of the screen shell and its parts
+        $this->get('/')->assertSee("window.MO_V = '" . \App\Http\Middleware\SlowLog::appV() . "'", false);
         $this->assertStringContainsString('function appUpdated()', (string) file_get_contents(public_path('app/app.js')));
     }
 }
