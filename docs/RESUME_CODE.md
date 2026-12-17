@@ -268,3 +268,11 @@ Live = 4b51d00 + this note. Suite 1000 tests OK. Done today: bank codes + merge/
 - Live read-only check: 18 items, 28 form boxes, menu 1, 16 people for Nov 2026; screen opens. Not run on live (owner presses "Work out the month").
 - Found: several contracts have a salary but no currency → read as GBP (e.g. 30,000). Contracts need the pay currency + pay rate set.
 - Next: part 2 Excel import of 40 months (exact, staged, with matching to shops), part 3 dashboard tile + daily task + Create entries + contract setup helper.
+
+## 17-12 16:30 – Team pay part 2 – 9946805 + faefdef, live
+- Contracts tab (#/payroll?tab=contracts): every job-history row with inline boxes (pay model, share %, salary, fixed/rent, pay currency, pay rate, cost bearer, minus rule, cap), On/Off switch (direct + audit + refresh), "missing" per row; Payroll::contracts / saveContract. Pay currency a must (migration 000308, required_if pay_model; PKR, GBP first, then INR, BDT – Payroll::currencies and Registry ordering for cat_currency).
+- Old salary sheet tab (#/payroll?tab=old): PayrollImport – every row of every month sheet kept exactly (pay_import_rows.raw + parsed columns, by header), names parsed (marketplace · VA · holder · shop no · shop name) and matched; each month a pay run source IMPORT (APPROVED, slips PAID, net = the sheet's Final); unmatched names chosen once for all months; same file twice = nothing added. Months of the old sheet are locked for a CALC run.
+- Tasks: PAY_APPROVE (Owner, opened by run, closed by approve), PAY_TO_PAY (Finance, opened by approve, closed when every slip paid), PAY_SETUP (Owner, contracts missing). Home card "Team pay". Loan form: instalment + "Taken from team pay" (registry, migration 000309); a loan's person is read from Counterparty too.
+- Colours: teal (accent) = approved, due to pay · amber = waits · green = paid / on · red = held, disputed, minus, missing · grey = off / old sheet; legend on every pay screen.
+- Suite ser362 OK (1274 tests). Live: contracts screen shows 21 contracts, 20 to fill.
+- Waiting for the owner: load the workbook with "Load the workbook (.xlsx)" on Old salary sheet (the browser upload of the attachment is not allowed from here); fill the contracts (pay currency etc.).
