@@ -186,6 +186,7 @@ class AppController extends Controller
         if (isset($map[$no])) return $map[$no];
         if ($no === '9.10') return '#/forecast';
         if ($no === '17.1') return '#/setup';
+        if ($no === '9.20') return '#/payroll';      // owner 17-12 17:29: Team pay opens its own screen, not the first of its lists
         if ($no === '4.5') return '#/sku-homes';
         if ($no === '17.17') return '#/audit';
         if ($no === '17.18') return '#/settings';

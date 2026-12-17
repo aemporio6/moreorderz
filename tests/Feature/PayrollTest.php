@@ -106,6 +106,7 @@ class PayrollTest extends TestCase
         $slip = (int) DB::table('pay_slips')->where('fk_id_run', $run)->value('id');
         $d = $this->getJson('/api/payroll/slip/' . $slip)->assertOk()->json(); $this->assertCount(4, $d['lines']);
         $this->getJson('/api/payroll/preview?person=' . $this->va . '&month=2026-09')->assertOk()->assertJsonPath('net_pay', 18682.5);
+        $this->assertSame('#/payroll', \App\Http\Controllers\AppController::routeOf(DB::table('sidebar_modules')->where('module_key', 'M_9_PAYROLL')->first()));
         $this->assertTrue(DB::table('sys_registry')->where('form_key', 'pay_entry')->exists()); $this->assertSame(1, DB::table('sidebar_modules')->where('url', '#/payroll')->count());
     }
     public function test_contracts_screen_saves_a_box_and_off_on_works_the_open_month_again_and_currencies_pinned(): void
