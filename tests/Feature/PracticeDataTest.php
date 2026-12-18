@@ -121,6 +121,15 @@ class PracticeDataTest extends TestCase
         $this->assertSame(['9001', 'Ann Lee', 5.48, 'AB1 2CD'], [$it[0]->order_no, $it[0]->ship_name, (float) $it[0]->total_cost, $it[0]->ship_postcode]); $this->assertCount(2, $it);
         $again = collect(\App\Services\PracticeData::loadSupplier($this->owner, true))->firstWhere('state', 'LOADED'); $this->assertSame([0, 2], [$again['new'], $again['already']], 'the same file twice doubles nothing');
         $this->assertSame('LOADED', $this->getJson('/api/practice/files')->assertOk()->json('supplier.lines.0.state'));
+        // the same file filed under a second shop: it is the shop's whose buy notes hold its order numbers – the other shop is told, nothing is loaded there
+        $two = $f('t_branches', ['fk_id_ent' => 1, 'fk_id_marketplace' => $mp, 'shop_no' => '302', 'shop_name' => 'Mats', 'iso_branch' => 'B4', 'f_active' => 1]);
+        $big = "$h\n" . implode("\n", array_map(fn ($i) => $row('55000000000' . (1000 + $i), 'Completed', 'Thing', '1.00', '2.00', 'Buyer ' . $i), range(1, 6))) . "\n";
+        file_put_contents(storage_path('app/practice_in/d/BAY-301 07 JULY shared generated.csv'), $big); file_put_contents(storage_path('app/practice_in/d/BAY-302 07 JULY shared generated.csv'), $big);
+        foreach (range(1, 5) as $i) $f('t_sales', ['fk_id_ent' => 1, 'fk_id_branch' => $two, 'order_no' => 'T-' . $i, 'sku' => 'ZZ-' . $i, 'qty' => 1, 'total_amount' => 9, 'd_order' => $ym . '-05', 'status' => 'Pending', 'sale_source' => 'unmatched', 'raw_csv' => json_encode(['My item note' => '55000000000' . (1000 + $i)])]);
+        $sh = collect(\App\Services\PracticeData::loadSupplier($this->owner, true))->filter(fn ($l) => str_contains($l['file'], 'shared'))->keyBy(fn ($l) => $l['shop'] . ' ' . $l['state']);
+        $this->assertSame(['301 (Brushes) SHARED', '302 (Mats) LOADED'], $sh->keys()->sort()->values()->all(), json_encode($sh)); $this->assertStringContainsString('302 (Mats)', $sh['301 (Brushes) SHARED']['message']);
+        $this->assertSame([6, 0], [DB::table('drp_items')->where('fk_id_branch', $two)->count(), DB::table('drp_items')->where('fk_id_branch', $shop)->where('order_no', 'like', '55000%')->count()]);
+        $this->assertSame(5, \App\Services\PracticeData::linkBuys($this->owner, true)['by_note']);
         // the buyer is empty in the supplier file – the sale line is linked by the supplier order number written in its buy note
         $sale = $f('t_sales', ['fk_id_ent' => 1, 'fk_id_branch' => $shop, 'order_no' => 'S-1', 'sku' => 'NOSKU-1', 'qty' => 1, 'total_amount' => 12, 'd_order' => $ym . '-04', 'status' => 'Pending', 'sale_source' => 'unmatched', 'bought_ref' => '9002']);
         $f('t_sales', ['fk_id_ent' => 1, 'fk_id_branch' => $shop, 'order_no' => 'S-2', 'sku' => 'NOSKU-2', 'qty' => 1, 'total_amount' => 9, 'd_order' => $ym . '-04', 'status' => 'Pending', 'sale_source' => 'unmatched', 'bought_ref' => '7777']);

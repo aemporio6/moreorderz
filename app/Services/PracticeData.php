@@ -354,6 +354,28 @@ class PracticeData
         file_put_contents(self::dir() . '/report_money.json', json_encode(['at' => now()->toDateTimeString(), 'apply' => $apply, 'lines' => $all], JSON_PRETTY_PRINT));
         return $out;
     }
+    /**
+     * One supplier file filed under several shops: whose is it? The staff write the supplier's order number in the buy note of the sale line – the shop whose notes
+     * hold this file's order numbers is its owner (a clear lead: at least 5, and three times the next shop). [md5 => ['shop' => id or 0, 'n' => shops it is filed under]]
+     */
+    private static function sharedOwners(?object $u): array
+    {
+        $by = [];
+        foreach (self::files($u) as $f) { $path = self::dir() . '/' . $f['file']; if (strtolower(pathinfo($path, PATHINFO_EXTENSION)) !== 'csv' || ! preg_match('~(?:^|/)BAY-\d{3}~i', $f['file'])) continue;
+            $h = fopen($path, 'r'); $first = (string) fgets($h); fclose($h); if (stripos($first, 'Order Id') === false || stripos($first, 'Buyer Full Name') === false) continue;
+            $shop = self::shopFromPath($f['file'], 'EBAY', $u); if ($shop) $by[md5_file($path)][(int) $shop->id] = $path; }
+        $out = []; $notes = [];
+        foreach ($by as $hash => $shops) { if (count($shops) < 2) continue; $ids = [];
+            $h = fopen(reset($shops), 'r'); if (fread($h, 3) !== "\xEF\xBB\xBF") rewind($h); $head = array_map(fn ($c) => trim((string) $c), (array) fgetcsv($h, null, ',', '"', '')); $io = array_search('Order Id', $head, true);
+            while ($io !== false && ($r = fgetcsv($h, null, ',', '"', '')) !== false) if (isset($r[$io]) && trim((string) $r[$io]) !== '') $ids[trim((string) $r[$io])] = 1; fclose($h);
+            $n = [];
+            foreach (array_keys($shops) as $sid) { if (! isset($notes[$sid])) { $notes[$sid] = [];
+                    DB::table('t_sales')->where('fk_id_branch', $sid)->where('raw_csv', 'like', '%item note%')->orderBy('id')->chunkById(1000, function ($rows) use (&$notes, $sid) { foreach ($rows as $s) foreach ((array) json_decode((string) $s->raw_csv, true) as $k => $v) if (mb_strtolower(trim((string) $k)) === 'my item note' && preg_match_all('/(?<!\d)\d{12,20}(?!\d)/', (string) $v, $m)) foreach ($m[0] as $x) $notes[$sid][$x] = 1; }, 'id'); }
+                $n[$sid] = count(array_intersect_key($ids, $notes[$sid])); }
+            arsort($n); $k = array_keys($n); $out[$hash] = ['shop' => $n[$k[0]] >= 5 && (! isset($k[1]) || $n[$k[1]] * 3 <= $n[$k[0]]) ? (int) $k[0] : 0, 'n' => count($shops)]; }
+        return $out;
+    }
+
     public static function supplierReport(?object $u): ?array { self::need($u); $f = self::dir() . '/report_supplier.json'; return is_file($f) ? json_decode((string) file_get_contents($f), true) : null; }
 
     /** The columns of AliExpress' own order export, by the field the supplier-orders upload keeps (its guess takes "Total discount" for the total – here the map is given). */
@@ -371,12 +393,15 @@ class PracticeData
     {
         self::need($u); Auth::login($u); $out = []; $filed = [];
         $plat = (int) DB::table('drp_platforms')->where('f_active', 1)->where('platform_name', 'like', 'Ali%')->value('id'); if (! $plat) $plat = (int) DB::table('drp_platforms')->insertGetId(RecordService::fillNotNull('drp_platforms', ['platform_name' => 'AliExpress', 'f_active' => 1]));
+        $owners = self::sharedOwners($u);
         foreach (self::files($u) as $f) { $path = self::dir() . '/' . $f['file']; if (strtolower(pathinfo($path, PATHINFO_EXTENSION)) !== 'csv') continue;
             $h = fopen($path, 'r'); if (fread($h, 3) !== "\xEF\xBB\xBF") rewind($h); $head = fgetcsv($h, null, ',', '"', ''); if (! $head) { fclose($h); continue; } $head = array_map(fn ($c) => trim((string) $c), $head);
             if (array_diff(['Order Id', 'Order date', 'Order Status', 'Item title', 'Total price', 'Buyer Full Name'], $head)) { fclose($h); continue; }
             $shop = self::shopFromPath($f['file'], 'EBAY', $u); $hash = md5_file($path); $line = ['file' => $f['file']];
             if (! $shop) { fclose($h); $out[] = $line + ['state' => 'NO_SHOP', 'message' => 'This supplier file is not under a shop folder (BAY-<shop number>) – the tool cannot say whose buys these are.']; continue; }
-            if (isset($filed[$hash][(int) $shop->id])) { fclose($h); continue; } $filed[$hash][(int) $shop->id] = 1; $shared = count($filed[$hash]);
+            if (isset($filed[$hash][(int) $shop->id])) { fclose($h); continue; } $filed[$hash][(int) $shop->id] = 1; $shared = isset($owners[$hash]) ? $owners[$hash]['n'] : 1;
+            if (isset($owners[$hash]) && $owners[$hash]['shop'] !== (int) $shop->id) { fclose($h); $o = $owners[$hash]['shop'] ? DB::table('t_branches')->where('id', $owners[$hash]['shop'])->first() : null;
+                $out[] = $line + ['shop' => SalesImport::label($shop), 'shared' => $shared, 'state' => 'SHARED', 'message' => $o ? 'The same file is in the folder of ' . SalesImport::label($o) . ' and its order numbers are written in that shop\'s buy notes – it is that shop\'s. This shop\'s own buying report is not in the files.' : 'The same file is filed under ' . $shared . ' shops and no shop\'s buy notes hold its order numbers – the tool cannot say whose it is. Not loaded.']; continue; }
             $ix = array_flip($head); $by = []; $gone = 0;
             while (($r = fgetcsv($h, null, ',', '"', '')) !== false) { if (count($r) < count($head)) continue; if (preg_match('/^(expired|to pay|cancel|closed)/i', trim((string) $r[$ix['Order Status']]))) { $gone++; continue; }
                 $d = \DateTime::createFromFormat('!M j, Y', trim((string) $r[$ix['Order date']])); if (! $d) continue; $by[$d->format('Y-m')][] = $r; } fclose($h); ksort($by);

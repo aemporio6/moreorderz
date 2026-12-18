@@ -4,7 +4,7 @@
   async function pagePracticeData() {
     busy(true); let d; try { d = await api('practice/files'); } catch (e) { busy(false); $('#main').innerHTML = `<div class="card"><div class="empty"><div>${esc(e.message)}</div></div></div>`; return; } busy(false);
     const kinds = {}; d.files.forEach(f => kinds[f.kind] = (kinds[f.kind] || 0) + 1); const rep = d.report, L = rep ? rep.lines : [];
-    const ST = { LOADED: ['done', 'Loaded'], WOULD_LOAD: ['accent', 'Ready to load'], REFUSED: ['err', 'Refused'], NO_SHOP: ['err', 'Shop not known'], SAME: ['plain', 'Same file twice'], FULLER_ELSEWHERE: ['plain', 'Fuller file taken'], NOTHING_NEW: ['plain', 'Nothing new'], UNREADABLE: ['err', 'Not readable'], ASKS: ['warn', 'Asks'] };
+    const ST = { LOADED: ['done', 'Loaded'], WOULD_LOAD: ['accent', 'Ready to load'], REFUSED: ['err', 'Refused'], NO_SHOP: ['err', 'Shop not known'], SAME: ['plain', 'Same file twice'], FULLER_ELSEWHERE: ['plain', 'Fuller file taken'], SHARED: ['accent', 'Another shop\'s file'], NOTHING_NEW: ['plain', 'Nothing new'], UNREADABLE: ['err', 'Not readable'], ASKS: ['warn', 'Asks'] };
     const sup = d.supplier;
     const mon = d.money, M = mon ? mon.lines : [], mNo = [...new Set(M.filter(x => x.state === 'NO_SHOP').map(x => x.file))], msum = k => M.filter(x => x.state === 'LOADED' || x.state === 'WOULD_LOAD').reduce((a, x) => a + (+x[k] || 0), 0);
     const noShop = [...new Set(L.filter(x => x.state === 'NO_SHOP').map(x => x.file))];
