@@ -121,6 +121,12 @@ class PracticeDataTest extends TestCase
         $this->assertSame(['9001', 'Ann Lee', 5.48, 'AB1 2CD'], [$it[0]->order_no, $it[0]->ship_name, (float) $it[0]->total_cost, $it[0]->ship_postcode]); $this->assertCount(2, $it);
         $again = collect(\App\Services\PracticeData::loadSupplier($this->owner, true))->firstWhere('state', 'LOADED'); $this->assertSame([0, 2], [$again['new'], $again['already']], 'the same file twice doubles nothing');
         $this->assertSame('LOADED', $this->getJson('/api/practice/files')->assertOk()->json('supplier.lines.0.state'));
+        // the buyer is empty in the supplier file – the sale line is linked by the supplier order number written in its buy note
+        $sale = $f('t_sales', ['fk_id_ent' => 1, 'fk_id_branch' => $shop, 'order_no' => 'S-1', 'sku' => 'NOSKU-1', 'qty' => 1, 'total_amount' => 12, 'd_order' => $ym . '-04', 'status' => 'Pending', 'sale_source' => 'unmatched', 'bought_ref' => '9002']);
+        $f('t_sales', ['fk_id_ent' => 1, 'fk_id_branch' => $shop, 'order_no' => 'S-2', 'sku' => 'NOSKU-2', 'qty' => 1, 'total_amount' => 9, 'd_order' => $ym . '-04', 'status' => 'Pending', 'sale_source' => 'unmatched', 'bought_ref' => '7777']);
+        $c = \App\Services\PracticeData::linkBuys($this->owner, false); $this->assertSame([2, 1, 1], [$c['with_ref'], $c['found'], $c['linked']]); $this->assertSame('unmatched', DB::table('t_sales')->where('id', $sale)->value('sale_source'));
+        $this->artisan('mo:practice-load', ['what' => 'link', '--apply' => true])->assertExitCode(0); $l = DB::table('t_sales')->where('id', $sale)->first();
+        $this->assertSame(['ds', 3.1, 8.9], [$l->sale_source, (float) $l->buy_amount, (float) $l->profit]); $this->assertSame(0, \App\Services\PracticeData::linkBuys($this->owner, true)['linked'], 'linked once');
     }
     public function test_a_us_style_ebay_line_is_read_for_the_drop_shipping_match(): void
     {

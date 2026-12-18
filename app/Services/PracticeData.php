@@ -392,4 +392,22 @@ class PracticeData
         file_put_contents(self::dir() . '/report_supplier.json', json_encode(['at' => now()->toDateTimeString(), 'apply' => $apply, 'lines' => $out], JSON_PRETTY_PRINT));
         return $out;
     }
+    /**
+     * AliExpress' export leaves the buyer's name and address EMPTY on almost every completed order, so the tool's match by buyer cannot find them. The sure link is the
+     * supplier's order number: the staff write it in the buy note of the sale line (read by readBuyNotes into "bought ref") and the supplier file carries the same number.
+     * A sale line without a product whose bought ref is the order number of a supplier order of the SAME shop is linked to it with the tool's own link (history kept,
+     * cost from the supplier order). One supplier order links to one sale line. $apply false = only count.
+     */
+    public static function linkBuys(?object $u, bool $apply): array
+    {
+        self::need($u); Auth::login($u); $st = ['with_ref' => 0, 'found' => 0, 'linked' => 0, 'taken' => 0, 'refused' => 0, 'by_shop' => [], 'apply' => $apply];
+        DB::table('t_sales')->where('sale_source', 'unmatched')->whereNotNull('bought_ref')->where('bought_ref', '<>', '')->orderBy('id')->chunkById(500, function ($rows) use (&$st, $apply, $u) {
+            foreach ($rows as $s) { $st['with_ref']++; $it = DB::table('drp_items')->where('fk_id_branch', $s->fk_id_branch)->where('order_no', trim((string) $s->bought_ref))->orderBy('id')->first(); if (! $it) continue; $st['found']++;
+                if (DB::table('t_sales')->where('fk_drp_item', $it->id)->exists()) { $st['taken']++; continue; }
+                if (! $apply) { $st['linked']++; continue; }
+                try { Context::set((int) $s->fk_id_ent, (int) $u->id); DsMatch::link((int) $s->id, (int) $it->id, 'Supplier order number ' . $it->order_no . ' is written in the buy note', $u); $st['linked']++; $st['by_shop'][(int) $s->fk_id_branch] = ($st['by_shop'][(int) $s->fk_id_branch] ?? 0) + 1; }
+                catch (\Throwable $e) { $st['refused']++; $st['first_refusal'] ??= mb_substr($e->getMessage(), 0, 160); } }
+        });
+        return $st;
+    }
 }
