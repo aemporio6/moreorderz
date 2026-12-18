@@ -120,6 +120,9 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::post('practice/load-ebay', [\App\Http\Controllers\CoreExtrasController::class, 'practiceLoadEbay']);
         Route::post('practice/buy-notes', [\App\Http\Controllers\CoreExtrasController::class, 'practiceBuyNotes']);
         Route::post('practice/load-audit', [\App\Http\Controllers\CoreExtrasController::class, 'practiceLoadAudit']);
+        Route::get('va-scores', [\App\Http\Controllers\CoreExtrasController::class, 'vaScores']);
+        Route::get('va-scores/chase', [\App\Http\Controllers\CoreExtrasController::class, 'vaChase']);
+        Route::post('close/lock-all-clean', [\App\Http\Controllers\CoreExtrasController::class, 'lockAllClean']);
         Route::get('sku-centre', [\App\Http\Controllers\CoreExtrasController::class, 'skuCentre']);      // owner 18-12: the SKU centre – one product, the SKU of every place, batches
         Route::get('sku-centre/problems', [\App\Http\Controllers\CoreExtrasController::class, 'skuCentreProblems']);
         Route::post('sku-centre/fill', [\App\Http\Controllers\CoreExtrasController::class, 'skuCentreFill']);

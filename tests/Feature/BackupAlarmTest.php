@@ -82,4 +82,16 @@ class BackupAlarmTest extends TestCase
         $this->assertNull($this->line($this->owner));
         $this->assertArrayHasKey('backups', \App\Services\ControlRoom::CHECKS);
     }
+
+    public function test_google_cutting_the_drive_sign_in_says_connect_again(): void
+    {
+        \App\Services\DriveBackup::$adapter = new class { };      // signed in, as far as the tool knows
+        try {
+            DB::table('sys_backup_drive')->insert(['backup_set' => '2026-12-15_031602', 'status' => 'FAILED', 'tries' => 8, 'why' => 'Google sign-in failed – HTTP 400: Token has been expired or revoked.']);
+            $b = BackupHealth::check(); $this->assertSame('red', $b['status']);
+            $this->assertStringContainsString('Google cut the sign-in (expired or taken back) – Backups › Connect again', $b['detail']);
+            DB::table('sys_backup_drive')->insert(['backup_set' => '2026-12-16_031600', 'status' => 'FAILED', 'tries' => 2, 'why' => 'checksum differs']);
+            $this->assertStringContainsString('did not go to Google Drive on 2 tries: checksum differs', BackupHealth::check()['detail'], 'another cause keeps its own words');
+        } finally { \App\Services\DriveBackup::$adapter = null; }
+    }
 }

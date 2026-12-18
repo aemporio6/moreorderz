@@ -237,6 +237,13 @@ class PayrollImport
             if (! $r['shop'] && ($no = trim((string) $r['shop_no'])) !== '') { $hit = array_values(array_filter($shops, fn ($s) => preg_match('/^' . preg_quote($no, '/') . '\b/i', $s['name']) && (! $r['marketplace_word'] || stripos($s['name'], (string) $r['marketplace_word']) !== false || true)));
                 if (count($hit) > 1 && $r['marketplace_word']) $hit = array_values(array_filter($hit, fn ($s) => stripos($s['name'], (string) $r['marketplace_word']) !== false)) ?: $hit;
                 if (count($hit) === 1) { $r['sug_shop'] = $hit[0]['id']; $r['sug_why'][] = 'shop number ' . $no; } }
+            if (! $r['shop'] && ! $r['sug_shop']) {      /* owner 19-12: shop names now carry the store, its number, the VA and the lead ("Store-119-VA-LEAD") – the pay name "Ebay Lead/VA" or "Etsy Lead/VA 202A-Store" finds the one shop whose name holds the most of its words */
+                $mw = mb_strtolower((string) ($r['marketplace_word'] ?? '')); $words = array_values(array_unique(array_filter(explode(' ', $norm((string) ($r['raw_name'] ?? ''))), fn ($t) => mb_strlen($t) >= 3 && $t !== $mw && ! in_array($t, ['office', 'team', 'the', 'and', 'store', 'shop', 'ltd'], true))));
+                $best = []; $top = 0;
+                foreach ($shops as $s) { $label = ' ' . $norm($s['name']) . ' '; if ($mw !== '' && stripos($s['name'], $mw) === false) continue;
+                    $hits = array_values(array_filter($words, fn ($t) => str_contains($label, ' ' . $t . ' ') || (mb_strlen($t) >= 5 && str_contains($label, $t)))); $n = count($hits);
+                    if ($n > $top) { $top = $n; $best = [[$s, $hits]]; } elseif ($n === $top && $n) $best[] = [$s, $hits]; }
+                if ($top >= 2 && count($best) === 1) { $r['sug_shop'] = $best[0][0]['id']; $r['sug_why'][] = 'shop name holds ' . implode(' + ', $best[0][1]); } }
             foreach (['va_name' => 'VA', 'holder_name' => 'holder'] as $k => $w) { if ($r['person'] || $r['sug_person'] || trim((string) $r[$k]) === '') continue; $want = $norm((string) $r[$k]); if (mb_strlen($want) < 3) continue;
                 $hit = array_values(array_filter($people, function ($p) use ($want, $norm) { $n = $norm(preg_replace('/^.*? - /', '', $p['name'])); if ($n === '') return false; $first = explode(' ', $n)[0]; return $n === $want || $first === $want || str_starts_with($n, $want . ' '); }));
                 if (count($hit) === 1) { $r['sug_person'] = $hit[0]['id']; $r['sug_why'][] = $w . ' name ' . $r[$k]; } }

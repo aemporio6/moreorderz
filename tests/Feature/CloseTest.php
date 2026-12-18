@@ -168,4 +168,29 @@ class CloseTest extends TestCase
         $this->assertSame(1, Sales::confirmMonth($this->shop, $this->m1, true)['lines']);
         $this->assertSame(3, DB::table('sys_audit_log')->where('table_name', 'sys_settings')->where('fk_id_ent', 1)->where('changes_json', 'like', '%LATE_LINES_LOCKED_MONTH%')->count() + DB::table('sys_audit_log')->where('changes_json', 'like', '%CLOSE_FIRST_FILE_PARTIAL%')->count() - 1, 'every switch is in the audit');
     }
+
+    public function test_va_scores_ready_reminders_and_lock_all_clean(): void
+    {
+        $va = (int) DB::table('t_account')->insertGetId(RecordService::fillNotNull('t_account', ['fk_id_ent' => 1, 'first_name' => 'Tamir', 'sur_name' => 'Test', 'whatsapp_number' => '+44 7700 900123', 'f_active' => 1]));
+        DB::table('t_branches')->where('id', $this->shop)->update(['fk_id_seller' => $va]);
+        $this->order('ORD-1', $this->m1 . '-05', 2); Sales::confirmMonth($this->shop, $this->m1, true); $this->order('ORD-5', $this->m2 . '-05', 1);
+        // the orders file of month 1 came 10 days after the month; month 2 has none
+        DB::table('t_sale_imports')->insert(RecordService::fillNotNull('t_sale_imports', ['fk_id_ent' => 1, 'fk_id_branch' => $this->shop, 'period_month' => (int) substr($this->m1, 5, 2), 'period_year' => (int) substr($this->m1, 0, 4), 'import_nature' => 'Normal', 'f_daily' => 0, 'imported_at' => date('Y-m-d H:i:s', strtotime(date('Y-m-t', strtotime($this->m1 . '-01')) . ' +10 day'))]));
+        $owner = \App\Models\User::find(DB::table('t_users')->where('role_code', 'OWNER')->value('id')); $this->actingAs($owner); Context::set(1, $owner->id);
+        $sc = $this->getJson('/api/va-scores?months=2')->assertOk()->json('rows');
+        $this->assertCount(1, $sc); $this->assertSame('Tamir Test', $sc[0]['va']); $this->assertSame('0 of 2', $sc[0]['on_time'], 'late in month 1, missing in month 2');
+        $this->assertLessThan(80, $sc[0]['score']); $this->assertStringContainsString('(came ', $sc[0]['late'][1] ?? $sc[0]['late'][0]);
+        $ch = $this->getJson('/api/va-scores/chase?month=' . $this->m2)->assertOk()->json();
+        $this->assertCount(1, $ch['rows']); $this->assertStringContainsString('Assalam o Alaikum Tamir', $ch['rows'][0]['text']); $this->assertStringContainsString('S1 Shop A: the orders file', $ch['rows'][0]['text']);
+        $this->assertStringStartsWith('https://wa.me/447700900123?text=', $ch['rows'][0]['whatsapp'], 'a link the person opens – nothing is sent');
+        $this->assertSame([], $this->getJson('/api/va-scores/chase?month=' . $this->m1)->json('rows'), 'month 1 has its file');
+        // lock all clean: month 1 clean, month 2 red; a manager is refused
+        $pv = $this->postJson('/api/close/lock-all-clean', ['apply' => 0])->assertOk()->json();
+        $this->assertSame([$this->m1], array_column($pv['clean'], 'month')); $this->assertSame(1, $pv['not_clean']);
+        $this->postJson('/api/close/lock-all-clean', ['apply' => 1, 'note' => ''])->assertStatus(422);
+        $r = $this->postJson('/api/close/lock-all-clean', ['apply' => 1, 'note' => 'Clean months.'])->assertOk()->json();
+        $this->assertSame('1 month(s) locked.', $r['message']); $this->assertSame('LOCKED', Close::run(1, $this->shop, $this->m1)->status); $this->assertSame('OPEN', Close::run(1, $this->shop, $this->m2)->status ?? 'OPEN');
+        $mgr = $this->makeUser('MANAGER'); $this->actingAs($mgr); Context::set(1, $mgr->id);
+        $this->postJson('/api/close/lock-all-clean', ['apply' => 0])->assertStatus(422); $this->getJson('/api/va-scores')->assertOk();
+    }
 }

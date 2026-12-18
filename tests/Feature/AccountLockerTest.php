@@ -70,5 +70,10 @@ class AccountLockerTest extends TestCase
         $out = \App\Services\PayrollImport::suggest([$r(['shop_no' => '101B', 'va_name' => 'Waqas']), $r(['shop_no' => '102B', 'marketplace_word' => 'EBAY', 'va_name' => 'Ali']), $r(['shop_no' => '102B']), $r(['shop_no' => '999'])], $shops, $people);
         $this->assertSame([[1, 7], [2, 9], [null, null], [null, null]], array_map(fn ($x) => [$x['sug_shop'], $x['sug_person']], $out), 'two shops 102B and no marketplace word = no guess; a first name that fits one person = a proposal');
         $this->assertSame('shop number 101B, VA name Waqas', $out[0]['sug_why']);
+        // owner 19-12: the shop names carry store, number, VA and lead – "Ebay Omar/Imran" finds the one shop that holds both names
+        $shops2 = [['id' => 47, 'name' => 'EBAY – 101B · Zeta-119-Imran-OMAR'], ['id' => 26, 'name' => 'EBAY – 134 · Zrule-153-Sami-Bilal'], ['id' => 20, 'name' => 'EBAY – 103A · Zday-126-Tariq-Bilal'], ['id' => 5, 'name' => 'ETSY – 202A · Zcatch-Hana']];
+        $o2 = \App\Services\PayrollImport::suggest([$r(['raw_name' => 'Ebay Omar/Imran', 'marketplace_word' => 'EBAY']), $r(['raw_name' => 'Ebay Bilal/Tariq', 'marketplace_word' => 'EBAY']), $r(['raw_name' => 'Ebay Office/Bilal', 'marketplace_word' => 'EBAY']), $r(['raw_name' => 'Etsy Ibad/Hana 202A-Zcatch', 'marketplace_word' => 'ETSY'])], $shops2, $people);
+        $this->assertSame([47, 20, null, 5], array_column($o2, 'sug_shop'), 'two names = one shop; only the lead (two Bilal shops) = no guess');
+        $this->assertSame('shop name holds omar + imran', explode(', ', $o2[0]['sug_why'])[0]);
     }
 }

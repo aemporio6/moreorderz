@@ -27,6 +27,8 @@ class Choices
             '25' => ['25 %', 'Careful.'], '40' => ['40 % – suggested', ''], '75' => ['75 %', 'Only very big jumps.']]],
         'ALARM_PROFIT_DROP_PCT' => ['Alarm: how much must a shop\'s monthly profit fall to be shown?', 'Audit Desk "Trends": last month\'s profit of a shop against the middle of the three months before. A loss is always shown.', '30', [
             '20' => ['20 %', 'Careful.'], '30' => ['30 % – suggested', ''], '50' => ['50 %', 'Only big falls.']]],
+        'CLOSE_FILE_DAY' => ['VA scores: by which day of the next month must the orders file be in?', 'Audit Desk rule (files by the 3rd, review by the 7th, lock by the 10th): a file that came later counts as late on the VA score.', '3', [
+            '3' => ['3rd – suggested', ''], '5' => ['5th', ''], '7' => ['7th', '']]],
         'ALARM_DUP_DAYS' => ['Alarm: two payments to one supplier of the same amount within how many days?', 'THE BIG PLAN 3.3: the same supplier, the same amount, close together – paid twice?', '7', [
             '3' => ['3 days', ''], '7' => ['7 days – suggested', ''], '14' => ['14 days', '']]],
         'ALARM_LOOKBACK' => ['Alarms: how many days back are sales and payments checked?', 'THE BIG PLAN 3.3: older ones are not raised again.', '30', [

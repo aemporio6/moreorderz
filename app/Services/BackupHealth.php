@@ -34,7 +34,9 @@ class BackupHealth
             if ($p && ! $p['ok']) $red[] = 'The newest set is not proven: ' . mb_substr(implode('; ', $p['problems']), 0, 160);
             elseif (! $p) $amber[] = 'The newest set has not been read back yet.'; }
         if ($drive['signed_in']) { $n = DB::table('sys_backup_drive')->where('status', 'FAILED')->where('tries', '>=', 2)->count();
-            if ($n) $red[] = "$n set(s) did not go to Google Drive on 2 tries: " . mb_substr((string) DB::table('sys_backup_drive')->where('status', 'FAILED')->where('tries', '>=', 2)->value('why'), 0, 120); }
+            $why = (string) DB::table('sys_backup_drive')->where('status', 'FAILED')->where('tries', '>=', 2)->orderByDesc('backup_set')->value('why');
+            if ($n) $red[] = preg_match('/expired|revoked|invalid_grant/i', $why) ? "$n set(s) did not go to Google Drive: Google cut the sign-in (expired or taken back) – Backups › Connect again, with the same backup Drive account."      /* owner 19-12: say what to do, not only the error */
+                : "$n set(s) did not go to Google Drive on 2 tries: " . mb_substr($why, 0, 120); }
         if ($new) { $free = self::$freeBytes ?? (int) @disk_free_space(BackupSet::root());
             if ($free > 0 && $free < 3 * (int) $new['bytes']) $red[] = 'The server has room for fewer than 3 more sets (' . round($free / 1048576) . ' MB free, a set is ' . round($new['bytes'] / 1048576) . ' MB).'; }
         if (! BackupSet::publicKey()) $amber[] = 'No backup key yet – the sets are not encrypted (Backups › Set up the backup key, once).';
