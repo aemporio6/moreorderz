@@ -42,7 +42,7 @@ class SkuSheet
         return null;
     }
 
-    public static function check(?object $u, string $path, string $name, int $shopId, bool $apply, bool $make = false): array
+    public static function check(?object $u, string $path, string $name, int $shopId, bool $apply, bool $make = false, bool $all = false): array
     {
         SkuCentre::check($u, []);      // the same door as the SKU centre (switched on, Owner / Manager)
         $ent = (int) Context::ent(); $shop = $shopId ? (DB::table('t_branches')->where('id', $shopId)->where('fk_id_ent', $ent)->where('f_active', 1)->first() ?? throw new \InvalidArgumentException('Shop not found or not active.')) : null;
@@ -79,14 +79,24 @@ class SkuSheet
             $need = $shop && $state === 'FOUND' && ! isset($inShop[$k]); if ($need) { $t['Found, not yet in this shop']++; $todo[] = [$ids[0], $l['sku'], $l['name']]; }
             if ($state === 'FOUND' && isset($off[$k]) && ! in_array($ids[0], $off[$k], true)) $where .= ' (an old switched-off product has the same SKU)'; if ($state === 'FOUND' && isset($off[$k]) && in_array($ids[0], $off[$k], true)) $where .= ' – the product is switched off';
             if ($state === 'FOUND') { $stemOf[mb_strtolower(explode('-', $l['sku'])[0])][] = $ids[0]; $foundIds[] = $ids[0]; } if ($state === 'NEW') $new[] = $l;
+            if ($state === 'TWO_PRODUCTS') $where = 'stands for: ' . implode('  |  ', DB::table('t_product_vendors')->whereIn('id', array_slice($ids, 0, 4))->get(['id', 'product_name_vendor as n', 'SKU_VENDOR as s', 'f_active'])->map(fn ($p) => '#' . $p->id . ' ' . mb_substr((string) $p->n, 0, 50) . ' [' . $p->s . ((int) $p->f_active ? '' : ', switched off') . ']')->all());
             $rows[] = ['sku' => $l['sku'], 'name' => $l['name'], 'price' => $l['price'], 'qty' => $l['qty'], 'batch' => $l['batch'], 'supplier' => $l['supplier'], 'sheets' => implode(', ', array_keys($l['sheets'])), 'times' => $times[$k], 'state' => $state, 'where' => $where, 'product' => $ids[0] ?? null, 'to_add' => $need]; }
         $names = DB::table('t_product_vendors')->whereIn('id', array_values(array_unique(array_filter(array_column($rows, 'product')))))->pluck('product_name_vendor', 'id'); foreach ($rows as &$r) $r['product_name'] = $r['product'] ? (string) ($names[$r['product']] ?? '') : ''; unset($r);
         $added = 0; $made = 0;
+        // a new SKU that is almost another SKU (one letter more / less / different) is most likely typed wrongly in the sheet – it is shown, and no product is made for it unless asked
+        $known = []; foreach (array_keys($central) as $k) $known[mb_substr($k, 0, 4)][] = $k; foreach ($rows as $r) if ($r['state'] !== 'NEW') $known[mb_substr(mb_strtolower($r['sku']), 0, 4)][mb_strtolower($r['sku'])] = mb_strtolower($r['sku']); $newKeys = array_map(fn ($r) => mb_strtolower($r['sku']), array_filter($rows, fn ($r) => $r['state'] === 'NEW'));
+        $near = function (string $k, array $pool) { $kl = preg_replace('/\d/', '', $k);
+            foreach ($pool as $c) { if ($c === $k || abs(strlen($c) - strlen($k)) > 2 || preg_replace('/\d/', '', $c) === $kl) continue;      // only the numbers differ = another size / shade / pack, not a typing mistake
+                $d = levenshtein($k, $c); if ($d === 1 || ($d === 2 && strlen($k) >= 14) || str_starts_with($c, $k) || str_starts_with($k, $c)) return $c; } return null; };
+        $t['New – looks typed wrongly'] = 0;
+        foreach ($rows as &$r) { $r['like'] = null; if ($r['state'] !== 'NEW') continue; $k = mb_strtolower($r['sku']); if (strlen($k) > 60 || preg_match('/[^\x20-\x7e]/', $k)) continue;
+            $hit = $near($k, array_values($known[mb_substr($k, 0, 4)] ?? [])) ?? $near($k, array_values(array_filter($newKeys, fn ($o) => mb_substr($o, 0, 4) === mb_substr($k, 0, 4) && strlen($o) > strlen($k))));      // against what the tool knows; among the new ones the shorter of a pair is the doubtful one
+            if ($hit !== null) { $r['like'] = $hit; $t['New – looks typed wrongly']++; } } unset($r);
         // the new ones: a product each – the supplier of its own family (same first part of the SKU), else the supplier most of this sheet belongs to
         $count = fn (array $ids) => ($c = array_count_values(array_filter(array_map(fn ($i) => $vendorOf[$i] ?? 0, $ids)))) ? (arsort($c) ? array_key_first($c) : 0) : 0; $main = $count($foundIds);
         foreach ($rows as &$r) if ($r['state'] === 'NEW') { $v = $count($stemOf[mb_strtolower(explode('-', $r['sku'])[0])] ?? []) ?: $main; $r['would_vendor'] = $v ? (string) DB::table('t_vendors')->where('id', $v)->value('vendor_name') : ''; $r['_v'] = $v; } unset($r);
-        if ($apply && $make) DB::transaction(function () use (&$rows, $ent, $u, &$made) {
-            foreach ($rows as &$r) { if ($r['state'] !== 'NEW' || mb_strlen($r['sku']) > 50) continue;
+        if ($apply && $make) DB::transaction(function () use (&$rows, $ent, $u, &$made, $all) {
+            foreach ($rows as &$r) { if ($r['state'] !== 'NEW' || mb_strlen($r['sku']) > 50 || ($r['like'] !== null && ! $all)) continue;
                 $id = (int) DB::table('t_product_vendors')->insertGetId(RecordService::fillNotNull('t_product_vendors', array_filter(['fk_id_ent' => $ent, 'fk_id_vendor' => $r['_v'] ?: null, 'SKU_VENDOR' => $r['sku'], 'product_name_vendor' => mb_substr($r['name'] !== '' ? $r['name'] : $r['sku'], 0, 250), 'raw_price' => $r['price'], 'e_product_type' => 'pool', 'created_by' => $u->id], fn ($x) => $x !== null) + ['f_active' => 1, 'stock' => 0]));
                 Audit::log('t_product_vendors', $id, 'INSERT', ['SKU_VENDOR' => [null, $r['sku']], 'by' => 'SKU sheet'], 'SKU centre – sheet: a product for a new SKU', $ent); $r['state'] = 'FOUND'; $r['where'] = 'made now from the sheet'; $r['product'] = $id; $r['product_name'] = $r['name'] !== '' ? $r['name'] : $r['sku']; $made++; } unset($r); });
         foreach ($rows as &$r) unset($r['_v']); unset($r);
