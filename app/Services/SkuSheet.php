@@ -74,6 +74,7 @@ class SkuSheet
             if (! $ids && isset($alias[$k])) { $ids = [$alias[$k]]; $where = 'a remembered old name'; }
             if (! $ids && ($r = SkuResolver::find($ent, $mp, $l['sku']))) { $ids = [$r[0]]; $where = 'found inside the SKU (' . $r[1] . ')'; }
             if (isset($central[$k])) $ids = array_values(array_intersect($ids, $central[$k])) ?: $ids;      // the warehouse SKU decides; a listing still tied to the old twin does not make it two products
+            $ids = array_values(array_unique($ids)); if (count($ids) > 1) { $on = DB::table('t_product_vendors')->whereIn('id', $ids)->where('f_active', 1)->pluck('id')->map(fn ($x) => (int) $x)->all(); if (count($on) === 1) { $ids = $on; $where .= ' (an old switched-off product had the same SKU)'; } }      // a switched-off twin never makes it two products
             $ids = array_values(array_unique($ids)); $state = ! $ids ? 'NEW' : (count($ids) > 1 ? 'TWO_PRODUCTS' : 'FOUND');
             if ($state === 'FOUND') $t['Found in the tool']++; elseif ($state === 'NEW') $t['New – no product yet']++; else $t['One SKU, two products']++;
             $need = $shop && $state === 'FOUND' && ! isset($inShop[$k]); if ($need) { $t['Found, not yet in this shop']++; $todo[] = [$ids[0], $l['sku'], $l['name']]; }
