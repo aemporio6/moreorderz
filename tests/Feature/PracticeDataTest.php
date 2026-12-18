@@ -127,6 +127,10 @@ class PracticeDataTest extends TestCase
         $c = \App\Services\PracticeData::linkBuys($this->owner, false); $this->assertSame([2, 1, 1], [$c['with_ref'], $c['found'], $c['linked']]); $this->assertSame('unmatched', DB::table('t_sales')->where('id', $sale)->value('sale_source'));
         $this->artisan('mo:practice-load', ['what' => 'link', '--apply' => true])->assertExitCode(0); $l = DB::table('t_sales')->where('id', $sale)->first();
         $this->assertSame(['ds', 3.1, 8.9], [$l->sale_source, (float) $l->buy_amount, (float) $l->profit]); $this->assertSame(0, \App\Services\PracticeData::linkBuys($this->owner, true)['linked'], 'linked once');
+        // a note with only the supplier's order number (no cost, SKU names no supplier) is linked too
+        $n2 = $f('t_sales', ['fk_id_ent' => 1, 'fk_id_branch' => $shop, 'order_no' => 'S-3', 'sku' => 'ZZ-3', 'qty' => 1, 'total_amount' => 20, 'd_order' => $ym . '-04', 'status' => 'Pending', 'sale_source' => 'unmatched', 'raw_csv' => json_encode(['My item note' => 'ord 820000000009001 done'])]);
+        DB::table('drp_items')->where('fk_id_branch', $shop)->where('order_no', '9001')->update(['order_no' => '820000000009001']);
+        $x = \App\Services\PracticeData::linkBuys($this->owner, true); $this->assertSame([1, 1], [$x['linked'], $x['by_note']], json_encode($x)); $this->assertSame(['ds', '820000000009001'], [DB::table('t_sales')->where('id', $n2)->value('sale_source'), DB::table('t_sales')->where('id', $n2)->value('bought_ref')]);
     }
     public function test_a_us_style_ebay_line_is_read_for_the_drop_shipping_match(): void
     {

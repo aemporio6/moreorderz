@@ -408,6 +408,17 @@ class PracticeData
                 try { Context::set((int) $s->fk_id_ent, (int) $u->id); DsMatch::link((int) $s->id, (int) $it->id, 'Supplier order number ' . $it->order_no . ' is written in the buy note', $u); $st['linked']++; $st['by_shop'][(int) $s->fk_id_branch] = ($st['by_shop'][(int) $s->fk_id_branch] ?? 0) + 1; }
                 catch (\Throwable $e) { $st['refused']++; $st['first_refusal'] ??= mb_substr($e->getMessage(), 0, 160); } }
         });
+        // the note holds the supplier's order number but no cost the reader knows (or the SKU names no supplier): the bare number is looked up in that shop's supplier orders
+        $shops = DB::table('drp_items')->distinct()->pluck('fk_id_branch')->all(); $st['by_note'] = 0;
+        if ($shops) DB::table('t_sales')->where('sale_source', 'unmatched')->whereIn('fk_id_branch', $shops)->where(fn ($w) => $w->whereNull('bought_ref')->orWhere('bought_ref', ''))->where('raw_csv', 'like', '%item note%')->orderBy('id')->chunkById(500, function ($rows) use (&$st, $apply, $u) {
+            foreach ($rows as $s) { $note = ''; foreach ((array) json_decode((string) $s->raw_csv, true) as $h => $v) if (mb_strtolower(trim((string) $h)) === 'my item note') $note = (string) $v;
+                if (! preg_match_all('/(?<!\d)\d{12,20}(?!\d)/', $note, $m)) continue;
+                $it = DB::table('drp_items')->where('fk_id_branch', $s->fk_id_branch)->whereIn('order_no', array_unique($m[0]))->whereNotIn('id', DB::table('t_sales')->whereNotNull('fk_drp_item')->select('fk_drp_item'))->orderBy('id')->first(); if (! $it) continue; $st['found']++;
+                if (! $apply) { $st['linked']++; $st['by_note']++; continue; }
+                try { Context::set((int) $s->fk_id_ent, (int) $u->id); DsMatch::link((int) $s->id, (int) $it->id, 'Supplier order number ' . $it->order_no . ' is written in the buy note', $u); DB::table('t_sales')->where('id', $s->id)->update(['bought_ref' => mb_substr((string) $it->order_no, 0, 50)]);
+                    $st['linked']++; $st['by_note']++; $st['by_shop'][(int) $s->fk_id_branch] = ($st['by_shop'][(int) $s->fk_id_branch] ?? 0) + 1; }
+                catch (\Throwable $e) { $st['refused']++; $st['first_refusal'] ??= mb_substr($e->getMessage(), 0, 160); } }
+        });
         return $st;
     }
 }
