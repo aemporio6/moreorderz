@@ -282,6 +282,19 @@ class SettlementService
      * A person decides a refund proposal. Accept (confirmed sale): the booked sale is taken out of what the shop owes us – Dr 5400 refunds / Cr 1100.
      * The goods coming back are a separate step (Returns). Reject needs a reason.
      */
+    /** Part refunds accepted while their line was not confirmed (status AT_CONFIRM): booked as adjustments once the month is confirmed. */
+    public static function bookAtConfirm(int $ent, int $branchId, string $month): int
+    {
+        $n = 0;
+        foreach (DB::table('t_sale_refund_proposals as p')->join('t_sales as s', 's.id', '=', 'p.fk_id_sale')->where('s.fk_id_branch', $branchId)->where('s.status', 'Confirmed')->where('p.status', 'AT_CONFIRM')
+            ->whereRaw("DATE_FORMAT(s.d_order,'%Y-%m') = ?", [$month])->get(['p.id', 'p.fk_id_sale', 'p.amount', 'p.refund_kind']) as $p) {
+            try { self::refund($ent, (int) $p->fk_id_sale, (float) $p->amount, 'Marketplace money file – ' . (RefundProposals::LABELS[$p->refund_kind] ?? 'part') . ' refund, accepted before Confirm', (int) $p->id);
+                DB::table('t_sale_refund_proposals')->where('id', $p->id)->update(['status' => 'ACCEPTED']); $n++; }
+            catch (\InvalidArgumentException $e) { DB::table('t_sale_refund_proposals')->where('id', $p->id)->update(['status' => 'PROPOSED', 'reject_reason' => mb_substr('Not booked at Confirm: ' . $e->getMessage(), 0, 250)]); }
+        }
+        return $n;
+    }
+
     public static function decideRefund(int $ent, int $proposalId, bool $accept, ?string $reason = null): void
     {
         DB::transaction(function () use ($ent, $proposalId, $accept, $reason) {
@@ -294,7 +307,17 @@ class SettlementService
                 DB::table('t_sale_refund_proposals')->where('id', $p->id)->update(['status' => 'REJECTED', 'reject_reason' => $reason, 'decided_by' => Context::userId(), 'decided_at' => now()]);
                 return;
             }
-            if ($p->refund_kind === 'TO_CLASSIFY') throw new \InvalidArgumentException('The sale line has no price yet, so the kind of this refund is not known. Accept is possible once the line has its price.');
+            if ($p->refund_kind === 'TO_CLASSIFY') {      /* owner 19-12: the line has no price – the order's sale in the money file gives it; with no price anywhere, the refund is the whole line */
+                $sold = (float) DB::table('fin_settlement_lines')->where('company_id', $ent)->where('branch_id', $s->fk_id_branch)->where('order_id', $s->order_no)->where('amount_type', 'NET_SALES')->where('amount', '>', 0)->sum('amount');
+                $shop = DB::table('t_branches')->where('id', $s->fk_id_branch)->first(['fk_id_mp_profile']);
+                $kind = $sold > 0 ? RefundProposals::kind($sold, (float) $p->amount, $shop && $shop->fk_id_mp_profile ? (int) $shop->fk_id_mp_profile : null) : 'FULL';
+                DB::table('t_sale_refund_proposals')->where('id', $p->id)->update(['refund_kind' => $kind, 'line_total' => $sold > 0 ? round($sold, 2) : null]);
+                $p->refund_kind = $kind;
+            }
+            if ($s->status === 'Pending' && $p->refund_kind !== 'FULL') {      /* owner 19-12: a part refund of a line not confirmed yet no longer blocks – it is accepted now and booked the moment the month is confirmed */
+                DB::table('t_sale_refund_proposals')->where('id', $p->id)->update(['status' => 'AT_CONFIRM', 'decided_by' => Context::userId(), 'decided_at' => now()]);
+                return;
+            }
             $amount = $p->refund_kind === 'FULL' ? null : (float) $p->amount;
             $x = self::refund($ent, (int) $s->id, $amount, 'Marketplace money file' . (isset(RefundProposals::LABELS[$p->refund_kind]) ? ' – ' . RefundProposals::LABELS[$p->refund_kind] . ' refund' : ''), (int) $p->id);
             DB::table('t_sale_refund_proposals')->where('id', $p->id)->update(['status' => 'ACCEPTED', 'decided_by' => Context::userId(), 'decided_at' => now()]);

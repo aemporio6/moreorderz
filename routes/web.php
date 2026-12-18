@@ -129,6 +129,7 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::post('sku-centre/sheet', [\App\Http\Controllers\CoreExtrasController::class, 'skuCentreSheet']);      // a SKU sheet checked against the centre: found / new / written twice
         Route::get('sku-centre/codes', [\App\Http\Controllers\CoreExtrasController::class, 'skuCodes']);      // owner 22:49: what the letters in front of a SKU mean
         Route::post('sku-centre/codes', [\App\Http\Controllers\CoreExtrasController::class, 'skuCodesSave']);
+        Route::post('sku-centre/sheet/opening', [\App\Http\Controllers\CoreExtrasController::class, 'skuSheetOpening']);
         Route::post('sku-centre/sheet/decide', [\App\Http\Controllers\CoreExtrasController::class, 'skuSheetDecide']);
         Route::post('accounts-register/{id}/same-as/{into}', [\App\Http\Controllers\CoreExtrasController::class, 'acctMerge'])->whereNumber('id')->whereNumber('into');
         Route::get('sku-centre/scan', [\App\Http\Controllers\CoreExtrasController::class, 'skuScan']);      // owner 19-12: our SKUs found in every sheet; outside products get our own SKU

@@ -125,4 +125,30 @@ class SkuSheet
             Audit::log('t_product_vendors', $id, 'INSERT', ['SKU_VENDOR' => [null, $sku], 'by' => 'SKU sheet – owner said it is real'], 'SKU centre', $ent); return ['message' => "$sku made as its own product.", 'product' => $id]; }
         throw new \InvalidArgumentException('Choose: the same as the other SKU, or a real SKU of its own.');
     }
+
+    /**
+     * Owner 19-12: a stock sheet's QTY as opening stock. Only products the sheet FOUND that have never had stock (no lot at all) get one OPENING lot:
+     * the sheet's QTY, at its price as the cost (to be checked – the lot says so), on the first sellable bin, dated the day before the product's first sale
+     * (or today). A product that already has stock is never touched, so loading the same sheet twice adds nothing. Preview first ($apply false).
+     */
+    public static function opening(?object $u, string $path, string $name, bool $apply): array
+    {
+        $x = self::check($u, $path, $name, 0, false); $ent = (int) Context::ent();
+        $bin = (int) DB::table('cat_inventory_locations')->where('fk_id_ent', $ent)->where('kind', 'BIN')->where('f_sellable', 1)->where('f_active', 1)->orderBy('pick_seq')->orderBy('id')->value('id');
+        if (! $bin) throw new \InvalidArgumentException('No sellable bin yet – add one under Warehouse › Locations first.');
+        $todo = []; $skip = ['has stock already' => 0, 'no quantity' => 0, 'not found / two products' => 0];
+        foreach ($x['rows'] as $r) {
+            if ($r['state'] !== 'FOUND' || empty($r['product'])) { $skip['not found / two products']++; continue; }
+            $q = (int) round((float) ($r['qty'] ?? 0)); if ($q <= 0) { $skip['no quantity']++; continue; }
+            if (isset($todo[$r['product']])) continue;
+            if (DB::table('fin_lots')->where('fk_id_product', $r['product'])->exists()) { $skip['has stock already']++; continue; }
+            $first = DB::table('t_sales')->where('fk_id_ent', $ent)->where('fk_product_id', $r['product'])->min('d_order');
+            $todo[$r['product']] = ['product' => (int) $r['product'], 'sku' => $r['sku'], 'qty' => $q, 'unit_cost' => max(0, (float) ($r['price'] ?? 0)), 'location' => $bin, 'received_date' => $first ? date('Y-m-d', strtotime($first . ' -1 day')) : date('Y-m-d')];
+        }
+        $out = ['lots' => count($todo), 'units' => array_sum(array_column($todo, 'qty')), 'value' => round(array_sum(array_map(fn ($t) => $t['qty'] * $t['unit_cost'], $todo)), 2), 'skipped' => $skip, 'apply' => $apply, 'rows' => array_slice(array_values($todo), 0, 300)];
+        if (! $apply || ! $todo) return $out + ['message' => count($todo) . ' product(s) would get opening stock (' . $out['units'] . ' units, ' . number_format($out['value'], 2) . ' at the sheet\'s prices).'];
+        foreach ($todo as $t) { $line = $t; unset($line['sku']); StockService::receive($ent, [$line], 'OPENING', null, ['lot_source' => 'OPENING']); }
+        Audit::log('fin_lots', 0, 'INSERT', ['opening_from_sheet' => $name, 'lots' => count($todo), 'units' => $out['units']], 'Opening stock from a stock sheet – cost = the sheet price, check it', $ent);
+        return $out + ['message' => count($todo) . ' product(s) got opening stock (' . $out['units'] . ' units). Each lot\'s cost is the sheet price – correct a lot under Stock › Lots if it is a selling price.'];
+    }
 }

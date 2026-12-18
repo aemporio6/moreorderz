@@ -100,7 +100,6 @@ class RefundProposalsTest extends TestCase
         $pa = DB::table('t_sale_refund_proposals')->where('refund_id', 'RA')->first(); $pb = DB::table('t_sale_refund_proposals')->where('refund_id', 'RB')->first();
         $this->assertSame(['HALF', 'REPORT', 'TO_CLASSIFY'], [$pa->refund_kind, $pa->kind_source, $pb->refund_kind]); $this->assertSame([0.0, 0.0], [(float) DB::table('t_sales')->where('id', $d)->value('total_amount'), (float) DB::table('t_sales')->where('id', $w)->value('sale_rate')]);      // the price stays empty
         $row = collect(RP::page($this->owner)['rows'])->firstWhere('id', (int) $pb->id); $this->assertFalse($row['can_accept']);
-        try { \App\Services\SettlementService::decideRefund(1, (int) $pb->id, true); $this->fail(); } catch (\InvalidArgumentException $e) { $this->assertStringContainsString('has no price yet', $e->getMessage()); }
         DB::table('t_sales')->where('id', $w)->update(['total_amount' => 15, 'sale_rate' => 15]); $row = collect(RP::page($this->owner)['rows'])->firstWhere('id', (int) $pb->id); $this->assertSame(['FULL', true], [$row['refund_kind'], $row['can_accept']]);      // gets its kind when the line gets its price
         $this->getJson('/api/refunds')->assertOk()->assertJsonPath('rows.0.kind_label', 'Half');
         /* owner 09-12 23:46: the screen's own filters from the back end */
@@ -110,5 +109,25 @@ class RefundProposalsTest extends TestCase
         $this->assertSame(['Half'], array_values(array_unique(array_column($half, 'kind_label'))));
         $no = $all['rows'][0]['order_no']; $hit = $this->getJson('/api/refunds?q=' . urlencode($no))->json('rows');
         $this->assertNotEmpty($hit); $this->assertSame([$no], array_values(array_unique(array_column($hit, 'order_no'))), 'search by order number');
+    }
+
+    /** Owner 19-12: a refund no longer blocks Confirm for ever – no price → the order's sale in the money file (or the whole line); a part refund of a line not confirmed is accepted now and booked at Confirm. */
+    public function test_a_refund_without_price_or_before_confirm_no_longer_blocks(): void
+    {
+        $this->world(); $x1 = $this->sale('X-1', 'S1', 0); $x2 = $this->sale('X-2', 'S2', 20); $x3 = $this->sale('X-3', 'S3', 0);
+        DB::table('t_sales')->whereIn('id', [$x1, $x2, $x3])->update(['sale_source' => 'active']);
+        DB::table('fin_settlement_lines')->insert(RecordService::fillNotNull('fin_settlement_lines', ['company_id' => 1, 'branch_id' => $this->shop, 'settlement_id' => 'ST-X', 'order_id' => 'X-1', 'amount_type' => 'NET_SALES', 'amount' => 40, 'row_hash' => md5('x1')]));
+        $this->refund('X-1', 'S1', 10, 'RX1'); $this->refund('X-2', 'S2', 5, 'RX2'); $this->refund('X-3', 'S3', 7, 'RX3');
+        $id = fn (string $r) => (int) DB::table('t_sale_refund_proposals')->where('refund_id', $r)->value('id');
+        $this->assertSame('TO_CLASSIFY', DB::table('t_sale_refund_proposals')->where('id', $id('RX1'))->value('refund_kind'));
+        foreach (['RX1', 'RX2', 'RX3'] as $r) \App\Services\SettlementService::decideRefund(1, $id($r), true);
+        $st = fn (string $r) => DB::table('t_sale_refund_proposals')->where('id', $id($r))->first(['status', 'refund_kind', 'line_total']);
+        $this->assertSame(['AT_CONFIRM', 'PARTIAL', 40.0], [$st('RX1')->status, $st('RX1')->refund_kind, (float) $st('RX1')->line_total], 'the money file says the order sold for 40: 10 of it is a part refund');
+        $this->assertSame(['AT_CONFIRM', 'PARTIAL'], [$st('RX2')->status, $st('RX2')->refund_kind]);
+        $this->assertSame(['ACCEPTED', 'FULL', 'Cancelled'], [$st('RX3')->status, $st('RX3')->refund_kind, DB::table('t_sales')->where('id', $x3)->value('status')], 'no price anywhere: the whole line');
+        $this->assertNull(RP::confirmBlock($this->shop, '2026-07'), 'nothing blocks Confirm any more');
+        $r = \App\Services\SalesService::confirmMonth($this->shop, '2026-07', true);
+        $this->assertSame(1, $r['refunds_booked'] ?? 0); $this->assertSame('ACCEPTED', $st('RX2')->status); $this->assertSame(-5.0, (float) DB::table('t_sale_charges')->where('fk_id_sale', $x2)->where('kind', 'REFUND_ADJ')->sum('amount_gbp'));
+        $back = DB::table('t_sale_refund_proposals')->where('id', $id('RX1'))->first(); $this->assertSame('PROPOSED', $back->status); $this->assertStringContainsString('Not booked at Confirm', (string) $back->reject_reason, 'a line confirmed at 0 cannot give back 10 – a person looks');
     }
 }

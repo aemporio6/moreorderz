@@ -218,6 +218,7 @@ class SalesService
             EventBus::fire('SALE_MONTH_CONFIRMED', 't_branches', $branchId, ['month' => $month, 'lines' => $n, 'units' => $units, 'sales' => $revenue, 'cost' => round($cogs, 2)], $ent);
             return ['lines' => $n, 'units' => $units, 'sales' => $revenue, 'cost' => round($cogs, 2), 'profit_before_fees' => round($revenue - $cogs, 2), 'backfilled' => $backfilled];
         });
+        if ($b = SettlementService::bookAtConfirm($ent, $branchId, $month)) $res['refunds_booked'] = $b;      // owner 19-12: part refunds accepted before Confirm are booked now, as adjustments
         SalesWatch::tasks($ent);      // tasks whose problem ended with this Confirm close at once (SAL_STOCK_SHORT …)
         return $res;
     }

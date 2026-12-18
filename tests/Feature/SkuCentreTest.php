@@ -84,4 +84,26 @@ class SkuCentreTest extends TestCase
         $this->postJson('/api/sku-centre/scan', ['sku' => 'Z', 'as' => 'OUTSIDE', 'own_sku' => "X$k-0043"])->assertStatus(422);
         $t = $this->postJson("/api/sku-centre/$p1/add", ['shops' => [$s1], 'sku' => 'x'])->json('lines.0.state'); $this->assertSame('ALREADY', $t);
     }
+
+    /** Owner 19-12: a stock sheet's QTY as opening stock – only for found products that never had stock; twice = nothing more. */
+    public function test_stock_sheet_qty_becomes_opening_stock_once(): void
+    {
+        $this->actingAs($this->owner); config(['app.practice' => true]); \App\Services\Context::set(1, $this->owner->id);
+        $f = fn (string $t, array $d) => (int) DB::table($t)->insertGetId(RecordService::fillNotNull($t, $d)); $k = 'OPN' . random_int(1000, 9999);
+        $bin = $f('cat_inventory_locations', ['location_name' => "$k-A-01", 'kind' => 'BIN', 'fk_id_ent' => 1, 'f_sellable' => 1, 'f_active' => 1, 'pick_seq' => 0]);
+        $a = $f('t_product_vendors', ['fk_id_ent' => 1, 'product_name_vendor' => "$k mug", 'SKU_VENDOR' => "$k-MUG", 'stock' => 0, 'f_active' => 1, 'e_product_type' => 'pool']);
+        $b = $f('t_product_vendors', ['fk_id_ent' => 1, 'product_name_vendor' => "$k bowl", 'SKU_VENDOR' => "$k-BOWL", 'stock' => 0, 'f_active' => 1, 'e_product_type' => 'pool']);
+        \App\Services\StockService::receive(1, [['product' => $b, 'qty' => 2, 'location' => $bin, 'unit_cost' => 3]], 'GRN', 1);      // the bowl has stock already
+        $f('t_sales', ['fk_id_ent' => 1, 'fk_product_id' => $a, 'order_no' => "$k-1", 'd_order' => '2026-05-10', 'qty' => 1, 'sale_source' => 'active', 'status' => 'Pending']);
+        $txt = "SKU,Product Name,QTY,Price\n$k-MUG,Mug,5,2.50\n$k-BOWL,Bowl,9,1.00\n$k-NEW,New thing,4,1\n";
+        $file = fn () => \Illuminate\Http\UploadedFile::fake()->createWithContent('stock.csv', $txt);
+        $pv = $this->post('/api/sku-centre/sheet/opening', ['file' => $file()], ['Accept' => 'application/json'])->assertOk()->json();
+        $this->assertSame([1, 5, 12.5, 1], [$pv['lots'], $pv['units'], (float) $pv['value'], $pv['skipped']['has stock already']]);
+        $this->assertSame(0, DB::table('fin_lots')->where('fk_id_product', $a)->count(), 'the preview books nothing');
+        $this->post('/api/sku-centre/sheet/opening', ['file' => $file(), 'apply' => 1], ['Accept' => 'application/json'])->assertOk();
+        $lot = DB::table('fin_lots')->where('fk_id_product', $a)->first(); $this->assertSame(['OPENING', 5, 2.5, '2026-05-09'], [$lot->source, (int) $lot->qty, (float) $lot->unit_cost_gbp, (string) $lot->received_date], 'dated the day before the first sale');
+        $this->assertSame(2, (int) DB::table('fin_lots')->where('fk_id_product', $b)->sum('qty'), 'a product with stock is not touched');
+        $this->assertSame(0, $this->post('/api/sku-centre/sheet/opening', ['file' => $file(), 'apply' => 1], ['Accept' => 'application/json'])->json('lots'), 'twice = nothing more');
+    }
 }
+

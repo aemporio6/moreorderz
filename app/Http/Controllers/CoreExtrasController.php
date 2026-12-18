@@ -64,6 +64,7 @@ class CoreExtrasController extends Controller
     public function skuCentre(Request $r) { return $this->pd(fn () => \App\Services\SkuCentre::overview($r->user(), $r->query())); }
     public function skuCentreProblems(Request $r) { return $this->pd(fn () => \App\Services\SkuCentre::problems($r->user())); }
     public function skuCentreFill(Request $r) { return $this->pd(fn () => \App\Services\SkuCentre::fill($r->user(), $r->all())); }
+    public function skuSheetOpening(Request $r) { $r->validate(['file' => 'required|file|max:20480']); $f = $r->file('file'); if (PHP_SAPI !== 'cli') @set_time_limit(300); return $this->pd(fn () => \App\Services\SkuSheet::opening($r->user(), $f->getRealPath(), (string) $f->getClientOriginalName(), (bool) $r->input('apply'))); }      // owner 19-12: a stock sheet's QTY as opening stock
     public function skuCentreSheet(Request $r) { $r->validate(['file' => 'required|file|max:20480']); $f = $r->file('file'); if (PHP_SAPI !== 'cli') @set_time_limit(300); return $this->pd(fn () => \App\Services\SkuSheet::check($r->user(), $f->getRealPath(), (string) $f->getClientOriginalName(), (int) $r->input('shop'), $r->boolean('apply'), $r->boolean('make'), $r->boolean('all'))); }
     public function skuCodes(Request $r) { return $this->pd(fn () => \App\Services\SkuCodes::list($r->user())); }
     public function skuCodesSave(Request $r) { return $this->pd(fn () => \App\Services\SkuCodes::save($r->user(), $r->all())); }
