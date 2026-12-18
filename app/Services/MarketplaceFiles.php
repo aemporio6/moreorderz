@@ -157,11 +157,40 @@ class MarketplaceFiles
             return in_array(self::sheetName('TIKTOK', 'order details'), $names, true) && in_array(self::sheetName('TIKTOK', 'statements'), $names, true) ? 'TIKTOK' : 'MAPPED';      /* sheet names from the profile (R-A_SALES-87) */
         }
         /* R-FIN-69: a layout is recognised by its headers (the profile's detect headers, else the layout's), each found as itself or as a name the profile gives it */
-        $rows = self::headRows($path);
+        $rows = self::amazonLocal(self::headRows($path));
         foreach (self::$detect ?: array_map(fn ($L) => $L['detect'], self::LAYOUTS) as $fmt => $need) if (($L = self::LAYOUTS[$fmt] ?? null) && $L['shape'] !== 'WORKBOOK') foreach ($rows as $r) {
             $h = self::hdr($r, $fmt); if (! array_diff(array_map(fn ($x) => self::$alias[$fmt][self::key($x)] ?? self::key($x), $need), $h)) return $fmt;
         }
         return 'MAPPED';
+    }
+
+    /**
+     * Amazon gives the date range report in the language of the seller's screen. The report is the same, only the words differ – so the headings, the transaction types,
+     * the month names and the few words the reader sorts the fees by are put into English first, and the one reader does the rest. A language is one entry here.
+     */
+    public const AMAZON_LOCAL = ['date/heure' => [
+        'head' => ['date/heure' => 'date/time', 'numéro de versement' => 'settlement id', 'numéro de la commande' => 'order id', 'quantité' => 'quantity', 'traitement' => 'fulfilment', "ville d'où provient la commande" => 'order city',
+            "région d'où provient la commande" => 'order state', 'code postal de la commande' => 'order postal', 'modèle de perception des taxes' => 'tax collection model', 'ventes de produits' => 'product sales',
+            'taxes sur la vente des produits' => 'product sales tax', "crédits d'expédition" => 'postage credits', "taxe sur les crédits d'expédition" => 'shipping credits tax', "crédits sur l'emballage cadeau" => 'gift wrap credits',
+            'taxes sur les crédits cadeaux' => 'giftwrap credits tax', 'rabais promotionnels' => 'promotional rebates', 'taxes sur les remises promotionnelles' => 'promotional rebates tax', 'taxes retenues sur le site de vente' => 'marketplace withheld tax',
+            'frais de vente' => 'selling fees', 'frais expédié par amazon' => 'fba fees', 'autres frais de transaction' => 'other transaction fees', 'autre' => 'other', 'statut de la transaction' => 'transaction status', 'date de sortie de la transaction' => 'transaction release date'],
+        'types' => ['commande' => 'Order', 'remboursement' => 'Refund', 'transfert' => 'Transfer', 'ajustement' => 'Adjustment', 'solde négatif' => 'Debt', 'frais de stock expédié par amazon' => 'FBA Inventory Fee', 'frais de transaction expédié par amazon' => 'FBA Transaction fees',
+            'frais de transaction expédié par amazon - inversion' => 'FBA Transaction fees - Reversal', 'frais de transaction expédié par amazon - correction' => 'FBA Transaction fees - Correction', 'frais de service' => 'Service Fee', 'rétrofacturation' => 'Chargeback Refund'],
+        'words' => ['remboursement stock expédié par amazon' => 'FBA Inventory Reimbursement', 'frais de stockage de longue durée' => 'Long-term storage fee', 'frais de stockage longue durée' => 'Long-term storage fee', 'frais de stockage' => 'Storage fee',
+            'offre promotionnelle' => 'deal', 'publicité' => 'advertising', 'abonnement' => 'subscription', 'retrait' => 'removal', 'sur le compte se terminant par' => 'To account ending with'],
+        'months' => ['janv.' => 'Jan', 'févr.' => 'Feb', 'mars' => 'Mar', 'avr.' => 'Apr', 'mai' => 'May', 'juin' => 'Jun', 'juil.' => 'Jul', 'août' => 'Aug', 'sept.' => 'Sep', 'oct.' => 'Oct', 'nov.' => 'Nov', 'déc.' => 'Dec']]];
+
+    private static function amazonLocal(array $rows): array
+    {
+        $hi = null; $L = null; foreach (array_slice($rows, 0, 40, true) as $i => $r) { $k = self::key($r[0] ?? ''); if (isset(self::AMAZON_LOCAL[$k]) && count($r) > 10) { $hi = $i; $L = self::AMAZON_LOCAL[$k]; break; } }
+        if ($hi === null) return $rows;
+        $rows[$hi] = array_map(fn ($c) => $L['head'][self::key($c)] ?? $c, $rows[$hi]); $h = array_map(fn ($c) => self::key($c), $rows[$hi]); $it = array_search('type', $h, true); $id = array_search('description', $h, true);
+        $dates = array_keys(array_filter($h, fn ($c) => $c === 'date/time' || $c === 'transaction release date')); $mon = fn ($v) => preg_replace_callback('/(?<=\d )(\p{L}+\.?)(?= \d{4})/u', fn ($m) => $L['months'][mb_strtolower($m[1])] ?? $m[1], str_replace("\u{00A0}", ' ', (string) $v));
+        foreach ($rows as $i => $r) { if ($i <= $hi) continue;
+            if ($it !== false && isset($r[$it])) $rows[$i][$it] = $L['types'][self::key($r[$it])] ?? $r[$it];
+            if ($id !== false && isset($r[$id]) && $r[$id] !== '') { $low = self::key($r[$id]); foreach ($L['words'] as $fr => $en) if (str_contains($low, $fr)) { $rows[$i][$id] = $en . ' – ' . $r[$id]; break; } }
+            foreach ($dates as $c) if (isset($r[$c])) $rows[$i][$c] = $mon($r[$c]); }
+        return $rows;
     }
 
     // ---------- Amazon: flat file V2 ----------
@@ -224,12 +253,12 @@ class MarketplaceFiles
      */
     public static function readAmazonTxn(string $path): array
     {
-        $rows = self::rows($path, 'csv'); $hi = null;
+        $rows = self::amazonLocal(self::rows($path, 'csv')); $hi = null;
         foreach (array_slice($rows, 0, 40, true) as $i => $r) { $hr = self::hdr($r, 'AMAZON_TXN'); if (($hr[0] ?? '') === 'date/time' && ($hr[1] ?? '') === 'settlement id') { $hi = $i; break; } }
         if ($hi === null) throw new \InvalidArgumentException('This is not an Amazon date range report: the line starting with "date/time, settlement id" is missing.');
         $h = self::hdr($rows[$hi], 'AMAZON_TXN'); $ix = array_flip($h);
         foreach (['type', 'product sales', 'selling fees', 'total'] as $must) if (! isset($ix[$must])) throw new \InvalidArgumentException("The column \"$must\" is missing in the Amazon report.");
-        $g = fn (array $r, string $k) => trim((string) ($r[$ix[$k] ?? -1] ?? '')); $cur = preg_match('/All amounts in ([A-Z]{3})/', implode(' ', array_map(fn ($r) => (string) ($r[0] ?? ''), array_slice($rows, 0, $hi))), $m) ? $m[1] : 'GBP';
+        $g = fn (array $r, string $k) => trim((string) ($r[$ix[$k] ?? -1] ?? '')); $cur = preg_match('/(?:All amounts in|Tous les montants sont en) ([A-Z]{3})/u', implode(' ', array_map(fn ($r) => (string) ($r[0] ?? ''), array_slice($rows, 0, $hi))), $m) ? $m[1] : 'GBP';
         // every amount column before "selling fees" is money from / to the buyer (sales, credits, rebates and their taxes, tax withheld by the marketplace)
         $colCode = []; for ($i = $ix['product sales']; $i < $ix['total']; $i++) { $n = $h[$i];
             $colCode[$i] = $i < $ix['selling fees'] ? 'NET_SALES' : match (true) { $n === 'selling fees' => 'MP_COMMISSION', str_contains($n, 'fba') || str_contains($n, 'fulfil') => 'MP_FULFILMENT', $n === 'other transaction fees' => 'MP_OTHER_FEE', default => 'MP_OTHER' }; }

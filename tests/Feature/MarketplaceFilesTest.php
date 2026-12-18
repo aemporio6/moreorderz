@@ -122,6 +122,24 @@ class MarketplaceFilesTest extends TestCase
         try { MF::import(1, $this->shop, $this->file('bad.csv', str_replace('"14.44"', '"15.44"', $this->amazonTxn())), 'bad.csv'); $this->fail('sum'); } catch (\InvalidArgumentException $e) { $this->assertStringContainsString('do not add up', $e->getMessage()); }
     }
 
+    public function test_amazon_date_range_report_in_french_is_read_like_the_english_one(): void
+    {
+        // Amazon writes the same report in the language of the seller's screen: headings, types, months and decimal commas differ – the one reader takes it
+        $h = '"date/heure","numéro de versement","type","numéro de la commande","sku","description","quantité","Marketplace","traitement","ville d\'où provient la commande","Région d\'où provient la commande","code postal de la commande","Modèle de perception des taxes","ventes de produits","Taxes sur la vente des produits","crédits d\'expédition","taxe sur les crédits d’expédition","crédits sur l\'emballage cadeau","Taxes sur les crédits cadeaux","Rabais promotionnels","Taxes sur les remises promotionnelles","Taxes retenues sur le site de vente","frais de vente","Frais Expédié par Amazon","autres frais de transaction","autre","total","Statut de la transaction","Date de sortie de la transaction"';
+        $row = fn (string $date, string $sid, string $type, string $order, string $desc, array $a, string $total) => '"' . implode('","', [$date, $sid, $type, $order, $order ? 'BOWL-01' : '', $desc, $order ? '1' : '', 'Amazon.fr', 'Amazon', '', '', '', '', ...array_map(fn ($k) => $a[$k] ?? '0', ['ps', 'pst', 'pc', 'sct', 'gw', 'gwt', 'pr', 'prt', 'mwt', 'sf', 'fba', 'otf', 'oth']), $total, 'Sorti', $date]) . '"';
+        $path = $this->dir . '/fr.csv'; file_put_contents($path, "\u{FEFF}\"Tous les montants sont en EUR, sauf mention contraire.\"\n\"Définitions :\"\n$h\n" . implode("\n", [
+            $row('3 févr. 2026 10:00:00 UTC', '7001', 'Commande', '402-1', 'Bol', ['ps' => '20,00', 'sf' => '-3,06', 'fba' => '-4,10'], '12,84'),
+            $row('5 févr. 2026 10:00:00 UTC', '7001', 'Remboursement', '402-1', 'Bol', ['ps' => '-20,00', 'sf' => '2,45'], '-17,55'),
+            $row('8 août 2026 01:00:00 UTC', '7001', 'Frais de stock Expédié par Amazon', '', 'Frais de stockage FBA', ['oth' => '-1,20'], '-1,20'),
+            $row('9 août 2026 01:00:00 UTC', '7001', 'Ajustement', '', 'Remboursement Stock Expédié par Amazon - Perdu', ['oth' => '6,00'], '6,00'),
+            $row('10 août 2026 03:00:00 UTC', '7002', 'Transfert', '', "Sur le compte se terminant par\u{00A0}: 726", ['oth' => '-0,09'], '-0,09')]) . "\n");
+        $x = MF::read($path, 'csv', []); $this->assertSame(['AMAZON_TXN', 'EUR', ['2026-02-03', '2026-08-10'], []], [$x['format'], $x['currency'], $x['period'], $x['errors']]);
+        $by = []; foreach ($x['lines'] as $l) $by[$l['code']] = round(($by[$l['code']] ?? 0) + $l['amount'], 2);
+        $this->assertEquals(['NET_SALES' => 0.0, 'MP_COMMISSION' => -0.61, 'MP_FULFILMENT' => -4.1, 'MP_STORAGE' => -1.2, 'MP_REIMBURSEMENT' => 6.0], $by); $this->assertSame([], $x['unknown']);
+        $this->assertEquals(['7001'], array_keys($x['statements'])); $this->assertSame(['2026-08-10', '*726'], [$x['statements']['7001']['payout_date'], $x['statements']['7001']['bank']], 'the payout of exactly the settlement amount is tied to it');
+        $this->assertSame(-20.0, array_values($x['refunds'])[0]);
+    }
+
     public function test_ebay_report_groups_by_payout_makes_refund_proposals_and_takes_late_lines_of_a_payout(): void
     {
         $sale = Sales::intake($this->shop, [['order_no' => 'EB-1', 'd_order' => '2026-09-05', 'sku' => 'BOWL-01', 'qty' => 1, 'sale_rate' => 20]])['ids'][0];

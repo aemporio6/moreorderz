@@ -108,6 +108,25 @@ class PracticeData
         return DB::table('t_branches')->where('id', $best[0]->fk_id_branch)->first();
     }
 
+    /**
+     * The order numbers are new to the tool – the file may still say whose it is: (1) its listing numbers / listing SKUs are listings of one shop in the tool;
+     * (2) the SKUs carry one shop's number (ALX-101B-…). One shop must clearly lead (three times the next one). Returns [shop or null, how it was found, a hint for the person].
+     */
+    public static function shopByClues(array $itemIds, array $skus): array
+    {
+        $pick = fn (array $v) => array_slice(array_values(array_unique(array_filter(array_map(fn ($x) => trim((string) $x), $v)))), 0, 600); $ids = $pick($itemIds); $sk = $pick($skus);
+        $lead = function ($q) { $b = $q->whereNotNull('fk_id_branch')->groupBy('fk_id_branch')->orderByDesc('n')->limit(2)->get(); return $b->isNotEmpty() && (int) $b[0]->n >= 3 && (! isset($b[1]) || (int) $b[1]->n * 3 <= (int) $b[0]->n) ? (int) $b[0]->fk_id_branch : 0; };
+        $id = $ids ? $lead(DB::table('t_product_listings')->whereIn('item_id', $ids)->select('fk_id_branch', DB::raw('COUNT(DISTINCT item_id) as n'))) : 0; $how = 'its listings are listings of this shop';
+        if (! $id && $sk) $id = $lead(DB::table('t_product_listings')->whereIn('marketplace_sku', $sk)->select('fk_id_branch', DB::raw('COUNT(DISTINCT marketplace_sku) as n')));
+        $clue = '';
+        if (! $id && $skus) { $nos = DB::table('t_branches')->where('f_active', 1)->pluck('id', 'shop_no')->all(); $n = []; $with = 0;
+            foreach ($skus as $c) { $c = strtoupper(trim((string) $c)); if ($c === '') continue; $with++; if (preg_match_all('/(?<![A-Z0-9])(\d{3}[A-Z]?)(?![A-Z0-9])/', $c, $m)) foreach (array_unique($m[1]) as $t) if (isset($nos[$t])) $n[$t] = ($n[$t] ?? 0) + 1; }
+            arsort($n); $k = array_keys($n);
+            if ($k && $n[$k[0]] >= 20 && $n[$k[0]] * 4 >= $with && (! isset($k[1]) || $n[$k[1]] * 3 <= $n[$k[0]])) { $id = (int) $nos[$k[0]]; $how = 'the SKUs carry this shop number'; }
+            elseif ($k) $clue = ' Shop numbers seen in its SKUs: ' . implode(', ', array_map(fn ($t) => $t . ' (' . $n[$t] . ' lines)', array_slice($k, 0, 3))) . '.'; }
+        return [$id ? DB::table('t_branches')->where('id', $id)->first() : null, $id ? $how : null, $clue];
+    }
+
     /** Every eBay orders report cut into [shop id][month] => the fullest file's lines of that shop and month; what is left out is written to $out. */
     private static function ebayParts(?object $u, array $shops, array &$out): array
     {
@@ -118,13 +137,15 @@ class PracticeData
             [$head, $rows, $io] = self::ebayRows($path); if (! $head || ! $rows) { $out[] = ['file' => $f['file'], 'state' => 'UNREADABLE', 'message' => 'No order lines read.']; continue; }
             $l = array_map(fn ($c) => mb_strtolower(trim((string) $c)), $head); $id = array_search('sale date', $l, true);
             $shop = isset($shops[basename($f['file'])]) ? DB::table('t_branches')->where('id', (int) $shops[basename($f['file'])])->first() : self::shopOf(array_column($rows, $io));
-            if (! $shop) { $out[] = ['file' => $f['file'], 'state' => 'NO_SHOP', 'rows' => count($rows), 'message' => 'The tool does not know these order numbers – say which shop this file is.']; continue; }
+            $how = null; if (! $shop) { $ii = array_search('item number', $l, true); $ic = array_search('custom label', $l, true);
+                [$shop, $how, $clue] = self::shopByClues($ii === false ? [] : array_column($rows, $ii), $ic === false ? [] : array_column($rows, $ic)); }
+            if (! $shop) { $out[] = ['file' => $f['file'], 'state' => 'NO_SHOP', 'rows' => count($rows), 'message' => 'The tool does not know these order numbers – say which shop this file is.' . ($clue ?? '')]; continue; }
             $by = []; foreach ($rows as $r) { $ym = $id !== false ? self::ym((string) ($r[$id] ?? '')) : null; if ($ym) $by[$ym][] = $r; } ksort($by);
             foreach ($by as $ym => $part) {
                 $have = $parts[(int) $shop->id][$ym] ?? null;
                 if ($have && count($have['rows']) >= count($part)) { $out[] = ['file' => $f['file'], 'shop' => SalesImport::label($shop), 'month' => $ym, 'rows' => count($part), 'state' => 'FULLER_ELSEWHERE', 'message' => 'A fuller file of the same shop and month is taken: ' . $have['file'] . ' (' . count($have['rows']) . ' lines).']; continue; }
                 if ($have) $out[] = ['file' => $have['file'], 'shop' => SalesImport::label($shop), 'month' => $ym, 'rows' => count($have['rows']), 'state' => 'FULLER_ELSEWHERE', 'message' => 'A fuller file of the same shop and month is taken: ' . $f['file'] . ' (' . count($part) . ' lines).'];
-                $parts[(int) $shop->id][$ym] = ['file' => $f['file'], 'shop' => $shop, 'head' => $head, 'rows' => $part];
+                $parts[(int) $shop->id][$ym] = ['file' => $f['file'], 'shop' => $shop, 'head' => $head, 'rows' => $part, 'how' => $how];
             }
         }
         return $parts;
@@ -232,7 +253,7 @@ class PracticeData
                 $shop = $p['shop']; $part = $p['rows']; $head = $p['head']; $key = $shop->id . '|' . $ym; if (in_array($key, $done, true)) continue;
                 if ($budget && microtime(true) - $t0 > $budget) { self::$more = true; break 2; }      // a long load goes in slices: the page asks again for the rest
                 Context::set((int) $shop->fk_id_ent, (int) $u->id);
-                $line = ['key' => $key, 'file' => $p['file'], 'shop' => SalesImport::label($shop), 'month' => $ym, 'rows' => count($part)];
+                $line = ['key' => $key, 'file' => $p['file'], 'shop' => SalesImport::label($shop), 'month' => $ym, 'rows' => count($part)] + (! empty($p['how']) ? ['shop_by' => $p['how']] : []);
                 [$part, $aside] = self::setAside($part, $head, (int) $shop->id); $line += $aside;
                 if (! $part) { $out[] = $line + ['state' => 'NOTHING_NEW', 'message' => 'Every line of this month is already in the sales history of the shop, or is in another currency.']; continue; }
                 $tmp = tempnam(sys_get_temp_dir(), 'mopd'); $name = preg_replace('/[^A-Za-z0-9\-]/', '', (string) $shop->shop_no) . '_' . strtolower(date('M', strtotime($ym . '-01'))) . substr($ym, 2, 2) . '.csv';
@@ -281,10 +302,11 @@ class PracticeData
             if (! isset(MarketplaceFiles::FORMATS[$x['format']]) || $x['format'] === 'MAPPED') continue;
             $line = ['key' => $f['file'], 'file' => $f['file'], 'format' => MarketplaceFiles::FORMATS[$x['format']]]; $hash = md5_file($path);
             if (isset($seen[$hash])) { $out[] = $line + ['state' => 'SAME', 'message' => 'The same file as ' . $seen[$hash] . ' – taken once.']; continue; } $seen[$hash] = $f['file'];
-            try { $orders = $x['format'] === 'TIKTOK' ? array_column(SettlementService::readTikTok($path)['rows'], 'order_id') : array_column($x['lines'] ?? [], 'order_id'); } catch (\Throwable $e) { $out[] = $line + ['state' => 'REFUSED', 'message' => mb_substr($e->getMessage(), 0, 240)]; continue; }
+            try { $tk = $x['format'] === 'TIKTOK' ? SettlementService::readTikTok($path)['rows'] : null; $orders = array_column($tk ?? $x['lines'] ?? [], 'order_id'); $ids = $tk ? array_column($tk, 'sku_id') : []; $skus = $tk ? [] : array_column($x['lines'] ?? [], 'sku'); unset($tk); } catch (\Throwable $e) { $out[] = $line + ['state' => 'REFUSED', 'message' => mb_substr($e->getMessage(), 0, 240)]; continue; }
             $orders = array_values(array_unique(array_filter(array_map(fn ($o) => trim((string) $o), $orders)))); $line['orders'] = count($orders); unset($x);
             $shop = isset($shops[basename($f['file'])]) ? DB::table('t_branches')->where('id', (int) $shops[basename($f['file'])])->first() : self::shopOf($orders, max(2, min(20, intdiv(count($orders), 2))));
-            if (! $shop) { $out[] = $line + ['state' => 'NO_SHOP', 'message' => 'The tool does not know these order numbers – say which shop this file is.']; continue; }
+            if (! $shop) { [$shop, $how, $clue] = self::shopByClues($ids, $skus); if ($shop) $line['shop_by'] = $how; }
+            if (! $shop) { $out[] = $line + ['state' => 'NO_SHOP', 'message' => 'The tool does not know these order numbers – say which shop this file is.' . ($clue ?? '')]; continue; }
             $line['shop'] = SalesImport::label($shop); Context::set((int) $shop->fk_id_ent, (int) $u->id); DB::beginTransaction();
             try { $r = MarketplaceFiles::import((int) $shop->fk_id_ent, (int) $shop->id, $path, basename($f['file'])); $apply ? DB::commit() : DB::rollBack();
                 $out[] = $line + ['state' => $apply ? 'LOADED' : 'WOULD_LOAD', 'statements' => (int) ($r['statements_new'] ?? 0), 'statements_already' => (int) ($r['statements_already'] ?? 0), 'lines' => (int) ($r['lines_new'] ?? 0), 'lines_already' => (int) ($r['lines_already'] ?? 0),

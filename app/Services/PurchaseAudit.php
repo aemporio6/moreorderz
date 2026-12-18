@@ -42,7 +42,7 @@ class PurchaseAudit
     private static function date(?string $v): ?string
     {
         $v = trim((string) $v); if ($v === '') return null;
-        foreach (['d-M-y', 'd-M-Y', 'd/m/Y', 'd/m/y', 'd-m-y', 'd-m-Y', 'Y-m-d', 'M d, Y', 'd M Y'] as $f) { $d = \DateTime::createFromFormat('!' . $f, $v); if ($d && $d->format($f) === $v) return $d->format('Y-m-d'); }
+        foreach (['d-M-y', 'd-M-Y', 'M-d-y', 'M-d-Y', 'd/m/Y', 'd/m/y', 'd-m-y', 'd-m-Y', 'Y-m-d', 'M d, Y', 'd M Y'] as $f) { $d = \DateTime::createFromFormat('!' . $f, $v); if ($d && $d->format($f) === $v) return $d->format('Y-m-d'); }
         $t = strtotime($v); return $t ? date('Y-m-d', $t) : null;
     }
 
@@ -146,7 +146,7 @@ class PurchaseAudit
         $rows = self::csv($text); $start = null;
         foreach ($rows as $i => $r) if (($r[1] ?? '') !== '') { $start = $i; break; }
         if ($start === null) throw new \InvalidArgumentException('The file has no rows.');
-        if (count($rows[$start]) !== count(self::EBAY)) throw new \InvalidArgumentException('No. of Columns not matched , see template');
+        if (count($rows[$start]) !== count(self::EBAY)) $rows = self::byName($rows, $start);      /* eBay adds columns to its report over time: the columns are then found by their heading */
         if (strcasecmp(str_replace(' ', '_', $rows[$start][0]), 'Sales_record_number') === 0) $start++;      /* the header line */
         $data = []; $masters = []; $skipped = [];
         foreach (array_slice($rows, $start) as $n => $r) {
@@ -174,6 +174,22 @@ class PurchaseAudit
         Audit::log('t_audit_main', $runId, 'UPDATE', ['ebay_rows' => count($out), 'file' => basename($fileName)], 'eBay audit file', Context::ent());
         return ['file' => basename($fileName), 'shop' => $shop->shop_no, 'imported' => count($out), 'skipped' => $skipped, 'note_errors' => $errors,
             'message' => count($out) . ' orders imported, ' . count($skipped) . ' cannot be imported.'];
+    }
+
+    /**
+     * eBay's orders report has more (or other) columns than the 69 of the template: when the heading line is there, every template column is found by its heading
+     * (capitals and spaces do not matter) and the rows are put in the template's order; a column the report does not have stays empty. Without the headings that
+     * the audit cannot work without, the file is refused as before.
+     */
+    private static function byName(array $rows, int $start): array
+    {
+        $norm = fn ($c) => strtolower((string) preg_replace('/[^A-Za-z0-9]+/', '_', trim((string) $c))); $at = array_flip(array_map($norm, $rows[$start])); $map = [];
+        foreach (self::EBAY as $k) $map[] = $at[strtolower($k)] ?? null;
+        foreach (['Sales_record_number', 'Order_number', 'Item_number', 'Custom_label', 'Quantity', 'Sold_for', 'Sale_date', 'My_item_note', 'Transaction_ID'] as $need)
+            if (! isset($at[strtolower($need)])) throw new \InvalidArgumentException('No. of Columns not matched , see template');
+        $n = count($rows[$start]); $out = array_slice($rows, 0, $start);
+        foreach (array_slice($rows, $start) as $r) { if (count($r) !== $n) { $out[] = $r; continue; } $o = []; foreach ($map as $i) $o[] = $i === null ? '' : (string) ($r[$i] ?? ''); $out[] = $o; }
+        return $out;
     }
 
     /** Notes that did not parse: not local and no supplier, or with an error. */

@@ -57,6 +57,20 @@ class PurchaseAuditTest extends TestCase
         try { A::importEbay($run, '105_x.csv', $bad, $this->owner); $this->fail(); } catch (\InvalidArgumentException) { $this->assertSame(3, DB::table('ebay_audit')->where('fk_id_audit_main', $run)->count(), 'a non-numeric sold for stops the import – the old rows stay'); }
     }
 
+    public function test_a_report_with_more_columns_is_read_by_its_headings(): void
+    {
+        // eBay's report of today has more columns, other capitals and one column fewer than the 69 of the template; the US report writes the date month first
+        $this->actingAs($this->owner); $run = A::createRun($this->shop, '2026-07', $this->owner);
+        $rows = array_map(fn ($l) => str_getcsv($l, ',', '"', ''), explode("\n", trim($this->file([$this->line('1', 'O-1', 'A', 2, '5.00', '', 'T1', ['Sale_date' => 'Jul-05-26']), $this->line('2', 'O-2', 'B', 1, '3.00')]))));
+        $drop = array_search('Tyre recycling fee', $rows[0], true); $wide = [];
+        foreach ($rows as $n => $r) { unset($r[$drop]); $r = array_values($r); array_splice($r, 3, 0, [$n ? 'x' : 'Buyer Rating']); $r[] = $n ? 'y' : 'New Column'; if (! $n) $r = array_map(fn ($c) => ucwords($c), $r); $wide[] = implode(',', array_map(fn ($c) => '"' . $c . '"', $r)); }
+        $this->assertSame(70, count(str_getcsv($wide[0], ',', '"', '')));
+        $r = A::importEbay($run, '105_jul.csv', implode("\n", $wide) . "\n", $this->owner); $this->assertSame(2, $r['imported']);
+        $e = DB::table('ebay_audit')->where('fk_id_audit_main', $run)->orderBy('Sales_record_number')->get();
+        $this->assertSame(['O-1', 'A', 2, '2026-07-05', 10.0, 'T1'], [$e[0]->Order_number, $e[0]->Custom_label, (int) $e[0]->Quantity, substr((string) $e[0]->Sale_date, 0, 10), (float) $e[0]->Total_price, $e[0]->Transaction_ID]); $this->assertSame('O-2', $e[1]->Order_number);
+        try { A::importEbay($run, '105_jul.csv', "\"Sales record number\",\"Order number\",\"Other\"\n\"1\",\"O-1\",\"z\"\n", $this->owner); $this->fail(); } catch (\InvalidArgumentException $x) { $this->assertSame('No. of Columns not matched , see template', $x->getMessage()); }
+    }
+
     public function test_r62_missing_extra_different(): void
     {
         $this->actingAs($this->owner); $run = A::createRun($this->shop, '2026-07', $this->owner);

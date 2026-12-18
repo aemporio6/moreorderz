@@ -85,6 +85,11 @@ class PracticeDataTest extends TestCase
         DB::table('t_sales')->where('fk_id_branch', $shop)->delete();      // orders the tool does not know: the shop is asked, then given
         $this->assertSame('NO_SHOP', $this->postJson('/api/practice/load-money', ['apply' => 0])->json('lines.0.state')); $this->assertSame('WOULD_LOAD', $this->postJson('/api/practice/load-money', ['apply' => 0, 'shops' => ['trans uk again.csv' => $shop, 'trans uk.csv' => $shop]])->json('lines.0.state'));
         $this->assertSame('LOADED', $this->getJson('/api/practice/files')->assertOk()->json('money.lines.0.state') === 'WOULD_LOAD' ? 'LOADED' : 'x'); $this->assertNotEmpty($this->getJson('/api/practice/files')->json('all_shops'));
+        // the orders are new to the tool, but the file's SKUs are listings of one shop – the shop is found by them, and said
+        foreach (['BOWL-01', 'BOWL-02', 'BOWL-03'] as $k) $f('t_product_listings', ['fk_id_ent' => 1, 'fk_id_branch' => $shop, 'fk_id_marketplace' => $mp, 'marketplace_sku' => $k, 'item_id' => 'I-' . $k]);
+        [$found, $how] = \App\Services\PracticeData::shopByClues([], ['BOWL-01', 'BOWL-02', 'BOWL-03', 'OTHER']); $this->assertSame([$shop, 'its listings are listings of this shop'], [(int) $found->id, $how]);
+        [$none, , $clue] = \App\Services\PracticeData::shopByClues([], array_merge(array_fill(0, 30, 'ALX-201A-7'), array_fill(0, 70, 'ZZ-9'))); $this->assertSame($shop, (int) $none->id, 'the SKUs carry the shop number');
+        [$no, , $clue] = \App\Services\PracticeData::shopByClues([], array_merge(array_fill(0, 5, 'ALX-201A-7'), array_fill(0, 70, 'ZZ-9'))); $this->assertNull($no); $this->assertStringContainsString('201A (5 lines)', $clue);
         // a long load goes in slices: what is done is said back, the rest is done on the next call; the same loaders run from the command line
         $sl = $this->postJson('/api/practice/load-money', ['apply' => 0, 'slice' => 1, 'done' => ['d/trans uk again.csv']])->assertOk()->json(); $this->assertFalse($sl['more']); $this->assertSame(['SAME'], array_column($sl['lines'], 'state'), json_encode($sl));
         $this->assertSame('d/trans uk.csv', $sl['lines'][0]['key']); $this->assertCount(3, $this->getJson('/api/practice/files')->json('money.lines'), 'a slice is added to the report of the slices before it');
