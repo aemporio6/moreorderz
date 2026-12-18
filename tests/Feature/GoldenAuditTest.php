@@ -47,6 +47,16 @@ class GoldenAuditTest extends TestCase
             foreach (['orders', 'units', 'gross', 'cogs'] as $k) $this->assertEquals($c[$k][0], $c[$k][1], "$m $k");
             $a = $c['no_cost'][0]; $b = $c['no_cost'][1]; sort($a); sort($b); $this->assertSame($a, $b, "$m orders without a cost");
         }
+        // sale-month profit (Audit Desk "saleProfit"): every money line of an order in the month of the order (shop costs of no order on their date), less the buy cost, plus what AliExpress gave back;
+        // the lines still waiting for their payout belong to October orders. Audit Desk keeps an ad-fee CREDIT on its posting date (0.54, a September refund of an August order) – ours keeps it with its order.
+        $om = DB::table('t_sales')->where('fk_id_branch', $shop)->pluck('d_order', 'order_no'); $sp = [];
+        foreach (DB::table('fin_settlement_lines')->where('branch_id', $shop)->where('amount_type', '<>', 'MP_HOLD')->get() as $l) { $m = isset($om[$l->order_id]) ? substr((string) $om[$l->order_id], 0, 7) : substr((string) ($l->posted_date ?: $l->deposit_date), 0, 7); $sp[$m] = ($sp[$m] ?? 0) + (float) $l->amount; }
+        foreach (DB::table('t_sales as t')->join('drp_items as i', 'i.id', '=', 't.fk_drp_item')->where('t.fk_id_branch', $shop)->get(['i.*', 't.d_order as sd']) as $it) $sp[substr((string) $it->sd, 0, 7)] += \App\Services\DsMatch::supplierRefund($it);
+        foreach ($ours as $m => $o) $sp[$m] -= $o['cost'];
+        $sp['2026-10'] += (float) \App\Services\MarketplaceFiles::readEbay(base_path('tests/fixtures/golden_ad/Transaction report Aug-Oct 2026.csv'))['skipped']['amount'];
+        $adCredit = ['2026-08' => -0.54, '2026-09' => 0.54, '2026-10' => 0];
+        foreach ($exp['months'] as $m => $e) $this->assertEquals($e['saleProfit'] / 100, round($sp[$m] + $adCredit[$m], 2), "$m profit by sale month");
+        $this->assertEquals($exp['total']['saleProfit'] / 100, round(array_sum($sp), 2), 'three months together: equal to the penny, no adjustment');
         // the money: our settlements count by payout; with the lines still waiting for their payout and the money held, the net is Audit Desk's to the penny
         $all = DB::table('fin_settlement_lines')->where('branch_id', $shop)->sum('amount'); $held = DB::table('fin_settlement_lines')->where('branch_id', $shop)->where('amount_type', 'MP_HOLD')->sum('amount');
         $wait = \App\Services\MarketplaceFiles::readEbay(base_path('tests/fixtures/golden_ad/Transaction report Aug-Oct 2026.csv'))['skipped']['amount'];
