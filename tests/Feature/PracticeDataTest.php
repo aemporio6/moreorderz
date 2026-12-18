@@ -105,4 +105,21 @@ class PracticeDataTest extends TestCase
         $this->postJson('/api/practice/load-money', ['apply' => 1])->assertOk(); $this->assertSame(1, DB::table('t_branches')->where('shop_no', 'like', 'P0%')->count(), 'the practice shop is made once and remembered');
         config(['app.practice' => false]); $this->artisan('mo:practice-load', ['what' => 'money', '--apply' => true])->assertExitCode(1); $this->postJson('/api/practice/load-money', ['apply' => 1])->assertStatus(422);
     }
+    public function test_the_supplier_order_export_goes_into_supplier_orders_of_the_shop_it_is_filed_under(): void
+    {
+        config(['app.practice' => true]); $this->clean(); $this->actingAs($this->owner); $f = fn (string $t, array $d) => (int) DB::table($t)->insertGetId(RecordService::fillNotNull($t, $d));
+        $mp = (int) (DB::table('cat_marketplaces')->where('marketplace_short', 'EBAY')->value('id') ?: $f('cat_marketplaces', ['fk_id_ent' => 1, 'marketplace_short' => 'EBAY', 'marketplace_descr' => 'eBay', 'f_active' => 1]));
+        $shop = $f('t_branches', ['fk_id_ent' => 1, 'fk_id_marketplace' => $mp, 'shop_no' => '301', 'shop_name' => 'Brushes', 'iso_branch' => 'B3', 'f_active' => 1]); $ym = date('Y-m'); $day = date('M j, Y', strtotime($ym . '-03'));
+        $h = '"Order Id","Order date","Order Status","Store Name","Currency","Tracking number","Item title","Item price","Item quantity","Item attributes","Total Shipping","Total discount","Total price","Buyer Full Name","Buyer Phone Number","Buyer address","Buyer country","Buyer region","Buyer ZIP","Buyer city"';
+        $row = fn ($id, $st, $title, $q, $tot, $who) => '"' . implode('","', [$id, $day, $st, 'Store', '£', '', $title, '1.37', $q, 'Green', '0.00', '0.00', $tot, $who, '', '1 High St', 'United Kingdom', 'Other', 'AB1 2CD', 'Town']) . '"';
+        @mkdir(storage_path('app/practice_in/d'), 0775, true);
+        file_put_contents(storage_path('app/practice_in/d/BAY-301 06 JUNE supplier generated.csv'), "\u{FEFF}$h\n" . implode("\n", [$row('9001', 'Completed', 'Brush', '4.00', '5.48', 'Ann Lee'), $row('9002', 'Awaiting delivery', 'Mat', '1.00', '3.10', 'Bob Ray'), $row('9003', 'Expired', 'Pen', '1.00', '9.99', 'Cy Doe')]) . "\n");
+        file_put_contents(storage_path('app/practice_in/d/loose generated.csv'), "$h\n" . $row('9009', 'Completed', 'Cup', '1.00', '2.00', 'Di Fox') . "\n");
+        $c = collect(\App\Services\PracticeData::loadSupplier($this->owner, false))->keyBy('state'); $this->assertSame(['WOULD_LOAD', 'NO_SHOP'], $c->keys()->all(), json_encode($c)); $this->assertSame(0, DB::table('drp_items')->where('fk_id_branch', $shop)->count());
+        $this->assertSame(['301 (Brushes)', $ym, 2, 1, 2], [$c['WOULD_LOAD']['shop'], $c['WOULD_LOAD']['month'], $c['WOULD_LOAD']['rows'], $c['WOULD_LOAD']['not_paid'], $c['WOULD_LOAD']['new']], json_encode($c['WOULD_LOAD']));
+        $this->artisan('mo:practice-load', ['what' => 'supplier', '--apply' => true])->assertExitCode(0); $it = DB::table('drp_items')->where('fk_id_branch', $shop)->orderBy('order_no')->get();
+        $this->assertSame(['9001', 'Ann Lee', 5.48, 'AB1 2CD'], [$it[0]->order_no, $it[0]->ship_name, (float) $it[0]->total_cost, $it[0]->ship_postcode]); $this->assertCount(2, $it);
+        $again = collect(\App\Services\PracticeData::loadSupplier($this->owner, true))->firstWhere('state', 'LOADED'); $this->assertSame([0, 2], [$again['new'], $again['already']], 'the same file twice doubles nothing');
+        $this->assertSame('LOADED', $this->getJson('/api/practice/files')->assertOk()->json('supplier.lines.0.state'));
+    }
 }

@@ -17,6 +17,26 @@ class BuyFile
 {
     public const ALI = ['DATE', 'ORDER ID', 'SKU', 'ITEM TITLE', 'CUSTOMER', 'ADDRESS', 'QUANTITY', 'BUY PRICE'];
 
+    /** AliExpress' own order export (My orders → export): one row per ITEM of an order, the order's total on every row. */
+    public const EXPORT = ['ORDER ID', 'ORDER DATE', 'ORDER STATUS', 'ITEM TITLE', 'ITEM QUANTITY', 'TOTAL PRICE', 'BUYER FULL NAME', 'BUYER ADDRESS'];
+
+    /**
+     * The export is put into the AliExpress layout: one line per order (its items added up, the first item's title, the order's total as the buy price,
+     * the date as dd.mm.yyyy). An order that was never paid or was cancelled (Expired, To pay, Canceled, Closed) is no purchase and is left out – counted in $gone.
+     */
+    private static function fromExport(array $lines, array $head, ?int &$gone): array
+    {
+        $ix = array_flip($head); $o = []; $gone = 0; $dead = [];
+        foreach (array_slice($lines, 1) as $line) { $v = array_map(fn ($x) => trim((string) $x), str_getcsv($line)); $g = fn ($k) => $v[$ix[$k] ?? -1] ?? ''; $id = $g('ORDER ID'); if ($id === '') continue;
+            if (preg_match('/^(expired|to pay|cancel|closed)/i', $g('ORDER STATUS'))) { $dead[$id] = 1; continue; }
+            $d = \DateTime::createFromFormat('!M j, Y', $g('ORDER DATE')) ?: null; $q = max(1, (int) round((float) $g('ITEM QUANTITY')));
+            if (isset($o[$id])) { $o[$id]['q'] += $q; $o[$id]['more']++; continue; }
+            $o[$id] = ['d' => $d ? $d->format('d.m.Y') : $g('ORDER DATE'), 'title' => $g('ITEM TITLE'), 'cust' => $g('BUYER FULL NAME'), 'addr' => trim(implode(', ', array_filter([$g('BUYER ADDRESS'), $g('BUYER CITY'), $g('BUYER ZIP')]))), 'q' => $q, 'price' => $g('TOTAL PRICE'), 'more' => 0]; }
+        $gone = count(array_diff_key($dead, $o)); $h = fopen('php://temp', 'w+'); fputcsv($h, self::ALI, ',', '"', '');
+        foreach ($o as $id => $r) fputcsv($h, [$r['d'], $id, '', $r['title'] . ($r['more'] ? ' (+' . $r['more'] . ' more item line(s))' : ''), $r['cust'], $r['addr'], $r['q'], $r['price']], ',', '"', '');
+        rewind($h); $out = array_values(array_filter(preg_split('/\r\n|\r|\n/', (string) stream_get_contents($h)), fn ($l) => trim($l) !== '')); fclose($h); return $out;
+    }
+
     public static function date(string $v): ?string
     {
         if (! preg_match('/^\s*(\d{1,2})\.(\d{1,2})\.(\d{2}|\d{4})\s*$/', $v, $m)) return null;
@@ -40,6 +60,7 @@ class BuyFile
         if (! $lines) throw new \InvalidArgumentException('The file has no rows.');
         $first = array_map(fn ($x) => strtoupper(trim((string) $x)), str_getcsv($lines[0]));
         $isAli = ! array_diff(self::ALI, $first);
+        if (! $isAli && ! array_diff(self::EXPORT, $first)) { $lines = self::fromExport($lines, $first, $gone); $first = self::ALI; $isAli = true; }      /* AliExpress' own order export → the AliExpress layout */
         $layout = $isAli ? 'ALIEXPRESS' : ((string) ($vendor->buy_layout ?? '') === 'ALIEXPRESS' ? 'ALIEXPRESS' : 'GENERIC');
         if ($layout === 'ALIEXPRESS' && ! $isAli) throw new \InvalidArgumentException('This supplier uses the AliExpress layout – the first row must have: ' . implode(', ', self::ALI) . '.');
         $rows = []; $skip = ['date' => 0, 'order' => 0, 'title' => 0, 'customer' => 0, 'qty' => 0, 'price' => 0, 'dup' => 0]; $seen = [];
@@ -61,7 +82,7 @@ class BuyFile
             $rows[] = ['fk_id_main' => $headerId, 'fk_id_vendor' => (int) $vendor->id, 'd_buy' => $d, 'order_id' => mb_substr($r['order'], 0, 40), 'sku' => $r['sku'] !== null && $r['sku'] !== '' ? mb_substr($r['sku'], 0, 100) : null,
                 'item_title' => mb_substr($r['title'], 0, 1000), 'customer_name' => mb_substr($r['customer'], 0, 250), 'cust_address' => mb_substr($r['address'], 0, 800), 'no_of_items' => (int) $r['qty'], 'price' => $price];
         }
-        $notes = [];
+        $notes = []; if (! empty($gone)) $notes[] = "$gone order(s) never paid or cancelled (Expired, To pay, Canceled) left out....";
         if ($skip['date']) $notes[] = "Date should be in format i.e [01.12.2023], issue in {$skip['date']} records....";
         foreach (['order' => 'Order ID', 'title' => 'Item title', 'customer' => 'Customer', 'qty' => 'Quantity', 'price' => 'Price'] as $k => $label) if ($skip[$k]) $notes[] = "Empty [$label] in {$skip[$k]} records....";
         if ($skip['dup']) $notes[] = "{$skip['dup']} duplicates Order ID Found, skiiped...";

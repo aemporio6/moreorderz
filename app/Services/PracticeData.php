@@ -49,7 +49,7 @@ class PracticeData
     {
         self::need($u); $out = []; $base = self::dir();
         $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($base, \FilesystemIterator::SKIP_DOTS));
-        foreach ($it as $f) { if (! $f->isFile() || in_array($f->getFilename(), ['report.json', 'report_audit.json', 'report_money.json', 'shops.json'], true)) continue; $p = $f->getPathname();
+        foreach ($it as $f) { if (! $f->isFile() || in_array($f->getFilename(), ['report.json', 'report_audit.json', 'report_money.json', 'report_supplier.json', 'shops.json'], true)) continue; $p = $f->getPathname();
             $out[] = ['file' => ltrim(str_replace($base, '', $p), '/'), 'size' => $f->getSize(), 'kind' => self::kind($p)]; }
         usort($out, fn ($a, $b) => strcmp($a['file'], $b['file'])); return $out;
     }
@@ -264,7 +264,7 @@ class PracticeData
                 try {
                     $res = SalesImport::run($tmp, $name, filesize($tmp), ['nature' => 'Normal', 'marketplace' => (int) $shop->fk_id_marketplace, 'shop' => (int) $shop->id, 'month' => (int) substr($ym, 5, 2), 'year' => (int) substr($ym, 0, 4), 'fee' => '0', 'replace' => true, 'sure' => true, 'out_mode' => 'keep'], $u, $apply);
                     $st = $res['stats'] ?? [];
-                    $out[] = $line + ['state' => isset($res['stats']) ? ($apply ? 'LOADED' : 'WOULD_LOAD') : 'ASKS', 'saved' => $st['saved'] ?? null, 'errors' => $st['errors'] ?? null, 'unmatched' => $st['unmatched'] ?? null, 'sale' => isset($st['sale']) ? round((float) $st['sale'], 2) : null, 'message' => mb_substr((string) ($res['message'] ?? ''), 0, 200)];
+                    $out[] = $line + ['state' => isset($res['stats']) ? ($apply ? 'LOADED' : 'WOULD_LOAD') : 'ASKS', 'saved' => $st['saved'] ?? null, 'errors' => $st['errors'] ?? null, 'unmatched' => $st['unmatched'] ?? null, 'sale' => isset($st['sale']) ? round((float) $st['sale'], 2) : null, 'message' => mb_substr((string) ($res['message'] ?? '') . (! empty($res['errors'][0]['reason']) ? ' First mistake: ' . $res['errors'][0]['reason'] : ''), 0, 300)];
                 } catch (\Throwable $e) { $out[] = $line + ['state' => 'REFUSED', 'message' => mb_substr($e->getMessage(), 0, 240)]; }
                 @unlink($tmp);
             }
@@ -352,6 +352,44 @@ class PracticeData
         }
         $all = $done ? array_merge((array) (self::moneyReport($u)['lines'] ?? []), $out) : $out;
         file_put_contents(self::dir() . '/report_money.json', json_encode(['at' => now()->toDateTimeString(), 'apply' => $apply, 'lines' => $all], JSON_PRETTY_PRINT));
+        return $out;
+    }
+    public static function supplierReport(?object $u): ?array { self::need($u); $f = self::dir() . '/report_supplier.json'; return is_file($f) ? json_decode((string) file_get_contents($f), true) : null; }
+
+    /** The columns of AliExpress' own order export, by the field the supplier-orders upload keeps (its guess takes "Total discount" for the total – here the map is given). */
+    private const ALI_EXPORT = ['order_no' => 'Order Id', 'd_order' => 'Order date', 'item_title' => 'Item title', 'variant' => 'Item attributes', 'qty' => 'Item quantity', 'unit_price' => 'Item price', 'shipping_cost' => 'Total Shipping', 'total_cost' => 'Total price',
+        'currency' => 'Currency', 'order_status' => 'Order Status', 'tracking_no' => 'Tracking number', 'ship_name' => 'Buyer Full Name', 'ship_full_address' => 'Buyer address', 'ship_city' => 'Buyer city', 'ship_county' => 'Buyer region', 'ship_postcode' => 'Buyer ZIP', 'ship_country' => 'Buyer country', 'ship_phone' => 'Buyer Phone Number'];
+
+    /**
+     * The supplier's order exports kept here (AliExpress "My orders" export, filed by the owner under the shop's folder) → Orders › Drop-shipping supplier orders, through the
+     * same upload as the screen (DsUpload: repeated lines ignored, lines of one order joined, undo in its history). One upload per shop and order month; after each the
+     * sale lines of that shop and month that found no product are matched with them again by the tool itself. Orders never paid or cancelled (Expired, To pay, Canceled) are
+     * no purchases and are left out, counted. The same file filed under several shops is one supplier account used for several shops: it is loaded for each of them –
+     * the match takes only that shop's buyers; said in the line.
+     */
+    public static function loadSupplier(?object $u, bool $apply): array
+    {
+        self::need($u); Auth::login($u); $out = []; $filed = [];
+        $plat = (int) DB::table('drp_platforms')->where('f_active', 1)->where('platform_name', 'like', 'Ali%')->value('id'); if (! $plat) $plat = (int) DB::table('drp_platforms')->insertGetId(RecordService::fillNotNull('drp_platforms', ['platform_name' => 'AliExpress', 'f_active' => 1]));
+        foreach (self::files($u) as $f) { $path = self::dir() . '/' . $f['file']; if (strtolower(pathinfo($path, PATHINFO_EXTENSION)) !== 'csv') continue;
+            $h = fopen($path, 'r'); if (fread($h, 3) !== "\xEF\xBB\xBF") rewind($h); $head = fgetcsv($h, null, ',', '"', ''); if (! $head) { fclose($h); continue; } $head = array_map(fn ($c) => trim((string) $c), $head);
+            if (array_diff(['Order Id', 'Order date', 'Order Status', 'Item title', 'Total price', 'Buyer Full Name'], $head)) { fclose($h); continue; }
+            $shop = self::shopFromPath($f['file'], 'EBAY', $u); $hash = md5_file($path); $line = ['file' => $f['file']];
+            if (! $shop) { fclose($h); $out[] = $line + ['state' => 'NO_SHOP', 'message' => 'This supplier file is not under a shop folder (BAY-<shop number>) – the tool cannot say whose buys these are.']; continue; }
+            if (isset($filed[$hash][(int) $shop->id])) { fclose($h); continue; } $filed[$hash][(int) $shop->id] = 1; $shared = count($filed[$hash]);
+            $ix = array_flip($head); $by = []; $gone = 0;
+            while (($r = fgetcsv($h, null, ',', '"', '')) !== false) { if (count($r) < count($head)) continue; if (preg_match('/^(expired|to pay|cancel|closed)/i', trim((string) $r[$ix['Order Status']]))) { $gone++; continue; }
+                $d = \DateTime::createFromFormat('!M j, Y', trim((string) $r[$ix['Order date']])); if (! $d) continue; $by[$d->format('Y-m')][] = $r; } fclose($h); ksort($by);
+            Context::set((int) $shop->fk_id_ent, (int) $u->id);
+            foreach ($by as $ym => $rows) { [$y, $m] = array_map('intval', explode('-', $ym)); $l = $line + ['shop' => SalesImport::label($shop), 'month' => $ym, 'rows' => count($rows), 'not_paid' => $gone, 'shared' => $shared > 1 ? $shared : null]; $gone = 0;
+                $tmp = tempnam(sys_get_temp_dir(), 'pds') . '.csv'; $t = fopen($tmp, 'w'); fputcsv($t, $head, ',', '"', ''); $iq = $ix['Item quantity'] ?? null; foreach ($rows as $r) { if ($iq !== null && preg_match('/^\d+\.0+$/', trim((string) $r[$iq]))) $r[$iq] = (string) (int) $r[$iq]; fputcsv($t, $r, ',', '"', ''); } fclose($t);      // the export writes 4.00 for 4
+                try { $st = DsUpload::stage($tmp, $shop->shop_no . '_' . $ym . '_supplier.csv', (int) filesize($tmp), ['marketplace' => (int) $shop->fk_id_marketplace, 'shop' => (int) $shop->id, 'month' => $m, 'year' => $y, 'platform' => $plat, 'mode' => 'skip'], $u);
+                    $res = DsUpload::run($st['token'], ['mapping' => array_intersect(self::ALI_EXPORT, $head), 'default_currency' => 'GBP', 'date_order' => 'AUTO', 'mode' => 'skip'], $u, $apply);
+                    $s = (array) ($res['stats'] ?? []); $out[] = $l + ['state' => $apply ? 'LOADED' : 'WOULD_LOAD', 'new' => (int) ($s['new'] ?? 0), 'already' => (int) ($s['ignored'] ?? 0) + (int) ($s['replaced'] ?? 0), 'joined' => (int) ($s['joined'] ?? 0), 'mistakes' => (int) ($s['errors'] ?? 0), 'message' => mb_substr((string) ($res['message'] ?? '') . (! empty($res['errors'][0]['reason']) ? ' First mistake: ' . $res['errors'][0]['reason'] : ''), 0, 300)];
+                } catch (\Throwable $e) { $out[] = $l + ['state' => 'REFUSED', 'message' => mb_substr($e->getMessage(), 0, 240)]; }
+                @unlink($tmp); @unlink(substr($tmp, 0, -4)); }
+        }
+        file_put_contents(self::dir() . '/report_supplier.json', json_encode(['at' => now()->toDateTimeString(), 'apply' => $apply, 'lines' => $out], JSON_PRETTY_PRINT));
         return $out;
     }
 }

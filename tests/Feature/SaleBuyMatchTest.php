@@ -21,6 +21,19 @@ class SaleBuyMatchTest extends TestCase
     }
     private function up(int $main, string $step, string $name, string $csv) { return $this->post("/api/gen1/$main/buy-file/$step", ['file' => UploadedFile::fake()->createWithContent($name, $csv)], ['Accept' => 'application/json']); }
 
+    public function test_aliexpress_own_order_export_is_read_one_line_per_paid_order(): void
+    {
+        $this->actingAs($this->owner); [$main] = $this->month('203'); $v = $this->f('t_vendors', ['fk_id_ent' => 1, 'vendor_name' => 'Ali', 'iso_vendor' => 'AX' . random_int(10, 99), 'f_active' => 1]); $code = DB::table('t_vendors')->where('id', $v)->value('iso_vendor');
+        $h = '"Order Id","Order date","Order Status","Order detail url","Store Name","Currency","Item title","Item price","Item quantity","Total price","Buyer Full Name","Buyer address","Buyer ZIP","Buyer city","Payment method"';
+        $row = fn ($id, $date, $st, $title, $q, $tot, $who) => '"' . implode('","', [$id, $date, $st, 'u', 'Store', '£', $title, '1.00', $q, $tot, $who, '1 High St', 'AB1 2CD', 'Town', 'Card']) . '"';
+        $csv = "\u{FEFF}$h\n" . implode("\n", [$row('9001', 'Dec 2, 2023', 'Completed', 'Brush', '4.00', '5.48', 'Ann Lee'), $row('9001', 'Dec 2, 2023', 'Completed', 'Cup', '1.00', '5.48', 'Ann Lee'),
+            $row('9002', 'Dec 3, 2023', 'Awaiting delivery', 'Mat', '1.00', '3.10', 'Bob Ray'), $row('9003', 'Dec 3, 2023', 'Expired', 'Pen', '1.00', '9.99', 'Cy Doe'), $row('9004', 'Dec 4, 2023', 'To pay', 'Pen', '1.00', '9.99', 'Di Fox')]) . "\n";
+        $r = $this->up($main, 'import', "203_BUY_{$code}_dec.csv", $csv)->assertOk()->json(); $this->assertSame([2, 'ALIEXPRESS'], [$r['rows'], $r['layout']]); $this->assertStringContainsString('2 order(s) never paid or cancelled', implode(' ', $r['notes']));
+        $b = DB::table('t_buy')->where('fk_id_main', $main)->orderBy('order_id')->get();
+        $this->assertSame(['9001', '2023-12-02', 5, 5.48, 'Ann Lee', '1 High St, Town, AB1 2CD'], [$b[0]->order_id, substr((string) $b[0]->d_buy, 0, 10), (int) $b[0]->no_of_items, (float) $b[0]->price, $b[0]->customer_name, $b[0]->cust_address]);
+        $this->assertStringContainsString('(+1 more item line(s))', $b[0]->item_title); $this->assertSame('9002', $b[1]->order_id);
+    }
+
     public function test_g80_line_codes_summary_codes_and_findings(): void
     {
         $this->actingAs($this->owner); [$main, $shop] = $this->month();
