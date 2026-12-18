@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\DB;
  */
 class MoPracticeLoad extends Command
 {
-    protected $signature = 'mo:practice-load {what : ebay | notes | money} {--apply : keep the result (without it: only a check)}';
+    protected $signature = 'mo:practice-load {what : ebay | notes | money | audit} {--apply : keep the result (without it: only a check)}';
     protected $description = 'Practice copy only: load the kept files (eBay orders, buy notes, marketplace money files)';
 
     public function handle(): int
@@ -24,7 +24,7 @@ class MoPracticeLoad extends Command
         $u = \App\Models\User::find($u->id); $apply = (bool) $this->option('apply'); $what = (string) $this->argument('what');
         try {
             if ($what === 'notes') { $this->line(json_encode(PracticeData::readBuyNotes($u, $apply))); return 0; }
-            $lines = match ($what) { 'ebay' => PracticeData::loadEbayOrders($u, $apply), 'money' => PracticeData::loadMoney($u, $apply), default => throw new \InvalidArgumentException('Say what to load: ebay, notes or money.') };
+            $lines = match ($what) { 'ebay' => PracticeData::loadEbayOrders($u, $apply), 'money' => PracticeData::loadMoney($u, $apply), 'audit' => PracticeData::loadEbayAudit($u, $apply), default => throw new \InvalidArgumentException('Say what to load: ebay, notes, money or audit.') };
         } catch (\InvalidArgumentException $e) { $this->error($e->getMessage()); return 1; }
         $by = []; foreach ($lines as $l) $by[$l['state']] = ($by[$l['state']] ?? 0) + 1; ksort($by);
         $this->info(($apply ? 'Loaded' : 'Checked') . ' ' . $what . ': ' . json_encode($by)); return 0;

@@ -112,14 +112,17 @@ class PracticeData
      * The order numbers are new to the tool – the file may still say whose it is: (1) its listing numbers / listing SKUs are listings of one shop in the tool;
      * (2) the SKUs carry one shop's number (ALX-101B-…). One shop must clearly lead (three times the next one). Returns [shop or null, how it was found, a hint for the person].
      */
-    public static function shopByClues(array $itemIds, array $skus): array
+    public static function shopByClues(array $itemIds, array $skus, string $market = ''): array
     {
+        // only shops of the file's own marketplace count: the same SKU is listed on several marketplaces, and an Amazon file is never an eBay shop's
+        $own = $market === '' ? null : DB::table('t_branches as b')->join('cat_marketplaces as m', 'm.id', '=', 'b.fk_id_marketplace')->where('b.f_active', 1)->whereRaw('UPPER(m.marketplace_short) LIKE ?', [strtoupper($market) . '%'])->pluck('b.id')->all();
+        if ($own === []) return [null, null, ' The tool has no ' . $market . ' shop yet.'];
         $pick = fn (array $v) => array_slice(array_values(array_unique(array_filter(array_map(fn ($x) => trim((string) $x), $v)))), 0, 600); $ids = $pick($itemIds); $sk = $pick($skus);
-        $lead = function ($q) { $b = $q->whereNotNull('fk_id_branch')->groupBy('fk_id_branch')->orderByDesc('n')->limit(2)->get(); return $b->isNotEmpty() && (int) $b[0]->n >= 3 && (! isset($b[1]) || (int) $b[1]->n * 3 <= (int) $b[0]->n) ? (int) $b[0]->fk_id_branch : 0; };
+        $lead = function ($q) use ($own) { if ($own !== null) $q->whereIn('fk_id_branch', $own); $b = $q->whereNotNull('fk_id_branch')->groupBy('fk_id_branch')->orderByDesc('n')->limit(2)->get(); return $b->isNotEmpty() && (int) $b[0]->n >= 3 && (! isset($b[1]) || (int) $b[1]->n * 3 <= (int) $b[0]->n) ? (int) $b[0]->fk_id_branch : 0; };
         $id = $ids ? $lead(DB::table('t_product_listings')->whereIn('item_id', $ids)->select('fk_id_branch', DB::raw('COUNT(DISTINCT item_id) as n'))) : 0; $how = 'its listings are listings of this shop';
         if (! $id && $sk) $id = $lead(DB::table('t_product_listings')->whereIn('marketplace_sku', $sk)->select('fk_id_branch', DB::raw('COUNT(DISTINCT marketplace_sku) as n')));
         $clue = '';
-        if (! $id && $skus) { $nos = DB::table('t_branches')->where('f_active', 1)->pluck('id', 'shop_no')->all(); $n = []; $with = 0;
+        if (! $id && $skus) { $nos = DB::table('t_branches')->where('f_active', 1)->when($own !== null, fn ($q) => $q->whereIn('id', $own))->pluck('id', 'shop_no')->all(); $n = []; $with = 0;
             foreach ($skus as $c) { $c = strtoupper(trim((string) $c)); if ($c === '') continue; $with++; if (preg_match_all('/(?<![A-Z0-9])(\d{3}[A-Z]?)(?![A-Z0-9])/', $c, $m)) foreach (array_unique($m[1]) as $t) if (isset($nos[$t])) $n[$t] = ($n[$t] ?? 0) + 1; }
             arsort($n); $k = array_keys($n);
             if ($k && $n[$k[0]] >= 20 && $n[$k[0]] * 4 >= $with && (! isset($k[1]) || $n[$k[1]] * 3 <= $n[$k[0]])) { $id = (int) $nos[$k[0]]; $how = 'the SKUs carry this shop number'; }
@@ -136,9 +139,9 @@ class PracticeData
             if (isset($seen[$hash])) { $out[] = ['file' => $f['file'], 'state' => 'SAME', 'message' => 'The same file as ' . $seen[$hash] . ' – taken once.']; continue; } $seen[$hash] = $f['file'];
             [$head, $rows, $io] = self::ebayRows($path); if (! $head || ! $rows) { $out[] = ['file' => $f['file'], 'state' => 'UNREADABLE', 'message' => 'No order lines read.']; continue; }
             $l = array_map(fn ($c) => mb_strtolower(trim((string) $c)), $head); $id = array_search('sale date', $l, true);
-            $shop = isset($shops[basename($f['file'])]) ? DB::table('t_branches')->where('id', (int) $shops[basename($f['file'])])->first() : self::shopOf(array_column($rows, $io));
+            $shop = self::chosen($f['file'], $shops, 'EBAY', $u, 'EBAY ' . pathinfo($f['file'], PATHINFO_FILENAME)) ?? self::shopOf(array_column($rows, $io));
             $how = null; if (! $shop) { $ii = array_search('item number', $l, true); $ic = array_search('custom label', $l, true);
-                [$shop, $how, $clue] = self::shopByClues($ii === false ? [] : array_column($rows, $ii), $ic === false ? [] : array_column($rows, $ic)); }
+                [$shop, $how, $clue] = self::shopByClues($ii === false ? [] : array_column($rows, $ii), $ic === false ? [] : array_column($rows, $ic), 'EBAY'); }
             if (! $shop) { $out[] = ['file' => $f['file'], 'state' => 'NO_SHOP', 'rows' => count($rows), 'message' => 'The tool does not know these order numbers – say which shop this file is.' . ($clue ?? '')]; continue; }
             $by = []; foreach ($rows as $r) { $ym = $id !== false ? self::ym((string) ($r[$id] ?? '')) : null; if ($ym) $by[$ym][] = $r; } ksort($by);
             foreach ($by as $ym => $part) {
@@ -271,6 +274,29 @@ class PracticeData
         file_put_contents(self::dir() . '/report.json', json_encode(['at' => now()->toDateTimeString(), 'apply' => $apply, 'lines' => $all], JSON_PRETTY_PRINT));
         return $done || self::$more ? $out : $all;
     }
+    /** The shop chosen for a file: a shop of the tool, or (choice -1) a new shop for trying, made once and then remembered for that file. */
+    private static function chosen(string $file, array $shops, string $market, ?object $u, ?string $label = null): ?object
+    {
+        $v = (int) ($shops[basename($file)] ?? 0); if (! $v) return null; if ($v > 0) return DB::table('t_branches')->where('id', $v)->first();
+        $shop = self::practiceShop($market, (int) ($u->fk_id_ent ?? 1), $label); $f = self::dir() . '/shops.json'; $all = is_file($f) ? (array) json_decode((string) file_get_contents($f), true) : [];
+        $all[basename($file)] = (int) $shop->id; file_put_contents($f, json_encode($all, JSON_PRETTY_PRINT)); return $shop;
+    }
+
+    /**
+     * A file of a marketplace account the tool has no shop for yet (there is no Amazon shop in the tool): a shop FOR TRYING is made in the practice copy – numbered P01, P02 …
+     * and named "Practice shop – …" so nobody takes it for a real one. Only on the practice copy; the real tool gets its shops from the owner.
+     */
+    public static function practiceShop(string $market, int $ent, ?string $label = null): object
+    {
+        $name = 'Practice shop – ' . ($label ?: $market) . ' (made for trying)'; if (Sandbox::site() && ($have = DB::table('t_branches')->where('shop_name', $name)->first())) return $have;      // one practice shop per account: the files of one marketplace account share it
+        if (! Sandbox::site()) throw new \InvalidArgumentException('A shop for trying is made only on the practice copy.');
+        $mp = DB::table('cat_marketplaces')->whereRaw('UPPER(marketplace_short) = ?', [strtoupper($market)])->first();
+        $mpId = $mp ? (int) $mp->id : (int) DB::table('cat_marketplaces')->insertGetId(RecordService::fillNotNull('cat_marketplaces', ['fk_id_ent' => $ent, 'marketplace_short' => $market, 'marketplace_descr' => $market, 'f_active' => 1]));
+        $n = 1; while (DB::table('t_branches')->where('shop_no', $no = 'P' . str_pad((string) $n, 2, '0', STR_PAD_LEFT))->exists()) $n++;
+        $id = DB::table('t_branches')->insertGetId(RecordService::fillNotNull('t_branches', ['fk_id_ent' => $ent, 'fk_id_marketplace' => $mpId, 'shop_no' => $no, 'iso_branch' => $no, 'shop_name' => $name, 'f_active' => 1]));
+        return DB::table('t_branches')->where('id', $id)->first();
+    }
+
     /** The shop a person chose for a file is kept (beside the files), so Check and then Load need the choice once. */
     private static function remember(array $shops): array
     {
@@ -300,12 +326,12 @@ class PracticeData
             if ($budget && microtime(true) - $t0 > $budget) { self::$more = true; break; }
             try { $x = MarketplaceFiles::read($path, $ext, []); } catch (\Throwable $e) { continue; }      // not a money file the tool reads
             if (! isset(MarketplaceFiles::FORMATS[$x['format']]) || $x['format'] === 'MAPPED') continue;
-            $line = ['key' => $f['file'], 'file' => $f['file'], 'format' => MarketplaceFiles::FORMATS[$x['format']]]; $hash = md5_file($path);
+            $line = ['key' => $f['file'], 'file' => $f['file'], 'format' => MarketplaceFiles::FORMATS[$x['format']]]; $hash = md5_file($path); $x_format = $x['format']; $x_cur = (string) ($x['currency'] ?? '');
             if (isset($seen[$hash])) { $out[] = $line + ['state' => 'SAME', 'message' => 'The same file as ' . $seen[$hash] . ' – taken once.']; continue; } $seen[$hash] = $f['file'];
             try { $tk = $x['format'] === 'TIKTOK' ? SettlementService::readTikTok($path)['rows'] : null; $orders = array_column($tk ?? $x['lines'] ?? [], 'order_id'); $ids = $tk ? array_column($tk, 'sku_id') : []; $skus = $tk ? [] : array_column($x['lines'] ?? [], 'sku'); unset($tk); } catch (\Throwable $e) { $out[] = $line + ['state' => 'REFUSED', 'message' => mb_substr($e->getMessage(), 0, 240)]; continue; }
             $orders = array_values(array_unique(array_filter(array_map(fn ($o) => trim((string) $o), $orders)))); $line['orders'] = count($orders); unset($x);
-            $shop = isset($shops[basename($f['file'])]) ? DB::table('t_branches')->where('id', (int) $shops[basename($f['file'])])->first() : self::shopOf($orders, max(2, min(20, intdiv(count($orders), 2))));
-            if (! $shop) { [$shop, $how, $clue] = self::shopByClues($ids, $skus); if ($shop) $line['shop_by'] = $how; }
+            $shop = self::chosen($f['file'], $shops, ['TIKTOK' => 'TIKTOK', 'EBAY' => 'EBAY'][$x_format] ?? 'Amazon', $u, isset(['TIKTOK' => 1, 'EBAY' => 1][$x_format]) ? null : trim('Amazon ' . $x_cur)) ?? self::shopOf($orders, max(2, min(20, intdiv(count($orders), 2))));
+            if (! $shop) { [$shop, $how, $clue] = self::shopByClues($ids, $skus, ['TIKTOK' => 'TIKTOK', 'EBAY' => 'EBAY'][$x_format] ?? 'AMAZON'); if ($shop) $line['shop_by'] = $how; }
             if (! $shop) { $out[] = $line + ['state' => 'NO_SHOP', 'message' => 'The tool does not know these order numbers – say which shop this file is.' . ($clue ?? '')]; continue; }
             $line['shop'] = SalesImport::label($shop); Context::set((int) $shop->fk_id_ent, (int) $u->id); DB::beginTransaction();
             try { $r = MarketplaceFiles::import((int) $shop->fk_id_ent, (int) $shop->id, $path, basename($f['file'])); $apply ? DB::commit() : DB::rollBack();

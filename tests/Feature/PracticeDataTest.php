@@ -88,12 +88,18 @@ class PracticeDataTest extends TestCase
         // the orders are new to the tool, but the file's SKUs are listings of one shop – the shop is found by them, and said
         foreach (['BOWL-01', 'BOWL-02', 'BOWL-03'] as $k) $f('t_product_listings', ['fk_id_ent' => 1, 'fk_id_branch' => $shop, 'fk_id_marketplace' => $mp, 'marketplace_sku' => $k, 'item_id' => 'I-' . $k]);
         [$found, $how] = \App\Services\PracticeData::shopByClues([], ['BOWL-01', 'BOWL-02', 'BOWL-03', 'OTHER']); $this->assertSame([$shop, 'its listings are listings of this shop'], [(int) $found->id, $how]);
+        [$wrong, , $why] = \App\Services\PracticeData::shopByClues([], ['BOWL-01', 'BOWL-02', 'BOWL-03'], 'TIKTOK'); $this->assertNull($wrong, 'the same SKUs listed on another marketplace do not make it that shop'); $this->assertStringContainsString('no TIKTOK shop', $why);
+        $this->assertSame($shop, (int) \App\Services\PracticeData::shopByClues([], ['BOWL-01', 'BOWL-02', 'BOWL-03'], 'AMAZON')[0]->id);
         [$none, , $clue] = \App\Services\PracticeData::shopByClues([], array_merge(array_fill(0, 30, 'ALX-201A-7'), array_fill(0, 70, 'ZZ-9'))); $this->assertSame($shop, (int) $none->id, 'the SKUs carry the shop number');
         [$no, , $clue] = \App\Services\PracticeData::shopByClues([], array_merge(array_fill(0, 5, 'ALX-201A-7'), array_fill(0, 70, 'ZZ-9'))); $this->assertNull($no); $this->assertStringContainsString('201A (5 lines)', $clue);
         // a long load goes in slices: what is done is said back, the rest is done on the next call; the same loaders run from the command line
         $sl = $this->postJson('/api/practice/load-money', ['apply' => 0, 'slice' => 1, 'done' => ['d/trans uk again.csv']])->assertOk()->json(); $this->assertFalse($sl['more']); $this->assertSame(['SAME'], array_column($sl['lines'], 'state'), json_encode($sl));
         $this->assertSame('d/trans uk.csv', $sl['lines'][0]['key']); $this->assertCount(3, $this->getJson('/api/practice/files')->json('money.lines'), 'a slice is added to the report of the slices before it');
         $this->artisan('mo:practice-load', ['what' => 'money'])->assertExitCode(0); $this->artisan('mo:practice-load', ['what' => 'nothing'])->assertExitCode(1);
+        // an account the tool has no shop for: a shop for trying is made (once), named so nobody takes it for a real one, and the file goes there
+        file_put_contents(storage_path('app/practice_in/d/zz other.csv'), str_replace(['AMZ-1', 'AMZ-2', '5001', '5002', 'BOWL-01'], ['NEW-1', 'NEW-2', '6001', '6002', 'XX-1'], $csv));
+        $n = collect($this->postJson('/api/practice/load-money', ['apply' => 1, 'shops' => ['zz other.csv' => -1]])->assertOk()->json('lines'))->firstWhere('file', 'd/zz other.csv'); $this->assertSame(['LOADED', 'P01 (Practice shop – Amazon GBP (made for trying))'], [$n['state'], $n['shop']]);
+        $this->postJson('/api/practice/load-money', ['apply' => 1])->assertOk(); $this->assertSame(1, DB::table('t_branches')->where('shop_no', 'like', 'P0%')->count(), 'the practice shop is made once and remembered');
         config(['app.practice' => false]); $this->artisan('mo:practice-load', ['what' => 'money', '--apply' => true])->assertExitCode(1); $this->postJson('/api/practice/load-money', ['apply' => 1])->assertStatus(422);
     }
 }
