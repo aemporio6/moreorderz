@@ -128,6 +128,8 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::post('sku-centre/codes', [\App\Http\Controllers\CoreExtrasController::class, 'skuCodesSave']);
         Route::post('sku-centre/sheet/decide', [\App\Http\Controllers\CoreExtrasController::class, 'skuSheetDecide']);
         Route::post('accounts-register/{id}/same-as/{into}', [\App\Http\Controllers\CoreExtrasController::class, 'acctMerge'])->whereNumber('id')->whereNumber('into');
+        Route::get('sku-centre/scan', [\App\Http\Controllers\CoreExtrasController::class, 'skuScan']);      // owner 19-12: our SKUs found in every sheet; outside products get our own SKU
+        Route::post('sku-centre/scan', [\App\Http\Controllers\CoreExtrasController::class, 'skuScanDecide']);
         Route::post('sku-centre/check', [\App\Http\Controllers\CoreExtrasController::class, 'skuCentreCheck']);
         Route::get('sku-centre/{id}/suggest/{shop}', [\App\Http\Controllers\CoreExtrasController::class, 'skuCentreSuggest'])->whereNumber('id')->whereNumber('shop');
         Route::post('sku-centre/{id}/add', [\App\Http\Controllers\CoreExtrasController::class, 'skuCentreAdd'])->whereNumber('id');

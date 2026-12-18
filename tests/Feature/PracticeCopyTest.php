@@ -38,4 +38,14 @@ class PracticeCopyTest extends TestCase
         $this->assertSame('VA', DB::table('t_users')->where('id', $id)->value('role_code'), 'the real role is not overwritten');
         config(['app.practice_open' => false]); $this->assertSame('VA', \App\Models\User::find($id)->role_code); config(['app.practice' => false, 'app.practice_open' => true]);
     }
+
+    public function test_the_practice_copy_signs_in_with_the_password_only_and_keeps_the_person_signed_in(): void
+    {
+        \Illuminate\Support\Facades\DB::table('t_users')->where('id', $this->owner->id)->update(['totp_secret' => encrypt('ABCDEFGHIJKLMNOP')]);
+        $this->post('/login', ['login' => 'owner@test', 'password' => 'secret-password'])->assertRedirect('/login/code');      // the real tool: the second step stays
+        $this->post('/logout'); config(['app.practice' => true]);
+        $r = $this->post('/login', ['login' => 'owner@test', 'password' => 'secret-password']); $this->assertNotSame(url('/login/code'), $r->headers->get('Location')); $this->assertAuthenticated();
+        $this->assertTrue(collect($r->headers->getCookies())->contains(fn ($c) => $c->getName() === \App\Services\TrustedDevices::COOKIE), 'kept signed in on the practice copy');
+        $this->post('/logout'); $this->post('/login', ['login' => 'owner@test', 'password' => 'wrong-one'])->assertSessionHasErrors('login'); $this->assertGuest();
+    }
 }

@@ -39,6 +39,7 @@ class AuthController extends Controller
             return back()->withErrors(['login' => $why])->onlyInput('login');
         }
         RateLimiter::clear($key);
+        if (config('app.practice')) return $this->finish($r, $u, true);      // owner 19-12: the practice copy opens with the person's own login and password only – no phone code (messages are not sent from the practice copy), no set-up, kept signed in
         if (($u->totp_secret || \App\Services\LoginCode::target($u)) && \App\Services\TrustedDevices::skipsStep($r, $u)) return $this->finish($r, $u, true);      // Phase 9.5: this device passed the second step before – not asked again
         if ($u->totp_secret) {      // 2-step sign-in: the password was right, now ask for the code of the phone app
             $r->session()->put('login_2fa', ['id' => $u->id, 'remember' => $r->boolean('remember'), 'at' => time()]);

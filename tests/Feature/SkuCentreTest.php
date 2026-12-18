@@ -72,6 +72,16 @@ class SkuCentreTest extends TestCase
         try { \App\Services\RecordService::save('listing', ['msku' => "$k-WH-2"], $lid); $this->fail('a listing took another product\'s SKU'); } catch (\Illuminate\Validation\ValidationException $e) { $this->assertStringContainsString('warehouse SKU of', json_encode($e->errors())); }
         try { \App\Services\RecordService::save('product', ['sku_vendor' => "$k-E-0007"], $p2); $this->fail('a product took another product\'s listing SKU'); } catch (\Illuminate\Validation\ValidationException $e) { $this->assertStringContainsString('is already', json_encode($e->errors())); }
         \App\Services\RecordService::save('listing', ['msku' => "$k-AMZ-1"], $lid);      // its own SKU again is fine
+        // owner 19-12: SKUs in the sales that no product has – ours (found inside) or outside; an outside best seller gets OUR SKU, learned from the ones given before
+        $sl = fn (string $sku, string $o) => $f('t_sales', ['fk_id_ent' => 1, 'fk_id_branch' => $s1, 'fk_id_marketplace' => $eb, 'sku' => $sku, 'order_no' => $o, 'd_order' => date('Y-m-d', strtotime('-3 days')), 'qty' => 1, 'total_amount_gbp' => 10, 'raw_csv' => json_encode(['Item title' => "Title of $sku"])]);
+        foreach (range(1, 5) as $n) $sl("ALX-$k-LAMP", "SC-L$n"); $sl("$k-E-0007", 'SC-O1');      // E-0007 is a listing SKU of p1 → ours
+        $sc = collect($this->getJson('/api/sku-centre/scan')->assertOk()->json('rows'))->keyBy('sku'); $this->assertSame(['OUTSIDE', 5, true, "Title of ALX-$k-LAMP"], [$sc["ALX-$k-LAMP"]['state'], $sc["ALX-$k-LAMP"]['orders'], $sc["ALX-$k-LAMP"]['hot'], $sc["ALX-$k-LAMP"]['title']]);
+        $this->assertSame(['OURS', $p1], [$sc["$k-E-0007"]['state'], $sc["$k-E-0007"]['product']]);
+        $f('t_product_vendors', ['fk_id_ent' => 1, 'fk_id_vendor' => $v, 'product_name_vendor' => 'earlier outside', 'SKU_VENDOR' => "X$k-0041", 'stock' => 0, 'f_active' => 1, 'f_outside' => 1]); $f('t_product_vendors', ['fk_id_ent' => 1, 'fk_id_vendor' => $v, 'product_name_vendor' => 'earlier outside 2', 'SKU_VENDOR' => "X$k-0042", 'stock' => 0, 'f_active' => 1, 'f_outside' => 1]);
+        $this->assertSame("X$k-0043", $this->getJson('/api/sku-centre/scan')->json('proposal.sku'), 'learned from the SKUs given before');
+        $mk = $this->postJson('/api/sku-centre/scan', ['sku' => "ALX-$k-LAMP", 'as' => 'OUTSIDE', 'name' => 'Lamp'])->assertOk()->json(); $np = DB::table('t_product_vendors')->where('id', $mk['product'])->first();
+        $this->assertSame(["X$k-0043", 1, 0, 'Lamp'], [$np->SKU_VENDOR, (int) $np->f_outside, (int) $np->stock, $np->product_name_vendor]); $this->assertSame($mk['product'], \App\Services\SkuResolver::find(1, $eb, "ALX-$k-LAMP")[0] ?? null, 'the sheet SKU now finds it');
+        $this->postJson('/api/sku-centre/scan', ['sku' => 'Z', 'as' => 'OUTSIDE', 'own_sku' => "X$k-0043"])->assertStatus(422);
         $t = $this->postJson("/api/sku-centre/$p1/add", ['shops' => [$s1], 'sku' => 'x'])->json('lines.0.state'); $this->assertSame('ALREADY', $t);
     }
 }

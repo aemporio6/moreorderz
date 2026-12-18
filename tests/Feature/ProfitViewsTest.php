@@ -55,5 +55,11 @@ class ProfitViewsTest extends TestCase
         $this->assertSame('GREEN', collect(Close::evaluate(1, $shop, '2026-08')['checks'])->firstWhere('code', 'ONE_PROFIT_ROUTE')['status']);
         DB::table('t_branch_profit_routes')->insert(['fk_id_company' => 1, 'fk_id_branch' => $shop, 'profit_route' => 'INVESTOR_INVOICING', 'd_start' => '2026-08-15', 'reason' => 'second', 'created_by' => 1, 'created_at' => now()]);
         $this->assertSame('RED', collect(Close::evaluate(1, $shop, '2026-08')['checks'])->firstWhere('code', 'ONE_PROFIT_ROUTE')['status']);
+        // owner 19-12: the shop's subscription (no order) is shared over what the shop sold, by its share of the sales – nothing left "not linked"
+        $p2 = $this->f('t_product_vendors', ['fk_id_ent' => 1, 'SKU_VENDOR' => 'BZ-DS', 'product_name_vendor' => 'Drop-shipped lamp', 'f_active' => 1]); $this->f('t_sales', ['fk_id_ent' => 1, 'fk_id_branch' => $shop, 'fk_product_id' => $p2, 'order_no' => 'BZ-O3', 'd_order' => '2026-08-12', 'qty' => 1, 'total_amount_gbp' => 500, 'status' => 'Confirmed', 'sale_source' => 'active']);
+        DB::table('fin_settlement_lines')->insert(RecordService::fillNotNull('fin_settlement_lines', ['company_id' => 1, 'branch_id' => $shop, 'settlement_id' => 'BZ-ST', 'order_id' => '', 'amount_type' => 'FEE', 'amount' => -40, 'row_hash' => md5('sub')]));
+        $pr = collect(ProfitService::view(1, 'product', '2026-08-01', '2026-08-31', $shop)['rows'])->keyBy('key');
+        $this->assertEquals([42.5, 20.0], [round($pr["P$prod"]['mp_costs'], 2), round($pr["P$p2"]['mp_costs'], 2)], 'mug: its own fees 22.50 + 500/1000 of the 40 subscription; lamp: 500/1000 of it');
+        $this->assertFalse($pr->has('P0'), 'no "not linked" row for the subscription'); $this->assertEquals(ProfitService::view(1, 'shop', '2026-08-01', '2026-08-31', $shop)['total']['profit'], ProfitService::view(1, 'product', '2026-08-01', '2026-08-31', $shop)['total']['profit'], 'the shop total and the product total stay the same');
     }
 }

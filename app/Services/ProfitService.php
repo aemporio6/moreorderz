@@ -50,7 +50,7 @@ class ProfitService
                 default => ($o = (int) ($owner ?: ($l->fk_id_owner ?? 0))) ? ['I' . $o, PartnerService::name($o)] : ['I0', 'Company (pool)'],
             };
         };
-        $alloc = [];      // order → [row key => sales share] so the order's marketplace costs follow its sales
+        $alloc = []; $shopAlloc = [];      // order → [row key => sales share] so the order's marketplace costs follow its sales
         // 1. confirmed sale lines and the cost of the lots they used
         $sales = \App\Services\Perm::mine(DB::table('t_sales as s'), 's.fk_id_branch')->leftJoin('t_product_vendors as p', 'p.id', '=', 's.fk_product_id')->where('s.fk_id_ent', $ent)->where('s.sale_source', 'active')->where('s.status', 'Confirmed')->whereBetween('s.d_order', [$from, $to])->when($shop, fn ($q) => $q->where('s.fk_id_branch', $shop))
             ->get(['s.id', 's.fk_id_branch', 's.fk_product_id', 'p.SKU_VENDOR as sku', 'p.product_name_vendor as name', 's.d_order', 's.qty', 's.total_amount_gbp', 's.order_no', 's.refunded_at', 's.refund_loss_amount']);
@@ -69,6 +69,7 @@ class ProfitService
                 if (self::$T !== null) { self::$T[$k]['sale'][(int) $s->id] = (self::$T[$k]['sale'][(int) $s->id] ?? 0) + $f; if ($rf > 0) self::$T[$k]['refund'][(int) $s->id] = $rf * $f; }
                 if ($rf > 0) $rows[$k]['mp_costs'] += $rf * $f;
                 $alloc[$s->fk_id_branch . '|' . $s->order_no][$k] = ($alloc[$s->fk_id_branch . '|' . $s->order_no][$k] ?? 0) + max(0.0001, (float) $s->total_amount_gbp * $f);
+                $shopAlloc[(int) $s->fk_id_branch][$k] = ($shopAlloc[(int) $s->fk_id_branch][$k] ?? 0) + max(0.0001, (float) $s->total_amount_gbp * $f);      // owner 19-12: the shop's costs of no one order (subscription, store fee) follow the shop's sales
             }
             $orderKey[$s->fk_id_branch . '|' . $s->order_no] ??= [$s->fk_product_id, $s->sku, $s->name, $s->d_order];
         }
@@ -86,6 +87,10 @@ class ProfitService
         foreach ($lines as $l) {
             if ($shop && (int) $l->branch_id !== $shop) continue;
             $o = $orderKey[$l->branch_id . '|' . $l->order_id] ?? null; $mpTotal += -1 * (float) $l->v;
+            if (in_array($by, ['product', 'lot', 'batch', 'investor'], true) && trim((string) $l->order_id) === '' && ($a = $shopAlloc[(int) $l->branch_id] ?? null)) {      /* owner 19-12 (as an accountant would): a cost of the shop that belongs to no order – the subscription, a store fee – is shared over every product the shop sold in the period, own stock and drop shipping alike, by its share of the shop's sales (the settlement's average) */
+                $sum = array_sum($a); foreach ($a as $k => $w) { $rows[$k]['mp_costs'] += -1 * (float) $l->v * $w / $sum; $rows[$k]['mp_in'] = true; $rows[$k]['shared'] = ($rows[$k]['shared'] ?? 0) + -1 * (float) $l->v * $w / $sum; if (self::$T !== null) self::$T[$k]['mp'][] = [(int) $l->branch_id, (string) $l->order_id, (string) $l->d, $w / $sum]; }
+                continue;
+            }
             if (in_array($by, ['product', 'lot', 'batch', 'investor'], true) && ($a = $alloc[$l->branch_id . '|' . $l->order_id] ?? null)) {      // the order's costs follow its sales over the rows
                 $sum = array_sum($a); foreach ($a as $k => $w) { $rows[$k]['mp_costs'] += -1 * (float) $l->v * $w / $sum; $rows[$k]['mp_in'] = true; if (self::$T !== null) self::$T[$k]['mp'][] = [(int) $l->branch_id, (string) $l->order_id, (string) $l->d, $w / $sum]; } continue;
             }

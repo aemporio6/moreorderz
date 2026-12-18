@@ -66,6 +66,8 @@ class CoreExtrasController extends Controller
     public function skuCodesSave(Request $r) { return $this->pd(fn () => \App\Services\SkuCodes::save($r->user(), $r->all())); }
     public function skuSheetDecide(Request $r) { return $this->pd(fn () => \App\Services\SkuSheet::decide($r->user(), $r->all())); }
     public function acctMerge(Request $r, int $id, int $into) { return $this->pd(fn () => \App\Services\AccountRegister::merge($r->user(), $id, $into)); }
+    public function skuScan(Request $r) { return $this->pd(fn () => \App\Services\SkuScan::list($r->user(), $r->query())); }
+    public function skuScanDecide(Request $r) { return $this->pd(fn () => \App\Services\SkuScan::decide($r->user(), $r->all())); }
     public function skuCentreCheck(Request $r) { return $this->pd(fn () => ['found' => \App\Services\SkuCentre::check($r->user(), $r->all())]); }
     public function skuCentreSuggest(Request $r, int $id, int $shop) { return $this->pd(function () use ($r, $id, $shop) { \App\Services\SkuCentre::check($r->user(), []); return \App\Services\SkuCentre::suggest($id, $shop); }); }
     public function skuCentreAdd(Request $r, int $id) { return $this->pd(fn () => \App\Services\SkuCentre::add($r->user(), $id, $r->all())); }

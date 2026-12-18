@@ -22,6 +22,7 @@ class Alarms
     public const CODES = [
         'NEG_MARGIN' => ['Sales that lost money', ['OWNER', 'MANAGER'], '#/alarms?code=NEG_MARGIN'],
         'PRICE_JUMP' => ['Big price changes', ['OWNER', 'MANAGER'], '#/alarms?code=PRICE_JUMP'],
+        'BUY_PRICE_JUMP' => ['Bought much dearer than before', ['OWNER', 'MANAGER'], '#/alarms?code=BUY_PRICE_JUMP'],      // owner 19-12: a product bought for 5, later shown bought for 15 – the profit looks fine, the money is lost
         'DUP_ORDER' => ['The same order in two shops', ['OWNER', 'MANAGER', 'FINANCE'], '#/alarms?code=DUP_ORDER'],
         'DUP_PAYMENT' => ['Paid twice?', ['OWNER', 'FINANCE', 'ACCOUNTANT'], '#/alarms?code=DUP_PAYMENT'],
     ];
@@ -74,6 +75,29 @@ class Alarms
                 $out[] = ['key' => 'audit:' . $a->id . ':' . $k, 'amount' => round($new - $old, 2), 'title' => "Price of $what: " . number_format($old, 2) . ' → ' . number_format($new, 2) . ' (' . ($ch > 0 ? '+' : '') . round($ch) . ' %)',
                     'detail' => str_replace('_', ' ', $k) . ' changed on ' . substr((string) $a->created_at, 0, 16) . ' – check it is not a typing error', 'link' => ($f = RecordService::formOfTable($a->table_name)) ? "#/rec/$f/{$a->record_id}" : null];
             }
+        }
+        return $out;
+    }
+
+    /**
+     * Owner 19-12: every buy is put next to the earlier buys of the same product. When the price paid is far above what it used to cost
+     * (the middle of the earlier buys), it is shown – with the earlier price, the new one, what it sold for, the shop and the order – even when that sale still shows a profit.
+     */
+    private static function findBuyPriceJump(int $ent): array
+    {
+        $pct = (float) (Choices::get('ALARM_BUY_PCT', $ent) ?: 40); $out = []; $hist = [];
+        $recent = DB::table('t_sales as s')->leftJoin('t_branches as b', 'b.id', '=', 's.fk_id_branch')->where('s.fk_id_ent', $ent)->where('s.bought_rate', '>', 0)->where('s.fk_product_id', '>', 0)
+            ->where('s.bought_date', '>=', self::back($ent))->orderByDesc('s.bought_date')->limit(3000)->get(['s.id', 's.fk_product_id', 's.sku', 's.order_no', 's.bought_rate', 's.bought_date', 's.sale_rate', 's.total_amount_gbp', 's.qty', 'b.shop_no']);
+        foreach ($recent as $s) {
+            $before = DB::table('t_sales')->where('fk_id_ent', $ent)->where('fk_product_id', $s->fk_product_id)->where('bought_rate', '>', 0)->where('bought_date', '<', $s->bought_date)->orderByDesc('bought_date')->limit(12)->pluck('bought_rate')->map(fn ($x) => (float) $x)->all();
+            $lots = DB::table('fin_lots')->where('company_id', $ent)->where('fk_id_product', $s->fk_product_id)->where('unit_cost_gbp', '>', 0)->where('received_date', '<', $s->bought_date)->whereNull('voided_at')->orderByDesc('received_date')->limit(6)->pluck('unit_cost_gbp')->map(fn ($x) => (float) $x)->all();
+            $all = array_merge($before, $lots); if (count($all) < 2) continue; sort($all); $mid = $all[intdiv(count($all), 2)]; if ($mid <= 0) continue;
+            $now = (float) $s->bought_rate; $ch = ($now - $mid) / $mid * 100; if ($ch < $pct) continue;
+            $sold = (float) ($s->sale_rate ?: ((float) $s->total_amount_gbp / max(1, (int) $s->qty)));
+            $out[] = ['key' => 'buy:' . $s->id, 'amount' => round(($now - $mid) * max(1, (int) $s->qty), 2),
+                'title' => ($s->sku ?: 'Product #' . $s->fk_product_id) . ': bought for ' . number_format($now, 2) . ', it used to cost ' . number_format($mid, 2) . ' (+' . round($ch) . ' %)',
+                'detail' => 'Order ' . $s->order_no . ($s->shop_no ? ' · shop ' . $s->shop_no : '') . ' · bought ' . substr((string) $s->bought_date, 0, 10) . ' · sold for ' . number_format($sold, 2) . ' · middle of ' . count($all) . ' earlier buys – check the buy is real (a price raised in between hides a loss behind a "profit")',
+                'link' => '#/rec/' . (RecordService::formOfTable('t_sales') ?: 'sale_line') . '/' . $s->id];
         }
         return $out;
     }

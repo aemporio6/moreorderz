@@ -26,6 +26,7 @@ class SkuResolver
         $product = fn (string $v) => DB::table('t_product_vendors')->where('fk_id_ent', $ent)->whereRaw('LOWER(TRIM(SKU_VENDOR)) = ?', [mb_strtolower($v)])->pluck('id');
         $one = fn ($ids, string $how) => count($ids) === 1 ? [(int) $ids[0], $how] : null;
         if ($r = $one($listing('marketplace_sku', $raw), 'listing SKU')) return $r;
+        if (\Illuminate\Support\Facades\Schema::hasTable('mo_sku_aliases') && ($al = DB::table('mo_sku_aliases')->where('fk_id_ent', $ent)->whereIn('fk_id_marketplace', [0, $marketplaceId])->where('kind', 'SKU')->where('alias_key', $low)->value('fk_id_product'))) return [(int) $al, 'another name taught before'];      // owner 19-12: a SKU confirmed once is found everywhere
         if (preg_match('/^[A-Za-z]{2,5}-[0-9]{2,4}[A-Za-z]?-(.+)$/', $raw, $m)) {
             $rest = trim($m[1], " -");
             if ($rest !== '' && ($r = $one($product($rest), 'SKU without the shop prefix') ?? $one($listing('marketplace_sku', $rest), 'listing SKU without the shop prefix'))) return $r;

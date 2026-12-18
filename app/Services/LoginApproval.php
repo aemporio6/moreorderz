@@ -36,6 +36,7 @@ class LoginApproval
     /** Does this login still need the Owner's approval? */
     public static function needed(object $u): bool
     {
+        if (config('app.practice')) return false;      // owner 19-12: nobody waits for an approval on the practice copy
         if (self::exempt($u) || ! self::on((int) ($u->fk_id_ent ?? 1))) return false;
         return ! ($u->access_approved_at ?? null);
     }
