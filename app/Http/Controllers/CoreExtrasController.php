@@ -58,6 +58,12 @@ class CoreExtrasController extends Controller
 
     /** Owner 18-12: real files into the PRACTICE copy (only there) – keep the files, see what each is, load the eBay orders reports month by month. */
     private function pd(callable $f) { try { return $f(); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); } }
+    public function skuCentre(Request $r) { return $this->pd(fn () => \App\Services\SkuCentre::overview($r->user(), $r->query())); }
+    public function skuCentreProblems(Request $r) { return $this->pd(fn () => \App\Services\SkuCentre::problems($r->user())); }
+    public function skuCentreFill(Request $r) { return $this->pd(fn () => \App\Services\SkuCentre::fill($r->user(), $r->all())); }
+    public function skuCentreCheck(Request $r) { return $this->pd(fn () => ['found' => \App\Services\SkuCentre::check($r->user(), $r->all())]); }
+    public function skuCentreSuggest(Request $r, int $id, int $shop) { return $this->pd(function () use ($r, $id, $shop) { \App\Services\SkuCentre::check($r->user(), []); return \App\Services\SkuCentre::suggest($id, $shop); }); }
+    public function skuCentreAdd(Request $r, int $id) { return $this->pd(fn () => \App\Services\SkuCentre::add($r->user(), $id, $r->all())); }
     public function acctRegister(Request $r) { return $this->pd(fn () => \App\Services\AccountRegister::overview($r->user())); }
     public function acctRegisterFromShops(Request $r) { return $this->pd(fn () => \App\Services\AccountRegister::fromShops($r->user())); }
     public function acctRegisterSave(Request $r, int $id) { return $this->pd(fn () => \App\Services\AccountRegister::save($r->user(), $id, $r->all())); }

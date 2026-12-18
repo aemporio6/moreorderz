@@ -5,6 +5,22 @@ Definition of Done, as large software teams use. Nothing is called finished unti
 It is checked by tests where a machine can check it, and by opening the screen live where only eyes can.
 Claude reads this file at the start of every session (RESUME_CODE.md points here) and before closing any item.
 
+## 0. The first rule (owner 18-12-2026 18:27) – the owner gives the idea, Claude does the engineering
+The owner is not an architect or a developer. What he says is the THEORY and the reference – what he wants and
+roughly how. It is never the full design, and "you said so" is never a reason for a weak or wrong build.
+For every item, of any kind, before writing code:
+1. **Understand the aim** behind his words (what business problem it solves), not only the words.
+2. **Design it the way the best large systems do it, then go further** – more automatic, more intelligent, safer:
+   the system finds problems itself, suggests the answer, does many at once, explains what it did, can be undone.
+3. **If his idea has a gap or a mistake, fix it in the design and tell him in one line** – never build the mistake.
+4. **Engineering decisions are Claude's job** (structure, splitting heavy files, speed, safety, tests). Do them
+   without waiting to be asked; tell him only the result.
+5. **Everything in this file applies to everything** – full dropdowns and full filters on every screen, from the
+   centre – not only to the screen he happened to mention.
+6. **Tie it into the rest of the system** (buying, stock, sales, money, audit) so nothing is typed twice.
+7. Do not make him late: no stopping, no pushing work onto him, no repeating a question he has answered.
+Check before closing any item: "Is this only what he said, or is it what the best system would do – and four steps more?"
+
 ## A. Everything comes from the centre (back end), never from one page
 1. Every list of choices (status, kind, unit, colour, country, reason …) is a central list in the back end
    (sys_field_options / references / a table). A page never writes its own list of options.

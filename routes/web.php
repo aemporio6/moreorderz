@@ -120,6 +120,12 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::post('practice/load-ebay', [\App\Http\Controllers\CoreExtrasController::class, 'practiceLoadEbay']);
         Route::post('practice/buy-notes', [\App\Http\Controllers\CoreExtrasController::class, 'practiceBuyNotes']);
         Route::post('practice/load-audit', [\App\Http\Controllers\CoreExtrasController::class, 'practiceLoadAudit']);
+        Route::get('sku-centre', [\App\Http\Controllers\CoreExtrasController::class, 'skuCentre']);      // owner 18-12: the SKU centre – one product, the SKU of every place, batches
+        Route::get('sku-centre/problems', [\App\Http\Controllers\CoreExtrasController::class, 'skuCentreProblems']);
+        Route::post('sku-centre/fill', [\App\Http\Controllers\CoreExtrasController::class, 'skuCentreFill']);
+        Route::post('sku-centre/check', [\App\Http\Controllers\CoreExtrasController::class, 'skuCentreCheck']);
+        Route::get('sku-centre/{id}/suggest/{shop}', [\App\Http\Controllers\CoreExtrasController::class, 'skuCentreSuggest'])->whereNumber('id')->whereNumber('shop');
+        Route::post('sku-centre/{id}/add', [\App\Http\Controllers\CoreExtrasController::class, 'skuCentreAdd'])->whereNumber('id');
         Route::get('accounts-register', [\App\Http\Controllers\CoreExtrasController::class, 'acctRegister']);      // owner 18-12: the Accounts register (stage 1)
         Route::post('accounts-register/from-shops', [\App\Http\Controllers\CoreExtrasController::class, 'acctRegisterFromShops']);
         Route::post('accounts-register/{id}', [\App\Http\Controllers\CoreExtrasController::class, 'acctRegisterSave'])->whereNumber('id');
