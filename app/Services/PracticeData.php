@@ -14,6 +14,9 @@ class PracticeData
 {
     public static function dir(): string { $d = storage_path('app/practice_in'); if (! is_dir($d)) mkdir($d, 0775, true); return $d; }
 
+    /** True when the last load stopped at its time budget and there is more to do (the page asks again with what is done). */
+    public static bool $more = false;
+
     private static function need(?object $u): void
     {
         if (! Sandbox::site()) throw new \InvalidArgumentException('Files for trying are taken only on the practice copy – this is the real tool.');
@@ -221,13 +224,15 @@ class PracticeData
      * Every eBay orders report kept → Sales import, month by month. $apply false = only say what would happen. Returns one line per file and month.
      * $shops: ['file name' => shop id] for the files whose shop the tool could not find by itself.
      */
-    public static function loadEbayOrders(?object $u, bool $apply, array $shops = []): array
+    public static function loadEbayOrders(?object $u, bool $apply, array $shops = [], array $done = [], int $budget = 0): array
     {
-        self::need($u); Auth::login($u); $shops = self::remember($shops); $out = []; $parts = self::ebayParts($u, $shops, $out);
+        self::need($u); Auth::login($u); $shops = self::remember($shops); $out = []; $parts = self::ebayParts($u, $shops, $out); $t0 = microtime(true); self::$more = false; if ($done) $out = [];
         foreach ($parts as $months) { ksort($months);
             foreach ($months as $ym => $p) {
-                $shop = $p['shop']; $part = $p['rows']; $head = $p['head']; Context::set((int) $shop->fk_id_ent, (int) $u->id);
-                $line = ['file' => $p['file'], 'shop' => SalesImport::label($shop), 'month' => $ym, 'rows' => count($part)];
+                $shop = $p['shop']; $part = $p['rows']; $head = $p['head']; $key = $shop->id . '|' . $ym; if (in_array($key, $done, true)) continue;
+                if ($budget && microtime(true) - $t0 > $budget) { self::$more = true; break 2; }      // a long load goes in slices: the page asks again for the rest
+                Context::set((int) $shop->fk_id_ent, (int) $u->id);
+                $line = ['key' => $key, 'file' => $p['file'], 'shop' => SalesImport::label($shop), 'month' => $ym, 'rows' => count($part)];
                 [$part, $aside] = self::setAside($part, $head, (int) $shop->id); $line += $aside;
                 if (! $part) { $out[] = $line + ['state' => 'NOTHING_NEW', 'message' => 'Every line of this month is already in the sales history of the shop, or is in another currency.']; continue; }
                 $tmp = tempnam(sys_get_temp_dir(), 'mopd'); $name = preg_replace('/[^A-Za-z0-9\-]/', '', (string) $shop->shop_no) . '_' . strtolower(date('M', strtotime($ym . '-01'))) . substr($ym, 2, 2) . '.csv';
@@ -240,9 +245,10 @@ class PracticeData
                 @unlink($tmp);
             }
         }
-        usort($out, fn ($a, $b) => [$a['shop'] ?? 'zz', $a['month'] ?? '', $a['file']] <=> [$b['shop'] ?? 'zz', $b['month'] ?? '', $b['file']]);
-        file_put_contents(self::dir() . '/report.json', json_encode(['at' => now()->toDateTimeString(), 'apply' => $apply, 'lines' => $out], JSON_PRETTY_PRINT));
-        return $out;
+        $all = $done ? array_merge((array) (self::report($u)['lines'] ?? []), $out) : $out;
+        usort($all, fn ($a, $b) => [$a['shop'] ?? 'zz', $a['month'] ?? '', $a['file']] <=> [$b['shop'] ?? 'zz', $b['month'] ?? '', $b['file']]);
+        file_put_contents(self::dir() . '/report.json', json_encode(['at' => now()->toDateTimeString(), 'apply' => $apply, 'lines' => $all], JSON_PRETTY_PRINT));
+        return $done || self::$more ? $out : $all;
     }
     /** The shop a person chose for a file is kept (beside the files), so Check and then Load need the choice once. */
     private static function remember(array $shops): array
@@ -264,14 +270,16 @@ class PracticeData
      * through the same reader and the same checks as the Settlements screen (MarketplaceFiles::import). The shop is found from the order numbers the tool already knows,
      * or given in $shops ['file name' => shop id]. $apply false = everything is done and then undone, so the count is the true count and nothing is kept.
      */
-    public static function loadMoney(?object $u, bool $apply, array $shops = []): array
+    public static function loadMoney(?object $u, bool $apply, array $shops = [], array $done = [], int $budget = 0): array
     {
-        self::need($u); Auth::login($u); $shops = self::remember($shops); $out = []; $seen = [];
+        self::need($u); Auth::login($u); $shops = self::remember($shops); $out = []; $seen = []; $t0 = microtime(true); self::$more = false;
         foreach (self::files($u) as $f) {
             $path = self::dir() . '/' . $f['file']; $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION)); if (! in_array($ext, ['csv', 'txt', 'xlsx'], true) || $f['kind'] === 'eBay orders report') continue;
+            if (in_array($f['file'], $done, true)) { $seen[md5_file($path)] = $f['file']; continue; }
+            if ($budget && microtime(true) - $t0 > $budget) { self::$more = true; break; }
             try { $x = MarketplaceFiles::read($path, $ext, []); } catch (\Throwable $e) { continue; }      // not a money file the tool reads
             if (! isset(MarketplaceFiles::FORMATS[$x['format']]) || $x['format'] === 'MAPPED') continue;
-            $line = ['file' => $f['file'], 'format' => MarketplaceFiles::FORMATS[$x['format']]]; $hash = md5_file($path);
+            $line = ['key' => $f['file'], 'file' => $f['file'], 'format' => MarketplaceFiles::FORMATS[$x['format']]]; $hash = md5_file($path);
             if (isset($seen[$hash])) { $out[] = $line + ['state' => 'SAME', 'message' => 'The same file as ' . $seen[$hash] . ' – taken once.']; continue; } $seen[$hash] = $f['file'];
             try { $orders = $x['format'] === 'TIKTOK' ? array_column(SettlementService::readTikTok($path)['rows'], 'order_id') : array_column($x['lines'] ?? [], 'order_id'); } catch (\Throwable $e) { $out[] = $line + ['state' => 'REFUSED', 'message' => mb_substr($e->getMessage(), 0, 240)]; continue; }
             $orders = array_values(array_unique(array_filter(array_map(fn ($o) => trim((string) $o), $orders)))); $line['orders'] = count($orders); unset($x);
@@ -283,7 +291,8 @@ class PracticeData
                     'refund_proposals' => (int) ($r['refund_proposals'] ?? 0), 'period' => isset($r['period']) ? implode(' → ', array_filter((array) $r['period'])) : null];
             } catch (\Throwable $e) { DB::rollBack(); $out[] = $line + ['state' => 'REFUSED', 'message' => mb_substr($e->getMessage(), 0, 240)]; }
         }
-        file_put_contents(self::dir() . '/report_money.json', json_encode(['at' => now()->toDateTimeString(), 'apply' => $apply, 'lines' => $out], JSON_PRETTY_PRINT));
+        $all = $done ? array_merge((array) (self::moneyReport($u)['lines'] ?? []), $out) : $out;
+        file_put_contents(self::dir() . '/report_money.json', json_encode(['at' => now()->toDateTimeString(), 'apply' => $apply, 'lines' => $all], JSON_PRETTY_PRINT));
         return $out;
     }
 }

@@ -22,14 +22,16 @@
         ${M.map(x => `<tr><td class="small">${esc(x.file)}</td><td class="small">${esc(x.format || '')}</td><td>${esc(x.shop || '')}</td><td class="small">${esc(x.period || '')}</td><td class="num">${x.orders ?? ''}</td><td class="num">${x.statements ?? ''}</td><td class="num">${x.lines ?? ''}</td><td class="num">${x.lines_already ?? ''}</td><td><span class="chip ${(ST[x.state] || ['plain'])[0]}">${(ST[x.state] || [0, x.state])[1]}</span>${x.message ? `<div class="small muted" style="max-width:420px">${esc(x.message)}</div>` : ''}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
       <div class="card"><div class="card-h"><b style="font-size:17px">Files</b></div><div class="tbl-wrap"><table class="t"><thead><tr><th>No.</th><th>File</th><th>What it is</th><th class="num">Size</th></tr></thead><tbody>${d.files.map((f, i) => `<tr><td class="small muted">${i + 1}</td><td>${esc(f.file)}</td><td><span class="chip ${f.kind === 'eBay orders report' ? 'accent' : 'plain'}">${esc(f.kind)}</span></td><td class="num small">${(f.size / 1024).toFixed(0)} KB</td></tr>`).join('') || '<tr><td colspan="4"><div class="empty"><div>No file yet. Press “Add files or a zip”.</div></div></td></tr>'}</tbody></table></div></div>`;
     $('#pdFile').onchange = async e => { busy(true); for (const f of e.target.files) { const fd = new FormData(); fd.append('file', f); try { const r = await api('practice/drop', { method: 'POST', body: fd }); toast(r.message); } catch (x) { toast(f.name + ': ' + x.message, 'err'); } } busy(false); pagePracticeData(); };
+    // a long load goes in slices: each call does what fits in a few seconds and says what is done; the page asks again until nothing is left
+    const slices = async (url, body, what) => { const done = []; let n = 0; busy(true); try { for (let i = 0; i < 400; i++) { const r = await api(url, { method: 'POST', body: { ...body, slice: 1, done } }); const k = (r.lines || []).filter(x => x.key).map(x => x.key); done.push(...k); n += k.length; toast(`${what}: ${n} part(s) done${r.more ? ' – going on…' : ''}`); if (!r.more) break; if (!k.length && i > 0) break; } } catch (e) { toast(e.message, 'err'); } busy(false); pagePracticeData(); };
     const shops = () => { const o = {}; $$('[data-shop]').forEach(s => { if (s.value) o[s.dataset.shop] = +s.value; }); return o; };
-    $('#pdCheck').onclick = () => act('practice/load-ebay', { apply: 0, shops: shops() }, () => pagePracticeData());
+    $('#pdCheck').onclick = () => slices('practice/load-ebay', { apply: 0, shops: shops() }, 'Check');
     $('#pdNotes').onclick = () => act('practice/buy-notes', { apply: 1 }, () => pagePracticeData());
     $('#pdAudit').onclick = () => act('practice/load-audit', { apply: 1, shops: shops() }, r => { const L = r.lines || [], n = k => L.reduce((a, x) => a + (+x[k] || 0), 0); toast(`Purchase audit: ${L.filter(x => x.state === 'LOADED').length} months loaded · supplier read on ${n('supplier')} lines · local stock ${n('local')} · no note ${n('no_note')} · note not read ${n('not_read')}`); });
     const mshops = () => { const o = {}; $$('[data-mshop]').forEach(s => { if (s.value) o[s.dataset.mshop] = +s.value; }); return o; };
-    $('#pmCheck').onclick = () => act('practice/load-money', { apply: 0, shops: mshops() }, () => pagePracticeData());
-    $('#pmLoad').onclick = () => act('practice/load-money', { apply: 1, shops: mshops() }, () => pagePracticeData());
-    $('#pdLoad').onclick = () => act('practice/load-ebay', { apply: 1, shops: shops() }, () => pagePracticeData());
+    $('#pmCheck').onclick = () => slices('practice/load-money', { apply: 0, shops: mshops() }, 'Check');
+    $('#pmLoad').onclick = () => slices('practice/load-money', { apply: 1, shops: mshops() }, 'Load');
+    $('#pdLoad').onclick = () => slices('practice/load-ebay', { apply: 1, shops: shops() }, 'Load');
   }
   return { pagePracticeData };
 };

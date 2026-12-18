@@ -42,6 +42,8 @@ class PracticeDataTest extends TestCase
         $got = $this->postJson('/api/practice/load-ebay', ['apply' => 1])->assertOk()->json('lines'); $this->assertSame(['LOADED', 'LOADED', 'SAME'], array_column($got, 'state'), json_encode($got));
         $this->assertSame([24, 6], [$got[0]['saved'], $got[1]['saved']]); $this->assertSame(2, DB::table('t_sale_imports')->where('fk_id_branch', $shop)->count()); $this->assertSame('101A (Pets)', $got[0]['shop']);
         $this->assertTrue($this->getJson('/api/practice/files')->assertOk()->json('report.apply'));
+        $sl = $this->postJson('/api/practice/load-ebay', ['apply' => 0, 'slice' => 1, 'done' => ["$shop|2026-10"]])->assertOk()->json(); $this->assertSame([false, ["$shop|2026-11"]], [$sl['more'], array_column($sl['lines'], 'key')]);
+        $this->postJson('/api/practice/load-ebay', ['apply' => 1])->assertOk();
         // the same reports for the purchase audit: the buy note of every line is read (supplier : ref : date : qty : rate; B… = local stock)
         $f('t_vendors', ['fk_id_ent' => 1, 'vendor_name' => 'AliExpress', 'iso_vendor' => 'ALX', 'f_active' => 1]);
         $h2 = $head . ',My item note'; $r2 = []; foreach (array_slice($rows, 0, 24) as $i => $x) $r2[] = str_replace('BOWL-01', $i === 23 ? 'B20-LOCAL' : 'ALX-77', $x) . ',' . ($i < 20 ? 'ALX:REF' . $i . ':05-10-26:1:4.50' : ($i < 22 ? '' : 'call the buyer'));
@@ -83,6 +85,10 @@ class PracticeDataTest extends TestCase
         DB::table('t_sales')->where('fk_id_branch', $shop)->delete();      // orders the tool does not know: the shop is asked, then given
         $this->assertSame('NO_SHOP', $this->postJson('/api/practice/load-money', ['apply' => 0])->json('lines.0.state')); $this->assertSame('WOULD_LOAD', $this->postJson('/api/practice/load-money', ['apply' => 0, 'shops' => ['trans uk again.csv' => $shop, 'trans uk.csv' => $shop]])->json('lines.0.state'));
         $this->assertSame('LOADED', $this->getJson('/api/practice/files')->assertOk()->json('money.lines.0.state') === 'WOULD_LOAD' ? 'LOADED' : 'x'); $this->assertNotEmpty($this->getJson('/api/practice/files')->json('all_shops'));
-        config(['app.practice' => false]); $this->postJson('/api/practice/load-money', ['apply' => 1])->assertStatus(422);
+        // a long load goes in slices: what is done is said back, the rest is done on the next call; the same loaders run from the command line
+        $sl = $this->postJson('/api/practice/load-money', ['apply' => 0, 'slice' => 1, 'done' => ['d/trans uk again.csv']])->assertOk()->json(); $this->assertFalse($sl['more']); $this->assertSame(['SAME'], array_column($sl['lines'], 'state'), json_encode($sl));
+        $this->assertSame('d/trans uk.csv', $sl['lines'][0]['key']); $this->assertCount(3, $this->getJson('/api/practice/files')->json('money.lines'), 'a slice is added to the report of the slices before it');
+        $this->artisan('mo:practice-load', ['what' => 'money'])->assertExitCode(0); $this->artisan('mo:practice-load', ['what' => 'nothing'])->assertExitCode(1);
+        config(['app.practice' => false]); $this->artisan('mo:practice-load', ['what' => 'money', '--apply' => true])->assertExitCode(1); $this->postJson('/api/practice/load-money', ['apply' => 1])->assertStatus(422);
     }
 }
