@@ -16,6 +16,9 @@ body{display:grid;place-items:center;min-height:100vh;padding:20px}
 </style>
 </head>
 <body>
+@if (\App\Services\Sandbox::site())
+<div style="position:fixed;left:0;right:0;top:0;z-index:9999;background:#b45309;color:#fff;font:600 14px/1.3 system-ui,sans-serif;padding:7px 14px;text-align:center">PRACTICE COPY – this is the copy for trying. Nothing here counts and nothing leaves it. The real tool is at app.moreorderz.com.</div>
+@endif
 @if (($step ?? '') === 'code')
 <form class="login" method="post" action="/login/code">
   @csrf

@@ -111,7 +111,14 @@ class PurchaseAudit
         if (preg_match('/\[([^\]]+)\]/', $note, $m)) { $out['sku_ebay'] = trim($m[1]); $note = str_replace($m[0], '', $note); }
         if (preg_match('/\{([^}]*)\}/', $note, $m)) { $out['reason_by_va'] = mb_substr(trim($m[1]), 0, 200); $note = str_replace($m[0], '', $note); }
         if (preg_match('/^(B|VAL)/i', $out['sku_ebay'])) return [['f_local' => 1, 'd_purchase' => $saleDate, 'qty_pur' => $qty] + $out, null];      /* local stock: the cost comes from the lot at Confirm */
-        $parts = explode(':', $note); if (count($parts) !== 5) return [$out, null];
+        $parts = explode(':', $note);
+        if (count($parts) !== 5) {      /* the short note the staff write now: "<supplier order number> <cost>" (supplier = the letters the SKU starts with) or CODE:order:qty:rate – bought on the sale day */
+            $t = trim($note); $s = null;
+            if (preg_match('/^([A-Za-z]{2,6})\s*:\s*([0-9][0-9\-]{7,24})\s*:\s*(\d{1,4})\s*:\s*(\d+(?:\.\d{1,2})?)$/', $t, $m) && (int) $m[3] > 0) $s = [strtoupper($m[1]), $m[2], (int) $m[3], round((float) $m[4], 2), round((int) $m[3] * (float) $m[4], 2)];
+            elseif (preg_match('/^(\d{10,20})[\s,;\-]+(\d{1,5}(?:\.\d{1,2})?)$/', $t, $m) && $qty > 0) $s = [strtoupper((string) preg_replace('/[^A-Za-z].*$/s', '', trim($out['sku_ebay']))), $m[1], $qty, round((float) $m[2] / $qty, 2), round((float) $m[2], 2)];
+            $v = $s ? ($vendors[$s[0]] ?? null) : null; if (! $v) return [$out, null];
+            return [['fk_id_vendor' => (int) $v->id, 'pur_ref_no' => mb_substr($s[1], 0, 50), 'd_purchase' => $saleDate, 'qty_pur' => $s[2], 'pur_rate' => $s[3], 'tot_pur_amount' => $s[4]] + $out, null];
+        }
         $w = array_map(fn ($p) => preg_split('/\s+/', trim($p))[0] ?? '', $parts);
         $v = $vendors[mb_strtoupper($w[0])] ?? null; if (! $v) return [$out, null];
         $out['fk_id_vendor'] = (int) $v->id; $ref = $w[1];

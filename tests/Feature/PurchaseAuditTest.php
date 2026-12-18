@@ -57,6 +57,17 @@ class PurchaseAuditTest extends TestCase
         try { A::importEbay($run, '105_x.csv', $bad, $this->owner); $this->fail(); } catch (\InvalidArgumentException) { $this->assertSame(3, DB::table('ebay_audit')->where('fk_id_audit_main', $run)->count(), 'a non-numeric sold for stops the import – the old rows stay'); }
     }
 
+    public function test_the_short_buy_note_is_a_purchase_record_too(): void
+    {
+        // the staff write "<supplier order number> <cost>"; the supplier is the letters the SKU starts with; or CODE:order:qty:rate. Bought on the sale day.
+        $v = [ 'GDV' => (object) ['id' => 7, 'audit_profile' => ''] ];
+        [$f, $e] = A::parseNote('8201234567890123 12.60', 'GDV-105-44', '2026-07-05', 2, $v); $this->assertNull($e);
+        $this->assertSame([7, '8201234567890123', '2026-07-05', 2, 6.3, 12.6], [$f['fk_id_vendor'], $f['pur_ref_no'], $f['d_purchase'], $f['qty_pur'], $f['pur_rate'], $f['tot_pur_amount']]);
+        [$f] = A::parseNote('gdv:8201234567-01:3:4.50', 'X-1', '2026-07-05', 1, $v); $this->assertSame([7, '8201234567-01', 3, 4.5, 13.5], [$f['fk_id_vendor'], $f['pur_ref_no'], $f['qty_pur'], $f['pur_rate'], $f['tot_pur_amount']]);
+        foreach ([['8201234567890123 12.60', 'ZZZ-1'], ['DONE', 'GDV-1'], ['8201234567890123', 'GDV-1'], ['12345 9.99', 'GDV-1']] as [$n, $sku]) { [$f, $e] = A::parseNote($n, $sku, '2026-07-05', 1, $v); $this->assertSame([null, null], [$f['fk_id_vendor'], $e], "$n / $sku is not a purchase record"); }
+        $b = A::boughtFrom('8201234567890123, 12.60', 'GDV-105-44', '2026-07-05', 1, $v); $this->assertSame([7, '8201234567890123', 12.6], [$b['bought_vendor_id'], $b['bought_ref'], $b['bought_total']]);
+    }
+
     public function test_a_report_with_more_columns_is_read_by_its_headings(): void
     {
         // eBay's report of today has more columns, other capitals and one column fewer than the 69 of the template; the US report writes the date month first
