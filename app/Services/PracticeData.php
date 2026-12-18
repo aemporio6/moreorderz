@@ -139,7 +139,7 @@ class PracticeData
             if (isset($seen[$hash])) { $out[] = ['file' => $f['file'], 'state' => 'SAME', 'message' => 'The same file as ' . $seen[$hash] . ' – taken once.']; continue; } $seen[$hash] = $f['file'];
             [$head, $rows, $io] = self::ebayRows($path); if (! $head || ! $rows) { $out[] = ['file' => $f['file'], 'state' => 'UNREADABLE', 'message' => 'No order lines read.']; continue; }
             $l = array_map(fn ($c) => mb_strtolower(trim((string) $c)), $head); $id = array_search('sale date', $l, true);
-            $shop = self::chosen($f['file'], $shops, 'EBAY', $u, 'EBAY ' . pathinfo($f['file'], PATHINFO_FILENAME)) ?? self::shopOf(array_column($rows, $io));
+            $shop = self::chosen($f['file'], $shops, 'EBAY', $u, 'EBAY ' . pathinfo($f['file'], PATHINFO_FILENAME)) ?? self::shopFromPath($f['file'], 'EBAY', $u) ?? self::shopOf(array_column($rows, $io));
             $how = null; if (! $shop) { $ii = array_search('item number', $l, true); $ic = array_search('custom label', $l, true);
                 [$shop, $how, $clue] = self::shopByClues($ii === false ? [] : array_column($rows, $ii), $ic === false ? [] : array_column($rows, $ic), 'EBAY'); }
             if (! $shop) { $out[] = ['file' => $f['file'], 'state' => 'NO_SHOP', 'rows' => count($rows), 'message' => 'The tool does not know these order numbers – say which shop this file is.' . ($clue ?? '')]; continue; }
@@ -274,6 +274,17 @@ class PracticeData
         file_put_contents(self::dir() . '/report.json', json_encode(['at' => now()->toDateTimeString(), 'apply' => $apply, 'lines' => $all], JSON_PRETTY_PRINT));
         return $done || self::$more ? $out : $all;
     }
+    /**
+     * The owner files his papers in one folder per shop, named "BAY-<shop number>…": a file under such a folder is that shop's – his own filing beats any guess.
+     * A shop number the tool does not have as a shop of that marketplace gets a shop for trying (practice copy only), named after the number.
+     */
+    public static function shopFromPath(string $file, string $market, ?object $u): ?object
+    {
+        if (! preg_match('~(?:^|/)BAY-(\d{3}[A-Z]?)(?![A-Za-z0-9])~i', str_replace('\\', '/', $file), $m)) return null; $no = strtoupper($m[1]);
+        $shop = DB::table('t_branches as b')->join('cat_marketplaces as k', 'k.id', '=', 'b.fk_id_marketplace')->where('b.f_active', 1)->where('b.shop_no', $no)->whereRaw('UPPER(k.marketplace_short) LIKE ?', [strtoupper($market) . '%'])->select('b.*')->first();
+        return $shop ?: self::practiceShop($market, (int) ($u->fk_id_ent ?? 1), $market . ' ' . $no);
+    }
+
     /** The shop chosen for a file: a shop of the tool, or (choice -1) a new shop for trying, made once and then remembered for that file. */
     private static function chosen(string $file, array $shops, string $market, ?object $u, ?string $label = null): ?object
     {
@@ -330,7 +341,7 @@ class PracticeData
             if (isset($seen[$hash])) { $out[] = $line + ['state' => 'SAME', 'message' => 'The same file as ' . $seen[$hash] . ' – taken once.']; continue; } $seen[$hash] = $f['file'];
             try { $tk = $x['format'] === 'TIKTOK' ? SettlementService::readTikTok($path)['rows'] : null; $orders = array_column($tk ?? $x['lines'] ?? [], 'order_id'); $ids = $tk ? array_column($tk, 'sku_id') : []; $skus = $tk ? [] : array_column($x['lines'] ?? [], 'sku'); unset($tk); } catch (\Throwable $e) { $out[] = $line + ['state' => 'REFUSED', 'message' => mb_substr($e->getMessage(), 0, 240)]; continue; }
             $orders = array_values(array_unique(array_filter(array_map(fn ($o) => trim((string) $o), $orders)))); $line['orders'] = count($orders); unset($x);
-            $shop = self::chosen($f['file'], $shops, ['TIKTOK' => 'TIKTOK', 'EBAY' => 'EBAY'][$x_format] ?? 'Amazon', $u, isset(['TIKTOK' => 1, 'EBAY' => 1][$x_format]) ? null : trim('Amazon ' . $x_cur)) ?? self::shopOf($orders, max(2, min(20, intdiv(count($orders), 2))));
+            $shop = self::chosen($f['file'], $shops, ['TIKTOK' => 'TIKTOK', 'EBAY' => 'EBAY'][$x_format] ?? 'Amazon', $u, isset(['TIKTOK' => 1, 'EBAY' => 1][$x_format]) ? null : trim('Amazon ' . $x_cur)) ?? ($x_format === 'EBAY' ? self::shopFromPath($f['file'], 'EBAY', $u) : null) ?? self::shopOf($orders, max(2, min(20, intdiv(count($orders), 2))));
             if (! $shop) { [$shop, $how, $clue] = self::shopByClues($ids, $skus, ['TIKTOK' => 'TIKTOK', 'EBAY' => 'EBAY'][$x_format] ?? 'AMAZON'); if ($shop) $line['shop_by'] = $how; }
             if (! $shop) { $out[] = $line + ['state' => 'NO_SHOP', 'message' => 'The tool does not know these order numbers – say which shop this file is.' . ($clue ?? '')]; continue; }
             $line['shop'] = SalesImport::label($shop); Context::set((int) $shop->fk_id_ent, (int) $u->id); DB::beginTransaction();

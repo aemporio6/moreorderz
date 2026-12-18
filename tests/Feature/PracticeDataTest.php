@@ -92,6 +92,9 @@ class PracticeDataTest extends TestCase
         $this->assertSame($shop, (int) \App\Services\PracticeData::shopByClues([], ['BOWL-01', 'BOWL-02', 'BOWL-03'], 'AMAZON')[0]->id);
         [$none, , $clue] = \App\Services\PracticeData::shopByClues([], array_merge(array_fill(0, 30, 'ALX-201A-7'), array_fill(0, 70, 'ZZ-9'))); $this->assertSame($shop, (int) $none->id, 'the SKUs carry the shop number');
         [$no, , $clue] = \App\Services\PracticeData::shopByClues([], array_merge(array_fill(0, 5, 'ALX-201A-7'), array_fill(0, 70, 'ZZ-9'))); $this->assertNull($no); $this->assertStringContainsString('201A (5 lines)', $clue);
+        // the owner's own filing: a file under a folder "BAY-<shop number>…" is that shop's; a number the tool has no such shop for gets a shop for trying
+        $this->assertSame($shop, (int) \App\Services\PracticeData::shopFromPath('x/JUNE/BAY-201A-Name-9/orders.csv', 'AMAZON', $this->owner)->id); $this->assertNull(\App\Services\PracticeData::shopFromPath('x/orders 201A.csv', 'AMAZON', $this->owner));
+        $new = \App\Services\PracticeData::shopFromPath('BAY-777/orders.csv', 'AMAZON', $this->owner); $this->assertSame('Practice shop – AMAZON 777 (made for trying)', $new->shop_name); DB::table('t_branches')->where('id', $new->id)->delete();
         // a long load goes in slices: what is done is said back, the rest is done on the next call; the same loaders run from the command line
         $sl = $this->postJson('/api/practice/load-money', ['apply' => 0, 'slice' => 1, 'done' => ['d/trans uk again.csv']])->assertOk()->json(); $this->assertFalse($sl['more']); $this->assertSame(['SAME'], array_column($sl['lines'], 'state'), json_encode($sl));
         $this->assertSame('d/trans uk.csv', $sl['lines'][0]['key']); $this->assertCount(3, $this->getJson('/api/practice/files')->json('money.lines'), 'a slice is added to the report of the slices before it');
