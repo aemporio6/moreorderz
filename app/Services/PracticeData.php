@@ -282,7 +282,11 @@ class PracticeData
     {
         if (! preg_match('~(?:^|/)BAY-(\d{3}[A-Z]?)(?![A-Za-z0-9])~i', str_replace('\\', '/', $file), $m)) return null; $no = strtoupper($m[1]);
         $shop = DB::table('t_branches as b')->join('cat_marketplaces as k', 'k.id', '=', 'b.fk_id_marketplace')->where('b.f_active', 1)->where('b.shop_no', $no)->whereRaw('UPPER(k.marketplace_short) LIKE ?', [strtoupper($market) . '%'])->select('b.*')->first();
-        return $shop ?: self::practiceShop($market, (int) ($u->fk_id_ent ?? 1), $market . ' ' . $no);
+        if ($shop) return $shop;
+        // the shop for trying made for this folder number is remembered – whatever it is called later, the same one is taken again (a renamed one was once made a second time)
+        $f = self::dir() . '/shops.json'; $all = is_file($f) ? (array) json_decode((string) file_get_contents($f), true) : []; $key = 'BAY-' . $no . '@' . strtoupper($market);
+        if (! empty($all[$key]) && ($have = DB::table('t_branches')->where('id', (int) $all[$key])->first())) return $have;
+        $new = self::practiceShop($market, (int) ($u->fk_id_ent ?? 1), $market . ' ' . $no); $all[$key] = (int) $new->id; file_put_contents($f, json_encode($all, JSON_PRETTY_PRINT)); return $new;
     }
 
     /** The shop chosen for a file: a shop of the tool, or (choice -1) a new shop for trying, made once and then remembered for that file. */
