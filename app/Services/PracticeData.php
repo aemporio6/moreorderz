@@ -139,9 +139,9 @@ class PracticeData
             if (isset($seen[$hash])) { $out[] = ['file' => $f['file'], 'state' => 'SAME', 'message' => 'The same file as ' . $seen[$hash] . ' – taken once.']; continue; } $seen[$hash] = $f['file'];
             [$head, $rows, $io] = self::ebayRows($path); if (! $head || ! $rows) { $out[] = ['file' => $f['file'], 'state' => 'UNREADABLE', 'message' => 'No order lines read.']; continue; }
             $l = array_map(fn ($c) => mb_strtolower(trim((string) $c)), $head); $id = array_search('sale date', $l, true);
-            $shop = self::chosen($f['file'], $shops, 'EBAY', $u, 'EBAY ' . pathinfo($f['file'], PATHINFO_FILENAME)) ?? self::shopFromPath($f['file'], 'EBAY', $u) ?? self::shopOf(array_column($rows, $io));
-            $how = null; if (! $shop) { $ii = array_search('item number', $l, true); $ic = array_search('custom label', $l, true);
-                [$shop, $how, $clue] = self::shopByClues($ii === false ? [] : array_column($rows, $ii), $ic === false ? [] : array_column($rows, $ic), 'EBAY'); }
+            $seller = self::sellerId($path); $shop = self::chosen($f['file'], $shops, 'EBAY', $u, 'EBAY ' . pathinfo($f['file'], PATHINFO_FILENAME)) ?? self::shopFromPath($f['file'], 'EBAY', $u) ?? self::shopBySeller($seller) ?? self::shopOf(array_column($rows, $io));
+            $how = null; $clue = $seller ? ' The file says Seller ID: ' . $seller . ' – no shop or account record has this name yet; write it as the store name of the right account in the Accounts register, or choose the shop here.' : null; if (! $shop) { $ii = array_search('item number', $l, true); $ic = array_search('custom label', $l, true);
+                [$shop, $how, $c2] = self::shopByClues($ii === false ? [] : array_column($rows, $ii), $ic === false ? [] : array_column($rows, $ic), 'EBAY'); $clue = trim(($clue ?? '') . ' ' . ($c2 ?? '')); }
             if (! $shop) { $out[] = ['file' => $f['file'], 'state' => 'NO_SHOP', 'rows' => count($rows), 'message' => 'The tool does not know these order numbers – say which shop this file is.' . ($clue ?? '')]; continue; }
             $by = []; foreach ($rows as $r) { $ym = $id !== false ? self::ym((string) ($r[$id] ?? '')) : null; if ($ym) $by[$ym][] = $r; } ksort($by);
             foreach ($by as $ym => $part) {
@@ -278,6 +278,24 @@ class PracticeData
      * The owner files his papers in one folder per shop, named "BAY-<shop number>…": a file under such a folder is that shop's – his own filing beats any guess.
      * A shop number the tool does not have as a shop of that marketplace gets a shop for trying (practice copy only), named after the number.
      */
+    /** eBay writes "Seller ID : <name>" at the end of its order report (owner 22:49: "the file has the account's name in it – look there"). */
+    public static function sellerId(string $path): ?string
+    {
+        $h = @fopen($path, 'r'); if (! $h) return null; $size = filesize($path); fseek($h, max(0, $size - 2048)); $tail = (string) fread($h, 2048); fclose($h);
+        return preg_match('/Seller\s*ID\s*:\s*([A-Za-z0-9._\-]{2,64})/i', $tail, $m) ? $m[1] : null;
+    }
+
+    /** The shop whose account carries this eBay seller name: in the Accounts register (store name / any line) or in the shop's own name – only when exactly one shop fits. */
+    public static function shopBySeller(?string $seller): ?object
+    {
+        if (! $seller) return null; $low = mb_strtolower($seller); $ids = [];
+        if (\Illuminate\Support\Facades\Schema::hasTable('mo_acct_register')) {
+            foreach (DB::table('mo_acct_register')->where('status', '<>', 'MERGED')->whereNotNull('fk_id_branch')->whereRaw('LOWER(TRIM(store_name)) = ?', [$low])->pluck('fk_id_branch') as $b) $ids[(int) $b] = true;
+            foreach (DB::table('mo_acct_items as i')->join('mo_acct_register as r', 'r.id', '=', 'i.fk_id_register')->whereNotNull('r.fk_id_branch')->whereIn('i.kind', ['LOGIN', 'NOTE'])->whereRaw('LOWER(TRIM(i.value)) = ?', [$low])->pluck('r.fk_id_branch') as $b) $ids[(int) $b] = true; }
+        foreach (DB::table('t_branches')->where('f_active', 1)->whereRaw('LOWER(shop_name) LIKE ?', ['%' . $low . '%'])->pluck('id') as $b) $ids[(int) $b] = true;
+        return count($ids) === 1 ? DB::table('t_branches')->where('id', array_key_first($ids))->first() : null;
+    }
+
     public static function shopFromPath(string $file, string $market, ?object $u): ?object
     {
         if (! preg_match('~(?:^|/)BAY-(\d{3}[A-Z]?)(?![A-Za-z0-9])~i', str_replace('\\', '/', $file), $m)) return null; $no = strtoupper($m[1]);

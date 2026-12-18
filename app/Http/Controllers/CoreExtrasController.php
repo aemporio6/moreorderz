@@ -62,6 +62,10 @@ class CoreExtrasController extends Controller
     public function skuCentreProblems(Request $r) { return $this->pd(fn () => \App\Services\SkuCentre::problems($r->user())); }
     public function skuCentreFill(Request $r) { return $this->pd(fn () => \App\Services\SkuCentre::fill($r->user(), $r->all())); }
     public function skuCentreSheet(Request $r) { $r->validate(['file' => 'required|file|max:20480']); $f = $r->file('file'); @set_time_limit(300); return $this->pd(fn () => \App\Services\SkuSheet::check($r->user(), $f->getRealPath(), (string) $f->getClientOriginalName(), (int) $r->input('shop'), $r->boolean('apply'), $r->boolean('make'), $r->boolean('all'))); }
+    public function skuCodes(Request $r) { return $this->pd(fn () => \App\Services\SkuCodes::list($r->user())); }
+    public function skuCodesSave(Request $r) { return $this->pd(fn () => \App\Services\SkuCodes::save($r->user(), $r->all())); }
+    public function skuSheetDecide(Request $r) { return $this->pd(fn () => \App\Services\SkuSheet::decide($r->user(), $r->all())); }
+    public function acctMerge(Request $r, int $id, int $into) { return $this->pd(fn () => \App\Services\AccountRegister::merge($r->user(), $id, $into)); }
     public function skuCentreCheck(Request $r) { return $this->pd(fn () => ['found' => \App\Services\SkuCentre::check($r->user(), $r->all())]); }
     public function skuCentreSuggest(Request $r, int $id, int $shop) { return $this->pd(function () use ($r, $id, $shop) { \App\Services\SkuCentre::check($r->user(), []); return \App\Services\SkuCentre::suggest($id, $shop); }); }
     public function skuCentreAdd(Request $r, int $id) { return $this->pd(fn () => \App\Services\SkuCentre::add($r->user(), $id, $r->all())); }

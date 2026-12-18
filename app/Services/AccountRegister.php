@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\DB;
  */
 class AccountRegister
 {
-    public const STATES = ['ACTIVE' => 'Working', 'RESTRICTED' => 'Restricted', 'SUSPENDED' => 'Suspended', 'CLOSED' => 'Closed'];
+    public const STATES = ['ACTIVE' => 'Working', 'RESTRICTED' => 'Restricted', 'SUSPENDED' => 'Suspended', 'CLOSED' => 'Closed'];      // MERGED (joined into another record) is not chosen – it is set by "Same account as"
     public const FIELDS = ['marketplace', 'shop_no', 'store_name', 'old_no', 'company_name', 'va_name', 'lead_name', 'login_email', 'phone_note', 'device', 'held_by', 'status', 'renew_what', 'renew_on', 'notes'];
     /** What a complete record has – the score counts these. */
     public const NEED = ['store_name' => 'Store name', 'company_name' => 'Company', 'va_name' => 'VA', 'lead_name' => 'Team lead', 'login_email' => 'Account e-mail', 'payout_bank' => 'Payout bank', 'payout_last4' => 'Bank last digits', 'device' => 'Computer', 'held_by' => 'Held by', 'renew_on' => 'Renewal date'];
@@ -39,7 +39,7 @@ class AccountRegister
 
     public static function overview(?object $u): array
     {
-        self::need($u); $rows = DB::table('mo_acct_register')->where('fk_id_ent', Context::ent())->orderBy('marketplace')->orderBy('shop_no')->get()->map(fn ($r) => (array) $r)->all();
+        self::need($u); $rows = DB::table('mo_acct_register')->where('fk_id_ent', Context::ent())->where('status', '<>', 'MERGED')->orderBy('marketplace')->orderBy('shop_no')->get()->map(fn ($r) => (array) $r)->all();
         $by = fn (string $k) => array_filter(array_count_values(array_filter(array_map(fn ($r) => mb_strtolower(trim((string) ($r[$k] ?? ''))), $rows), fn ($x) => $x !== '')), fn ($n) => $n > 1);
         $dev = $by('device'); $bank = array_filter(array_count_values(array_filter(array_map(fn ($r) => ($r['payout_last4'] ?? '') === '' ? '' : mb_strtolower(trim($r['payout_bank'] . '*' . $r['payout_last4'])), $rows))), fn ($n) => $n > 1);
         $pend = DB::table('mo_acct_register_changes as c')->join('mo_acct_register as r', 'r.id', '=', 'c.fk_id_register')->leftJoin('t_users as a', 'a.id', '=', 'c.asked_by')->where('r.fk_id_ent', Context::ent())->where('c.state', 'PENDING')
@@ -119,5 +119,23 @@ class AccountRegister
             if (DB::table('mo_acct_register')->where('fk_id_ent', Context::ent())->where('marketplace', (string) $b->marketplace_short)->where('shop_no', (string) $b->shop_no)->exists()) continue;
             DB::table('mo_acct_register')->insert(self::parts((string) $b->shop_name) + ['fk_id_ent' => Context::ent(), 'fk_id_branch' => $b->id, 'marketplace' => (string) $b->marketplace_short, 'shop_no' => (string) $b->shop_no, 'status' => 'ACTIVE', 'created_by' => $u->id, 'created_at' => now(), 'updated_at' => now()]); $n++; }
         return ['added' => $n, 'message' => $n ? "$n account(s) added from the shops. Fill in what is missing." : 'Every shop already has its record.'];
+    }
+
+    /** Owner 18-12 22:49: one account, two numbers (both right). The record $from is the same account as $into: its lines and its number move there (kept as "also known as"); nothing is lost, and it can be split again. */
+    public static function merge(?object $u, int $from, int $into): array
+    {
+        self::need($u); $ent = Context::ent(); if ($from === $into) throw new \InvalidArgumentException('Choose another record.');
+        $a = DB::table('mo_acct_register')->where('id', $from)->where('fk_id_ent', $ent)->where('status', '<>', 'MERGED')->first() ?? throw new \InvalidArgumentException('Record not found.');
+        $b = DB::table('mo_acct_register')->where('id', $into)->where('fk_id_ent', $ent)->where('status', '<>', 'MERGED')->first() ?? throw new \InvalidArgumentException('Record not found.');
+        DB::transaction(function () use ($a, $b, $u) {
+            $have = DB::table('mo_acct_items')->where('fk_id_register', $b->id)->pluck('src_key')->flip();
+            foreach (DB::table('mo_acct_items')->where('fk_id_register', $a->id)->get() as $it) DB::table('mo_acct_items')->where('id', $it->id)->update(['fk_id_register' => $b->id, 'src_key' => str_contains($it->src_key, '@') ? $it->src_key : mb_substr($it->src_key . '@' . $a->shop_no, 0, 100)]);      // lines of the other number keep their own keys, so a later sheet updates them and never the record's own
+            $aka = implode(',', array_values(array_unique(array_filter(array_merge(explode(',', (string) $b->aka_nos), [$a->shop_no], explode(',', (string) $a->aka_nos)), fn ($x) => trim($x) !== '' && trim($x) !== $b->shop_no))));
+            $fill = []; foreach (self::FIELDS as $f) if (! in_array($f, ['marketplace', 'shop_no', 'status'], true) && trim((string) ($b->$f ?? '')) === '' && trim((string) ($a->$f ?? '')) !== '') $fill[$f] = $a->$f;
+            DB::table('mo_acct_register')->where('id', $b->id)->update($fill + ['aka_nos' => mb_substr($aka, 0, 60), 'updated_by' => $u->id, 'updated_at' => now()]);
+            DB::table('mo_acct_register')->where('id', $a->id)->update(['status' => 'MERGED', 'notes' => mb_substr(trim('Same account as ' . $b->marketplace . ' ' . $b->shop_no . '. ' . (string) $a->notes), 0, 500), 'updated_by' => $u->id, 'updated_at' => now()]);
+            Audit::log('mo_acct_register', $a->id, 'UPDATE', ['merged_into' => [null, $b->id]], 'Same account – two numbers', Context::ent());
+        });
+        return ['message' => "{$a->marketplace} {$a->shop_no} is now one record with {$b->marketplace} {$b->shop_no} (number {$a->shop_no} kept as its other number)."];
     }
 }

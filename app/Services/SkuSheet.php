@@ -71,7 +71,7 @@ class SkuSheet
         foreach ($seen as $k => $l) { $ids = []; $where = '';
             if (isset($central[$k])) { $ids = $central[$k]; $where = 'warehouse SKU'; }
             if (isset($listing[$k])) { foreach (array_keys($listing[$k]) as $pid) $ids[] = $pid; $where = $where ?: 'listing SKU of shop ' . implode(', ', array_unique(array_values($listing[$k]))); }
-            if (! $ids && isset($alias[$k])) { $ids = [$alias[$k]]; $where = 'a remembered old name'; }
+            if (! $ids && isset($alias[$k])) { $ids = [$alias[$k]]; $where = 'another name of a product (decided before)'; }
             if (! $ids && ($r = SkuResolver::find($ent, $mp, $l['sku']))) { $ids = [$r[0]]; $where = 'found inside the SKU (' . $r[1] . ')'; }
             if (isset($central[$k])) $ids = array_values(array_intersect($ids, $central[$k])) ?: $ids;      // the warehouse SKU decides; a listing still tied to the old twin does not make it two products
             $ids = array_values(array_unique($ids)); if (count($ids) > 1) { $on = DB::table('t_product_vendors')->whereIn('id', $ids)->where('f_active', 1)->pluck('id')->map(fn ($x) => (int) $x)->all(); if (count($on) === 1) { $ids = $on; $where .= ' (an old switched-off product had the same SKU)'; } }      // a switched-off twin never makes it two products
@@ -95,7 +95,7 @@ class SkuSheet
             if ($hit !== null) { $r['like'] = $hit; $t['New – looks typed wrongly']++; } } unset($r);
         // the new ones: a product each – the supplier of its own family (same first part of the SKU), else the supplier most of this sheet belongs to
         $count = fn (array $ids) => ($c = array_count_values(array_filter(array_map(fn ($i) => $vendorOf[$i] ?? 0, $ids)))) ? (arsort($c) ? array_key_first($c) : 0) : 0; $main = $count($foundIds);
-        foreach ($rows as &$r) if ($r['state'] === 'NEW') { $v = $count($stemOf[mb_strtolower(explode('-', $r['sku'])[0])] ?? []) ?: $main; $r['would_vendor'] = $v ? (string) DB::table('t_vendors')->where('id', $v)->value('vendor_name') : ''; $r['_v'] = $v; } unset($r);
+        foreach ($rows as &$r) if ($r['state'] === 'NEW') { $v = $count($stemOf[mb_strtolower(explode('-', $r['sku'])[0])] ?? []) ?: $main; $r['would_vendor'] = $v ? (string) DB::table('t_vendors')->where('id', $v)->value('vendor_name') : ''; $r['_v'] = $v; $r['vendor_id'] = $v; } unset($r);
         if ($apply && $make) DB::transaction(function () use (&$rows, $ent, $u, &$made, $all) {
             foreach ($rows as &$r) { if ($r['state'] !== 'NEW' || mb_strlen($r['sku']) > 50 || ($r['like'] !== null && ! $all)) continue;
                 $id = (int) DB::table('t_product_vendors')->insertGetId(RecordService::fillNotNull('t_product_vendors', array_filter(['fk_id_ent' => $ent, 'fk_id_vendor' => $r['_v'] ?: null, 'SKU_VENDOR' => $r['sku'], 'product_name_vendor' => mb_substr($r['name'] !== '' ? $r['name'] : $r['sku'], 0, 250), 'raw_price' => $r['price'], 'e_product_type' => 'pool', 'created_by' => $u->id], fn ($x) => $x !== null) + ['f_active' => 1, 'stock' => 0]));
@@ -107,5 +107,22 @@ class SkuSheet
         usort($rows, fn ($a, $b) => [array_search($a['state'], ['TWO_PRODUCTS', 'NEW', 'FOUND']), $a['sku']] <=> [array_search($b['state'], ['TWO_PRODUCTS', 'NEW', 'FOUND']), $b['sku']]);
         return ['tiles' => $t, 'sheets' => $sheets, 'skipped_sheets' => $skipped, 'rows' => array_slice($rows, 0, 1500), 'total_rows' => count($rows), 'shop' => $shop ? SalesImport::label($shop) : null, 'apply' => $apply, 'added' => $added, 'made' => $made,
             'message' => $apply && $make ? "$made product(s) made for the new SKUs – name, SKU, price and supplier from the sheet; stock 0 until goods are received." : ($apply ? "$added SKU(s) added to " . SalesImport::label($shop) . ' as draft listings.' : "{$t['Different SKUs']} different SKUs read: {$t['Found in the tool']} found, {$t['New – no product yet']} new, {$t['Written more than once']} written more than once in the file.")];
+    }
+
+    /** One doubtful SKU decided by the owner (22:49 "real or typed wrongly – keep the choice, waste nothing"): SAME = it means the product of the SKU it looks like (kept as its other name, so orders with it are found); REAL = its own product. */
+    public static function decide(?object $u, array $in): array
+    {
+        SkuCentre::check($u, []); $ent = (int) Context::ent(); $sku = trim((string) ($in['sku'] ?? '')); $as = (string) ($in['as'] ?? '');
+        if ($sku === '' || mb_strlen($sku) > 50) throw new \InvalidArgumentException('No SKU.');
+        if (DB::table('t_product_vendors')->where('fk_id_ent', $ent)->whereRaw('LOWER(TRIM(SKU_VENDOR)) = ?', [mb_strtolower($sku)])->exists()) throw new \InvalidArgumentException("$sku is already a product.");
+        if ($as === 'SAME') { $like = trim((string) ($in['like'] ?? '')); $pid = (int) DB::table('t_product_vendors')->where('fk_id_ent', $ent)->where('f_active', 1)->whereRaw('LOWER(TRIM(SKU_VENDOR)) = ?', [mb_strtolower($like)])->value('id');
+            if (! $pid) $pid = (int) DB::table('t_product_listings')->where('fk_id_ent', $ent)->whereRaw('LOWER(TRIM(marketplace_sku)) = ?', [mb_strtolower($like)])->value('fk_id_product');
+            if (! $pid) throw new \InvalidArgumentException("No product has $like – make that one first.");
+            DB::table('mo_sku_aliases')->updateOrInsert(['fk_id_ent' => $ent, 'fk_id_marketplace' => 0, 'kind' => 'TYPO', 'alias_key' => mb_strtolower($sku)], ['fk_id_product' => $pid, 'created_by' => $u->id, 'created_at' => now(), 'updated_at' => now()]);
+            Audit::log('mo_sku_aliases', $pid, 'INSERT', ['alias' => [null, $sku], 'means' => $like], 'SKU centre – a SKU typed wrongly', $ent);
+            return ['message' => "$sku is kept as another name of $like – orders and sheets with it now find that product."]; }
+        if ($as === 'REAL') { $id = (int) DB::table('t_product_vendors')->insertGetId(RecordService::fillNotNull('t_product_vendors', array_filter(['fk_id_ent' => $ent, 'fk_id_vendor' => (int) ($in['vendor'] ?? 0) ?: null, 'SKU_VENDOR' => $sku, 'product_name_vendor' => mb_substr(trim((string) ($in['name'] ?? '')) ?: $sku, 0, 250), 'raw_price' => is_numeric($in['price'] ?? null) ? (float) $in['price'] : null, 'e_product_type' => 'pool', 'created_by' => $u->id], fn ($x) => $x !== null) + ['f_active' => 1, 'stock' => 0]));
+            Audit::log('t_product_vendors', $id, 'INSERT', ['SKU_VENDOR' => [null, $sku], 'by' => 'SKU sheet – owner said it is real'], 'SKU centre', $ent); return ['message' => "$sku made as its own product.", 'product' => $id]; }
+        throw new \InvalidArgumentException('Choose: the same as the other SKU, or a real SKU of its own.');
     }
 }

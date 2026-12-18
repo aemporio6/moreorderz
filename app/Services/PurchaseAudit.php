@@ -53,7 +53,7 @@ class PurchaseAudit
         return $r;
     }
 
-    public static function vendorsByIso(): array { return DB::table('t_vendors')->where('f_active', 1)->get(['id', 'iso_vendor', 'audit_profile'])->keyBy(fn ($v) => mb_strtoupper(trim((string) $v->iso_vendor)))->all(); }
+    public static function vendorsByIso(): array { return DB::table('t_vendors')->where('f_active', 1)->get(['id', 'iso_vendor', 'audit_profile'])->keyBy(fn ($v) => mb_strtoupper(trim((string) $v->iso_vendor)))->all() + SkuCodes::vendors(); }      // + the codes the owner explained in the SKU centre (owner 18-12 22:49)
 
     /* ---------------- runs ---------------- */
 

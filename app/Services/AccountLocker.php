@@ -113,12 +113,13 @@ class AccountLocker
                 foreach (array_slice($rows, 1) as $row) { $first = trim((string) ($row[0] ?? '')); if ($first === '') continue; $cells = array_filter(array_slice($row, 1), fn ($c) => trim((string) $c) !== '');
                     if (count($cells) <= 1 && ! str_contains($first, '-')) { $mp = $short[mb_strtolower($first)] ?? strtoupper($first); continue; }
                     $np = self::nameParts($first); if (! $np) continue; $n++; $rep['accounts']++;
-                    $reg = DB::table('mo_acct_register')->where('fk_id_ent', $ent)->where('shop_no', $np['shop_no'])->when($mp !== '', fn ($q) => $q->where('marketplace', $mp))->first() ?? DB::table('mo_acct_register')->where('fk_id_ent', $ent)->where('shop_no', $np['shop_no'])->where('marketplace', '')->first();
+                    $reg = DB::table('mo_acct_register')->where('fk_id_ent', $ent)->where('status', '<>', 'MERGED')->where('shop_no', $np['shop_no'])->when($mp !== '', fn ($q) => $q->where('marketplace', $mp))->first() ?? DB::table('mo_acct_register')->where('fk_id_ent', $ent)->where('status', '<>', 'MERGED')->where('shop_no', $np['shop_no'])->where('marketplace', '')->first()
+                        ?? DB::table('mo_acct_register')->where('fk_id_ent', $ent)->where('status', '<>', 'MERGED')->whereRaw("CONCAT(',', COALESCE(aka_nos,''), ',') LIKE ?", ['%,' . $np['shop_no'] . ',%'])->first();      // the account's other number (owner 22:49: both numbers are right)
                     $set = $np; $items = []; $prev = null;
                     foreach ($head as $c => $h) { if ($c === 0 || $h === '') continue; $v = trim((string) ($row[$c] ?? '')); [$kind, $how] = self::kindOf($h);
                         if ($how === 'ANSWER') { if ($v !== '' && $prev !== null) { $items[$prev]['secret'] = trim(($items[$prev]['secret'] ?? '') . "\n" . $v); $items[$prev]['has_secret'] = true; } continue; }
                         if ($v === '' || in_array(mb_strtolower($v), ['-', 'n/a', 'na', 'nil', 'none'], true)) { $prev = null; continue; }
-                        $it = ['kind' => $kind, 'label' => mb_substr($h, 0, 80), 'src_key' => mb_substr(mb_strtolower($h), 0, 90) . '#' . $c, 'has_secret' => false, 'last4' => null, 'secret' => null];
+                        $it = ['kind' => $kind, 'label' => mb_substr($h, 0, 80), 'src_key' => mb_substr(mb_strtolower($h), 0, 90) . '#' . $c . ($reg && $reg->shop_no !== $np['shop_no'] ? '@' . $np['shop_no'] : ''), 'has_secret' => false, 'last4' => null, 'secret' => null];
                         if ($how === 'CARD') { $it['last4'] = self::last4($v); $it['value'] = self::MASK . ($it['last4'] ? ' ' . $it['last4'] : ''); $rep['cards']++; }      // the full card number is kept nowhere
                         elseif ($how === 'SECRET') { $it['value'] = self::MASK; $it['has_secret'] = true; $it['secret'] = $v; }
                         elseif ($how === 'NUMBER') { $it['last4'] = self::last4($v); $it['value'] = self::MASK . ($it['last4'] ? ' ' . $it['last4'] : ''); $it['has_secret'] = true; $it['secret'] = $v; if ($it['last4']) $set['payout_last4'] = $it['last4']; }

@@ -228,4 +228,19 @@ class PayrollImport
     {
         return DB::table('pay_import_rows')->where('fk_id_ent', (int) Context::ent())->where('f_skip', 1)->groupBy('raw_name')->orderBy('raw_name')->pluck('raw_name')->all();
     }
+
+    /** A proposal for each waiting name (owner 22:49: "make the proposals, I OK them"): the shop by its number in the name, the person by the VA / holder name – only when exactly one fits. */
+    public static function suggest(array $rows, array $shops, array $people): array
+    {
+        $norm = fn (string $s) => trim((string) preg_replace('/\s+/', ' ', (string) preg_replace('/[^a-z ]+/', ' ', mb_strtolower($s))));
+        foreach ($rows as &$r) { $r['sug_shop'] = null; $r['sug_person'] = null; $r['sug_why'] = [];
+            if (! $r['shop'] && ($no = trim((string) $r['shop_no'])) !== '') { $hit = array_values(array_filter($shops, fn ($s) => preg_match('/^' . preg_quote($no, '/') . '\b/i', $s['name']) && (! $r['marketplace_word'] || stripos($s['name'], (string) $r['marketplace_word']) !== false || true)));
+                if (count($hit) > 1 && $r['marketplace_word']) $hit = array_values(array_filter($hit, fn ($s) => stripos($s['name'], (string) $r['marketplace_word']) !== false)) ?: $hit;
+                if (count($hit) === 1) { $r['sug_shop'] = $hit[0]['id']; $r['sug_why'][] = 'shop number ' . $no; } }
+            foreach (['va_name' => 'VA', 'holder_name' => 'holder'] as $k => $w) { if ($r['person'] || $r['sug_person'] || trim((string) $r[$k]) === '') continue; $want = $norm((string) $r[$k]); if (mb_strlen($want) < 3) continue;
+                $hit = array_values(array_filter($people, function ($p) use ($want, $norm) { $n = $norm(preg_replace('/^.*? - /', '', $p['name'])); if ($n === '') return false; $first = explode(' ', $n)[0]; return $n === $want || $first === $want || str_starts_with($n, $want . ' '); }));
+                if (count($hit) === 1) { $r['sug_person'] = $hit[0]['id']; $r['sug_why'][] = $w . ' name ' . $r[$k]; } }
+            $r['sug_why'] = implode(', ', $r['sug_why']); } unset($r);
+        return $rows;
+    }
 }

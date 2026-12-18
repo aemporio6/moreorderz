@@ -41,6 +41,12 @@ class AccountLockerTest extends TestCase
         $this->assertSame(['902X'], $by('PHONE', 'Current Mobile')['also']); $this->assertSame(['902X'], $by('DEVICE', 'Main PC/Use')['also']); $this->assertSame(['902X'], $by('ADDRESS', 'Residential Address')['also']); $this->assertSame([], $by('LOGIN', 'Marketplace ID')['also']);
         $risks = collect($this->getJson('/api/accounts-register')->json('rows'))->firstWhere('shop_no', '901X')['risks']; $this->assertContains('Phone shared with 902X', $risks); $this->assertContains('Computer / VPS shared with 902X', $risks); $this->assertNotContains('Bank shared with 902X', $risks, 'the same bank NAME is not a link');
         $links = collect($this->getJson('/api/accounts-register')->json('links')); $clean('who shares what', $links->toJson()); $ph = $links->firstWhere('kind', 'PHONE'); $this->assertSame([2, ['TESTMP 901X', 'TESTMP 902X']], [$ph['n'], $ph['accounts']]); $this->assertNull($links->firstWhere('kind', 'BANK'));
+        // one account, two numbers: 902X is the same account as 901X – its lines move, its number is kept, the next sheet finds it by either number
+        $nA = DB::table('mo_acct_items')->where('fk_id_register', $a->id)->count(); $nB = DB::table('mo_acct_items')->where('fk_id_register', $b->id)->count();
+        $this->postJson("/api/accounts-register/{$b->id}/same-as/{$a->id}")->assertOk(); $this->assertSame([$nA + $nB, '902X', 'MERGED'], [DB::table('mo_acct_items')->where('fk_id_register', $a->id)->count(), DB::table('mo_acct_register')->where('id', $a->id)->value('aka_nos'), DB::table('mo_acct_register')->where('id', $b->id)->value('status')]);
+        $this->assertNull(collect($this->getJson('/api/accounts-register')->json('rows'))->firstWhere('shop_no', '902X')); $this->postJson("/api/accounts-register/{$b->id}/same-as/{$a->id}")->assertStatus(422);
+        $this->post('/api/accounts-register/sheet', ['file' => $this->sheet(), 'apply' => 1], ['Accept' => 'application/json'])->assertOk(); $this->assertSame(0, DB::table('mo_acct_register')->where('shop_no', '902X')->where('status', '<>', 'MERGED')->count(), 'the other number finds the same record');
+        $b = DB::table('mo_acct_register')->where('id', $a->id)->first();
         $lock = $by('LOGIN', 'Marketplace ID')['id']; $this->postJson("/api/accounts-register/line/$lock/open")->assertStatus(422)->assertJsonFragment(['message' => 'Secrets are not kept on the practice copy – they are only in the real tool.']);
         $n = DB::table('mo_acct_items')->count(); $this->post('/api/accounts-register/sheet', ['file' => $this->sheet(), 'apply' => 1], ['Accept' => 'application/json'])->assertOk(); $this->assertSame($n, DB::table('mo_acct_items')->count(), 'nothing twice');
         // an existing payout bank is not changed by a sheet
@@ -54,5 +60,15 @@ class AccountLockerTest extends TestCase
         $o = $this->postJson("/api/accounts-register/line/{$it->id}/open"); $this->assertContains($o->status(), [200, 428]); if ($o->status() === 200) { $this->assertSame('Sesame-Open-1', $o->json('value')); $this->assertSame(1, DB::table('sys_audit_log')->where('table_name', 'mo_acct_items')->where('record_id', $it->id)->where('action', 'REVEAL')->count()); }
         $this->assertSame([['••••', true], ['••••', true], ['PC-7 office', false], ['who@example.test ••••', true], ['0300 1112223', false]], [AL::safe('DEVICE', "10.0.0.9\nadmin\nTt55"), AL::safe('NOTE', 'user bob pass Tt55'), AL::safe('DEVICE', 'PC-7 office'), AL::safe('LOGIN', 'who@example.test Tt55xx'), AL::safe('PHONE', '0300 1112223')]);
         $this->assertSame([['LOGIN', 'PLAIN'], ['', 'ANSWER'], ['CARD', 'CARD'], ['BANK', 'NUMBER'], ['PHONE', 'PLAIN'], ['DEVICE', 'PLAIN'], ['NOTE', 'PLAIN']], array_map([AL::class, 'kindOf'], ['Aliexpress 1 Login', 'Jawab', 'Card Number', 'AC NO', 'Paypal Mob', 'VPS/VPN', 'Profile URL']));
+    }
+
+    public function test_pay_sheet_names_get_a_proposal_only_when_one_shop_and_one_person_fit(): void
+    {
+        $shops = [['id' => 1, 'name' => '101B (EBAY Vozu)'], ['id' => 2, 'name' => '102B (EBAY Vkool)'], ['id' => 3, 'name' => '102B (TIKTOK Vkool)']];
+        $people = [['id' => 7, 'name' => 'E01 - Waqas Khan'], ['id' => 8, 'name' => 'Islam Ali'], ['id' => 9, 'name' => 'Ali Raza']];
+        $r = fn (array $x) => $x + ['shop' => null, 'person' => null, 'marketplace_word' => '', 'va_name' => '', 'holder_name' => '', 'shop_no' => ''];
+        $out = \App\Services\PayrollImport::suggest([$r(['shop_no' => '101B', 'va_name' => 'Waqas']), $r(['shop_no' => '102B', 'marketplace_word' => 'EBAY', 'va_name' => 'Ali']), $r(['shop_no' => '102B']), $r(['shop_no' => '999'])], $shops, $people);
+        $this->assertSame([[1, 7], [2, 9], [null, null], [null, null]], array_map(fn ($x) => [$x['sug_shop'], $x['sug_person']], $out), 'two shops 102B and no marketplace word = no guess; a first name that fits one person = a proposal');
+        $this->assertSame('shop number 101B, VA name Waqas', $out[0]['sug_why']);
     }
 }

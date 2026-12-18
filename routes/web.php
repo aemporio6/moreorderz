@@ -124,6 +124,10 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::get('sku-centre/problems', [\App\Http\Controllers\CoreExtrasController::class, 'skuCentreProblems']);
         Route::post('sku-centre/fill', [\App\Http\Controllers\CoreExtrasController::class, 'skuCentreFill']);
         Route::post('sku-centre/sheet', [\App\Http\Controllers\CoreExtrasController::class, 'skuCentreSheet']);      // a SKU sheet checked against the centre: found / new / written twice
+        Route::get('sku-centre/codes', [\App\Http\Controllers\CoreExtrasController::class, 'skuCodes']);      // owner 22:49: what the letters in front of a SKU mean
+        Route::post('sku-centre/codes', [\App\Http\Controllers\CoreExtrasController::class, 'skuCodesSave']);
+        Route::post('sku-centre/sheet/decide', [\App\Http\Controllers\CoreExtrasController::class, 'skuSheetDecide']);
+        Route::post('accounts-register/{id}/same-as/{into}', [\App\Http\Controllers\CoreExtrasController::class, 'acctMerge'])->whereNumber('id')->whereNumber('into');
         Route::post('sku-centre/check', [\App\Http\Controllers\CoreExtrasController::class, 'skuCentreCheck']);
         Route::get('sku-centre/{id}/suggest/{shop}', [\App\Http\Controllers\CoreExtrasController::class, 'skuCentreSuggest'])->whereNumber('id')->whereNumber('shop');
         Route::post('sku-centre/{id}/add', [\App\Http\Controllers\CoreExtrasController::class, 'skuCentreAdd'])->whereNumber('id');

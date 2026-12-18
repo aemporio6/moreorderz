@@ -154,4 +154,13 @@ class PracticeDataTest extends TestCase
         $uk = \App\Services\DsMatch::saleSide((object) ['fk_id_marketplace' => $mp, 'cust_name' => 'x', 'cust_contacts' => '', 'raw_csv' => json_encode(['Post to name' => 'Bob Ray', 'Post to address 1' => '2 Low Rd', 'Post to city' => 'City', 'Buyer postcode' => 'ZZ9 9ZZ', 'Post to postcode' => 'ZZ9 9ZZ'])]);
         $this->assertSame(['Bob Ray', 'City'], [$uk['name'], $uk['city']]); $this->assertSame('ZZ9 9ZZ', $uk['postcode'], 'one postcode, not two joined – the match compares it whole');
     }
+
+    public function test_the_ebay_seller_id_at_the_end_of_a_report_names_its_shop(): void
+    {
+        $p = tempnam(sys_get_temp_dir(), 'eb'); file_put_contents($p, "\"Sales record number\",\"Order number\"\n\"1\",\"12-1-1\"\n\n247,record(s) downloaded,\nSeller ID : some-seller_9\n");
+        $this->assertSame('some-seller_9', \App\Services\PracticeData::sellerId($p)); file_put_contents($p, "a,b\n1,2\n"); $this->assertNull(\App\Services\PracticeData::sellerId($p));
+        $b = (int) DB::table('t_branches')->insertGetId(\App\Services\RecordService::fillNotNull('t_branches', ['fk_id_ent' => 1, 'fk_id_marketplace' => 1, 'shop_no' => '9' . random_int(10, 99) . 'S', 'shop_name' => 'Zeta (unique-seller-' . random_int(1000, 9999) . ')', 'iso_branch' => 'ZS', 'f_active' => 1]));
+        $name = DB::table('t_branches')->where('id', $b)->value('shop_name'); preg_match('/\((.+)\)/', $name, $m);
+        $this->assertSame($b, (int) \App\Services\PracticeData::shopBySeller($m[1])->id); $this->assertNull(\App\Services\PracticeData::shopBySeller('nobody-has-this-name-' . random_int(1, 999)));
+    }
 }
