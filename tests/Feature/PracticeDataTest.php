@@ -122,4 +122,16 @@ class PracticeDataTest extends TestCase
         $again = collect(\App\Services\PracticeData::loadSupplier($this->owner, true))->firstWhere('state', 'LOADED'); $this->assertSame([0, 2], [$again['new'], $again['already']], 'the same file twice doubles nothing');
         $this->assertSame('LOADED', $this->getJson('/api/practice/files')->assertOk()->json('supplier.lines.0.state'));
     }
+    public function test_a_us_style_ebay_line_is_read_for_the_drop_shipping_match(): void
+    {
+        $f = fn (string $t, array $d) => (int) DB::table($t)->insertGetId(RecordService::fillNotNull($t, $d)); $mp = $f('cat_marketplaces', ['fk_id_ent' => 1, 'marketplace_short' => 'EBAY-T' . random_int(100, 999), 'marketplace_descr' => 'eBay', 'f_active' => 1]);
+        foreach (['ship_name' => 'Post to name', 'ship_address' => 'Post to address 1,Post to address 2', 'ship_city' => 'Post to city', 'ship_postcode' => 'Buyer postcode', 'ship_phone' => 'Post to phone'] as $k => $v) $f('marketplace_5_matching_rule_columns', ['fk_id_ent' => 0, 'fk_marketplace_id' => $mp, 'match_field' => $k, 'csv_columns' => $v]);
+        $mig = require database_path('migrations/2026_12_18_000316_ebay_us_match_columns.php'); $mig->up(); $mig->up();      // twice: nothing is added twice
+        $this->assertSame('Buyer postcode,Ship to zip', DB::table('marketplace_5_matching_rule_columns')->where('fk_marketplace_id', $mp)->where('match_field', 'ship_postcode')->value('csv_columns'));
+        \App\Services\Context::set(1, (int) $this->owner->id);
+        $us = \App\Services\DsMatch::saleSide((object) ['fk_id_marketplace' => $mp, 'cust_name' => 'x', 'cust_contacts' => '', 'raw_csv' => json_encode(['Ship To Name' => 'Ann Lee', 'Ship To Address 1' => '1 High St', 'Ship To City' => 'Town', 'Ship To Zip' => 'AB1 2CD', 'Ship To Phone' => '0123'])]);
+        $this->assertSame(['Ann Lee', '1 High St', 'Town', 'AB1 2CD', '0123'], [$us['name'], $us['address'], $us['city'], $us['postcode'], $us['phone']]);
+        $uk = \App\Services\DsMatch::saleSide((object) ['fk_id_marketplace' => $mp, 'cust_name' => 'x', 'cust_contacts' => '', 'raw_csv' => json_encode(['Post to name' => 'Bob Ray', 'Post to address 1' => '2 Low Rd', 'Post to city' => 'City', 'Buyer postcode' => 'ZZ9 9ZZ', 'Post to postcode' => 'ZZ9 9ZZ'])]);
+        $this->assertSame(['Bob Ray', 'City'], [$uk['name'], $uk['city']]); $this->assertSame('ZZ9 9ZZ', $uk['postcode'], 'one postcode, not two joined – the match compares it whole');
+    }
 }
