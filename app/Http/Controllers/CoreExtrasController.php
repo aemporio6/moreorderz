@@ -64,6 +64,9 @@ class CoreExtrasController extends Controller
     public function skuCentreCheck(Request $r) { return $this->pd(fn () => ['found' => \App\Services\SkuCentre::check($r->user(), $r->all())]); }
     public function skuCentreSuggest(Request $r, int $id, int $shop) { return $this->pd(function () use ($r, $id, $shop) { \App\Services\SkuCentre::check($r->user(), []); return \App\Services\SkuCentre::suggest($id, $shop); }); }
     public function skuCentreAdd(Request $r, int $id) { return $this->pd(fn () => \App\Services\SkuCentre::add($r->user(), $id, $r->all())); }
+    public function acctSheet(Request $r) { $r->validate(['file' => 'required|file|max:20480']); $f = $r->file('file'); return $this->pd(fn () => \App\Services\AccountLocker::fromSheet($r->user(), $f->getRealPath(), (string) $f->getClientOriginalName(), $r->boolean('apply'))); }
+    public function acctLines(Request $r, int $id) { return $this->pd(fn () => \App\Services\AccountLocker::items($r->user(), $id)); }
+    public function acctOpen(Request $r, int $id) { try { $x = \App\Services\AccountLocker::open($r, $r->user(), $id); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); } return isset($x['step']) ? response()->json($x['step'], 428) : response()->json($x)->header('Cache-Control', 'no-store'); }
     public function acctRegister(Request $r) { return $this->pd(fn () => \App\Services\AccountRegister::overview($r->user())); }
     public function acctRegisterFromShops(Request $r) { return $this->pd(fn () => \App\Services\AccountRegister::fromShops($r->user())); }
     public function acctRegisterSave(Request $r, int $id) { return $this->pd(fn () => \App\Services\AccountRegister::save($r->user(), $id, $r->all())); }

@@ -44,11 +44,13 @@ class AccountRegister
         $dev = $by('device'); $bank = array_filter(array_count_values(array_filter(array_map(fn ($r) => ($r['payout_last4'] ?? '') === '' ? '' : mb_strtolower(trim($r['payout_bank'] . '*' . $r['payout_last4'])), $rows))), fn ($n) => $n > 1);
         $pend = DB::table('mo_acct_register_changes as c')->join('mo_acct_register as r', 'r.id', '=', 'c.fk_id_register')->leftJoin('t_users as a', 'a.id', '=', 'c.asked_by')->where('r.fk_id_ent', Context::ent())->where('c.state', 'PENDING')
             ->get(['c.id', 'c.fk_id_register', 'c.payout_bank', 'c.payout_last4', 'c.old_bank', 'c.old_last4', 'c.reason', 'c.asked_by', 'c.asked_at', 'r.shop_no', 'r.store_name', DB::raw("COALESCE(NULLIF(a.display_name,''), a.login_id) as asked_name")])->map(fn ($c) => (array) $c + ['mine' => (int) $c->asked_by === (int) ($u->id ?? 0)])->all();
+        $sh = AccountLocker::shared((int) Context::ent())['by_register']; $cnt = DB::table('mo_acct_items')->where('fk_id_ent', Context::ent())->groupBy('fk_id_register')->selectRaw('fk_id_register r, COUNT(*) n, SUM(has_secret) s')->get()->keyBy('r');
         $pid = array_column($pend, 'fk_id_register'); $today = date('Y-m-d'); $soon = date('Y-m-d', strtotime('+30 days'));
         foreach ($rows as &$r) { $miss = []; foreach (self::NEED as $k => $label) if (trim((string) ($r[$k] ?? '')) === '') $miss[] = $label; $r['missing'] = $miss; $r['score'] = (int) round(100 * (count(self::NEED) - count($miss)) / count(self::NEED));
             $risk = []; if (isset($dev[mb_strtolower(trim((string) $r['device']))])) $risk[] = 'Computer used for ' . $dev[mb_strtolower(trim((string) $r['device']))] . ' accounts';
             $bk = ($r['payout_last4'] ?? '') === '' ? '' : mb_strtolower(trim($r['payout_bank'] . '*' . $r['payout_last4'])); if ($bk !== '' && isset($bank[$bk])) $risk[] = 'Payout bank used for ' . $bank[$bk] . ' accounts';
             if ($r['renew_on'] && $r['renew_on'] < $today) $risk[] = 'Renewal date passed'; elseif ($r['renew_on'] && $r['renew_on'] <= $soon) $risk[] = 'Renewal within 30 days';
+            foreach ($sh[$r['id']] ?? [] as $x) $risk[] = $x; $r['lines'] = (int) ($cnt[$r['id']]->n ?? 0); $r['secrets'] = (int) ($cnt[$r['id']]->s ?? 0);
             $r['risks'] = $risk; $r['bank_change_waiting'] = in_array($r['id'], $pid); $r['status_name'] = self::STATES[$r['status']] ?? $r['status']; } unset($r);
         $have = array_filter(array_column($rows, 'fk_id_branch')); $noRec = DB::table('t_branches')->where('fk_id_ent', Context::ent())->where('f_active', 1)->when($have, fn ($q) => $q->whereNotIn('id', $have))->count();
         return ['rows' => $rows, 'pending' => $pend, 'states' => self::STATES, 'need' => self::NEED, 'shops_without_record' => $noRec,

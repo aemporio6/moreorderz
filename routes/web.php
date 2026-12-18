@@ -126,6 +126,9 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::post('sku-centre/check', [\App\Http\Controllers\CoreExtrasController::class, 'skuCentreCheck']);
         Route::get('sku-centre/{id}/suggest/{shop}', [\App\Http\Controllers\CoreExtrasController::class, 'skuCentreSuggest'])->whereNumber('id')->whereNumber('shop');
         Route::post('sku-centre/{id}/add', [\App\Http\Controllers\CoreExtrasController::class, 'skuCentreAdd'])->whereNumber('id');
+        Route::post('accounts-register/sheet', [\App\Http\Controllers\CoreExtrasController::class, 'acctSheet']);      // owner 18-12 18:41: his accounts sheet → the register and its Locker
+        Route::get('accounts-register/{id}/lines', [\App\Http\Controllers\CoreExtrasController::class, 'acctLines'])->whereNumber('id');
+        Route::post('accounts-register/line/{id}/open', [\App\Http\Controllers\CoreExtrasController::class, 'acctOpen'])->whereNumber('id');
         Route::get('accounts-register', [\App\Http\Controllers\CoreExtrasController::class, 'acctRegister']);      // owner 18-12: the Accounts register (stage 1)
         Route::post('accounts-register/from-shops', [\App\Http\Controllers\CoreExtrasController::class, 'acctRegisterFromShops']);
         Route::post('accounts-register/{id}', [\App\Http\Controllers\CoreExtrasController::class, 'acctRegisterSave'])->whereNumber('id');
