@@ -134,7 +134,10 @@ class SkuSheet
     public static function opening(?object $u, string $path, string $name, bool $apply): array
     {
         $x = self::check($u, $path, $name, 0, false); $ent = (int) Context::ent();
-        $bin = (int) DB::table('cat_inventory_locations')->where('fk_id_ent', $ent)->where('kind', 'BIN')->where('f_sellable', 1)->where('f_active', 1)->orderBy('pick_seq')->orderBy('id')->value('id');
+        $sellable = fn () => DB::table('cat_inventory_locations as l')->where('l.f_sellable', 1)->where('l.f_active', 1)->where(fn ($w) => $w->where('l.fk_id_ent', $ent)->orWhereNull('l.fk_id_ent'))->where(fn ($w) => $w->whereNull('l.kind')->orWhereIn('l.kind', ['BIN', 'WAREHOUSE']));
+        /* the bin that holds most of the company's stock now (where the stock really is), else a bin, else the warehouse */
+        $bin = (int) ($sellable()->join('fin_lot_balances as b', 'b.fk_id_location', '=', 'l.id')->join('fin_lots as t', 't.id', '=', 'b.fk_id_lot')->where('t.company_id', $ent)->where('b.qty', '>', 0)->groupBy('l.id')->orderByRaw('SUM(b.qty) DESC')->value('l.id')
+            ?: $sellable()->orderByRaw("l.kind = 'BIN' DESC")->orderBy('l.pick_seq')->orderBy('l.id')->value('l.id'));
         if (! $bin) throw new \InvalidArgumentException('No sellable bin yet – add one under Warehouse › Locations first.');
         $todo = []; $skip = ['has stock already' => 0, 'no quantity' => 0, 'not found / two products' => 0];
         foreach ($x['rows'] as $r) {
