@@ -1175,6 +1175,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
       if (r.startsWith('#/shop-reminders')) return await pageShopReminders();
       if (r.startsWith('#/va-statements')) return await pageVaStatements();
       if (r.startsWith('#/practice-data')) return await (await loadMod('practice')).pagePracticeData();
+      if (r.startsWith('#/accounts-register')) return await (await loadMod('register')).pageAccountsRegister();
       if (r.startsWith('#/payroll')) { const u = new URLSearchParams(r.split('?')[1] || ''); const P = await loadMod('pay'); return u.get('tab') === 'contracts' ? await P.pagePayContracts(u.get('all') === '1') : u.get('tab') === 'old' ? await P.pagePayOld() : await P.pagePayroll(u.get('month')); }
       if (r.startsWith('#/csv-convert')) return await pageCsvConvert();
       if (r.startsWith('#/fulfilment')) return await pageFulfilment();

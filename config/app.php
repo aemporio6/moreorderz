@@ -30,6 +30,8 @@ return [
 
     /* Owner 18-12: the practice copy of the tool (its own folder and database, a copy of the real one). True only on that copy: nothing leaves it, it says so on every screen. */
     'practice' => (bool) env('MO_PRACTICE', false),
+    /* Owner 18-12: on the practice copy every signed-in person sees and may do everything (colleagues try it out without meeting a permission wall). Never on the real tool. MO_PRACTICE_OPEN=0 puts the roles back on the practice copy. */
+    'practice_open' => (bool) env('MO_PRACTICE_OPEN', true),
     'practice_source' => env('MO_PRACTICE_SOURCE'),
 
     /*

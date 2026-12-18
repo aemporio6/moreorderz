@@ -29,4 +29,13 @@ class PracticeCopyTest extends TestCase
         config(['app.practice_source' => $f]); $this->artisan('mo:practice-refresh')->expectsOutputToContain('must have its own database')->assertExitCode(1); unlink($f);
         $this->actingAs($this->owner)->get('/')->assertSee('PRACTICE COPY');
     }
+    public function test_on_the_practice_copy_everybody_works_as_the_owner_and_the_real_role_stays(): void
+    {
+        $id = (int) DB::table('t_users')->insertGetId(\App\Services\RecordService::fillNotNull('t_users', ['fk_id_ent' => 1, 'login_id' => 'va.try.' . random_int(1000, 9999), 'display_name' => 'Try', 'role_code' => 'VA', 'f_active' => 1]));
+        $u = \App\Models\User::find($id); $this->assertSame('VA', $u->role_code); $this->assertFalse($u->isOwner());      // the real tool: his own role
+        config(['app.practice' => true]); $u = \App\Models\User::find($id); $this->assertSame('OWNER', $u->role_code); $this->assertTrue($u->isOwner());
+        $this->actingAs($u); $this->getJson('/api/accounts-register')->assertOk(); $u->display_name = 'Tried'; $u->save();
+        $this->assertSame('VA', DB::table('t_users')->where('id', $id)->value('role_code'), 'the real role is not overwritten');
+        config(['app.practice_open' => false]); $this->assertSame('VA', \App\Models\User::find($id)->role_code); config(['app.practice' => false, 'app.practice_open' => true]);
+    }
 }

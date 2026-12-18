@@ -120,6 +120,11 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::post('practice/load-ebay', [\App\Http\Controllers\CoreExtrasController::class, 'practiceLoadEbay']);
         Route::post('practice/buy-notes', [\App\Http\Controllers\CoreExtrasController::class, 'practiceBuyNotes']);
         Route::post('practice/load-audit', [\App\Http\Controllers\CoreExtrasController::class, 'practiceLoadAudit']);
+        Route::get('accounts-register', [\App\Http\Controllers\CoreExtrasController::class, 'acctRegister']);      // owner 18-12: the Accounts register (stage 1)
+        Route::post('accounts-register/from-shops', [\App\Http\Controllers\CoreExtrasController::class, 'acctRegisterFromShops']);
+        Route::post('accounts-register/{id}', [\App\Http\Controllers\CoreExtrasController::class, 'acctRegisterSave'])->whereNumber('id');
+        Route::post('accounts-register/{id}/bank', [\App\Http\Controllers\CoreExtrasController::class, 'acctRegisterBank'])->whereNumber('id');
+        Route::post('accounts-register/bank-change/{id}', [\App\Http\Controllers\CoreExtrasController::class, 'acctRegisterDecide'])->whereNumber('id');
         Route::post('practice/load-money', [\App\Http\Controllers\CoreExtrasController::class, 'practiceLoadMoney']);
         Route::get('intake', [\App\Http\Controllers\IntakeController::class, 'index']);      // owner 26-11 22:28 the one importer
         Route::post('intake', [\App\Http\Controllers\IntakeController::class, 'take'])->middleware('throttle:60,1');

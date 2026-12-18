@@ -24,6 +24,15 @@ class User extends Authenticatable
         return 'password_hash';
     }
 
+    /**
+     * Owner 18-12: on the PRACTICE copy the roles and permissions are off – whoever signs in there works as the Owner, so a colleague who tries the tool out
+     * is never stopped by a permission. Only read this way; the person's real role stays in the database and is what the real tool uses.
+     */
+    public function getRoleCodeAttribute($v)
+    {
+        return config('app.practice') && config('app.practice_open') ? 'OWNER' : $v;
+    }
+
     public function isOwner(): bool
     {
         return $this->role_code === 'OWNER';

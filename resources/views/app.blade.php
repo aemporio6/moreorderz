@@ -11,7 +11,7 @@
 </head>
 <body>
 @if (\App\Services\Sandbox::site())
-<div id="practiceBar" style="position:fixed;left:0;right:0;bottom:0;z-index:9999;background:#b45309;color:#fff;font:600 14px/1.3 system-ui,sans-serif;padding:7px 14px;text-align:center">PRACTICE COPY – real names and figures{{ \App\Services\Sandbox::copiedAt() ? ', copied ' . \App\Services\Sandbox::copiedAt() : '' }}. Nothing here counts, nothing leaves the tool (no e-mail, WhatsApp, marketplace or bank). Try anything. <a href="#/practice-data" style="color:#fff;text-decoration:underline;margin-left:10px">Put real files in</a></div>
+<div id="practiceBar" style="position:fixed;left:0;right:0;bottom:0;z-index:9999;background:#b45309;color:#fff;font:600 14px/1.3 system-ui,sans-serif;padding:7px 14px;text-align:center">PRACTICE COPY – real names and figures{{ \App\Services\Sandbox::copiedAt() ? ', copied ' . \App\Services\Sandbox::copiedAt() : '' }}. Nothing here counts, nothing leaves the tool (no e-mail, WhatsApp, marketplace or bank). Try anything. <a href="#/practice-data" style="color:#fff;text-decoration:underline;margin-left:10px">Put real files in</a> · <a href="#/accounts-register" style="color:#fff;text-decoration:underline;margin-left:10px">Accounts register</a></div>
 <style>body{padding-bottom:36px}</style>
 @endif
 <header id="top"></header>
