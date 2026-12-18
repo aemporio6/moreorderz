@@ -67,7 +67,7 @@ class AccountLocker
         $k = match ($kind) {
             'PHONE' => ($d = preg_replace('/\D/', '', $plain)) !== '' && strlen($d) >= 7 ? substr($d, -10) : '',
             'CARD' => $last4 ? 'card*' . $last4 : '',
-            'BANK' => $last4 ? 'bank*' . $last4 : mb_strtolower(preg_replace('/[^\p{L}\p{N}]+/u', '', $plain)),
+            'BANK' => $last4 ? 'bank*' . $last4 : '',      // a bank's name alone links nothing – half the country banks there; only the same account number does
             'ADDRESS' => preg_match('/\b([A-Z]{1,2}\d[A-Z\d]?)\s*(\d[A-Z]{2})\b/i', $plain, $m) ? strtolower($m[1] . $m[2]) . '|' . (preg_match('/\d+/', $plain, $n) ? $n[0] : '') : mb_strtolower(preg_replace('/[^\p{L}\p{N}]+/u', '', $plain)),
             'NOTE' => '',
             default => mb_strtolower(preg_replace('/\s+/', '', $plain)),

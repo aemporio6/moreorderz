@@ -16,7 +16,7 @@ class AccountLockerTest extends TestCase
         $rows = [['Account/Company', 'Store Nmae/Partner ID', 'Ac Handler', 'Marketplace ID', 'Jawab', 'Current Mobile', 'Main PC/Use', 'Shop Login', 'Jawab', 'Card Number', 'Bank Details for topup', 'Payout BANK', 'AC NO', 'Residential Address', 'COMAPANY', 'Acc Status', 'Authenticator'],
             ['TESTMP'],
             ['901X-Alpha Trading Limited-55-Vaone Leadone', 'alphastore', 'Vaone', 'alpha@example.test', 'Sesame-Open-1', '0300 1112223', 'PC-7', 'buyer.alpha@example.test', 'Zx!alpha9', '4111 1111 1111 1234', "Test Bank\nSort 11-22-33 Account 12345678\nonline login alphauser pass Qq77", 'Test Bank', '12345678', '1 Sample Street, Testtown, AB1 2CD', 'Alpha Trading Limited', 'Active', 'JBSWY3DPEHPK3PXP'],
-            ['902X-Beta Goods Ltd-56-Vatwo', 'betastore', 'Vatwo', 'beta@example.test', '', '03001112223', 'PC-7', '', '', '', '', 'Other Bank', '99998888', '1 Sample Street Testtown AB12CD', 'Beta Goods Ltd', 'Suspended', '']];
+            ['902X-Beta Goods Ltd-56-Vatwo', 'betastore', 'Vatwo', 'beta@example.test', '', '03001112223', 'PC-7', '', '', '', '', 'Test Bank', '99998888', '1 Sample Street Testtown AB12CD', 'Beta Goods Ltd', 'Suspended', '']];
         $p = tempnam(sys_get_temp_dir(), 'acct') . '.csv'; $f = fopen($p, 'w'); foreach ($rows as $r) fputcsv($f, $r); fclose($f);
         return new UploadedFile($p, 'accounts.csv', 'text/csv', null, true);
     }
@@ -39,7 +39,7 @@ class AccountLockerTest extends TestCase
         $this->assertSame(['Test Bank •••• 5678', true], [$by('BANK', 'Bank Details for topup')['value'], $by('BANK', 'Bank Details for topup')['has_secret']]); $this->assertSame('•••• 5678', $by('BANK', 'AC NO')['value']); $this->assertSame('••••', $by('LOGIN', 'Authenticator')['value']);
         // shared things are found by the system: the same phone (written two ways), computer and address on both accounts
         $this->assertSame(['902X'], $by('PHONE', 'Current Mobile')['also']); $this->assertSame(['902X'], $by('DEVICE', 'Main PC/Use')['also']); $this->assertSame(['902X'], $by('ADDRESS', 'Residential Address')['also']); $this->assertSame([], $by('LOGIN', 'Marketplace ID')['also']);
-        $risks = collect($this->getJson('/api/accounts-register')->json('rows'))->firstWhere('shop_no', '901X')['risks']; $this->assertContains('Phone shared with 902X', $risks); $this->assertContains('Computer / VPS shared with 902X', $risks);
+        $risks = collect($this->getJson('/api/accounts-register')->json('rows'))->firstWhere('shop_no', '901X')['risks']; $this->assertContains('Phone shared with 902X', $risks); $this->assertContains('Computer / VPS shared with 902X', $risks); $this->assertNotContains('Bank shared with 902X', $risks, 'the same bank NAME is not a link');
         $lock = $by('LOGIN', 'Marketplace ID')['id']; $this->postJson("/api/accounts-register/line/$lock/open")->assertStatus(422)->assertJsonFragment(['message' => 'Secrets are not kept on the practice copy – they are only in the real tool.']);
         $n = DB::table('mo_acct_items')->count(); $this->post('/api/accounts-register/sheet', ['file' => $this->sheet(), 'apply' => 1], ['Accept' => 'application/json'])->assertOk(); $this->assertSame($n, DB::table('mo_acct_items')->count(), 'nothing twice');
         // an existing payout bank is not changed by a sheet
