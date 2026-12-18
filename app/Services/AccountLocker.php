@@ -162,6 +162,15 @@ class AccountLocker
         return ['keys' => array_map(fn ($s) => array_values(array_unique($s)), $keys), 'by_register' => array_map(fn ($x) => array_values(array_unique($x)), $by)];
     }
 
+    /** Who shares what: every login / bank / card / phone / computer / address that sits on more than one account – the groups a marketplace would link. Only what a screen may show. */
+    public static function links(int $ent): array
+    {
+        $rows = DB::table('mo_acct_items as i')->join('mo_acct_register as r', 'r.id', '=', 'i.fk_id_register')->where('i.fk_id_ent', $ent)->whereNotNull('i.match_key')->whereIn('i.kind', array_keys(self::LINKS))->orderBy('r.shop_no')->get(['i.match_key', 'i.kind', 'i.label', 'i.value', 'r.id', 'r.shop_no', 'r.store_name', 'r.marketplace']); $g = [];
+        foreach ($rows as $r) { $x = &$g[$r->match_key]; $x ??= ['kind' => $r->kind, 'what' => self::LINKS[$r->kind], 'value' => (string) $r->value, 'labels' => [], 'accounts' => []]; $x['labels'][$r->label] = true; $x['accounts'][$r->id] = trim($r->marketplace . ' ' . $r->shop_no); unset($x); }
+        $g = array_filter($g, fn ($x) => count($x['accounts']) > 1); uasort($g, fn ($a, $b) => count($b['accounts']) <=> count($a['accounts']));
+        return array_values(array_map(fn ($x) => ['kind' => $x['kind'], 'what' => $x['what'], 'value' => $x['value'], 'labels' => implode(', ', array_keys($x['labels'])), 'accounts' => array_values($x['accounts']), 'n' => count($x['accounts'])], $g));
+    }
+
     /** Open one secret: the real Owner or a person he named, after the second step; logged (never the value); never on the practice copy. */
     public static function open(Request $r, ?object $u, int $itemId): array
     {

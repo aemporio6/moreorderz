@@ -53,7 +53,7 @@ class AccountRegister
             foreach ($sh[$r['id']] ?? [] as $x) $risk[] = $x; $r['lines'] = (int) ($cnt[$r['id']]->n ?? 0); $r['secrets'] = (int) ($cnt[$r['id']]->s ?? 0);
             $r['risks'] = $risk; $r['bank_change_waiting'] = in_array($r['id'], $pid); $r['status_name'] = self::STATES[$r['status']] ?? $r['status']; } unset($r);
         $have = array_filter(array_column($rows, 'fk_id_branch')); $noRec = DB::table('t_branches')->where('fk_id_ent', Context::ent())->where('f_active', 1)->when($have, fn ($q) => $q->whereNotIn('id', $have))->count();
-        return ['rows' => $rows, 'pending' => $pend, 'states' => self::STATES, 'need' => self::NEED, 'shops_without_record' => $noRec,
+        return ['links' => AccountLocker::links((int) Context::ent()), 'rows' => $rows, 'pending' => $pend, 'states' => self::STATES, 'need' => self::NEED, 'shops_without_record' => $noRec,
             'tiles' => ['Accounts' => count($rows), 'Complete' => count(array_filter($rows, fn ($r) => $r['score'] === 100)), 'With a risk' => count(array_filter($rows, fn ($r) => $r['risks'])), 'Bank changes waiting' => count($pend), 'Shops without a record' => $noRec],
             'average' => $rows ? (int) round(array_sum(array_column($rows, 'score')) / count($rows)) : 0];
     }

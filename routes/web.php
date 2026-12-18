@@ -123,6 +123,7 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::get('sku-centre', [\App\Http\Controllers\CoreExtrasController::class, 'skuCentre']);      // owner 18-12: the SKU centre – one product, the SKU of every place, batches
         Route::get('sku-centre/problems', [\App\Http\Controllers\CoreExtrasController::class, 'skuCentreProblems']);
         Route::post('sku-centre/fill', [\App\Http\Controllers\CoreExtrasController::class, 'skuCentreFill']);
+        Route::post('sku-centre/sheet', [\App\Http\Controllers\CoreExtrasController::class, 'skuCentreSheet']);      // a SKU sheet checked against the centre: found / new / written twice
         Route::post('sku-centre/check', [\App\Http\Controllers\CoreExtrasController::class, 'skuCentreCheck']);
         Route::get('sku-centre/{id}/suggest/{shop}', [\App\Http\Controllers\CoreExtrasController::class, 'skuCentreSuggest'])->whereNumber('id')->whereNumber('shop');
         Route::post('sku-centre/{id}/add', [\App\Http\Controllers\CoreExtrasController::class, 'skuCentreAdd'])->whereNumber('id');
