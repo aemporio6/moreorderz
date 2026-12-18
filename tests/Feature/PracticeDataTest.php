@@ -163,4 +163,13 @@ class PracticeDataTest extends TestCase
         $name = DB::table('t_branches')->where('id', $b)->value('shop_name'); preg_match('/\((.+)\)/', $name, $m);
         $this->assertSame($b, (int) \App\Services\PracticeData::shopBySeller($m[1])->id); $this->assertNull(\App\Services\PracticeData::shopBySeller('nobody-has-this-name-' . random_int(1, 999)));
     }
+
+    public function test_aliexpress_own_export_as_xlsx_with_other_headings_is_read(): void
+    {
+        $x = base_path('tests/fixtures/golden_ad/AliExpress orders export.xlsx'); $csv = PracticeData::aliCsv($x); $this->assertNotNull($csv, 'the xlsx export with "Order status" / "Buyer address line 1" is an AliExpress export');
+        $h = fopen($csv, 'r'); $head = fgetcsv($h, null, ',', '"', ''); $n = 0; while (fgetcsv($h, null, ',', '"', '') !== false) $n++; fclose($h);
+        $this->assertContains('Order Status', $head); $this->assertContains('Buyer address', $head); $this->assertContains('Buyer ZIP', $head); $this->assertSame(60, $n);
+        $this->assertSame('AliExpress orders export', PracticeData::kind($x)); $this->assertSame('eBay transaction report', PracticeData::kind(base_path('tests/fixtures/golden_ad/Transaction report Aug-Oct 2026.csv')));
+        $this->assertNull(PracticeData::aliCsv(base_path('tests/fixtures/golden_ad/Orders report Aug-Oct 2026.csv')));
+    }
 }

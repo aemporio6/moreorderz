@@ -56,11 +56,12 @@ class PracticeData
 
     public static function kind(string $path): string
     {
-        $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION)); if (! in_array($ext, ['csv', 'txt'], true)) return strtoupper($ext) . ' file';
+        $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION)); if ($ext === 'xlsx' && self::aliCsv($path) !== null) return 'AliExpress orders export'; if (! in_array($ext, ['csv', 'txt'], true)) return strtoupper($ext) . ' file';
         $head = mb_strtolower((string) file_get_contents($path, false, null, 0, 6000));
         return match (true) {
             str_contains($head, 'sales record number') && str_contains($head, 'order number') => 'eBay orders report',
             str_contains($head, 'my item note') => 'eBay profit sheet',
+            str_contains($head, 'transaction creation date') || str_contains($head, 'payout id') => 'eBay transaction report',
             str_contains($head, 'settlement id') || str_contains($head, 'numéro de versement') => 'Amazon transactions',
             str_contains($head, 'starting warehouse balance') => 'Amazon inventory ledger',
             str_contains($head, 'removal-order-type') || str_contains($head, 'requested-quantity') => 'Amazon removals',
@@ -401,6 +402,24 @@ class PracticeData
     public static function supplierReport(?object $u): ?array { self::need($u); $f = self::dir() . '/report_supplier.json'; return is_file($f) ? json_decode((string) file_get_contents($f), true) : null; }
 
     /** The columns of AliExpress' own order export, by the field the supplier-orders upload keeps (its guess takes "Total discount" for the total – here the map is given). */
+    /**
+     * AliExpress' own order export, as csv or xlsx, with its headings written either way ("Order Status" / "Order status", "Buyer address" / "Buyer address line 1" …)
+     * → a csv with the headings this reader knows. Null when the file is not such an export. (Found with Audit Desk's test files, 19-12.)
+     */
+    public static function aliCsv(string $path): ?string
+    {
+        $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION)); if (! in_array($ext, ['csv', 'xlsx'], true)) return null;
+        if ($ext === 'xlsx') { try { $rows = \PhpOffice\PhpSpreadsheet\IOFactory::createReaderForFile($path)->setReadDataOnly(true)->load($path)->getSheet(0)->toArray(null, true, false, false); } catch (\Throwable $e) { return null; } }
+        else { $h = fopen($path, 'r'); if (fread($h, 3) !== "\xEF\xBB\xBF") rewind($h); $rows = []; while (($r = fgetcsv($h, null, ',', '"', '')) !== false) { $rows[] = $r; if (count($rows) > 20000) break; } fclose($h); }
+        $head = array_map(fn ($c) => trim((string) $c), (array) ($rows[0] ?? [])); $canon = []; $alias = ['buyer address line 1' => 'Buyer address', 'buyer postcode' => 'Buyer ZIP', 'buyer county' => 'Buyer region', 'buyer phone' => 'Buyer Phone Number', 'shipping cost' => 'Total Shipping'];
+        foreach (array_merge(array_values(self::ALI_EXPORT), ['Order Status', 'Buyer Full Name']) as $c) $canon[mb_strtolower($c)] = $c;
+        $new = array_map(fn ($c) => $canon[mb_strtolower($c)] ?? ($alias[mb_strtolower($c)] ?? $c), $head);
+        if (array_diff(['Order Id', 'Order date', 'Order Status', 'Item title', 'Total price', 'Buyer Full Name'], $new)) return null;
+        if ($ext === 'csv' && $new === $head) return $path;
+        $tmp = sys_get_temp_dir() . '/mo_ali_' . md5($path . filemtime($path)) . '.csv'; $t = fopen($tmp, 'w'); fputcsv($t, $new, ',', '"', ''); foreach (array_slice($rows, 1) as $r) if (array_filter($r, fn ($x) => $x !== null && $x !== '')) fputcsv($t, array_map(fn ($x) => $x === null ? '' : (string) $x, $r), ',', '"', ''); fclose($t);
+        return $tmp;
+    }
+
     private const ALI_EXPORT = ['order_no' => 'Order Id', 'd_order' => 'Order date', 'item_title' => 'Item title', 'variant' => 'Item attributes', 'qty' => 'Item quantity', 'unit_price' => 'Item price', 'shipping_cost' => 'Total Shipping', 'total_cost' => 'Total price',
         'currency' => 'Currency', 'order_status' => 'Order Status', 'tracking_no' => 'Tracking number', 'ship_name' => 'Buyer Full Name', 'ship_full_address' => 'Buyer address', 'ship_city' => 'Buyer city', 'ship_county' => 'Buyer region', 'ship_postcode' => 'Buyer ZIP', 'ship_country' => 'Buyer country', 'ship_phone' => 'Buyer Phone Number'];
 
@@ -416,7 +435,7 @@ class PracticeData
         self::need($u); Auth::login($u); $out = []; $filed = [];
         $plat = (int) DB::table('drp_platforms')->where('f_active', 1)->where('platform_name', 'like', 'Ali%')->value('id'); if (! $plat) $plat = (int) DB::table('drp_platforms')->insertGetId(RecordService::fillNotNull('drp_platforms', ['platform_name' => 'AliExpress', 'f_active' => 1]));
         $owners = self::sharedOwners($u);
-        foreach (self::files($u) as $f) { $path = self::dir() . '/' . $f['file']; if (strtolower(pathinfo($path, PATHINFO_EXTENSION)) !== 'csv') continue;
+        foreach (self::files($u) as $f) { $path = self::aliCsv(self::dir() . '/' . $f['file']); if ($path === null) continue;
             $h = fopen($path, 'r'); if (fread($h, 3) !== "\xEF\xBB\xBF") rewind($h); $head = fgetcsv($h, null, ',', '"', ''); if (! $head) { fclose($h); continue; } $head = array_map(fn ($c) => trim((string) $c), $head);
             if (array_diff(['Order Id', 'Order date', 'Order Status', 'Item title', 'Total price', 'Buyer Full Name'], $head)) { fclose($h); continue; }
             $shop = self::shopFromPath($f['file'], 'EBAY', $u); $hash = md5_file($path); $line = ['file' => $f['file']];
@@ -426,7 +445,7 @@ class PracticeData
                 $out[] = $line + ['shop' => SalesImport::label($shop), 'shared' => $shared, 'state' => 'SHARED', 'message' => $o ? 'The same file is in the folder of ' . SalesImport::label($o) . ' and its order numbers are written in that shop\'s buy notes – it is that shop\'s. This shop\'s own buying report is not in the files.' : 'The same file is filed under ' . $shared . ' shops and no shop\'s buy notes hold its order numbers – the tool cannot say whose it is. Not loaded.']; continue; }
             $ix = array_flip($head); $by = []; $gone = 0;
             while (($r = fgetcsv($h, null, ',', '"', '')) !== false) { if (count($r) < count($head)) continue; if (preg_match('/^(expired|to pay|cancel|closed)/i', trim((string) $r[$ix['Order Status']]))) { $gone++; continue; }
-                $d = \DateTime::createFromFormat('!M j, Y', trim((string) $r[$ix['Order date']])); if (! $d) continue; $by[$d->format('Y-m')][] = $r; } fclose($h); ksort($by);
+                $dv = trim((string) $r[$ix['Order date']]); $d = \DateTime::createFromFormat('!M j, Y', $dv) ?: (\DateTime::createFromFormat('!Y-m-d', substr($dv, 0, 10)) ?: (\DateTime::createFromFormat('!d/m/Y', $dv) ?: null)); if (! $d) continue; $by[$d->format('Y-m')][] = $r; } fclose($h); ksort($by);      // owner 19-12: AliExpress writes the date in more than one way
             Context::set((int) $shop->fk_id_ent, (int) $u->id);
             foreach ($by as $ym => $rows) { [$y, $m] = array_map('intval', explode('-', $ym)); $l = $line + ['shop' => SalesImport::label($shop), 'month' => $ym, 'rows' => count($rows), 'not_paid' => $gone, 'shared' => $shared > 1 ? $shared : null]; $gone = 0;
                 $tmp = tempnam(sys_get_temp_dir(), 'pds') . '.csv'; $t = fopen($tmp, 'w'); fputcsv($t, $head, ',', '"', ''); $iq = $ix['Item quantity'] ?? null; foreach ($rows as $r) { if ($iq !== null && preg_match('/^\d+\.0+$/', trim((string) $r[$iq]))) $r[$iq] = (string) (int) $r[$iq]; fputcsv($t, $r, ',', '"', ''); } fclose($t);      // the export writes 4.00 for 4
