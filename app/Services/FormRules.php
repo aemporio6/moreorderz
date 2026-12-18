@@ -65,6 +65,7 @@ class FormRules
         $ch = Registry::table($formKey) === 't_account' ? PersonChannels::check($data, $old, $id) : [];      // R-G_CORE-48 channels per person
         $ch += in_array(Registry::table($formKey), ['cat_tags', 'cat_brands'], true) ? self::tagBrand((string) Registry::table($formKey), $data, $old, $id) : [];      // R-D-69 tags and brands
         $pr = ($t = (string) Registry::table($formKey)) && PersonRules::applies($t) ? PersonRules::check($formKey, $t, $data, $old, $id) : [];      // R-C-5 / 6 / 7 / 24 / 25 / 27 / 29 / 33 / 34 / 35, D7
+        $ch += self::skuElsewhere((string) Registry::table($formKey), $data, $old, $id);      // owner 18-12: one SKU never stands for two products – on every product / listing form
         return $def + $code + $inherit + $ch + $pr + OwnItems::check($formKey, $data, $old, $id) + self::checkForm($formKey, $data, $old, $id, $already);      // R-C-20: an own item must be the person's own
     }
 
@@ -425,5 +426,18 @@ class FormRules
         if ($field === 'iso_code' && self::strict($formKey)) { $taken = trim($value) !== '' && self::isoTaken($value, $id); return ['ok' => ! $taken, 'message' => $taken ? 'This ISO code already exists. Please add another' : null]; }
         $d = [$field => $value]; $e = isset(self::COMPANY[$field]) ? self::check($formKey, $d, [], $id, array_fill_keys(self::COMPANY_REQUIRED, 1)) : [];
         return ['ok' => ! isset($e[$field]), 'message' => $e[$field] ?? null, 'value' => $d[$field] ?? $value];
+    }
+
+    /** A SKU typed on a product or listing form that is already another product's (its warehouse SKU, a listing SKU, a remembered other name) is refused, with where it is. */
+    private static function skuElsewhere(string $table, array $data, array $old, ?int $id): array
+    {
+        $col = ['t_product_vendors' => 'SKU_VENDOR', 't_product_listings' => 'marketplace_sku'][$table] ?? null; if (! $col || ! array_key_exists($col, $data)) return [];
+        $sku = trim((string) $data[$col]); if ($sku === '' || mb_strtolower($sku) === mb_strtolower(trim((string) ($old[$col] ?? '')))) return [];
+        $me = $table === 't_product_vendors' ? (int) $id : (int) ($data['fk_id_product'] ?? $old['fk_id_product'] ?? 0); $ent = (int) Context::ent(); $low = mb_strtolower($sku);
+        $hit = $table === 't_product_vendors' ? null : DB::table('t_product_vendors')->where('fk_id_ent', $ent)->where('f_active', 1)->whereRaw('LOWER(TRIM(SKU_VENDOR)) = ?', [$low])->when($me, fn ($q) => $q->where('id', '<>', $me))->value('product_name_vendor');
+        $where = $hit ? 'the warehouse SKU of' : null;
+        if (! $hit) { $l = DB::table('t_product_listings as l')->join('t_product_vendors as p', 'p.id', '=', 'l.fk_id_product')->leftJoin('t_branches as b', 'b.id', '=', 'l.fk_id_branch')->where('l.fk_id_ent', $ent)->where('l.f_active', 1)->whereRaw('LOWER(TRIM(l.marketplace_sku)) = ?', [$low])->when($me, fn ($q) => $q->where('l.fk_id_product', '<>', $me))->first(['p.product_name_vendor as n', 'b.shop_no']); if ($l) { $hit = $l->n; $where = 'a listing SKU (shop ' . $l->shop_no . ') of'; } }
+        if (! $hit) { $a = DB::table('mo_sku_aliases as a')->join('t_product_vendors as p', 'p.id', '=', 'a.fk_id_product')->where('a.fk_id_ent', $ent)->where('a.alias_key', $low)->when($me, fn ($q) => $q->where('a.fk_id_product', '<>', $me))->value('p.product_name_vendor'); if ($a) { $hit = $a; $where = 'another name of'; } }
+        return $hit ? [['SKU_VENDOR' => 'sku_vendor', 'marketplace_sku' => 'msku'][$col] => "SKU \"$sku\" is already $where \"" . mb_substr((string) $hit, 0, 60) . '". One SKU cannot stand for two products – use another one, or open that product.'] : [];
     }
 }

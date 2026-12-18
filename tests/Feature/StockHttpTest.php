@@ -35,7 +35,7 @@ class StockHttpTest extends TestCase
         $this->postJson('/api/stock/adjust', ['product' => $p, 'location' => $b, 'qty' => -1])->assertStatus(422);                 // no reason
         $this->postJson('/api/stock/adjust', ['product' => $p, 'location' => $b, 'qty' => -1, 'reason' => 'Broken'])->assertOk();
         $d = $this->getJson('/api/stock/on-hand')->assertOk()->json();
-        $this->assertSame(19, $d['total_units']);
+        $this->assertSame(19, $d['total_units']); $lot = DB::table('fin_lots')->where('fk_id_product', $p)->where('qty_left', '>', 0)->orderBy('received_date')->first(); $b0 = trim((string) ($lot->batch_no ?: $lot->lot_code)); if ($b0 !== '') $this->assertStringStartsWith($b0 . ' (', collect($d['rows'])->firstWhere('id', $p)['batches'] ?? '', 'owner 18-12: the stock screen names the open batch');
         $this->assertSame(66.5, (float) $d['total_value']);
         $this->assertSame(Ledger::balance(1, '1200'), (float) $d['total_value']);
         $prod = $this->getJson("/api/stock/product/$p")->assertOk()->json();

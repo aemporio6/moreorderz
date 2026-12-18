@@ -67,6 +67,11 @@ class SkuCentreTest extends TestCase
         $this->assertSame($v, (int) \App\Services\PurchaseAudit::vendorsByIso()[$code]->id); $this->assertSame('SET', collect($this->getJson('/api/sku-centre/codes')->json('rows'))->firstWhere('code', $code)['state']);
         $mk = $this->post('/api/sku-centre/sheet', ['file' => $file(), 'apply' => 1, 'make' => 1], ['Accept' => 'application/json'])->assertOk()->json(); $this->assertSame(2, $mk['made']); $np = DB::table('t_product_vendors')->where('SKU_VENDOR', "$k-NEW-B")->first();
         $this->assertEquals(['Fresh thing', $v, 1, 0, 0.7], [$np->product_name_vendor, $np->fk_id_vendor, $np->f_active, $np->stock, $np->raw_price]); $this->assertSame(0, $this->post('/api/sku-centre/sheet', ['file' => $file(), 'apply' => 1, 'make' => 1], ['Accept' => 'application/json'])->json('made'), 'nothing twice');
+        // every product / listing form refuses a SKU that is another product's, and says whose
+        $lid = (int) DB::table('t_product_listings')->where('fk_id_product', $p1)->where('marketplace_sku', "$k-AMZ-1")->value('id');
+        try { \App\Services\RecordService::save('listing', ['msku' => "$k-WH-2"], $lid); $this->fail('a listing took another product\'s SKU'); } catch (\Illuminate\Validation\ValidationException $e) { $this->assertStringContainsString('warehouse SKU of', json_encode($e->errors())); }
+        try { \App\Services\RecordService::save('product', ['sku_vendor' => "$k-E-0007"], $p2); $this->fail('a product took another product\'s listing SKU'); } catch (\Illuminate\Validation\ValidationException $e) { $this->assertStringContainsString('is already', json_encode($e->errors())); }
+        \App\Services\RecordService::save('listing', ['msku' => "$k-AMZ-1"], $lid);      // its own SKU again is fine
         $t = $this->postJson("/api/sku-centre/$p1/add", ['shops' => [$s1], 'sku' => 'x'])->json('lines.0.state'); $this->assertSame('ALREADY', $t);
     }
 }

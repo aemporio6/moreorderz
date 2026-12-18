@@ -258,6 +258,9 @@ class StockController extends Controller
         $ent = (int) Context::ent(); $money = \App\Services\Perm::has($r->user(), 'stock.MONEY');
         $rows = StockService::onHand($ent, $r->query('q'));
         $sc = \App\Services\InventoryHub::scope($r->user(), $ent); if ($sc !== null) $rows = array_values(array_filter($rows, fn ($x) => in_array((int) ($x['id'] ?? $x['product_id'] ?? 0), $sc, true)));      // inventory (f): only the products of his shops
+        $ids = array_values(array_filter(array_map(fn ($x) => (int) ($x['id'] ?? $x['product_id'] ?? 0), $rows))); $bat = [];      // owner 18-12: the batch number on the stock screen – the open batches of each product, oldest first
+        if ($ids) foreach (\Illuminate\Support\Facades\DB::table('fin_lots')->where('company_id', $ent)->whereIn('fk_id_product', $ids)->where('qty_left', '>', 0)->whereNull('voided_at')->orderBy('received_date')->get(['fk_id_product', 'batch_no', 'lot_code', 'qty_left']) as $l) { $b = trim((string) ($l->batch_no ?: $l->lot_code)); if ($b !== '') $bat[(int) $l->fk_id_product][] = $b . ' (' . (0 + $l->qty_left) . ')'; }
+        foreach ($rows as &$x) $x['batches'] = implode(', ', array_slice($bat[(int) ($x['id'] ?? $x['product_id'] ?? 0)] ?? [], 0, 4)); unset($x);
         if (! $money) foreach ($rows as &$x) unset($x['value']);
         return ['rows' => $rows, 'show_value' => $money, 'total_value' => $money ? StockService::value($ent) : null, 'total_units' => (int) \Illuminate\Support\Facades\DB::table('fin_lot_balances as b')->join('fin_lots as l', 'l.id', '=', 'b.fk_id_lot')->where('l.company_id', $ent)->sum('b.qty'),   // the whole company, not only the rows shown
             'low' => \Illuminate\Support\Facades\DB::table('t_product_vendors')->where('fk_id_ent', $ent)->where('min_level', '>', 0)->whereColumn('stock', '<=', 'min_level')->count(),
