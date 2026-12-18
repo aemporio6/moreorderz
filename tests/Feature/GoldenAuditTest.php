@@ -41,6 +41,8 @@ class GoldenAuditTest extends TestCase
             $cmp[$m] = ['orders' => [$e['orders'], count($o['orders'])], 'units' => [$e['units'], $o['units']], 'gross' => [$e['gross'] / 100, round($o['gross'], 2)], 'cogs' => [-$e['cogs'] / 100, round($o['cost'], 2)], 'linked_buys' => $o['linked'], 'no_cost' => [$e['noCost'], array_values(array_unique($o['nocost'] ?? []))], 'money' => $mon[$m] ?? []]; }
         $ds = DB::table('t_sales')->where('fk_id_branch', $shop)->selectRaw('SUM(fk_drp_item IS NOT NULL) linked, SUM(cost_gbp) cost, SUM(bought_total) bt')->first(); $drp = DB::table('drp_items')->selectRaw('COUNT(*) n, SUM(total_cost) c')->first();
         $log['ds'] = [$ds, $drp, DB::table('drp_items')->first(['order_no','d_order','ship_name','ship_postcode','total_cost','item_title'])];
+        $aeRef = 0.0; foreach (DB::table('t_sales as t')->join('drp_items as i', 'i.id', '=', 't.fk_drp_item')->where('t.fk_id_branch', $shop)->get(['i.*']) as $it) $aeRef += \App\Services\DsMatch::supplierRefund($it);
+        $this->assertEquals($exp['total']['aeRef'] / 100, round($aeRef, 2), 'money AliExpress gave back on the matched orders');
         foreach ($cmp as $m => $c) {      // to the penny, month by month (sale month)
             foreach (['orders', 'units', 'gross', 'cogs'] as $k) $this->assertEquals($c[$k][0], $c[$k][1], "$m $k");
             $a = $c['no_cost'][0]; $b = $c['no_cost'][1]; sort($a); sort($b); $this->assertSame($a, $b, "$m orders without a cost");

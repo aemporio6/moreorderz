@@ -89,6 +89,20 @@ class DsMatch
 
     // ---------- the sale side ----------
     /** The five values of a sale line: from the marketplace's 5-matching columns (read from the stored CSV row), else the buyer name and the contacts text. */
+    /**
+     * Owner 19-12 (found with Audit Desk's test files): money the supplier gave back on an order (AliExpress writes "Refund completed £3.20" in the order's
+     * refund / dispute column) lowers what the sale cost – never below 0, never more than the order. The same text written twice is counted once.
+     */
+    public static function supplierRefund(object $it): float
+    {
+        $txt = ''; foreach ((array) json_decode((string) ($it->raw_json ?? ''), true) as $k => $v) if (is_scalar($v) && str_contains(mb_strtolower((string) $k), 'refund')) $txt .= ' ' . $v;
+        if (! preg_match('/(?:refund completed|full refund issued|refunded)\D{0,12}[£$€]\s*([\d,]+(?:\.\d+)?)/i', $txt, $m)) return 0.0;
+        return round(min((float) $it->total_cost, (float) str_replace(',', '', $m[1])), 2);
+    }
+
+    /** What the supplier order cost after the money it gave back. */
+    public static function netCost(object $it): float { return round(max(0.0, (float) $it->total_cost - self::supplierRefund($it)), 2); }
+
     public static function saleSide(object $s, ?array $map = null): array
     {
         $map ??= SalesImport::columns((int) $s->fk_id_marketplace, 'MATCH'); $raw = [];
@@ -241,7 +255,7 @@ class DsMatch
         foreach ($lines as $l) {
             if (isset($a['assign'][$l->id])) {
                 $it = $byId[$a['assign'][$l->id]['item']]; $f = $a['assign'][$l->id]['fields']; $cur = strtoupper(trim((string) $it->currency)) ?: Fx::base($ent); $date = (string) ($it->d_order ?: $l->d_order);
-                $buy = Fx::toBase((float) $it->total_cost, $cur, $date, $ent); $total = (float) $l->total_amount; if ($cur !== Fx::base($ent)) $costCur[$cur] = 1;
+                $buy = Fx::toBase(self::netCost($it), $cur, $date, $ent); $total = (float) $l->total_amount; if ($cur !== Fx::base($ent)) $costCur[$cur] = 1;
                 $tied = array_values(array_diff(collect($a['conflicts'])->firstWhere('line', (int) $l->id)['items'] ?? [], [(int) $it->id]));      // other supplier orders with the same score: kept for a manual pick
                 $upd = ['sale_source' => 'ds', 'fk_drp_item' => $it->id, 'ds_match_count' => $f['cols'] ?? $f['n'], 'ds_match_json' => json_encode($f + ($tied ? ['tied' => $tied] : [])), 'ds_note' => '', 'sale_rate' => $total, 'buy_rate' => 0, 'buy_amount' => $buy, 'profit' => round($total - $buy, 2), 'd_buy' => $date, 'cost_source' => 'dropship', 'raw_price' => 0, 'carrier_rate' => 0, 'packing_rate' => 0, 'updated_at' => now()];
                 DB::table('t_sales')->where('id', $l->id)->where('status', 'Pending')->where('sale_source', 'unmatched')->update($upd); $out['matched']++; self::marginTask((int) $l->id);
@@ -318,7 +332,7 @@ class DsMatch
             if (! in_array($itemId, $tied, true)) throw new \InvalidArgumentException('That supplier order is not one of the equal matches of this line.');
             $it = DB::table('drp_items')->where('id', $itemId)->where('fk_id_branch', $s->fk_id_branch)->first() ?? throw new \InvalidArgumentException('Drop shipping item not found for this shop.');
             if ($o = DB::table('t_sales')->where('fk_drp_item', $itemId)->first()) throw new \InvalidArgumentException("This drop shipping item is already linked to order {$o->order_no}.");
-            $f = self::score(self::saleSide($s), $it); $cur = strtoupper(trim((string) $it->currency)) ?: Fx::base(); $buy = Fx::toBase((float) $it->total_cost, $cur, (string) ($it->d_order ?: $s->d_order), (int) $s->fk_id_ent); $total = (float) $s->total_amount;
+            $f = self::score(self::saleSide($s), $it); $cur = strtoupper(trim((string) $it->currency)) ?: Fx::base(); $buy = Fx::toBase(self::netCost($it), $cur, (string) ($it->d_order ?: $s->d_order), (int) $s->fk_id_ent); $total = (float) $s->total_amount;
             DB::table('t_sales')->where('id', $saleId)->update(['fk_drp_item' => $it->id, 'ds_match_count' => $f['cols'] ?? $f['n'], 'ds_match_json' => json_encode($f + ['picked' => true]), 'buy_amount' => $buy, 'profit' => round($total - $buy, 2), 'd_buy' => $it->d_order, 'f_edited' => 1, 'updated_at' => now()]);
             History::sale(['fk_id_sale' => $saleId, 'save_key' => uniqid('pk'), 'action' => 'Pick drop shipping item', 'field_name' => 'fk_drp_item', 'field_label' => 'Drop shipping item', 'old_value' => '#' . $s->fk_drp_item, 'new_value' => "#{$it->id} (picked by hand between equal matches)", 'fk_id_user' => $u->id ?? null, 'changed_by' => $who, 'changed_at' => now()]);
             self::marginTask($saleId);
@@ -375,7 +389,7 @@ class DsMatch
             if ($s->sale_source !== 'unmatched') throw new \InvalidArgumentException('Only a not matched line can be linked to a drop shipping item.');
             $it = DB::table('drp_items')->where('id', $itemId)->where('fk_id_ent', $s->fk_id_ent)->where('fk_id_branch', $s->fk_id_branch)->first() ?? throw new \InvalidArgumentException('Drop shipping item not found for this shop.');
             if ($o = DB::table('t_sales')->where('fk_drp_item', $itemId)->first()) throw new \InvalidArgumentException("This drop shipping item is already linked to order {$o->order_no}.");
-            $f = self::score(self::saleSide($s), $it); $cur = strtoupper(trim((string) $it->currency)) ?: Fx::base(); $buy = Fx::toBase((float) $it->total_cost, $cur, (string) ($it->d_order ?: $s->d_order), (int) $s->fk_id_ent); $total = (float) $s->total_amount;
+            $f = self::score(self::saleSide($s), $it); $cur = strtoupper(trim((string) $it->currency)) ?: Fx::base(); $buy = Fx::toBase(self::netCost($it), $cur, (string) ($it->d_order ?: $s->d_order), (int) $s->fk_id_ent); $total = (float) $s->total_amount;
             DB::table('t_sales')->where('id', $s->id)->update(['sale_source' => 'ds', 'fk_drp_item' => $it->id, 'ds_match_count' => $f['cols'] ?? $f['n'], 'ds_match_json' => json_encode($f + ['manual' => true]), 'ds_note' => '', 'sale_rate' => $total, 'buy_rate' => 0, 'buy_amount' => $buy, 'profit' => round($total - $buy, 2), 'd_buy' => $it->d_order, 'cost_source' => 'dropship', 'f_edited' => 1, 'updated_at' => now()]);
             History::sale(['fk_id_sale' => $s->id, 'save_key' => uniqid('dl'), 'action' => 'Link drop shipping', 'field_name' => 'fk_drp_item', 'field_label' => 'Drop shipping item', 'old_value' => 'Not matched', 'new_value' => "#{$it->id} by hand: " . mb_substr(trim($reason), 0, 180), 'fk_id_user' => $u->id ?? null, 'changed_by' => $u->display_name ?: $u->login_id, 'changed_at' => now()]);
             self::marginTask((int) $s->id);
