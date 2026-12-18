@@ -27,10 +27,14 @@ class ProfitService
     /** MR-1285 when set, view() writes down what made each figure: [row key][part] => items */
     private static ?array $T = null;
 
-    public static function view(int $ent, string $by, string $from, string $to, ?int $shop = null): array
+    /** Two honest ways to put a marketplace cost in a period: 'payout' = the date of the money file it came in (what the bank sees), 'sale' = the month of the order it belongs to (what the order earned – the way the Audit Desk sheets read). Costs of no order (subscription, store fee) stay on their statement date either way. */
+    public const BASES = ['payout' => 'By payout date', 'sale' => 'By sale month'];
+
+    public static function view(int $ent, string $by, string $from, string $to, ?int $shop = null, string $basis = 'payout'): array
     {
         if (! isset(self::VIEWS[$by])) $by = 'shop';
-        if ($by === 'share') return self::share($ent, $from, $to, $shop);
+        if (! isset(self::BASES[$basis])) $basis = 'payout';
+        if ($by === 'share') return self::share($ent, $from, $to, $shop, $basis);
         $lotView = in_array($by, ['lot', 'batch', 'investor'], true);
         $rows = []; $blank = fn (string $key, string $name) => ['key' => $key, 'name' => $name, 'units' => 0, 'sales' => 0.0, 'cost' => 0.0, 'mp_costs' => 0.0, 'expenses' => 0.0, 'mp_in' => false];
         $shops = DB::table('t_branches')->where('fk_id_ent', $ent)->pluck('shop_name', 'id');
@@ -81,8 +85,14 @@ class ProfitService
                 $rows[$k] ??= $blank($k, $n); $rows[$k]['cost'] += (float) $c->amount; if (self::$T !== null) self::$T[$k]['corr'][] = (int) $c->id;
             }
         // 2. marketplace costs from booked statements (everything in the money file except net sales; a cost is a positive number here)
-        $lines = DB::table('fin_settlement_lines as l')->join('mo_settlements as m', fn ($j) => $j->on('m.fk_id_branch', '=', 'l.branch_id')->on('m.statement_id', '=', 'l.settlement_id'))->where('l.company_id', $ent)->whereIn('m.status', ['POSTED', 'PAID'])
-            ->where('l.amount_type', '<>', 'NET_SALES')->whereBetween('m.statement_date', [$from, $to])->groupBy('l.branch_id', 'l.order_id', 'm.statement_date')->selectRaw('l.branch_id, l.order_id, m.statement_date d, SUM(l.amount) v')->get();
+        $lq = fn () => DB::table('fin_settlement_lines as l')->join('mo_settlements as m', fn ($j) => $j->on('m.fk_id_branch', '=', 'l.branch_id')->on('m.statement_id', '=', 'l.settlement_id'))->where('l.company_id', $ent)->whereIn('m.status', ['POSTED', 'PAID'])
+            ->where('l.amount_type', '<>', 'NET_SALES')->groupBy('l.branch_id', 'l.order_id', 'm.statement_date')->selectRaw('l.branch_id, l.order_id, m.statement_date d, SUM(l.amount) v');
+        if ($basis === 'sale') {      // every cost of the period's orders, whenever it was paid out; plus the shop costs of no order dated in the period
+            $lines = collect();
+            foreach (array_chunk(array_values(array_unique($sales->pluck('order_no')->filter()->map(fn ($o) => (string) $o)->all())), 1000) as $ch)
+                $lines = $lines->merge($lq()->whereIn('l.order_id', $ch)->get()->filter(fn ($l) => isset($orderKey[$l->branch_id . '|' . $l->order_id])));
+            $lines = $lines->merge($lq()->where(fn ($w) => $w->whereNull('l.order_id')->orWhere('l.order_id', ''))->whereBetween('m.statement_date', [$from, $to])->get());
+        } else $lines = $lq()->whereBetween('m.statement_date', [$from, $to])->get();
         $mpTotal = 0.0;
         foreach ($lines as $l) {
             if ($shop && (int) $l->branch_id !== $shop) continue;
@@ -94,7 +104,7 @@ class ProfitService
             if (in_array($by, ['product', 'lot', 'batch', 'investor'], true) && ($a = $alloc[$l->branch_id . '|' . $l->order_id] ?? null)) {      // the order's costs follow its sales over the rows
                 $sum = array_sum($a); foreach ($a as $k => $w) { $rows[$k]['mp_costs'] += -1 * (float) $l->v * $w / $sum; $rows[$k]['mp_in'] = true; if (self::$T !== null) self::$T[$k]['mp'][] = [(int) $l->branch_id, (string) $l->order_id, (string) $l->d, $w / $sum]; } continue;
             }
-            [$k, $n] = $lotView ? ['LX', 'Marketplace costs not matched to a sale line'] : ($by === 'product' ? $keyOf($l->branch_id, $o[0] ?? null, $o[1] ?? null, $o[2] ?? null, $l->d) : $keyOf($l->branch_id, null, null, null, $l->d));
+            [$k, $n] = $lotView ? ['LX', 'Marketplace costs not matched to a sale line'] : ($by === 'product' ? $keyOf($l->branch_id, $o[0] ?? null, $o[1] ?? null, $o[2] ?? null, $l->d) : $keyOf($l->branch_id, null, null, null, $basis === 'sale' && $o ? $o[3] : $l->d));
             $rows[$k] ??= $blank($k, $n); $rows[$k]['mp_costs'] += -1 * (float) $l->v; $rows[$k]['mp_in'] = true; if (self::$T !== null) self::$T[$k]['mp'][] = [(int) $l->branch_id, (string) $l->order_id, (string) $l->d, 1.0];
         }
         // 3. other costs (expenses); those of one shop go to that shop, the rest is overhead
@@ -115,7 +125,7 @@ class ProfitService
         $pl = Ledger::profitAndLoss($ent, $from, $to);
         // sales lines of the period that are not in the figures yet
         $open = \App\Services\Perm::mine(DB::table('t_sales'), 'fk_id_branch')->where('fk_id_ent', $ent)->where('sale_source', 'active')->where('status', 'Pending')->whereBetween('d_order', [$from, $to])->selectRaw('COUNT(*) n, COALESCE(SUM(total_amount_gbp),0) v')->first();
-        return ['by' => $by, 'from' => $from, 'to' => $to, 'shop' => $shop, 'head' => self::HEADS[$by], 'rows' => array_values($rows), 'total' => $tot, 'base' => Fx::base($ent), 'views' => self::VIEWS, 'shops' => Perm::mine(DB::table('t_branches'), 'id')->where('fk_id_ent', $ent)->where('f_active', 1)->orderBy('shop_name')->get(['id', 'shop_name as name']),
+        return ['by' => $by, 'basis' => $basis, 'bases' => self::BASES, 'from' => $from, 'to' => $to, 'shop' => $shop, 'head' => self::HEADS[$by], 'rows' => array_values($rows), 'total' => $tot, 'base' => Fx::base($ent), 'views' => self::VIEWS, 'shops' => Perm::mine(DB::table('t_branches'), 'id')->where('fk_id_ent', $ent)->where('f_active', 1)->orderBy('shop_name')->get(['id', 'shop_name as name']),
             'books' => ['profit' => $pl['profit'], 'income' => $pl['income'], 'expense' => $pl['expense'], 'difference' => round($tot['profit'] - $pl['profit'], 2)],
             'not_confirmed' => ['lines' => (int) $open->n, 'value' => round((float) $open->v, 2)], 'estimate_rows' => count(array_filter($rows, fn ($r) => $r['estimate']))];
     }
@@ -124,9 +134,9 @@ class ProfitService
      * Partner / VA share: the same grand total, cut by who it goes to – each partner's share and fee (from the locked months of the period),
      * the VA shares of the approved VA statements, and the company's rest.
      */
-    private static function share(int $ent, string $from, string $to, ?int $shop): array
+    private static function share(int $ent, string $from, string $to, ?int $shop, string $basis = 'payout'): array
     {
-        $base = self::view($ent, 'shop', $from, $to, $shop); $T = $base['total'];
+        $base = self::view($ent, 'shop', $from, $to, $shop, $basis); $T = $base['total'];
         $runs = DB::table('aud_runs')->where('fk_id_ent', $ent)->where('status', 'LOCKED')->whereBetween('period_month', [substr($from, 0, 7), substr($to, 0, 7)])->when($shop, fn ($q) => $q->where('fk_id_branch', $shop))->pluck('id');
         $rows = []; $given = 0.0;
         foreach (DB::table('fin_investor_ledger')->where('company_id', $ent)->whereIn('period_id', $runs->all() ?: [0])->whereIn('type', ['PROFIT', 'MANAGEMENT_FEE'])->groupBy('investor_id')->selectRaw('investor_id, SUM(amount) v')->get() as $p) {
@@ -147,9 +157,9 @@ class ProfitService
      * sales / units / cost / gross → the sale lines (file + row of the sales file, lots used); mp_costs → the money-file lines of those orders
      * (file + line) and refund losses; expenses → the expense records; profit → all of them. The parts add up to the figure shown.
      */
-    public static function trace(int $ent, string $by, string $from, string $to, ?int $shop, string $key, string $col): array
+    public static function trace(int $ent, string $by, string $from, string $to, ?int $shop, string $key, string $col, string $basis = 'payout'): array
     {
-        self::$T = []; try { $v = self::view($ent, $by, $from, $to, $shop); $t = self::$T[$key] ?? []; } finally { self::$T = null; }
+        self::$T = []; try { $v = self::view($ent, $by, $from, $to, $shop, $basis); $t = self::$T[$key] ?? []; } finally { self::$T = null; }
         $row = collect($v['rows'])->firstWhere('key', $key) ?? throw new \InvalidArgumentException('This row is not in the view any more – reload.');
         $want = fn (string ...$c) => in_array($col, $c, true) || $col === 'profit';
         $out = ['row' => $row['name'], 'column' => $col, 'figure' => $row[$col] ?? null, 'base' => $v['base'], 'groups' => []];

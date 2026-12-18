@@ -61,5 +61,14 @@ class ProfitViewsTest extends TestCase
         $pr = collect(ProfitService::view(1, 'product', '2026-08-01', '2026-08-31', $shop)['rows'])->keyBy('key');
         $this->assertEquals([42.5, 20.0], [round($pr["P$prod"]['mp_costs'], 2), round($pr["P$p2"]['mp_costs'], 2)], 'mug: its own fees 22.50 + 500/1000 of the 40 subscription; lamp: 500/1000 of it');
         $this->assertFalse($pr->has('P0'), 'no "not linked" row for the subscription'); $this->assertEquals(ProfitService::view(1, 'shop', '2026-08-01', '2026-08-31', $shop)['total']['profit'], ProfitService::view(1, 'product', '2026-08-01', '2026-08-31', $shop)['total']['profit'], 'the shop total and the product total stay the same');
+        // sale-month basis: an August order's fee paid out in September counts in August by sale month, in September by payout date
+        DB::table('mo_settlements')->insert(['fk_id_ent' => 1, 'fk_id_branch' => $shop, 'report_type' => 'EBAY', 'statement_id' => 'BZ-ST9', 'statement_date' => '2026-09-05', 'currency' => 'GBP', 'status' => 'POSTED', 'f_rows_complete' => 1]);
+        DB::table('fin_settlement_lines')->insert(RecordService::fillNotNull('fin_settlement_lines', ['company_id' => 1, 'branch_id' => $shop, 'settlement_id' => 'BZ-ST9', 'order_id' => 'BZ-O3', 'amount_type' => 'REFUND', 'amount' => -25, 'row_hash' => md5('o3late')]));
+        DB::table('fin_settlement_lines')->insert(RecordService::fillNotNull('fin_settlement_lines', ['company_id' => 1, 'branch_id' => $shop, 'settlement_id' => 'BZ-ST9', 'order_id' => '', 'amount_type' => 'FEE', 'amount' => -9, 'row_hash' => md5('sub9')]));
+        $aug = fn ($b) => ProfitService::view(1, 'shop', '2026-08-01', '2026-08-31', $shop, $b)['total']['mp_costs']; $sep = fn ($b) => ProfitService::view(1, 'shop', '2026-09-01', '2026-09-30', $shop, $b)['total']['mp_costs'];
+        $this->assertEquals([62.5, 87.5], [$aug('payout'), $aug('sale')], 'August: 22.50 fees + 40 subscription; by sale month + the 25 paid out in September');
+        $this->assertEquals([34.0, 9.0], [$sep('payout'), $sep('sale')], 'September: 25 + 9 by payout; only the 9 (no order) by sale month');
+        $this->assertEquals(87.5, $this->getJson("/api/profit?by=month&shop=$shop&from=2026-08-01&to=2026-09-30&basis=sale")->assertOk()->json('rows.0.mp_costs'), 'month view by sale month puts the late fee in August');
+        $this->getJson("/api/profit?basis=bogus")->assertStatus(422);
     }
 }

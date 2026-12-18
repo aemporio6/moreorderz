@@ -59,15 +59,15 @@ class MoneyController extends Controller
     public function profitTrace(Request $r)
     {
         $this->can($r, 'money.SEE');
-        $d = $r->validate(['by' => 'required|in:' . implode(',', array_keys(\App\Services\ProfitService::VIEWS)), 'from' => 'required|date', 'to' => 'required|date', 'shop' => 'nullable|integer', 'key' => 'required|string|max:60', 'col' => 'required|in:units,sales,cost,gross,mp_costs,expenses,profit']);
-        return $this->run(fn () => \App\Services\ProfitService::trace((int) Context::ent(), $d['by'], $d['from'], $d['to'], ! empty($d['shop']) ? (int) $d['shop'] : null, $d['key'], $d['col']));
+        $d = $r->validate(['by' => 'required|in:' . implode(',', array_keys(\App\Services\ProfitService::VIEWS)), 'from' => 'required|date', 'to' => 'required|date', 'shop' => 'nullable|integer', 'key' => 'required|string|max:60', 'col' => 'required|in:units,sales,cost,gross,mp_costs,expenses,profit', 'basis' => 'nullable|in:payout,sale']);
+        return $this->run(fn () => \App\Services\ProfitService::trace((int) Context::ent(), $d['by'], $d['from'], $d['to'], ! empty($d['shop']) ? (int) $d['shop'] : null, $d['key'], $d['col'], $d['basis'] ?? 'payout'));
     }
 
     public function profit(Request $r)
     {
         $this->can($r, 'money.SEE');
-        $d = $r->validate(['by' => 'nullable|in:' . implode(',', array_keys(\App\Services\ProfitService::VIEWS)), 'from' => 'nullable|date', 'to' => 'nullable|date', 'shop' => 'nullable|integer']);
-        return \App\Services\ProfitService::view((int) Context::ent(), $d['by'] ?? 'shop', $d['from'] ?? date('Y-m-01', strtotime('-2 month')), $d['to'] ?? date('Y-m-d'), ! empty($d['shop']) ? (int) $d['shop'] : null);
+        $d = $r->validate(['by' => 'nullable|in:' . implode(',', array_keys(\App\Services\ProfitService::VIEWS)), 'from' => 'nullable|date', 'to' => 'nullable|date', 'shop' => 'nullable|integer', 'basis' => 'nullable|in:payout,sale']);
+        return \App\Services\ProfitService::view((int) Context::ent(), $d['by'] ?? 'shop', $d['from'] ?? date('Y-m-01', strtotime('-2 month')), $d['to'] ?? date('Y-m-d'), ! empty($d['shop']) ? (int) $d['shop'] : null, $d['basis'] ?? 'payout');
     }
 
     // ---- refund proposals ----
