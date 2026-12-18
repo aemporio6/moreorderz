@@ -23,6 +23,7 @@ class Alarms
         'NEG_MARGIN' => ['Sales that lost money', ['OWNER', 'MANAGER'], '#/alarms?code=NEG_MARGIN'],
         'PRICE_JUMP' => ['Big price changes', ['OWNER', 'MANAGER'], '#/alarms?code=PRICE_JUMP'],
         'BUY_PRICE_JUMP' => ['Bought much dearer than before', ['OWNER', 'MANAGER'], '#/alarms?code=BUY_PRICE_JUMP'],      // owner 19-12: a product bought for 5, later shown bought for 15 – the profit looks fine, the money is lost
+        'SHOP_PROFIT_DROP' => ['A shop earned much less than before', ['OWNER', 'MANAGER', 'FINANCE'], '#/alarms?code=SHOP_PROFIT_DROP'],      // Audit Desk "Trends": profit of a shop fell by 30 % or turned to a loss
         'DUP_ORDER' => ['The same order in two shops', ['OWNER', 'MANAGER', 'FINANCE'], '#/alarms?code=DUP_ORDER'],
         'DUP_PAYMENT' => ['Paid twice?', ['OWNER', 'FINANCE', 'ACCOUNTANT'], '#/alarms?code=DUP_PAYMENT'],
     ];
@@ -98,6 +99,38 @@ class Alarms
                 'title' => ($s->sku ?: 'Product #' . $s->fk_product_id) . ': bought for ' . number_format($now, 2) . ', it used to cost ' . number_format($mid, 2) . ' (+' . round($ch) . ' %)',
                 'detail' => 'Order ' . $s->order_no . ($s->shop_no ? ' · shop ' . $s->shop_no : '') . ' · bought ' . substr((string) $s->bought_date, 0, 10) . ' · sold for ' . number_format($sold, 2) . ' · middle of ' . count($all) . ' earlier buys – check the buy is real (a price raised in between hides a loss behind a "profit")',
                 'link' => '#/rec/' . (RecordService::formOfTable('t_sales') ?: 'sale_line') . '/' . $s->id];
+        }
+        return $out;
+    }
+
+    /** Audit Desk "Trends" (owner 01:34 – bring what is useful): last month's trading profit of each shop (confirmed sales − cost of the lots used − the shop's marketplace costs by statement date)
+     *  against the middle of the three months before it. Raised when it turned to a loss, or fell by ALARM_PROFIT_DROP_PCT (default 30 %) or more. Read-only. */
+    public static function shopMonthProfit(int $ent, int $shop, string $month): ?float
+    {
+        $from = $month . '-01'; $to = date('Y-m-t', strtotime($from));
+        $s = DB::table('t_sales')->where('fk_id_ent', $ent)->where('fk_id_branch', $shop)->where('sale_source', 'active')->where('status', 'Confirmed')->whereBetween('d_order', [$from, $to]);
+        $ids = (clone $s)->pluck('id'); if ($ids->isEmpty()) return null;
+        $sales = (float) (clone $s)->sum('total_amount_gbp'); $cost = (float) DB::table('fin_lot_consumption')->whereIn('fk_id_sale', $ids)->selectRaw('COALESCE(SUM(qty * unit_cost_gbp), 0) c')->value('c');
+        $mp = (float) DB::table('fin_settlement_lines as l')->join('mo_settlements as m', fn ($j) => $j->on('m.fk_id_branch', '=', 'l.branch_id')->on('m.statement_id', '=', 'l.settlement_id'))->where('l.company_id', $ent)->where('l.branch_id', $shop)
+            ->whereIn('m.status', ['POSTED', 'PAID'])->where('l.amount_type', '<>', 'NET_SALES')->whereBetween('m.statement_date', [$from, $to])->sum('l.amount');
+        $refund = (float) DB::table('t_sale_charges')->whereIn('fk_id_sale', $ids)->where('kind', 'REFUND_ADJ')->sum('amount_gbp');
+        return round($sales - $cost + $mp + $refund, 2);
+    }
+
+    private static function findShopProfitDrop(int $ent): array
+    {
+        $pct = (float) (Choices::get('ALARM_PROFIT_DROP_PCT', $ent) ?: 30); $m = date('Y-m', strtotime('first day of last month')); $out = [];
+        foreach (DB::table('t_branches')->where('fk_id_ent', $ent)->where('f_active', 1)->get(['id', 'shop_name', 'shop_no']) as $b) {
+            $now = self::shopMonthProfit($ent, (int) $b->id, $m); if ($now === null) continue;
+            $before = []; for ($i = 1; $i <= 3; $i++) { $v = self::shopMonthProfit($ent, (int) $b->id, date('Y-m', strtotime("$m-01 -$i month"))); if ($v !== null) $before[] = $v; }
+            if (! $before) continue; sort($before); $mid = $before[intdiv(count($before), 2)]; if ($mid <= 0) continue;
+            $fall = ($mid - $now) / $mid * 100; $loss = $now < 0;
+            if (! $loss && $fall < $pct) continue;
+            $name = $b->shop_name ?: ('Shop ' . $b->shop_no);
+            $out[] = ['key' => 'shop:' . $b->id . ':' . $m, 'amount' => round($mid - $now, 2),
+                'title' => $name . ': ' . date('M Y', strtotime("$m-01")) . ($loss ? ' made a LOSS of ' . number_format(-$now, 2) : ' earned ' . number_format($now, 2) . ' (−' . round($fall) . ' %)') . ', it used to earn ' . number_format($mid, 2),
+                'detail' => 'Trading profit = confirmed sales − cost of the lots used − the shop\'s marketplace costs and refunds; compared with the middle of the ' . count($before) . ' month(s) before. Look at refunds, fees, a price change or a buy price jump.',
+                'link' => '#/profit?by=month&shop=' . $b->id . '&from=' . date('Y-m-01', strtotime("$m-01 -3 month")) . '&to=' . date('Y-m-t', strtotime("$m-01"))];
         }
         return $out;
     }

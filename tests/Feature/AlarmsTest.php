@@ -30,7 +30,7 @@ class AlarmsTest extends TestCase
         foreach (['2026-11-20', '2026-11-22'] as $i => $d) $this->f('t_src_payments', ['fk_id_ent' => 1, 'fk_id_supplier' => $sup, 'payment_code' => 'AL-PAY-' . $i, 'payment_date' => date('Y-m-d', strtotime("-" . (3 - $i) . " days")), 'base_amount' => 500, 'status' => 'PAID', 'f_active' => 1]);
 
         $f = $this->postJson('/api/alarms/scan')->assertOk()->json('found');
-        $this->assertSame(['NEG_MARGIN' => 1, 'PRICE_JUMP' => 1, 'BUY_PRICE_JUMP' => 0, 'DUP_ORDER' => 1, 'DUP_PAYMENT' => 1], $f);
+        $this->assertSame(['NEG_MARGIN' => 1, 'PRICE_JUMP' => 1, 'BUY_PRICE_JUMP' => 0, 'SHOP_PROFIT_DROP' => 0, 'DUP_ORDER' => 1, 'DUP_PAYMENT' => 1], $f);
         $this->assertStringContainsString('lost 3.50', $this->open('NEG_MARGIN')[0]->title);
         $this->assertStringContainsString('10.00 → 1.00 (-90 %)', $this->open('PRICE_JUMP')[0]->title);
         $this->assertStringContainsString('is in 2 shops', $this->open('DUP_ORDER')[0]->title);
@@ -66,5 +66,21 @@ class AlarmsTest extends TestCase
         Alarms::scan(1); $a = $this->open("BUY_PRICE_JUMP")->keyBy("ref_key");
         $this->assertTrue($a->has("buy:$new"), 'bought for 15, it used to cost about 5 – shown although it sold for 20'); $this->assertFalse($a->has("buy:$ok"), 'a normal price is not shown');
         $this->assertStringContainsString('it used to cost 5.00', $a["buy:$new"]->title); $this->assertStringContainsString('sold for 20.00', $a["buy:$new"]->detail);
+    }
+
+    public function test_a_shop_whose_monthly_profit_fell_or_turned_to_a_loss_is_shown(): void
+    {
+        $mk = fn (string $no) => $this->f('t_branches', ['fk_id_ent' => 1, 'shop_no' => $no, 'shop_name' => "Trend $no", 'iso_branch' => "T$no", 'f_active' => 1, 'fk_id_marketplace' => 1]);
+        $fall = $mk('61'); $steady = $mk('62'); $loss = $mk('63');
+        $m = fn (int $back) => date('Y-m-15', strtotime("first day of -$back month"));
+        $sale = fn (int $shop, int $back, float $v) => $this->f('t_sales', ['fk_id_ent' => 1, 'fk_id_branch' => $shop, 'fk_id_marketplace' => 1, 'order_no' => "TR-$shop-$back", 'sku' => 'TR', 'qty' => 1, 'sale_source' => 'active', 'status' => 'Confirmed', 'd_order' => $m($back), 'total_amount_gbp' => $v]);
+        foreach ([4 => 100, 3 => 110, 2 => 90] as $b => $v) { $sale($fall, $b, $v); $sale($steady, $b, $v); $sale($loss, $b, $v); }
+        $sale($fall, 1, 50); $sale($steady, 1, 95);
+        $s = $sale($loss, 1, 40); $this->f('t_sale_charges', ['fk_id_ent' => 1, 'fk_id_sale' => $s, 'fk_id_branch' => $loss, 'order_no' => "TR-$loss-1", 'kind' => 'REFUND_ADJ', 'amount' => -60, 'amount_gbp' => -60, 'd_charge' => $m(1), 'f_estimated' => 0]);
+        $this->assertSame(-20.0, Alarms::shopMonthProfit(1, $loss, substr($m(1), 0, 7)));
+        Alarms::scan(1); $a = $this->open('SHOP_PROFIT_DROP')->keyBy('ref_key'); $last = substr($m(1), 0, 7);
+        $this->assertTrue($a->has("shop:$fall:$last"), '50 against a middle of 100 = −50 %'); $this->assertStringContainsString('(−50 %), it used to earn 100.00', $a["shop:$fall:$last"]->title);
+        $this->assertFalse($a->has("shop:$steady:$last"), '95 against 100 is normal');
+        $this->assertStringContainsString('made a LOSS of 20.00', $a["shop:$loss:$last"]->title);
     }
 }

@@ -25,6 +25,8 @@ class Choices
             '20' => ['20 %', 'Careful.'], '30' => ['30 % – suggested', ''], '50' => ['50 %', 'Only very big changes.']]],
         'ALARM_BUY_PCT' => ['Alarm: how much dearer than before must a buy be to be shown?', 'Owner 19-12: a product used to cost 5 and is now bought for 15 – the sale may still show a profit while money is lost. A buy this much above the middle of the earlier buys of the same product is an alarm.', '40', [
             '25' => ['25 %', 'Careful.'], '40' => ['40 % – suggested', ''], '75' => ['75 %', 'Only very big jumps.']]],
+        'ALARM_PROFIT_DROP_PCT' => ['Alarm: how much must a shop\'s monthly profit fall to be shown?', 'Audit Desk "Trends": last month\'s profit of a shop against the middle of the three months before. A loss is always shown.', '30', [
+            '20' => ['20 %', 'Careful.'], '30' => ['30 % – suggested', ''], '50' => ['50 %', 'Only big falls.']]],
         'ALARM_DUP_DAYS' => ['Alarm: two payments to one supplier of the same amount within how many days?', 'THE BIG PLAN 3.3: the same supplier, the same amount, close together – paid twice?', '7', [
             '3' => ['3 days', ''], '7' => ['7 days – suggested', ''], '14' => ['14 days', '']]],
         'ALARM_LOOKBACK' => ['Alarms: how many days back are sales and payments checked?', 'THE BIG PLAN 3.3: older ones are not raised again.', '30', [
