@@ -68,6 +68,10 @@ class PurchaseAuditTest extends TestCase
         $r = A::importEbay($run, '105_jul.csv', implode("\n", $wide) . "\n", $this->owner); $this->assertSame(2, $r['imported']);
         $e = DB::table('ebay_audit')->where('fk_id_audit_main', $run)->orderBy('Sales_record_number')->get();
         $this->assertSame(['O-1', 'A', 2, '2026-07-05', 10.0, 'T1'], [$e[0]->Order_number, $e[0]->Custom_label, (int) $e[0]->Quantity, substr((string) $e[0]->Sale_date, 0, 10), (float) $e[0]->Total_price, $e[0]->Transaction_ID]); $this->assertSame('O-2', $e[1]->Order_number);
+        // a buyer note longer than the column holds is cut to fit – it does not refuse the whole month
+        $w = (int) DB::selectOne("SELECT CHARACTER_MAXIMUM_LENGTH n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ebay_audit' AND COLUMN_NAME = 'Buyer_note'")->n;
+        A::importEbay($run, '105_jul.csv', $this->file([$this->line('7', 'O-7', 'A', 1, '5.00', '', 'T7', ['Buyer_note' => str_repeat('n', 400)])]), $this->owner);
+        $this->assertSame(min($w, 250), mb_strlen((string) DB::table('ebay_audit')->where('fk_id_audit_main', $run)->value('Buyer_note')));
         try { A::importEbay($run, '105_jul.csv', "\"Sales record number\",\"Order number\",\"Other\"\n\"1\",\"O-1\",\"z\"\n", $this->owner); $this->fail(); } catch (\InvalidArgumentException $x) { $this->assertSame('No. of Columns not matched , see template', $x->getMessage()); }
     }
 

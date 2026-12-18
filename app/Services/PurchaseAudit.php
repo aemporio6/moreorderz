@@ -162,7 +162,7 @@ class PurchaseAudit
             if (! ctype_digit($qty) || $sold === null) throw new \InvalidArgumentException("Sales record {$a['Sales_record_number']}: quantity or sold for is not a number – nothing was imported.");
             $row = []; foreach (self::EBAY as $k) $row[$k] = $a[$k] === '' ? null : $a[$k];
             $row['Quantity'] = (int) $qty; $row['Sold_for'] = $sold; $row['Total_price'] = round($sold * (int) $qty, 2); $row['Sale_date'] = self::date($a['Sale_date']); $row['Sales_record_number'] = (int) $a['Sales_record_number'];
-            foreach ($row as $k => $v) if (is_string($v)) $row[$k] = mb_substr($v, 0, in_array($k, ['My_item_note'], true) ? 500 : 250);
+            foreach ($row as $k => $v) if (is_string($v)) $row[$k] = mb_substr($v, 0, min(self::width($k), in_array($k, ['My_item_note'], true) ? 500 : 250));      /* never longer than the column holds: a long buyer note must not refuse the month */
             [$note, $err] = self::parseNote($a['My_item_note'], $a['Custom_label'], $row['Sale_date'], (int) $qty, $vendors);
             $out[] = $row + $note + ['fk_id_audit_main' => $runId, 'parse_error' => $err]; if ($err) $errors++;
         }
@@ -174,6 +174,14 @@ class PurchaseAudit
         Audit::log('t_audit_main', $runId, 'UPDATE', ['ebay_rows' => count($out), 'file' => basename($fileName)], 'eBay audit file', Context::ent());
         return ['file' => basename($fileName), 'shop' => $shop->shop_no, 'imported' => count($out), 'skipped' => $skipped, 'note_errors' => $errors,
             'message' => count($out) . ' orders imported, ' . count($skipped) . ' cannot be imported.'];
+    }
+
+    /** How many characters a text column of the audit table holds (read once from the database). */
+    private static function width(string $col): int
+    {
+        static $w = null;
+        $w ??= collect(DB::select("SELECT COLUMN_NAME c, CHARACTER_MAXIMUM_LENGTH n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ebay_audit' AND CHARACTER_MAXIMUM_LENGTH IS NOT NULL"))->pluck('n', 'c')->all();
+        return (int) ($w[$col] ?? 250);
     }
 
     /**
