@@ -19,7 +19,7 @@
   async function pageMail() {
     const h = new URLSearchParams((location.hash.split('?')[1] || ''));
     if (h.get('view') === 'rules') view = 'rules'; else if (h.get('view') === 'list' || h.get('tile')) { view = 'list'; const n = blankF(); Object.keys(n).forEach(k => { if (h.get(k) !== null) n[k] = h.get(k); }); F = n; } else view = 'tiles';
-    if (h.get('open')) openId = +h.get('open');
+    if (h.get('open')) { openId = +h.get('open'); if (view === 'tiles') { view = 'list'; F = blankF(); F.tick = 'all'; } }      // a task / front-page link opens that one email
     const msg = { ok: ['done', 'The company mailbox is connected (read only).'], missing: ['err', 'The Google sign-in client is not set up yet (the same one as Google Drive).'], refused: ['err', 'Google sign-in was not allowed – nothing changed.'], bad: ['err', 'The answer from Google did not match – press Connect again.'], failed: ['err', 'Google did not accept the sign-in – press Connect again.'], owner: ['err', 'Only the Owner connects the mailbox.'] }[h.get('mail')];
     const q = view === 'list' ? Object.fromEntries(Object.entries(F).filter(([, v]) => v !== '')) : { tab: 'important' };
     if (view === 'list' && !q.tick) q.tick = 'open';

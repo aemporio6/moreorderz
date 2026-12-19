@@ -104,4 +104,19 @@ class SignupAndAccessForAWhileTest extends TestCase
         $this->postJson('/api/me/password', ['current' => 'secret-password', 'new' => 'Silver-River-Lamp-8?', 'again' => 'Silver-River-Lamp-9?'])->assertStatus(422);
         $this->postJson('/api/me/password', ['current' => 'secret-password', 'new' => 'Silver-River-Lamp-8?', 'again' => 'Silver-River-Lamp-8?'])->assertOk();
     }
+
+    public function test_nobody_raises_himself_waiting_logins_end_and_the_owner_sees_who_has_more(): void
+    {
+        $mgr = $this->makeUser('MANAGER'); DB::table('mo_user_perms')->insert(['user_id' => $mgr->id, 'perm_code' => 'admin.permissions', 'effect' => 'GRANTED', 'reason' => 't', 'created_at' => now(), 'updated_at' => now()]); Perm::flush();
+        $this->actingAs($mgr)->postJson('/api/access/grants', ['user_id' => $mgr->id, 'kind' => 'ALL', 'hours' => 1, 'reason' => 'me'])->assertStatus(403);
+        $va = $this->makeUser('VA');
+        $this->actingAs($this->owner)->postJson('/api/access/grants', ['user_id' => $va->id, 'kind' => 'ALL_SHOPS', 'hours' => 3, 'reason' => 'count'])->assertOk();
+        $l = collect(\App\Services\Today::for($this->owner, 1)['lines'])->firstWhere('kind', 'access');
+        $this->assertNotNull($l); $this->assertStringContainsString('1 person(s)', $l['title']);
+        // a self-made login nobody approved is switched off after 7 days
+        $old = (int) DB::table('t_users')->insertGetId(['login_id' => 'old.signup@example.test', 'display_name' => 'Old', 'password_hash' => 'x', 'role_code' => 'VA', 'view_only' => 1, 'f_active' => 1, 'fk_id_ent' => 1, 'signup_at' => now()->subDays(8)]);
+        AccessGrants::sweep();
+        $this->assertSame(0, (int) DB::table('t_users')->where('id', $old)->value('f_active'));
+        $this->assertNull(SelfSignup::userByEmail('old.signup@example.test'), 'the e-mail is free to make the login again');
+    }
 }

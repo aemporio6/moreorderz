@@ -59,6 +59,7 @@ class AccessGrants
     {
         if (! SecretLock::realOwner($by) && ! Perm::has($by, 'admin.permissions')) throw new \Illuminate\Auth\Access\AuthorizationException('Only the Owner gives access.');
         $u = DB::table('t_users')->where('id', $userId)->where('f_active', 1)->first() ?? throw new \InvalidArgumentException('Person not found.');
+        if ((int) $by->id === $userId && ! SecretLock::realOwner($by)) throw new \Illuminate\Auth\Access\AuthorizationException('Nobody gives himself more access – the Owner does.');      // Rule 0: a manager with the key to rights cannot raise himself
         if ($u->role_code === 'OWNER' && ! $u->custom_role) throw new \InvalidArgumentException('An Owner has every right already.');
         if (! isset(self::KINDS[$kind])) throw new \InvalidArgumentException('Choose what to give.');
         if (trim($reason) === '') throw new \InvalidArgumentException('Write the reason – it is kept in his history.');
@@ -102,7 +103,24 @@ class AccessGrants
             try { Notify::push((int) $g->user_id, 'ACCESS', self::label($g->kind, $g->value) . ' ended by its time – your usual access is back.', '/'); } catch (\Throwable $e) {}
             $n++;
         }
+        // self-made logins never approved: switched off after 7 days (the person can make it again); the Owner's list stays clean
+        if (\Illuminate\Support\Facades\Schema::hasColumn('t_users', 'signup_at'))
+            foreach (DB::table('t_users')->whereNotNull('signup_at')->whereNull('access_approved_at')->where('f_active', 1)->where('signup_at', '<', now()->subDays(7))->pluck('id') as $id) {
+                DB::table('t_users')->where('id', $id)->update(['f_active' => 0, 'login_id' => DB::raw("CONCAT('expired-', id, '-', login_id)")]);
+                DB::table('sys_login_requests')->where('user_id', $id)->where('status', 'PENDING')->update(['status' => 'EXPIRED']);
+                Audit::log('t_users', (int) $id, 'UPDATE', ['self_made_login' => ['waiting', 'not approved in 7 days – switched off']], null, 0);
+            }
         self::flush(); return $n;
+    }
+
+    /** The Owner's front page: who has more access right now, and when the first ends. */
+    public static function todayLines(object $u): array
+    {
+        if (($u->role_code ?? '') !== 'OWNER' || ! (self::$ready ??= \Illuminate\Support\Facades\Schema::hasTable('mo_access_grants'))) return [];
+        $on = DB::table('mo_access_grants as g')->join('t_users as u', 'u.id', '=', 'g.user_id')->whereNull('g.ended_at')->where('g.starts_at', '<=', now())->where('g.ends_at', '>', now())->orderBy('g.ends_at')->get(['g.*', 'u.display_name']);
+        if ($on->isEmpty()) return [];
+        $f = $on->first();
+        return [Today::line('access', 'check', $on->count() . ' person(s) have more access for a while', 'First to end: ' . $f->display_name . ' – ' . self::label($f->kind, $f->value) . ' until ' . self::show($f->ends_at) . '. It ends by itself.', '#/access/' . $f->user_id, 'See', null, 20)];
     }
 
     public static function label(string $kind, ?string $value): string

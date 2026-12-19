@@ -49,6 +49,7 @@ class SelfSignup
         if (mb_strlen($name) < 3 || mb_strlen($name) > 80) throw new \InvalidArgumentException('Type your full name (it is shown next to every change you make).');
         if (! filter_var($email, FILTER_VALIDATE_EMAIL) || mb_strlen($email) > 100) throw new \InvalidArgumentException('Type your own e-mail address – you sign in with it and a forgotten password comes to it.');
         if (self::userByEmail($email)) throw new \InvalidArgumentException('This e-mail has a login already – press Sign in, or Forgot? for a new password.');
+        if (DB::table('t_users')->whereNotNull('signup_at')->whereNull('access_approved_at')->where('f_active', 1)->count() >= 25) throw new \InvalidArgumentException('Many new logins are waiting for the Owner already – try again tomorrow or ask him.');      // Rule 0: a flood of made-up logins stops here
         if ($pw !== $again) throw new \InvalidArgumentException('The two passwords are not the same.');
         $parts = array_merge(explode(' ', $name), [strtok($email, '@')]);
         if ($why = self::weak($pw, $parts)) throw new \InvalidArgumentException($why);

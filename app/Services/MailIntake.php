@@ -600,9 +600,14 @@ class MailIntake
         }
         if (in_array($role, ['OWNER', 'MANAGER', 'FINANCE'], true)) {
             $off = DB::table('mail_messages')->where('fk_id_ent', $ent)->where('status', 'OFFER')->where('received_at', '>=', now()->subDays(7))->count();
-            if ($off) $out[] = Today::line('mail', 'next', "Worth a look: $off offer(s) by email this week", 'Marketplace promotions, fee discounts, supplier offers – not tasks.', '#/mail?tab=offers', 'Look', null, 15);
+            if ($off) $out[] = Today::line('mail', 'next', "Worth a look: $off offer(s) by email this week", 'Marketplace promotions, fee discounts, supplier offers – not tasks.', '#/mail?view=list&tile=what:OFFER', 'Look', null, 15);
             $wait = DB::table('mail_messages')->where('fk_id_ent', $ent)->where('status', 'WAIT')->count();
-            if ($wait) $out[] = Today::line('mail', 'check', "$wait money email(s) wait for their bank line", 'The email says money moved; the bank file does not show it yet.', '#/mail?tab=money', 'Look', null, 40);
+            if ($wait) $out[] = Today::line('mail', 'check', "$wait money email(s) wait for their bank line", 'The email says money moved; the bank file does not show it yet.', '#/mail?view=list&tile=what:MONEY&tick=all', 'Look', null, 40);
+        }
+        if ($role === 'OWNER' && ($c = self::conn())) {      // Rule 0: a mailbox that stopped reading is said on the front page, not only on the Mail screen
+            $cfg = json_decode((string) $c->settings_json, true) ?: []; $last = $cfg['last_pull'] ?? null; $hasKey = ! empty(Connections::secrets($c)['refresh_token']);
+            if ($hasKey && ($c->last_error || ! $last || strtotime($last) < time() - 2 * 3600))
+                $out[] = Today::line('mail', 'late', 'The company mailbox stopped reading', ($c->last_error ? mb_strimwidth((string) $c->last_error, 0, 140, '…') : 'Nothing read for more than 2 hours') . ' – open Mail and press Connect again (a changed Google password or a removed permission does this).', '#/mail', 'Open Mail', null, 95);
         }
         return $out;
     }
