@@ -1,6 +1,6 @@
 /* MoreOrderz phone app: the screen shell is kept on the phone so the app opens fast and shows a clear message without network.
    Data (/api/…) always comes from the server – never from the phone's cache, so nothing old or private is kept there. */
-const SHELL = 'mo-shell-v3';
+const SHELL = 'mo-shell-v4';
 const FILES = ['/app/design.css', '/app/app.css', '/app/app.js', '/app/icons.js', '/app/icons/icon-192.png', '/offline.html'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(SHELL).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== SHELL && k !== 'mo-share').map(k => caches.delete(k)))).then(() => self.clients.claim())); });
@@ -20,4 +20,13 @@ self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || u.origin !== location.origin || u.pathname.startsWith('/api/') || u.pathname.startsWith('/wa/') || u.pathname.startsWith('/print-agent/')) return;
   if (e.request.mode === 'navigate') { e.respondWith(fetch(e.request).catch(() => caches.match('/offline.html'))); return; }
   if (u.pathname.startsWith('/app/')) e.respondWith(fetch(e.request).then(r => { const c = r.clone(); caches.open(SHELL).then(x => x.put(u.pathname, c)); return r; }).catch(() => caches.match(u.pathname)));
+});
+// Owner 19-12 (Rule 0): free phone notifications – what is new in the bell shows on the lock screen; a tap opens the page it is about.
+self.addEventListener('push', e => {
+  let d = {}; try { d = e.data ? e.data.json() : {}; } catch (x) { d = { title: 'MoreOrderz', body: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(d.title || 'MoreOrderz', { body: d.body || '', icon: '/app/icons/icon-192.png', badge: '/app/icons/icon-192.png', tag: d.tag || 'mo-bell', renotify: true, data: { url: d.url || '/' } }));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close(); const url = (e.notification.data && e.notification.data.url) || '/';
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(ws => { for (const w of ws) if (new URL(w.url).origin === location.origin && 'focus' in w) { w.navigate(url).catch(() => {}); return w.focus(); } return self.clients.openWindow(url); }));
 });
