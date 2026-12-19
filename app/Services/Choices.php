@@ -41,6 +41,8 @@ class Choices
             '3' => ['3 days', ''], '5' => ['5 days – suggested', ''], '10' => ['10 days', '']]],
         'SELF_SIGNUP' => ['Sign-in page: may a person make his own login (name, e-mail, password)?', 'The Owner approves every new login once and gives its role; until then it opens nothing.', 'ON', [
             'ON' => ['Yes – suggested', ''], 'OFF' => ['No – only the Owner makes logins', '']]],
+        'MAIL_TEXT_KEEP_DAYS' => ['Company mailbox: keep the whole text of an email for', 'After this only its start, sender, amount and links stay (less personal data kept).', '365', [
+            '90' => ['90 days', ''], '365' => ['1 year – suggested', ''], '1095' => ['3 years', '']]],
         'MAIL_FOLDER_DAYS' => ['Company mailbox: how far back the folders (tiles) count', 'Older emails stay searchable with the date filter.', '120', [
             '30' => ['30 days', ''], '120' => ['120 days – suggested', ''], '365' => ['1 year', '']]],
         'ALARM_DUP_DAYS' => ['Alarm: two payments to one supplier of the same amount within how many days?', 'THE BIG PLAN 3.3: the same supplier, the same amount, close together – paid twice?', '7', [

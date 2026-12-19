@@ -31,6 +31,10 @@ class AuthController extends Controller
             Audit::log('t_users', $u?->id, 'LOGIN_FAIL', ['login' => $data['login']], null, $u?->fk_id_ent ?? 0);
             return back()->withErrors(['login' => 'Login or password is not right.'])->onlyInput('login');
         }
+        if (\App\Services\SelfSignup::needsConfirm($u)) {      // Rule 0: a self-made login proves its e-mail first; a new link at most every 10 minutes
+            if (! $u->email_confirm_sent_at || strtotime((string) $u->email_confirm_sent_at) < time() - 600) \App\Services\SelfSignup::sendConfirm($u);
+            return back()->withErrors(['login' => 'Confirm your e-mail first – open the link we sent to ' . $u->login_id . ' (look in spam too). A new link was sent if the last one was older than 10 minutes.'])->onlyInput('login');
+        }
         if (! \App\Services\Access::ipAllowed((int) $u->fk_id_ent, (int) $u->id, $u->role_code, $r->ip())) {
             \App\Services\Access::attempt($data['login'], $r->ip(), false); Audit::log('t_users', $u->id, 'LOGIN_FAIL', ['reason' => 'address not allowed', 'ip' => $r->ip()], null, $u->fk_id_ent ?? 0); \App\Services\LoginHelp::tell($u, 'his network is not allowed');
             return back()->withErrors(['login' => 'Signing in from this network is not allowed for your login. Ask the Owner.'])->onlyInput('login');
@@ -117,12 +121,14 @@ class AuthController extends Controller
         if ($r->filled('website')) return redirect('/login');      // a robot fills the hidden box
         try { $u = \App\Services\SelfSignup::create((string) $r->input('name'), (string) $r->input('email'), (string) $r->input('password'), (string) $r->input('password_again'), $r->ip()); }
         catch (\InvalidArgumentException $e) { return redirect('/login?tab=create')->withErrors(['signup' => $e->getMessage()])->withInput($r->only('name', 'email')); }
-        $user = User::find($u->id);
-        if (\App\Services\TwoStep::required($user)) {      // the same steps as every login: the second step once (with recovery codes), then the Owner's approval
-            $r->session()->put('login_setup', ['id' => $user->id, 'remember' => $r->boolean('remember'), 'at' => time(), 'secret' => \App\Services\TwoStep::newSecret()]);
-            return redirect('/login/setup');
-        }
-        return $this->finish($r, $user, $r->boolean('remember'));
+        return view('login', ['step' => 'sent', 'message' => 'Your login is made. We sent a link to ' . $u->login_id . ' – open it to confirm your e-mail, then sign in here. After that the Owner approves your account and gives your role. (No e-mail? Look in spam, or sign in – a new link is sent.)']);
+    }
+
+    public function signupConfirm(string $token)
+    {
+        $login = \App\Services\SelfSignup::confirm($token);
+        if (! $login) return view('login', ['step' => 'sent', 'message' => 'This link is wrong or older than 2 days. Sign in with your e-mail and password – a new link is sent.']);
+        return redirect('/login?fresh=1&login=' . rawurlencode($login))->with('status', 'Your e-mail is confirmed. Sign in now – then the Owner approves your account.');
     }
 
     /* ---------- R-G_CORE-65 forgot password ---------- */

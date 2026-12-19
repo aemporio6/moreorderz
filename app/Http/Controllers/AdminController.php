@@ -880,8 +880,8 @@ class AdminController extends Controller
     public function permDecide(Request $r, int $id)
     {
         P::need($r->user(), 'admin.permissions');
-        $d = $r->validate(['grant' => 'required|boolean', 'note' => 'nullable|string|max:255', 'until' => 'nullable|date']);
-        return $this->guard(function () use ($d, $r, $id) { P::decide($id, (bool) $d['grant'], $d['note'] ?? null, $d['until'] ?? null, $r->user()); return ['ok' => true]; });
+        $d = $r->validate(['grant' => 'required|boolean', 'note' => 'nullable|string|max:255', 'until' => 'nullable|date', 'hours' => 'nullable|numeric|min:0.5|max:8784']);
+        return $this->guard(function () use ($d, $r, $id) { P::decide($id, (bool) $d['grant'], $d['note'] ?? null, $d['until'] ?? null, $r->user(), isset($d['hours']) ? (float) $d['hours'] : null); return ['ok' => true]; });
     }
 
     /** Why can (or cannot) a person do something – for the Owner, and for anyone about himself. */

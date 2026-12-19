@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\DB;
  */
 class AccessGrants
 {
-    public const KINDS = ['ROLE' => 'Everything a role may', 'PERSON' => 'The same as another person', 'ALL' => 'Every right (not the Owner\'s own keys)', 'RIGHT' => 'One right', 'ALL_SHOPS' => 'All shops'];
+    public const KINDS = ['ROLE' => 'Everything a role may', 'PERSON' => 'The same as another person', 'ALL' => 'Every right (not the Owner\'s own keys)', 'RIGHT' => 'One right', 'ALL_SHOPS' => 'All shops', 'ALL_COMPANIES' => 'All our companies', 'ALL_BANKS' => 'All bank accounts'];
     private static array $cache = [];
 
     /** Times are kept in the server's time (UTC) and shown in Pakistan time, as everywhere else. */
@@ -45,6 +45,13 @@ class AccessGrants
                 if (Perm::rolesCan($p, $code) || DB::table('mo_user_perms')->where('user_id', $p->id)->where('perm_code', $code)->where('effect', 'GRANTED')->where(fn ($q) => $q->whereNull('until')->orWhere('until', '>=', date('Y-m-d')))->exists()) return true;
             }
         }
+        return false;
+    }
+
+    /** ALL_COMPANIES / ALL_BANKS (and ALL) for a while. */
+    public static function allOf(object $u, string $kind): bool
+    {
+        foreach (self::active((int) $u->id) as $g) if ($g->kind === $kind || $g->kind === 'ALL') return true;
         return false;
     }
 
@@ -128,7 +135,7 @@ class AccessGrants
         return match ($kind) {
             'ROLE' => 'the access of a ' . (Perm::roles()[$value]['label'] ?? ucfirst(strtolower((string) $value))),
             'PERSON' => 'the same access as ' . (DB::table('t_users')->where('id', (int) $value)->value('display_name') ?: 'person #' . $value),
-            'ALL' => 'every right', 'RIGHT' => 'the right "' . Perm::label((string) $value) . '"', 'ALL_SHOPS' => 'all shops', default => $kind };
+            'ALL' => 'every right', 'ALL_COMPANIES' => 'all our companies', 'ALL_BANKS' => 'all bank accounts', 'RIGHT' => 'the right "' . Perm::label((string) $value) . '"', 'ALL_SHOPS' => 'all shops', default => $kind };
     }
 
     /** The person page: his grants (now, coming, ended) and the choices to give one. */

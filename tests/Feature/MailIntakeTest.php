@@ -191,4 +191,20 @@ class MailIntakeTest extends TestCase
         $this->assertNull($r['why']);
         $this->assertSame(['first text', 'whole second text'], [$this->row($gone)->body_text, $this->row($kept)->body_text]);
     }
+
+    public function test_older_emails_on_request_make_no_tasks_and_whole_texts_are_let_go_after_the_keep_days(): void
+    {
+        $now = MailIntake::ingest(1, $this->mail('eBay <ebay@ebay.co.uk>', 'Recent one', 'text'));
+        $old = $this->mail('eBay <ebay@ebay.co.uk>', 'Action required: your account is restricted', 'old warning', ['date' => now()->subDays(40)->format('Y-m-d H:i:s')]);
+        DB::table('api_connections')->where('adapter', 'GOOGLE_MAIL')->delete();
+        $cid = (int) DB::table('api_connections')->insertGetId(RecordService::fillNotNull('api_connections', ['fk_id_ent' => 1, 'provider' => 'Google', 'adapter' => 'GOOGLE_MAIL', 'label' => 'Company mailbox', 'status' => 'CONNECTED', 'settings_json' => '{}']));
+        $this->actingAs($this->owner)->postJson('/api/mail/history', ['days' => 90])->assertOk();
+        MailIntake::$adapter = new class($old) { public function __construct(public array $o) {} public function ids(string $q, int $max): array { return str_contains($q, 'before:') ? [$this->o['id']] : []; } public function message(string $id): array { return $this->o; } };
+        MailIntake::pull(); MailIntake::$adapter = null;
+        $r = DB::table('mail_messages')->where('provider_id', $old['id'])->first();
+        $this->assertSame(['ACCOUNT_WARNING', 'NOTE', null], [$r->kind, $r->status, $r->task_id], 'an old warning makes no task');
+        DB::table('mail_messages')->where('id', $now)->update(['received_at' => now()->subDays(400), 'body_text' => 'whole']);
+        $this->assertGreaterThanOrEqual(1, MailIntake::trimTexts(1));
+        $this->assertSame('', DB::table('mail_messages')->where('id', $now)->value('body_text'));
+    }
 }

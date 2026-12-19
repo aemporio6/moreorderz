@@ -17,7 +17,7 @@ class LoginApprovalController extends Controller
     {
         $this->owner($r);
         try {
-            if ($what === 'approve' && ($uid = (int) \Illuminate\Support\Facades\DB::table('sys_login_requests')->where('id', $id)->value('user_id'))) \App\Services\SelfSignup::settle($uid, $r->input('role') ?: null, (bool) $r->input('view_only', false), $r->user());      // a self-made login: the role the Owner gives
+            if ($what === 'approve' && ($uid = (int) \Illuminate\Support\Facades\DB::table('sys_login_requests')->where('id', $id)->value('user_id'))) \App\Services\SelfSignup::settle($uid, $r->input('role') ?: null, (bool) $r->input('view_only', false), $r->user(), $r->input('person') ?: null);      // a self-made login: the role the Owner gives
             return LoginApproval::decide($id, $what === 'approve', $r->user(), 'APP');
         } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); }
     }

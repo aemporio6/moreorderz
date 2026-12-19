@@ -6664,8 +6664,9 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
     $$('[data-laok]').forEach(b => b.onclick = () => { const r = d.requests.find(x => x.id === +b.dataset.laok);
       if (!r || !r.signup) return go(+b.dataset.laok, true);
       miniForm(`Approve ${r.name}`, `${r.name} made this login himself (${r.login}). Give his role – his shops and rights follow the role; change them for him alone on his access page afterwards.`,      // owner 19-12 19:38: a self-made login gets its role here
-        [{ name: 'role', label: 'His role', required: true, options: d.roles, value: 'VA' }, { name: 'view_only', label: 'View only (looks, changes nothing)', options: [['0', 'No – he works'], ['1', 'Yes – view only']], value: '0' }],
-        async v => { const x = await api(`login-approvals/${r.id}/approve`, { method: 'POST', body: { role: v.role, view_only: +v.view_only } }); toast(x.message, x.ok ? '' : 'err'); pageLoginApprovals(); return x; }, 'Approve'); }); $$('[data-lano]').forEach(b => b.onclick = () => go(+b.dataset.lano, false));
+        [{ name: 'role', label: 'His role', required: true, options: d.roles, value: 'VA' }, { name: 'view_only', label: 'View only (looks, changes nothing)', options: [['0', 'No – he works'], ['1', 'Yes – view only']], value: '0' },
+         { name: 'person', label: 'Who is he (pay, VA scores and alerts follow his person)', options: [['new', 'A new person – from his name and e-mail']].concat(d.persons || []), value: 'new' }],
+        async v => { const x = await api(`login-approvals/${r.id}/approve`, { method: 'POST', body: { role: v.role, view_only: +v.view_only, person: v.person } }); toast(x.message, x.ok ? '' : 'err'); pageLoginApprovals(); return x; }, 'Approve'); }); $$('[data-lano]').forEach(b => b.onclick = () => go(+b.dataset.lano, false));
     $$('#main button[data-lastop]').forEach(b => b.onclick = () => laStop(+b.dataset.lastop, b.dataset.name, () => pageLoginApprovals()));
     if (focus) { const el = $(`.la-req[data-r="${focus}"]`); if (el) el.scrollIntoView({ block: 'center' }); }
   }
@@ -7136,8 +7137,8 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
       $$('#main [data-pfd]').forEach(a => a.onclick = e => { e.preventDefault(); const f = d.field_rules.find(x => x.id == a.dataset.pfd); post('field', { form_key: f.form_key, field_name: f.field_name, role: f.role_code || undefined, user_id: f.user_id || undefined, mode: 'DEFAULT' }, 'Removed'); });
     }
     if (PM.tab === 'requests') {
-      $$('#main [data-pqg]').forEach(b => b.onclick = () => miniForm('Grant this right', 'The person gets this one right. Leave “Until” empty for no end date.', [{ name: 'until', label: 'Until', type: 'date' }, { name: 'note', label: 'Note to the person' }],
-        async v => { v.grant = true; if (!v.until) delete v.until; const r = await api('permissions/requests/' + b.dataset.pqg, { method: 'POST', body: v }); re(); return r; }, 'Grant'));
+      $$('#main [data-pqg]').forEach(b => b.onclick = () => miniForm('Grant this right', 'The person gets this one right – for a while (it ends by itself and his usual access is back), or for good.', [{ name: 'for', label: 'For how long', options: [['1', '1 hour'], ['4', '4 hours'], ['24', '1 day'], ['168', '1 week'], ['720', '1 month'], ['date', 'Until a date'], ['good', 'For good']], value: '4' }, { name: 'until', label: 'Until (when "Until a date")', type: 'date' }, { name: 'note', label: 'Note to the person' }],      // owner 19-12: access for a while also from a request
+        async v => { const body = { grant: true, note: v.note }; if (v.for === 'date') { if (!v.until) throw new Error('Choose the date'); body.until = v.until; } else if (v.for !== 'good') body.hours = +v.for; const r = await api('permissions/requests/' + b.dataset.pqg, { method: 'POST', body }); re(); return r; }, 'Grant'));
       $$('#main [data-pqr]').forEach(b => b.onclick = () => miniForm('Refuse', '', [{ name: 'note', label: 'Reason', required: true }], async v => { v.grant = false; const r = await api('permissions/requests/' + b.dataset.pqr, { method: 'POST', body: v }); re(); return r; }, 'Refuse'));
     }
     if ($('#pmApply')) $('#pmApply').onclick = async () => { busy(true); try { const r = await api('permissions/migration', { method: 'POST' }); toast(`${r.written} changes written. ${r.message}`); re(); } catch (e) { toast(e.message, 'err'); } finally { busy(false); } };

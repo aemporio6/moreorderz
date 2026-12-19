@@ -57,14 +57,48 @@ class SelfSignup
         $id = (int) DB::table('t_users')->insertGetId(['login_id' => $email, 'display_name' => $name, 'password_hash' => Hash::make($pw), 'role_code' => 'VA', 'view_only' => 1, 'f_active' => 1, 'fk_id_ent' => $ent, 'signup_at' => now(),
             'access_approved_at' => null]);
         DB::table('mo_user_scopes')->insert(['user_id' => $id, 'kind' => 'SHOP', 'ref_id' => 0, 'created_at' => now(), 'updated_at' => now()]);      // no shop until the Owner gives them
+        self::sendConfirm((object) ['id' => $id, 'login_id' => $email, 'display_name' => $name, 'fk_id_ent' => $ent]);
         Audit::log('t_users', $id, 'INSERT', ['login' => $email, 'name' => $name, 'made_by' => 'himself on the sign-in page', 'ip' => $ip], 'Made his own login – waits for the Owner', $ent);
         return DB::table('t_users')->where('id', $id)->first();
     }
 
+    /** Rule 0: a self-made login proves its e-mail first – a link (2 days) before the Owner is asked. */
+    public static function sendConfirm(object $u): void
+    {
+        $token = bin2hex(random_bytes(24));
+        DB::table('t_users')->where('id', $u->id)->update(['email_confirm_hash' => hash('sha256', $token), 'email_confirm_sent_at' => now()]);
+        $link = rtrim((string) config('app.url'), '/') . '/signup/confirm/' . $token;
+        Connect\Messenger::queueEmail((int) ($u->fk_id_ent ?: 1), null, (string) $u->login_id, 'Confirm your e-mail for ' . config('app.name'),
+            "Hello {$u->display_name},\n\nopen this link to confirm your e-mail (it works for 2 days): $link\n\nThen sign in – the Owner approves your account and gives your role.\nIf you did not make this login, do nothing.", null, 'SIGNUP_CONFIRM', 't_users', (int) $u->id);
+    }
+
+    public static function needsConfirm(object $u): bool { return ! empty($u->signup_at) && empty($u->email_confirmed_at) && empty($u->access_approved_at); }
+
+    /** The link from the e-mail. Returns the login, or null when it is wrong or older than 2 days. */
+    public static function confirm(string $token): ?string
+    {
+        $u = DB::table('t_users')->where('email_confirm_hash', hash('sha256', $token))->where('f_active', 1)->first();
+        if (! $u || ! $u->email_confirm_sent_at || strtotime((string) $u->email_confirm_sent_at) < time() - 2 * 86400) return null;
+        DB::table('t_users')->where('id', $u->id)->update(['email_confirmed_at' => now(), 'email_confirm_hash' => null]);
+        Audit::log('t_users', (int) $u->id, 'UPDATE', ['email_confirmed' => [null, 'yes']], 'Confirmed his e-mail by the link', (int) ($u->fk_id_ent ?? 0));
+        return (string) $u->login_id;
+    }
+
     /** The Owner approves a self-made login the first time: the role he gives (and view only or not). */
-    public static function settle(int $userId, ?string $role, bool $viewOnly, object $by): void
+    public static function settle(int $userId, ?string $role, bool $viewOnly, object $by, $person = null): void
     {
         $u = DB::table('t_users')->where('id', $userId)->first(); if (! $u || ! $u->signup_at || $u->access_approved_at) return;
+        if (! $u->fk_id_account) {      // Rule 0: he is linked to his person (pay, VA scores, alerts see him) – the one the Owner picks, else a new one from his name and e-mail
+            $acc = $person && $person !== 'new' ? (int) $person : 0;
+            if ($acc && (! DB::table('t_account')->where('id', $acc)->exists() || DB::table('t_users')->where('fk_id_account', $acc)->where('f_active', 1)->where('id', '<>', $userId)->exists())) throw new \InvalidArgumentException('That person has a login already – choose another, or "a new person".');
+            if (! $acc) {
+                $parts = explode(' ', (string) $u->display_name, 2);
+                $acc = (int) DB::table('t_account')->insertGetId(RecordService::fillNotNull('t_account', ['fk_id_ent' => (int) ($u->fk_id_ent ?: 1), 'first_name' => mb_substr($parts[0], 0, 60), 'sur_name' => mb_substr($parts[1] ?? '', 0, 60), 'f_active' => 1]));
+            }
+            if (! DB::table('t_account_emails')->where('fk_id_account', $acc)->whereRaw('LOWER(email) = ?', [mb_strtolower((string) $u->login_id)])->exists())
+                DB::table('t_account_emails')->insert(RecordService::fillNotNull('t_account_emails', ['fk_id_account' => $acc, 'email' => (string) $u->login_id, 'f_active' => 1]));
+            DB::table('t_users')->where('id', $userId)->update(['fk_id_account' => $acc]);
+        }
         $role = $role ?: 'VA'; if ($role === 'OWNER' || ! array_key_exists($role, Perm::roles())) throw new \InvalidArgumentException('Choose his role (not Owner).');
         $base = in_array($role, \App\Models\User::ROLES, true) ? $role : (string) (DB::table('mo_roles')->where('role_code', $role)->value('like_role') ?: 'VA');
         DB::table('t_users')->where('id', $userId)->update(['role_code' => $base, 'custom_role' => $base === $role ? null : $role, 'view_only' => $viewOnly ? 1 : 0]);

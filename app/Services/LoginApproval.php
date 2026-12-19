@@ -143,6 +143,7 @@ class LoginApproval
         if (strtotime((string) $req->expires_at) <= now()->getTimestamp()) { DB::table('sys_login_requests')->where('id', $id)->update(['status' => 'EXPIRED']); return ['ok' => false, 'message' => "$name's request ran out (" . self::hours((int) $req->fk_id_ent) . ' hours). He has to ask again.']; }
         DB::table('sys_login_requests')->where('id', $id)->update(['status' => $yes ? 'APPROVED' : 'REFUSED', 'decided_at' => now(), 'decided_by' => $by->id, 'decided_via' => $via]);
         if ($yes) DB::table('t_users')->where('id', $req->user_id)->update(['access_approved_at' => now(), 'access_approved_by' => $by->id, 'access_stopped_at' => null]);
+        if ($yes && ! empty($u->signup_at) && empty($u->access_approved_at) && $via !== 'APP') foreach (self::approvers((int) $req->fk_id_ent ?: 1) as $a) Notify::push((int) $a->id, 'ACCESS', "$name made his own login and is approved – he is a view-only VA until you give his role and person (his access page).", '#/access/' . $req->user_id);      // Rule 0: approved by WhatsApp YES – the role still to give
         Audit::log('t_users', (int) $req->user_id, 'UPDATE', ['sign_in_approval' => [null, $yes ? 'APPROVED' : 'REFUSED']], ($yes ? 'Sign-in approved' : 'Sign-in refused') . ' by ' . ($by->display_name ?? 'the Owner') . " ($via)", (int) $req->fk_id_ent);
         $byName = $by->display_name ?: 'the Owner';
         foreach (self::approvers((int) $req->fk_id_ent ?: 1) as $a) if ((int) $a->id !== (int) $by->id) Notify::push((int) $a->id, 'ACCESS', "$name's sign-in was " . ($yes ? 'approved' : 'refused') . " by $byName", '#/login-approvals?r=' . $id);
@@ -211,6 +212,8 @@ class LoginApproval
         $reqs = DB::table('sys_login_requests')->orderByRaw("status = 'PENDING' DESC")->orderByDesc('id')->limit(200)->get();
         return [
             'roles' => collect(Perm::roles())->except('OWNER')->filter(fn ($x) => $x['active'])->map(fn ($x, $k) => [$k, $x['label']])->values(),
+            'persons' => DB::table('t_account as a')->leftJoin('t_users as u', fn ($j) => $j->on('u.fk_id_account', '=', 'a.id')->where('u.f_active', 1))->whereNull('u.id')->where('a.f_active', 1)->orderBy('a.first_name')->limit(500)
+                ->get(['a.id', DB::raw("TRIM(CONCAT_WS(' ', a.first_name, a.sur_name)) n")])->map(fn ($p) => [(string) $p->id, $p->n ?: '#' . $p->id])->values(),      // people without a login – a self-made login is linked to one of them
             'requests' => $reqs->map(fn ($r) => ['id' => (int) $r->id, 'user_id' => (int) $r->user_id, 'signup' => ($x = $users->firstWhere('id', $r->user_id)) && $x->signup_at && ! $x->access_approved_at, 'name' => $names[$r->user_id] ?? ('#' . $r->user_id), 'login' => $users->firstWhere('id', $r->user_id)->login_id ?? '', 'code' => $r->status === 'PENDING' ? $r->code : null,
                 'status' => $r->status === 'PENDING' && strtotime((string) $r->expires_at) <= now()->getTimestamp() ? 'EXPIRED' : $r->status, 'device' => $r->device, 'ip' => $r->ip, 'tries' => (int) $r->tries, 'notes' => json_decode((string) $r->risk_json, true) ?: [],
                 'at' => (string) $r->created_at, 'expires_at' => (string) $r->expires_at, 'decided_at' => $r->decided_at, 'decided_by' => $r->decided_by ? ($names[$r->decided_by] ?? null) : null, 'via' => $r->decided_via])->all(),

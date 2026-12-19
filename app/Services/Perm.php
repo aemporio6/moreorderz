@@ -456,6 +456,7 @@ class Perm
     public static function companies(?object $u): ?array
     {
         if (! $u || ($u->role_code === 'OWNER' && ! ($u->custom_role ?? null) && ! self::$viewAs)) return null;
+        if (! self::$viewAs && AccessGrants::allOf($u, 'ALL_COMPANIES')) return null;      // access for a while: every company
         $ids = DB::table('mo_user_scopes')->where('user_id', $u->id)->where('kind', 'COMPANY')->pluck('ref_id')->map(fn ($x) => (int) $x)->all();
         return array_values(array_unique(array_filter(array_merge([(int) ($u->fk_id_ent ?? 0)], $ids))));
     }
@@ -464,6 +465,7 @@ class Perm
     public static function banks(?object $u): ?array
     {
         if (! $u || ($u->role_code === 'OWNER' && ! ($u->custom_role ?? null) && ! self::$viewAs)) return null;
+        if (! self::$viewAs && AccessGrants::allOf($u, 'ALL_BANKS')) return null;      // access for a while: every bank account
         $ids = DB::table('mo_user_scopes')->where('user_id', $u->id)->where('kind', 'BANK')->pluck('ref_id')->map(fn ($x) => (int) $x)->all();
         return $ids ?: null;
     }
@@ -581,13 +583,14 @@ class Perm
         return $id;
     }
 
-    public static function decide(int $id, bool $grant, ?string $note, ?string $until, object $by): void
+    public static function decide(int $id, bool $grant, ?string $note, ?string $until, object $by, ?float $hours = null): void
     {
         $q = DB::table('mo_access_requests')->where('id', $id)->first();
         if (! $q || $q->status !== 'OPEN') throw new \InvalidArgumentException('This request is already decided.');
         if (! $grant && trim((string) $note) === '') throw new \InvalidArgumentException('Say why not – the person sees it.');
-        DB::transaction(function () use ($q, $grant, $note, $until, $by) {
-            if ($grant) self::setUser((int) $q->user_id, $q->perm_code, 'GRANTED', 'Asked for by the person' . ($note ? ": $note" : ''), $until, (int) $by->id);
+        DB::transaction(function () use ($q, $grant, $note, $until, $by, $hours) {
+            if ($grant && $hours) AccessGrants::give($by, (int) $q->user_id, 'RIGHT', $q->perm_code, null, $hours, 'Asked for by the person' . ($note ? ": $note" : ''));      // owner 19-12: for a while – ends by itself
+            elseif ($grant) self::setUser((int) $q->user_id, $q->perm_code, 'GRANTED', 'Asked for by the person' . ($note ? ": $note" : ''), $until, (int) $by->id);
             DB::table('mo_access_requests')->where('id', $q->id)->update(['status' => $grant ? 'GRANTED' : 'REFUSED', 'decided_by' => $by->id, 'decided_note' => $note, 'updated_at' => now()]);
             Notify::push((int) $q->user_id, 'ACCESS', ($grant ? 'Granted: ' : 'Refused: ') . self::label($q->perm_code) . ($note ? ' – ' . $note : ''), '#/home');
         });

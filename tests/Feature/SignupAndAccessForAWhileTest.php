@@ -31,8 +31,17 @@ class SignupAndAccessForAWhileTest extends TestCase
         $this->signup(['website' => 'http://spam'])->assertRedirect('/login');      // a robot
         $this->assertSame(0, DB::table('t_users')->where('login_id', 'bilal.new@example.test')->count());
 
-        $r = $this->signup(); $this->assertContains($r->headers->get('Location'), [url('/login/setup'), url('/login/wait')]);
+        $this->signup()->assertOk()->assertSee('open it to confirm your e-mail');
         $u = DB::table('t_users')->where('login_id', 'bilal.new@example.test')->first();
+        // the e-mail is proved first: a link went out; signing in before it says so
+        $mail = DB::table('tm_messages')->where('channel', 'EMAIL')->where('rule_code', 'SIGNUP_CONFIRM')->where('to_address', 'bilal.new@example.test')->first();
+        $this->assertNotNull($mail); preg_match('#/signup/confirm/([a-f0-9]{48})#', $mail->text, $tok);
+        $this->post('/login', ['login' => 'bilal.new@example.test', 'password' => 'Green-Mango-Lamp-42!'])->assertSessionHasErrors('login');
+        $this->assertFalse(Auth::check());
+        $this->get('/signup/confirm/' . str_repeat('a', 48))->assertOk()->assertSee('wrong or older');
+        $this->get('/signup/confirm/' . $tok[1])->assertRedirect();
+        $this->assertNotNull(DB::table('t_users')->where('id', $u->id)->value('email_confirmed_at'));
+        $r = $this->post('/login', ['login' => 'bilal.new@example.test', 'password' => 'Green-Mango-Lamp-42!']); $this->assertContains($r->headers->get('Location'), [url('/login/setup'), url('/login/wait')]);
         $this->assertSame(['Bilal Ahmed', 'VA', 1, null], [$u->display_name, $u->role_code, (int) $u->view_only, $u->access_approved_at]); $this->assertNotNull($u->signup_at);
         $this->assertFalse(Auth::check(), 'opens nothing yet');
         $this->assertSame([0], Perm::shops($u), 'no shop until the Owner gives them');
@@ -41,8 +50,12 @@ class SignupAndAccessForAWhileTest extends TestCase
         $req = (int) DB::table('sys_login_requests')->insertGetId(['fk_id_ent' => 1, 'user_id' => $u->id, 'code' => '4321', 'token_hash' => hash('sha256', 'x'), 'status' => 'PENDING', 'tries' => 1, 'created_at' => now(), 'expires_at' => now()->addDay()]);
         $page = $this->actingAs($this->owner)->getJson('/api/login-approvals')->assertOk()->json();
         $this->assertTrue(collect($page['requests'])->firstWhere('id', $req)['signup']); $this->assertNotContains('OWNER', array_column($page['roles'], 0));
-        $this->postJson("/api/login-approvals/$req/approve", ['role' => 'FINANCE', 'view_only' => 0])->assertOk();
+        $this->assertSame('new', 'new'); $this->assertIsArray($page['persons']);
+        $this->postJson("/api/login-approvals/$req/approve", ['role' => 'FINANCE', 'view_only' => 0, 'person' => 'new'])->assertOk();
         $u = DB::table('t_users')->where('id', $u->id)->first();
+        $this->assertNotNull($u->fk_id_account, 'linked to his person');
+        $this->assertSame(['Bilal', 'Ahmed'], [DB::table('t_account')->where('id', $u->fk_id_account)->value('first_name'), DB::table('t_account')->where('id', $u->fk_id_account)->value('sur_name')]);
+        $this->assertTrue(DB::table('t_account_emails')->where('fk_id_account', $u->fk_id_account)->where('email', 'bilal.new@example.test')->exists());
         $this->assertSame(['FINANCE', 0], [$u->role_code, (int) $u->view_only]); $this->assertNotNull($u->access_approved_at);
         $this->assertSame(0, DB::table('mo_user_scopes')->where('user_id', $u->id)->where('ref_id', 0)->count());
         Auth::logout();
@@ -118,5 +131,22 @@ class SignupAndAccessForAWhileTest extends TestCase
         AccessGrants::sweep();
         $this->assertSame(0, (int) DB::table('t_users')->where('id', $old)->value('f_active'));
         $this->assertNull(SelfSignup::userByEmail('old.signup@example.test'), 'the e-mail is free to make the login again');
+    }
+
+    public function test_a_request_granted_for_hours_and_companies_banks_for_a_while(): void
+    {
+        $va = $this->makeUser('VA'); $code = collect(array_keys(Perm::catalogue()))->first(fn ($c) => ! Perm::has($va, $c) && ! in_array($c, Perm::OWNER_ONLY, true));
+        $rid = Perm::request($va, $code, 'need it today');
+        $this->actingAs($this->owner)->postJson("/api/permissions/requests/$rid", ["grant" => 1, "hours" => 4, "note" => "today only"])->assertOk();
+        Perm::flush(); $this->assertTrue(Perm::has($va, $code));
+        $g = DB::table('mo_access_grants')->where('user_id', $va->id)->where('kind', 'RIGHT')->first(); $this->assertNotNull($g);
+        $this->assertFalse(DB::table('mo_user_perms')->where('user_id', $va->id)->where('perm_code', $code)->exists(), 'nothing for good');
+        $this->assertNotNull(Perm::companies($va));
+        $this->postJson('/api/access/grants', ['user_id' => $va->id, 'kind' => 'ALL_COMPANIES', 'hours' => 1, 'reason' => 'month close'])->assertOk(); Perm::flush();
+        $this->assertNull(Perm::companies($va));
+        DB::table('mo_user_scopes')->insert(['user_id' => $va->id, 'kind' => 'BANK', 'ref_id' => 5, 'created_at' => now(), 'updated_at' => now()]); Perm::flush();
+        $this->assertSame([5], Perm::banks($va));
+        $this->postJson('/api/access/grants', ['user_id' => $va->id, 'kind' => 'ALL_BANKS', 'hours' => 1, 'reason' => 'bank files'])->assertOk(); Perm::flush();
+        $this->assertNull(Perm::banks($va));
     }
 }

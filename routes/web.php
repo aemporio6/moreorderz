@@ -29,7 +29,8 @@ Route::get('/login/recovery', [AuthController::class, 'recovery']);
 Route::post('/login/passkey/options', [AuthController::class, 'passkeyOptions'])->middleware('throttle:20,1');      // Phase 9.7 fingerprint as the second step
 Route::post('/login/passkey', [AuthController::class, 'passkey'])->middleware('throttle:20,1');
 Route::post('/logout', [AuthController::class, 'logout']);
-Route::post('/signup', [AuthController::class, 'signup'])->middleware('throttle:5,10');      // owner 19-12 19:38: a person makes his own login
+Route::post('/signup', [AuthController::class, 'signup'])->middleware('throttle:5,10');
+Route::get('/signup/confirm/{token}', [AuthController::class, 'signupConfirm'])->where('token', '[a-f0-9]{48}')->middleware('throttle:20,10');      // owner 19-12 19:38: a person makes his own login
 Route::get('/forgot', [AuthController::class, 'forgotForm']);      // R-G_CORE-65
 Route::post('/forgot', [AuthController::class, 'forgot'])->middleware('throttle:5,10');
 Route::get('/reset/{token}', [AuthController::class, 'resetForm'])->where('token', '[0-9a-f]{48}');
@@ -125,6 +126,7 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::post('practice/load-audit', [\App\Http\Controllers\CoreExtrasController::class, 'practiceLoadAudit']);
         Route::get('mail', [\App\Http\Controllers\CoreExtrasController::class, 'mail']);
         Route::post('mail/pull', [\App\Http\Controllers\CoreExtrasController::class, 'mailPull']);
+        Route::post('mail/history', [\App\Http\Controllers\CoreExtrasController::class, 'mailHistory']);
         Route::post('mail/tick', [\App\Http\Controllers\CoreExtrasController::class, 'mailTick']);
         Route::get('mail/{id}/body', [\App\Http\Controllers\CoreExtrasController::class, 'mailBody'])->whereNumber('id');
         Route::post('mail/rule/{id?}', [\App\Http\Controllers\CoreExtrasController::class, 'mailRule'])->whereNumber('id');

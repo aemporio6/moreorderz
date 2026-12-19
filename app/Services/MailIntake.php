@@ -88,6 +88,41 @@ class MailIntake
         $n = self::$labelNames ?? []; return json_encode(array_values(array_filter(array_map(fn ($i) => $n[$i] ?? null, $ids))), JSON_UNESCAPED_UNICODE);
     }
 
+    /** The Owner asks for older emails: the mailbox is read backwards from the oldest email kept, up to $days, 150 per run, until it is done. */
+    public static function askHistory(object $u, int $days = 90): array
+    {
+        if (! SecretLock::realOwner($u)) throw new \InvalidArgumentException('Only the Owner.');
+        $c = self::conn() ?? throw new \InvalidArgumentException('Connect the company mailbox first.');
+        $days = max(7, min(365, $days)); $cfg = json_decode((string) $c->settings_json, true) ?: [];
+        $cfg['history_until'] = now()->subDays($days)->format('Y-m-d'); $cfg['history_done'] = false;
+        DB::table('api_connections')->where('id', $c->id)->update(['settings_json' => json_encode($cfg)]);
+        return ['message' => "Older emails back to {$cfg['history_until']} are read a few hundred at a time with every run (every 15 minutes) – the folders fill by themselves."];
+    }
+
+    private static function historyStep(int $ent, object $ad, ?object $c): int
+    {
+        if (! $c) return 0; $cfg = json_decode((string) DB::table('api_connections')->where('id', $c->id)->value('settings_json'), true) ?: [];
+        if (empty($cfg['history_until']) || ! empty($cfg['history_done'])) return 0;
+        $oldest = (string) DB::table('mail_messages')->where('fk_id_ent', $ent)->min('received_at');
+        $before = $oldest ? strtotime($oldest) + 60 : time();
+        $ids = $ad->ids('after:' . strtotime($cfg['history_until']) . ' before:' . $before . ' -in:chats -in:sent -in:drafts', 150); $n = 0;
+        foreach ($ids as $id) {
+            if (DB::table('mail_messages')->where('fk_id_ent', $ent)->where('provider_id', $id)->exists()) continue;
+            self::ingest($ent, $ad->message($id), $ad, true); $n++;
+            if (! self::$adapter) usleep(200000);
+        }
+        if (! $n) { $cfg['history_done'] = true; DB::table('api_connections')->where('id', $c->id)->update(['settings_json' => json_encode($cfg)]); }
+        return $n;
+    }
+
+    /** Whole texts older than MAIL_TEXT_KEEP_DAYS are let go (the start of the email, the sender, amount and links stay). Nightly. */
+    public static function trimTexts(int $ent): int
+    {
+        if (! Schema::hasColumn('mail_messages', 'body_text')) return 0;
+        $days = (int) (Choices::get('MAIL_TEXT_KEEP_DAYS', $ent) ?: 365);
+        return DB::table('mail_messages')->where('fk_id_ent', $ent)->whereNotNull('body_text')->where('body_text', '<>', '')->where('received_at', '<', now()->subDays($days))->update(['body_text' => '']);
+    }
+
     /** Emails read before folders and whole texts were kept get them, a few each run (gentle pace): the whole, clean text and the mailbox folders. */
     private static function labelBackfill(int $ent, object $ad): void
     {
@@ -124,6 +159,7 @@ class MailIntake
                 if (! self::$adapter) usleep(200000);      // gentle: about 5 emails a second keeps under Google's per-minute limit
             }
             self::labelBackfill($ent, $ad);
+            $read += self::historyStep($ent, $ad, $c);      // Rule 0: older emails on request (90 days), a few hundred each run
             self::redoDups($ent);      // copies put aside before the text counted come back once their texts are read
         } catch (\Throwable $e) {
             if (preg_match('/quota|rate ?limit|429|too many|timed out|could not be reached|cURL error (6|7|28|35|52|56)/i', $e->getMessage())) $busy = true;      // Google's per-minute limit: not a broken connection – the next run (15 minutes) goes on
@@ -190,7 +226,7 @@ class MailIntake
     /**
      * One email in the shape GmailReader::message gives. Returns the row id. Never booked as money; only sorted, linked and turned into tasks.
      */
-    public static function ingest(int $ent, array $m, ?object $ad = null): int
+    public static function ingest(int $ent, array $m, ?object $ad = null, bool $old = false): int
     {
         $h = $m['headers'] ?? []; [$from, $fromName, $domain] = self::addr((string) ($h['from'] ?? '')); $to = (string) ($h['to'] ?? ''); $subject = trim((string) ($h['subject'] ?? ''));
         $text = (string) ($m['text'] ?? ''); $head = $subject . "\n" . mb_substr($text, 0, 1500); $labels = $m['labels'] ?? [];
@@ -245,7 +281,8 @@ class MailIntake
         $id = (int) DB::table('mail_messages')->insertGetId($row);
         if ($dup) { DB::table('mail_messages')->where('id', $dup->id)->increment('dup_count'); return $id; }
         if ($kind === 'REPORT_FILE' && $ad && ! empty($m['files'])) self::keepFiles($ent, $id, $m, $ad, $shop);
-        if ($trust !== 'FAIL') self::route($ent, $id);
+        if ($old) { DB::table('mail_messages')->where('id', $id)->where('status', 'NEW')->update(['status' => 'NOTE']); }      // an older email read for history makes no task
+        elseif ($trust !== 'FAIL') self::route($ent, $id);
         return $id;
     }
 
