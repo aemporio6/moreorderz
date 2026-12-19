@@ -24,6 +24,7 @@ class Alarms
         'PRICE_JUMP' => ['Big price changes', ['OWNER', 'MANAGER'], '#/alarms?code=PRICE_JUMP'],
         'BUY_PRICE_JUMP' => ['Bought much dearer than before', ['OWNER', 'MANAGER'], '#/alarms?code=BUY_PRICE_JUMP'],      // owner 19-12: a product bought for 5, later shown bought for 15 – the profit looks fine, the money is lost
         'SHOP_PROFIT_DROP' => ['A shop earned much less than before', ['OWNER', 'MANAGER', 'FINANCE'], '#/alarms?code=SHOP_PROFIT_DROP'],      // Audit Desk "Trends": profit of a shop fell by 30 % or turned to a loss
+        'SUSPICIOUS_MAIL' => ['Suspicious email', ['OWNER', 'MANAGER', 'FINANCE'], '#/alarms?code=SUSPICIOUS_MAIL'],      // owner 19-12: a sender check failed or a look-alike sender
         'DUP_ORDER' => ['The same order in two shops', ['OWNER', 'MANAGER', 'FINANCE'], '#/alarms?code=DUP_ORDER'],
         'DUP_PAYMENT' => ['Paid twice?', ['OWNER', 'FINANCE', 'ACCOUNTANT'], '#/alarms?code=DUP_PAYMENT'],
     ];
@@ -134,6 +135,8 @@ class Alarms
         }
         return $out;
     }
+
+    private static function findSuspiciousMail(int $ent): array { return MailIntake::suspicious($ent); }
 
     private static function findDupOrder(int $ent): array
     {

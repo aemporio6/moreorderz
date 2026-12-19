@@ -29,6 +29,16 @@ class Choices
             '20' => ['20 %', 'Careful.'], '30' => ['30 % – suggested', ''], '50' => ['50 %', 'Only big falls.']]],
         'CLOSE_FILE_DAY' => ['VA scores: by which day of the next month must the orders file be in?', 'Audit Desk rule (files by the 3rd, review by the 7th, lock by the 10th): a file that came later counts as late on the VA score.', '3', [
             '3' => ['3rd – suggested', ''], '5' => ['5th', ''], '7' => ['7th', '']]],
+        'MAIL_INTAKE' => ['Company mailbox: read it?', 'Owner 19-12: the mailbox is read every 15 minutes (read only – nothing is ever sent, deleted or changed). Off = it is not read.', 'ON', [
+            'ON' => ['On – suggested', ''], 'OFF' => ['Off', 'Nothing is read.']]],
+        'MAIL_DUP_DAYS' => ['Company mailbox: within how many days is the same email a duplicate?', 'The same sender, subject and amount again within these days is shown as one item.', '3', [
+            '1' => ['1 day', ''], '3' => ['3 days – suggested', ''], '7' => ['7 days', '']]],
+        'MAIL_WARNING_DAYS' => ['Company mailbox: an account warning must be answered within', 'Days after the email; then the task turns amber, then red, on Today.', '1', [
+            '1' => ['1 day – suggested', ''], '2' => ['2 days', ''], '3' => ['3 days', '']]],
+        'MAIL_CASE_DAYS' => ['Company mailbox: a refund / case / claim or a bill must be handled within', 'Days after the email.', '2', [
+            '1' => ['1 day', ''], '2' => ['2 days – suggested', ''], '3' => ['3 days', ''], '5' => ['5 days', '']]],
+        'MAIL_PROOF_DAYS' => ['Company mailbox: money in an email without its bank line – a finance task after', 'An email is never proof; the bank line is.', '5', [
+            '3' => ['3 days', ''], '5' => ['5 days – suggested', ''], '10' => ['10 days', '']]],
         'ALARM_DUP_DAYS' => ['Alarm: two payments to one supplier of the same amount within how many days?', 'THE BIG PLAN 3.3: the same supplier, the same amount, close together – paid twice?', '7', [
             '3' => ['3 days', ''], '7' => ['7 days – suggested', ''], '14' => ['14 days', '']]],
         'ALARM_LOOKBACK' => ['Alarms: how many days back are sales and payments checked?', 'THE BIG PLAN 3.3: older ones are not raised again.', '30', [

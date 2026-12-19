@@ -30,7 +30,7 @@ class AlarmsTest extends TestCase
         foreach (['2026-11-20', '2026-11-22'] as $i => $d) $this->f('t_src_payments', ['fk_id_ent' => 1, 'fk_id_supplier' => $sup, 'payment_code' => 'AL-PAY-' . $i, 'payment_date' => date('Y-m-d', strtotime("-" . (3 - $i) . " days")), 'base_amount' => 500, 'status' => 'PAID', 'f_active' => 1]);
 
         $f = $this->postJson('/api/alarms/scan')->assertOk()->json('found');
-        $this->assertSame(['NEG_MARGIN' => 1, 'PRICE_JUMP' => 1, 'BUY_PRICE_JUMP' => 0, 'SHOP_PROFIT_DROP' => 0, 'DUP_ORDER' => 1, 'DUP_PAYMENT' => 1], $f);
+        $this->assertSame(['NEG_MARGIN' => 1, 'PRICE_JUMP' => 1, 'BUY_PRICE_JUMP' => 0, 'SHOP_PROFIT_DROP' => 0, 'SUSPICIOUS_MAIL' => 0, 'DUP_ORDER' => 1, 'DUP_PAYMENT' => 1], $f);
         $this->assertStringContainsString('lost 3.50', $this->open('NEG_MARGIN')[0]->title);
         $this->assertStringContainsString('10.00 → 1.00 (-90 %)', $this->open('PRICE_JUMP')[0]->title);
         $this->assertStringContainsString('is in 2 shops', $this->open('DUP_ORDER')[0]->title);

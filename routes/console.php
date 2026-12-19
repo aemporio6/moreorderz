@@ -14,6 +14,7 @@ Schedule::command('mo:reindex --missing --recent=2')->hourlyAt(37)->withoutOverl
 Schedule::command('mo:finance-hourly')->hourly()->withoutOverlapping(120);      // R-FIN-32: minute 0, lock + run log (JobLog)
 Schedule::command('mo:finance-nightly')->dailyAt('00:30')->withoutOverlapping(720);      // R-FIN-32: stock snapshot (R-FIN-51)
 Schedule::command('mo:finance-monthly')->monthlyOn(1, '08:00')->withoutOverlapping(720);      // R-FIN-32 / 50: partner monthly summaries
+Schedule::call(function () { try { \App\Services\MailIntake::pull(); } catch (\Throwable $e) { report($e); } })->name('mail-pull')->everyFifteenMinutes()->withoutOverlapping(30);      // owner 19-12: the company mailbox, read only
 Schedule::command('mo:src-alerts')->everyFifteenMinutes()->withoutOverlapping(30);
 Schedule::command('mo:dispatch-watch')->everyFifteenMinutes()->withoutOverlapping(30);
 Schedule::command('mo:backup')->dailyAt('03:15')->withoutOverlapping(720);      // MR-0095 daily backup, 14 daily + 12 monthly kept

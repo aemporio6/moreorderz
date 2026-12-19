@@ -84,7 +84,9 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
     Route::get('/t/{id}', fn (int $id) => redirect('/#/task/' . $id))->whereNumber('id');
     Route::get('/r/{n}', [AppController::class, 'shortLink'])->whereNumber('n');
     Route::get('/connect/google-drive/start', [AdminController::class, 'driveStart']);      // Phase 10.4 the Owner signs in at Google himself
-    Route::get('/connect/google-drive/back', [AdminController::class, 'driveBack']);      // MR-0089 a short link of any record: after the sign-in (WhatsApp code when set) it opens the record
+    Route::get('/connect/google-drive/back', [AdminController::class, 'driveBack']);
+    Route::get('/connect/google-mail/start', [AdminController::class, 'mailStart']);      // owner 19-12: the company mailbox, read only – the Owner signs in at Google himself
+    Route::get('/connect/google-mail/back', [AdminController::class, 'mailBack']);      // MR-0089 a short link of any record: after the sign-in (WhatsApp code when set) it opens the record
     Route::prefix('api')->group(function () {
         Route::get('boot', [AppController::class, 'boot']);
         Route::post('company', [AppController::class, 'company']);
@@ -120,6 +122,12 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::post('practice/load-ebay', [\App\Http\Controllers\CoreExtrasController::class, 'practiceLoadEbay']);
         Route::post('practice/buy-notes', [\App\Http\Controllers\CoreExtrasController::class, 'practiceBuyNotes']);
         Route::post('practice/load-audit', [\App\Http\Controllers\CoreExtrasController::class, 'practiceLoadAudit']);
+        Route::get('mail', [\App\Http\Controllers\CoreExtrasController::class, 'mail']);
+        Route::post('mail/pull', [\App\Http\Controllers\CoreExtrasController::class, 'mailPull']);
+        Route::post('mail/rule/{id?}', [\App\Http\Controllers\CoreExtrasController::class, 'mailRule'])->whereNumber('id');
+        Route::post('mail/{id}/done', [\App\Http\Controllers\CoreExtrasController::class, 'mailDone'])->whereNumber('id');
+        Route::post('mail/{id}/link', [\App\Http\Controllers\CoreExtrasController::class, 'mailLink'])->whereNumber('id');
+        Route::post('mail/{id}/junk', [\App\Http\Controllers\CoreExtrasController::class, 'mailJunk'])->whereNumber('id');
         Route::get('va-scores', [\App\Http\Controllers\CoreExtrasController::class, 'vaScores']);
         Route::get('va-scores/chase', [\App\Http\Controllers\CoreExtrasController::class, 'vaChase']);
         Route::post('close/lock-all-clean', [\App\Http\Controllers\CoreExtrasController::class, 'lockAllClean']);

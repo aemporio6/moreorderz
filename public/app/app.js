@@ -1176,6 +1176,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
       if (r.startsWith('#/va-statements')) return await pageVaStatements();
       if (r.startsWith('#/practice-data')) return await (await loadMod('practice')).pagePracticeData();
       if (r.startsWith('#/sku-centre')) return await (await loadMod('skus')).pageSkuCentre();
+      if (r.startsWith('#/mail')) return await (await loadMod('mail')).pageMail();      // owner 19-12: the company mailbox, read only
       if (r.startsWith('#/va-scores')) return await (await loadMod('vascores')).pageVaScores();      // owner 19-12: Audit Desk's VA scores, reminders, lock all clean
       if (r.startsWith('#/accounts-register')) return await (await loadMod('register')).pageAccountsRegister();
       if (r.startsWith('#/payroll')) { const u = new URLSearchParams(r.split('?')[1] || ''); const P = await loadMod('pay'); return u.get('tab') === 'contracts' ? await P.pagePayContracts(u.get('all') === '1') : u.get('tab') === 'old' ? await P.pagePayOld() : await P.pagePayroll(u.get('month')); }

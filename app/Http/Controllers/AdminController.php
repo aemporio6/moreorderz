@@ -413,6 +413,22 @@ class AdminController extends Controller
         try { return redirect()->away(\App\Services\DriveBackup::start($this->driveRedirect(), $state)); }
         catch (\InvalidArgumentException $e) { return redirect('/#/' . ($r->query('from') === 'google' ? 'google' : 'backups') . '?drive=missing'); }
     }
+    private function mailRedirect(): string { return rtrim((string) config('app.url'), '/') . '/connect/google-mail/back'; }
+    public function mailStart(Request $r)
+    {
+        if (! \App\Services\SecretLock::realOwner($r->user())) return redirect('/#/mail?mail=owner');
+        $state = bin2hex(random_bytes(16)); $r->session()->put('mail_state', $state);
+        try { return redirect()->away(\App\Services\MailIntake::start($this->mailRedirect(), $state)); }
+        catch (\InvalidArgumentException $e) { return redirect('/#/mail?mail=missing'); }
+    }
+    public function mailBack(Request $r)
+    {
+        if (! \App\Services\SecretLock::realOwner($r->user())) return redirect('/#/mail?mail=owner');
+        $state = (string) $r->session()->pull('mail_state', '');
+        if ($state === '' || ! hash_equals($state, (string) $r->query('state', '')) || ! $r->query('code')) return redirect('/#/mail?mail=' . ($r->query('error') ? 'refused' : 'bad'));
+        try { \App\Services\MailIntake::back((string) $r->query('code'), $this->mailRedirect()); return redirect('/#/mail?mail=ok'); }
+        catch (\Throwable $e) { report($e); return redirect('/#/mail?mail=failed'); }
+    }
     public function driveBack(Request $r)
     {
         $to = '/#/' . ((string) $r->session()->pull('drive_from', 'backups') === 'google' ? 'google' : 'backups') . '?drive=';      // owner 06-12: back to the page the sign-in started from

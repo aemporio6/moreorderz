@@ -58,6 +58,12 @@ class CoreExtrasController extends Controller
 
     /** Owner 18-12: real files into the PRACTICE copy (only there) – keep the files, see what each is, load the eBay orders reports month by month. */
     private function pd(callable $f) { try { return $f(); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); } }
+    public function mail(Request $r) { return $this->pd(fn () => \App\Services\MailIntake::page($r->user(), $r->query())); }      // owner 19-12: the company mailbox, read only
+    public function mailDone(Request $r, int $id) { return $this->pd(fn () => \App\Services\MailIntake::done($id, (bool) $r->input('done', true), (string) $r->input('note', ''))); }
+    public function mailLink(Request $r, int $id) { return $this->pd(fn () => \App\Services\MailIntake::link($id, $r->input('shop') ? (int) $r->input('shop') : null, (bool) $r->input('remember'))); }
+    public function mailJunk(Request $r, int $id) { return $this->pd(fn () => \App\Services\MailIntake::junk($id, (bool) $r->input('junk', true), (bool) $r->input('remember'))); }
+    public function mailRule(Request $r, ?int $id = null) { return $this->pd(fn () => \App\Services\MailIntake::saveRule($r->user(), $r->all(), $id)); }
+    public function mailPull(Request $r) { if (! in_array((string) $r->user()->role_code, ['OWNER', 'MANAGER'], true)) return response()->json(['message' => 'Only the Owner or a manager.'], 422); if (PHP_SAPI !== 'cli') @set_time_limit(300); return \App\Services\MailIntake::pull(); }
     public function vaScores(Request $r) { return $this->pd(fn () => \App\Services\MonthTeam::scores($r->user(), (int) ($r->query('months') ?: 3))); }      // owner 19-12: Audit Desk's VA scores, reminders, lock all clean
     public function vaChase(Request $r) { return $this->pd(fn () => \App\Services\MonthTeam::chase($r->user(), $r->query('month'))); }
     public function lockAllClean(Request $r) { if (PHP_SAPI !== 'cli') @set_time_limit(300); return $this->pd(fn () => \App\Services\MonthTeam::lockAllClean($r->user(), (string) $r->input('note', ''), (bool) $r->input('apply'))); }
