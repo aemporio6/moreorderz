@@ -130,6 +130,7 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::get('mail', [\App\Http\Controllers\CoreExtrasController::class, 'mail']);
         Route::post('mail/pull', [\App\Http\Controllers\CoreExtrasController::class, 'mailPull']);
         Route::get('marks', [\App\Http\Controllers\CoreExtrasController::class, 'marks']); Route::post('marks', [\App\Http\Controllers\CoreExtrasController::class, 'markPut']); Route::post('marks/{id}/done', [\App\Http\Controllers\CoreExtrasController::class, 'markDone'])->whereNumber('id');      // owner 20-12: highlight / right-wrong / notes on any screen
+        Route::post('value-uses', [\App\Http\Controllers\CoreExtrasController::class, 'valueUses']); Route::post('value-replace', [\App\Http\Controllers\CoreExtrasController::class, 'valueReplace']);      // owner 20-12 04:18: the same e-mail / phone / SKU elsewhere – here only, everywhere or chosen
         Route::get('rates-on', [\App\Http\Controllers\CoreExtrasController::class, 'ratesOn']);      // owner 20-12: the calculator & converter and the calendar use the rate of the date
         Route::get('partner-capital', [\App\Http\Controllers\CoreExtrasController::class, 'pcPage']);      // owner 20-12: partner capital by ventures
         Route::post('partner-capital/venture/{id?}', [\App\Http\Controllers\CoreExtrasController::class, 'pcVenture'])->whereNumber('id');
@@ -147,6 +148,7 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::post('partner-capital/owner-sales', [\App\Http\Controllers\CoreExtrasController::class, 'pcOwnerSale']);
         Route::post('partner-capital/product/{id}/treatment', [\App\Http\Controllers\CoreExtrasController::class, 'pcTreatment'])->whereNumber('id');
         Route::post('partner-capital/party', [\App\Http\Controllers\CoreExtrasController::class, 'pcParty']);
+        Route::post('partner-capital/what-if/clear', [\App\Http\Controllers\CoreExtrasController::class, 'pcWhatIfClear']);
         Route::post('partner-capital/snapshot', [\App\Http\Controllers\CoreExtrasController::class, 'pcSnapshot']);
         Route::get('push/key', [\App\Http\Controllers\CoreExtrasController::class, 'pushKey']);
         Route::post('push/on', [\App\Http\Controllers\CoreExtrasController::class, 'pushOn']);

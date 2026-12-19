@@ -18,6 +18,7 @@
     const sel = $('#' + b.dataset.newp, ov); if (sel && sel.tagName === 'SELECT') { sel.insertAdjacentHTML('beforeend', `<option value="${r.id}">${esc(r.name || v.name)}</option>`); sel.value = r.id; }
     else { const box = $(`[data-multi="${b.dataset.newp}"]`, ov); if (box) box.insertAdjacentHTML('beforeend', `<label class="small" style="display:flex;gap:6px;align-items:center;padding:2px 0" data-row><input type="checkbox" value="${r.id}" checked> ${esc(r.name || v.name)}</label>`); }
     return r; }, 'Make'));
+  let SC = 0;      // 0 = Actual · 1 = What-if (lines on top of Actual, never mixed into it)
   let T = 'overview', F = { venture: '', partner: '', from: '', to: '', kind: '', source: '' }, D = null;
   const srcChip = (s, d) => { const x = d.sources[s] || [s, '#888']; return `<span class="chip" title="${esc(x[0])}" style="border-color:${x[1]}66;color:${x[1]};background:${x[1]}14">● ${esc(x[0])}</span>`; };
   const vName = id => (D.ventures.find(v => v.id === +id) || {}).name || '#' + id;
@@ -25,9 +26,9 @@
 
   async function page() {
     const h = new URLSearchParams(location.hash.split('?')[1] || ''); if (h.get('tab')) T = h.get('tab');
-    busy(true); try { D = await api('partner-capital'); } catch (e) { busy(false); $('#main').innerHTML = `<div class="card"><div class="empty">${esc(e.message)}</div></div>`; return; } busy(false);
+    busy(true); try { D = await api('partner-capital' + (SC ? '?scenario=' + SC : '')); } catch (e) { busy(false); $('#main').innerHTML = `<div class="card"><div class="empty">${esc(e.message)}</div></div>`; return; } busy(false);
     $('#main').innerHTML = `<div class="page-head"><div><h1>Partner capital</h1><div class="sub">One pool and the ventures inside it. <b>Turnover is not capital</b> – the same money goes round; capital changes only by money put in or taken out and by profit or loss. A month's profit is shared by <b>capital × days</b> (so whose money ran from which date counts by itself) or by a fixed %. Every figure shows where it comes from.</div></div>
-      <div class="actions">${D.can_edit ? '<label class="btn" title="A report, screenshot, invoice or bank statement – it opens on the document desk with the boxes filled; you can also drop or paste it anywhere on this page">📎 Bring a paper<input type="file" id="pcPaper" multiple hidden></label> ' : ''}<button class="btn" id="pcPrint">🖨 Print</button>${D.can_edit ? ' <button class="btn primary" id="pcAdd">+ Add</button>' : ''}</div></div>
+      <div class="actions">${D.can_edit ? '<label class="btn" title="A report, screenshot, invoice or bank statement – it opens on the document desk with the boxes filled; you can also drop or paste it anywhere on this page">📎 Bring a paper<input type="file" id="pcPaper" multiple hidden></label> ' : ''}<span class="seg" style="display:inline-flex" title="What-if: try lines (a partner joins, more money, another profit) without touching the real figures"><button class="btn sm ${SC ? '' : 'primary'}" data-sc="0">Actual</button><button class="btn sm ${SC ? 'primary' : ''}" data-sc="1">🧪 What-if</button></span> <button class="btn" id="pcPrint">🖨 Print</button>${D.can_edit ? ' <button class="btn primary" id="pcAdd">+ Add</button>' : ''}</div></div>
       <div class="card" style="padding:8px 12px;display:flex;gap:6px;flex-wrap:wrap">${TABS.map(([k, l]) => `<button class="btn sm ${T === k ? 'primary' : ''}" data-t="${k}">${l}</button>`).join('')}</div>
       <div id="pcBody"></div>`;
     $$('#main [data-t]').forEach(b => b.onclick = () => { T = b.dataset.t; history.replaceState(null, '', '#/partner-capital?tab=' + T); page(); });
@@ -35,6 +36,11 @@
       $$('[data-a]', m.ov).forEach(b => b.onclick = () => { m.close(); ({ venture: () => formVenture(), member: () => formMember(), event: () => formEvent(), product: () => formProduct() })[b.dataset.a](); }); };
     ({ overview, ventures, money, cash, statement, vat, products, audit })[T]();
     $('#pcPrint').onclick = printAsk;
+    $$('#main [data-sc]').forEach(b => b.onclick = () => { SC = +b.dataset.sc; page(); });
+    if (SC && D.compare) { $('#pcBody').insertAdjacentHTML('afterbegin', `<div class="card" style="margin-top:10px;border-left:6px solid #6c3483;background:#6c34830d"><div class="card-h" style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><h3>🧪 What-if – ${D.compare.lines} line(s) on top of Actual</h3>
+      ${D.can_edit ? '<span><button class="btn sm" id="wiClr">Clear the What-if</button></span>' : ''}</div><div class="card-b small muted">Every figure on this page now includes the What-if lines. Lines you add now go into the What-if only. The real figures are untouched – switch back to Actual any time.</div>
+      <div class="tbl-wrap"><table class="t"><thead><tr><th>Partner</th><th class="num">Actual</th><th class="num">What-if</th><th class="num">Difference</th></tr></thead><tbody>${D.compare.rows.map(r => `<tr><td>${esc(r.name)}</td><td class="num">${P(r.actual)}</td><td class="num">${P(r.whatif)}</td><td class="num" style="color:${r.diff < 0 ? '#c0392b' : r.diff > 0 ? '#1e8449' : ''}"><b>${r.diff ? (r.diff > 0 ? '+' : '') + P(r.diff) : '–'}</b></td></tr>`).join('')}</tbody></table></div></div>`);
+      if ($('#wiClr')) $('#wiClr').onclick = async () => { try { toast((await api('partner-capital/what-if/clear', { method: 'POST', body: { scenario: SC } })).message); page(); } catch (e) { toast(e.message, 'err'); } }; }
     if ($('#pcPaper')) $('#pcPaper').onchange = e => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) core.deskUpload(fs); };
     if (D.can_edit && !page.wired) { page.wired = true;      // drop or paste a paper anywhere on this page → the document desk
       const here = () => location.hash.startsWith('#/partner-capital') && !document.querySelector('.overlay, .modal-ov');
@@ -317,7 +323,7 @@
       ${field('Where it comes from', `<select id="feS">${Object.entries(D.sources).map(([k, v]) => `<option value="${k}" ${k === 'REPORT' ? 'selected' : ''}>${esc(v[0])}</option>`).join('')}</select>`)}
       ${field('Proof / reference', `<input id="feR" placeholder="e.g. bank line 12 Mar, OnBuy balance report Jun">`)}
       ${field('Note', `<input id="feN" placeholder="needed when typed by hand">`)}</div>`,
-      ov => api('partner-capital/event', { method: 'POST', body: { venture_id: $('#feV', ov).value, kind: $('#feK', ov).value, party_id: $('#feP', ov).value || null, amount: $('#feA', ov).value, ...pb(), pct: $('#fePc', ov).value || null, date: $('#feD', ov).value, source: $('#feS', ov).value, ref: $('#feR', ov).value, note: $('#feN', ov).value } }));
+      ov => api('partner-capital/event', { method: 'POST', body: { venture_id: $('#feV', ov).value, kind: $('#feK', ov).value, party_id: $('#feP', ov).value || null, amount: $('#feA', ov).value, ...pb(), scenario: SC, pct: $('#fePc', ov).value || null, date: $('#feD', ov).value, source: $('#feS', ov).value, ref: $('#feR', ov).value, note: $('#feN', ov).value } }));
     const sync = () => { const k = $('#feK', m.ov).value; $('#feKh', m.ov).textContent = KIND_HELP[k] || ''; $('#fePw', m.ov).hidden = k === 'PROFIT'; $('#feAw', m.ov).hidden = k === 'JOIN' || k === 'LEAVE'; $('#fePcw', m.ov).hidden = !(k === 'JOIN' || k === 'LEAVE'); };
     if (pre) setv(m.ov, { venture_id: '#feV', kind: '#feK', party_id: '#feP', amount: '#feA', date: '#feD', source: '#feS', ref: '#feR', note: '#feN' }, pre);
     $('#feK', m.ov).onchange = sync; sync();

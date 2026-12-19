@@ -132,7 +132,11 @@ class PartnerCapital
         $events = DB::table('pc_events')->where('fk_id_ent', $ent)->whereIn('scenario_id', [0, $scen])->when($only, fn ($q) => $q->where(fn ($w) => $w->where('party_id', $only)->orWhereNull('party_id')))->orderByDesc('event_date')->orderByDesc('id')->limit(2000)->get()
             ->map(fn ($e) => ['id' => (int) $e->id, 'venture_id' => (int) $e->venture_id, 'party_id' => $e->party_id ? (int) $e->party_id : null, 'name' => $e->party_id ? $name($e->party_id) : null, 'date' => $e->event_date, 'kind' => $e->kind, 'amount' => (int) $e->amount_p, 'pct' => $e->pct !== null ? (float) $e->pct : null, 'source' => $e->source, 'ref' => $e->ref, 'note' => $e->note, 'scenario' => (int) $e->scenario_id, 'paper' => $e->paper_id ? (int) $e->paper_id : null, 'reversed' => DB::table('pc_events')->where('reverses_id', $e->id)->exists(), 'is_reversal' => (bool) $e->reverses_id]);
         $snap = DB::table('pc_snapshots')->where('fk_id_ent', $ent)->orderByDesc('id')->first();
-        return ['ventures' => $ventures, 'statement' => $statement, 'events' => $events, 'total' => $c['total'], 'totals' => $c['totals'], 'proofs' => $c['proofs'], 'warnings' => $c['warnings'], 'scenario' => $scen,
+        $compare = null;      // owner 20-12: What-if on top of Actual – each partner's capital both ways
+        if ($scen > 0) { $a = self::compute($ent, 0, $f['until'] ?? null); $per = fn ($cc) => collect($cc['capital'])->reduce(function ($t, $ps) { foreach ($ps as $p => $x) $t[$p] = ($t[$p] ?? 0) + $x; return $t; }, []);
+            $pa = $per($a); $pw = $per($c); $compare = collect(array_unique(array_merge(array_keys($pa), array_keys($pw))))->filter(fn ($p) => ! $only || $p === $only)->map(fn ($p) => ['id' => $p, 'name' => $name($p), 'actual' => $pa[$p] ?? 0, 'whatif' => $pw[$p] ?? 0, 'diff' => ($pw[$p] ?? 0) - ($pa[$p] ?? 0)])->values()->all();
+            $compare = ['rows' => $compare, 'lines' => DB::table('pc_events')->where('fk_id_ent', $ent)->where('scenario_id', $scen)->whereNull('reverses_id')->count()]; }
+        return ['ventures' => $ventures, 'statement' => $statement, 'events' => $events, 'total' => $c['total'], 'totals' => $c['totals'], 'proofs' => $c['proofs'], 'warnings' => $c['warnings'], 'scenario' => $scen, 'compare' => $compare,
             'partners' => $only ? [['id' => $only, 'name' => $name($only), 'is_partner' => true]] : self::people($ent, $parties->all()),
             'with_capital' => $parties->map(fn ($p) => ['id' => (int) $p, 'name' => $name($p)])->values(),
             'products' => DB::table('pc_products')->where('fk_id_ent', $ent)->orderBy('owner_party_id')->orderBy('name')->get()->map(fn ($r) => ['id' => (int) $r->id, 'name' => $r->name, 'words' => $r->match_words, 'owner_party_id' => $r->owner_party_id ? (int) $r->owner_party_id : null, 'owner' => $r->owner_party_id ? $name($r->owner_party_id) : 'The partnership', 'treatment' => $r->treatment, 'landed_each' => $r->landed_each_p !== null ? (int) $r->landed_each_p : null, 'owner_share_pct' => $r->owner_share_pct !== null ? (float) $r->owner_share_pct : null, 'from' => $r->date_from, 'to' => $r->date_to, 'note' => $r->note]),
@@ -525,5 +529,13 @@ class PartnerCapital
                 'output_vat' => $card['output_vat'], 'input_vat' => $card['input_vat'], 'net' => $card['net'], 'obligation' => $card['obligation'], 'all_locked' => $card['all_locked'], 'ventures' => $vs];
         }
         return ['periods' => $out, 'plan' => VatCard::plan($ent)];
+    }
+
+    /** Take every What-if line out (reversal lines – the history keeps them); Actual is untouched. */
+    public static function clearWhatIf(object $u, int $ent, int $scen = 1): array
+    {
+        self::guard($u); if ($scen < 1) throw new \InvalidArgumentException('Only a What-if is cleared.');
+        $n = 0; foreach (DB::table('pc_events')->where('fk_id_ent', $ent)->where('scenario_id', $scen)->whereNull('reverses_id')->whereNotIn('id', DB::table('pc_events')->whereNotNull('reverses_id')->pluck('reverses_id')->all() ?: [0])->pluck('id') as $id) { self::reverse($u, $ent, (int) $id, 'What-if cleared'); $n++; }
+        return ['message' => $n ? "$n What-if line(s) taken out – Actual is as it was." : 'The What-if was empty.'];
     }
 }

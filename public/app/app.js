@@ -9883,6 +9883,22 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
     $('#exOpen', m.ov).onclick = () => { m.close(); openForm(x.next.form, x.existing[0].id, { onSaved: opt.onSaved }); };
     $$('[data-exo]', m.ov).forEach(a => a.onclick = ev => { ev.preventDefault(); m.close(); openForm(x.next.form, +a.dataset.exo, { onSaved: opt.onSaved }); });
   }
+  /* owner 20-12 04:18: the same value elsewhere – resolves to [] (only here), the chosen places, or null (go back to the form) */
+  function whereElse(label, oldV, newV, places) {
+    return new Promise(done => {
+      const groups = {}; places.forEach((p, i) => { (groups[p.what] = groups[p.what] || []).push([p, i]); });
+      const m = modal('The same ' + label.toLowerCase() + ' is in ' + places.length + ' more place' + (places.length === 1 ? '' : 's'), `“${oldV}” → “${newV}”. Change it only here, everywhere, or choose. Orders, settlements, bank lines and messages keep what they were.`,
+        `<div class="small" style="margin-bottom:8px">${Object.entries(groups).map(([w, xs]) => `<b>${esc(w)}</b> ${xs.length}`).join(' · ')}</div>
+        <div style="max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:10px">${Object.entries(groups).map(([w, xs]) => `<div style="padding:6px 10px;background:var(--soft,#f6f8f9);font-weight:600">${esc(w)} (${xs.length}) <a href="#" class="small" data-wg="${esc(w)}" style="margin-left:8px">tick all</a></div>
+          ${xs.map(([p, i]) => `<label style="display:flex;gap:8px;align-items:flex-start;padding:6px 10px;border-top:1px solid var(--line)"><input type="checkbox" data-wi="${i}" data-w="${esc(w)}" checked><span><b>${esc(p.title)}</b> <span class="small muted">· ${esc(p.field)}: ${esc(p.value)}</span>${p.link ? ` <a href="${esc(p.link)}" target="_blank" class="small">open ↗</a>` : ''}</span></label>`).join('')}`).join('')}</div>`,
+        `<button class="btn" data-wx>Back to the form</button><button class="btn" data-wo>Only here</button><button class="btn" data-wc>Ticked places too</button><button class="btn primary" data-wa>Everywhere (${places.length + 1})</button>`);
+      const end = v => { m.close(); done(v); };
+      $('[data-wx]', m.ov).onclick = () => end(null); $('.x', m.ov).onclick = () => end(null);
+      $('[data-wo]', m.ov).onclick = () => end([]); $('[data-wa]', m.ov).onclick = () => end(places);
+      $('[data-wc]', m.ov).onclick = () => end($$('[data-wi]', m.ov).filter(c => c.checked).map(c => places[+c.dataset.wi]));
+      $$('[data-wg]', m.ov).forEach(a => a.onclick = e => { e.preventDefault(); const bs = $$(`[data-w="${a.dataset.wg}"]`, m.ov), on = !bs.every(b => b.checked); bs.forEach(b => b.checked = on); });
+    });
+  }
   async function openForm(key, id, opt = {}) {
     if (key === 'external_contact' && !id && !opt.full) return ecNew(opt.onSaved, opt.carry || {});      // R-C-10: the External Contact quick form
     if (key === 't_account' && !id && !opt.kindChosen && !opt.preset) return personChooser(opt.onSaved);      // R-C-3 "Who are you adding?"
@@ -10136,8 +10152,14 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
     const doSave = async next => { $$('[data-f]', ov).forEach(el => { val[el.dataset.f] = read(el); });
       const miss = missing(); if (miss.length) { refreshWhy(true); $('#fMsg', ov).textContent = miss.length + ' required field(s) are empty'; return gotoField(miss[0].name); }
       const values = {}; flds.filter(f => (!f.readonly || f._lock) && (shown(f) || id || f._lock)).forEach(f => { values[f.name] = val[f.name]; });
+      /* owner 20-12 04:18: a changed e-mail / phone / SKU / name that is ALSO somewhere else – ask: only here · everywhere · choose */
+      let also = [];
+      if (id && rec) { const ch = flds.filter(f => !f.readonly && !/select|date|number|check|bool|file|image/i.test(f.type || '') && String(rec[f.name] ?? '').trim().length >= 4 && String(rec[f.name] ?? '').trim() !== String(values[f.name] ?? '').trim() && String(values[f.name] ?? '').trim() !== '');
+        if (ch.length) { try { const u = await api('value-uses', { method: 'POST', body: { table: def.table, id, items: ch.map(f => ({ field: f.name, column: f.column || f.name, old: String(rec[f.name]) })) } });
+          for (const it of (u.items || []).filter(x => x.places && x.places.length)) { const f = ch.find(z => z.name === it.field), pick = await whereElse(f ? f.label : it.field, it.old, String(values[it.field] ?? ''), it.places); if (pick === null) return; if (pick.length) also.push({ old: it.old, new: String(values[it.field]), places: pick }); } } catch (e) { } } }
       busy(true);
       try { const r = await withDup(x => api(`record/${key}` + (id ? '/' + id : ''), { method: 'POST', body: { values, quick: mode === 'quick', ...x } }));
+        for (const a of also) { try { const rr = await api('value-replace', { method: 'POST', body: a }); toast(rr.message, rr.skipped && rr.skipped.length ? 'warn' : 'ok'); } catch (e) { toast(e.message, 'err'); } }
         lastSaved[key] = values; try { localStorage.setItem('mo_last_forms', JSON.stringify(lastSaved)); } catch (x) {}
         close(); toast(r.message, 'ok', r.open_record || r.open);
         if (next) { busy(false); return saveNext(key, r.id || id, opt); }

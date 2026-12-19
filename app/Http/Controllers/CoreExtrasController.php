@@ -88,6 +88,9 @@ class CoreExtrasController extends Controller
     public function markPut(Request $r) { return $this->pd(fn () => \App\Services\PageMarks::put($r->user(), $this->ent(), $r->all())); }
     public function markDone(Request $r, int $id) { return $this->pd(fn () => \App\Services\PageMarks::done($r->user(), $this->ent(), $id)); }
     public function ratesOn(Request $r) { return \App\Services\PageMarks::ratesOn($this->ent(), (string) $r->query('date', date('Y-m-d'))); }
+    public function valueUses(Request $r) { $out = []; foreach (array_slice((array) $r->input('items', []), 0, 20) as $it) $out[] = ['field' => $it['field'] ?? null, 'old' => $it['old'] ?? ''] + \App\Services\ValueUse::find($this->ent(), (string) $r->input('table', ''), $r->input('id') ? (int) $r->input('id') : null, (string) ($it['column'] ?? $it['field'] ?? ''), (string) ($it['old'] ?? '')); return ['items' => $out]; }      // owner 20-12 04:18
+    public function valueReplace(Request $r) { return $this->pd(fn () => \App\Services\ValueUse::replace($r->user(), $this->ent(), (string) $r->input('old', ''), (string) $r->input('new', ''), (array) $r->input('places', []))); }
+    public function pcWhatIfClear(Request $r) { return $this->pd(fn () => \App\Services\PartnerCapital::clearWhatIf($r->user(), $this->ent(), (int) $r->input('scenario', 1))); }
     public function pcSnapshot(Request $r) { return $this->pd(fn () => \App\Services\PartnerCapital::saveSnapshot($r->user(), $this->ent(), (array) $r->input('data', []), (string) $r->input('title', 'Partner Audit 2026'), (string) $r->input('source', ''))); }
     public function pushKey() { return ['key' => \App\Services\WebPush::publicKey()]; }      // Rule 0: free phone notifications
     public function pushOn(Request $r) { return $this->pd(fn () => \App\Services\WebPush::subscribe($r->user(), (array) $r->input('subscription', []), (string) $r->userAgent())); }

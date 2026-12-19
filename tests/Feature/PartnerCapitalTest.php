@@ -195,4 +195,18 @@ class PartnerCapitalTest extends TestCase
         $this->assertSame(50.0, (float) $p['output_vat']); $this->assertSame(400.0, (float) array_sum(array_column($p['platforms'], 'sales')));
         $this->assertSame([75.0, 37.5], [(float) $p['ventures'][0]['share_pct'], (float) $p['ventures'][0]['vat_share']]);      // 300 of 400 sales → 75% of the net 50
     }
+
+    public function test_what_if_sits_on_top_of_actual_and_is_cleared_without_touching_it(): void
+    {
+        $this->actingAs($this->owner); $a = $this->party('Alpha'); $b = $this->party('Bravo');
+        $pool = $this->postJson('/api/partner-capital/venture', ['name' => 'Pool', 'start' => '2025-12-31'])->assertOk()->json('id');
+        $ev = fn (array $d) => $this->postJson('/api/partner-capital/event', $d + ['source' => 'SNAPSHOT'])->assertOk();
+        $ev(['venture_id' => $pool, 'party_id' => $a, 'kind' => 'OPEN', 'date' => '2025-12-31', 'amount' => 100]); $ev(['venture_id' => $pool, 'party_id' => $b, 'kind' => 'OPEN', 'date' => '2025-12-31', 'amount' => 100]);
+        $ev(['venture_id' => $pool, 'party_id' => $a, 'kind' => 'IN', 'date' => '2026-02-01', 'amount' => 50, 'scenario' => 1]);      // what if Alpha puts in 50
+        $this->assertSame(20000, $this->getJson('/api/partner-capital')->json('total'));      // Actual untouched
+        $d = $this->getJson('/api/partner-capital?scenario=1')->assertOk()->json(); $this->assertSame(25000, $d['total']);
+        $this->assertSame([$a, 10000, 15000, 5000], array_values(array_intersect_key(collect($d['compare']['rows'])->firstWhere('id', $a), array_flip(['id', 'actual', 'whatif', 'diff']))));
+        $this->postJson('/api/partner-capital/what-if/clear', ['scenario' => 1])->assertOk();
+        $this->assertSame(20000, $this->getJson('/api/partner-capital?scenario=1')->json('total'));
+    }
 }
