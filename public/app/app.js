@@ -238,7 +238,11 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
      register (pick-map), so no screen has to add anything by hand. A box the register does not know keeps its own values and still gets search. */
   const AP = { map: {}, asked: new Set(), defs: null, recent: {}, panel: null, obsT: null };
   try { AP.recent = JSON.parse(localStorage.getItem('mo_ap_recent') || '{}') || {}; } catch (e) {}
-  const apWord = el => String(el.dataset.k || el.dataset.h || el.dataset.s || el.dataset.r || el.dataset.pick || el.name || '').toLowerCase().replace(/[^a-z0-9_]/g, '');
+  /* owner 20-12 02:49: a hand-made box with only an id (cfSup, dpShop, dcCur…) is known by the word at the end of its id – an entry box then gets "+ Add" too;
+     a filter box ("All / Every / Any …" first) only gets the search */
+  const ID_WORDS = [[/(sup|supplier|vendor)$/i, 'supplier'], [/shop$/i, 'shop'], [/(cur|currency)$/i, 'currency'], [/(car|carrier)$/i, 'carrier'], [/(mp|marketplace|plat)$/i, 'marketplace'], [/brand$/i, 'brand'], [/(fwd|forwarder)$/i, 'forwarder'], [/(wh|warehouse)$/i, 'warehouse']];
+  const apIdWord = el => { if (el.tagName !== 'SELECT' || !el.id || el.multiple) return ''; const f = el.options && el.options[0]; if (f && /^\s*(all|every|any|—|-)\b/i.test(f.text) && f.value === '') return ''; const hit = ID_WORDS.find(([re]) => re.test(el.id)); return hit ? hit[1] : ''; };
+  const apWord = el => String(el.dataset.k || el.dataset.h || el.dataset.s || el.dataset.r || el.dataset.pick || el.name || apIdWord(el) || '').toLowerCase().replace(/[^a-z0-9_]/g, '');
   const apScreen = () => (S.route || '#/').split('?')[0].replace(/[^A-Za-z0-9_-]+/g, '_').slice(0, 40);
   async function apDefaults() { if (AP.defs) return AP.defs; try { AP.defs = (((await api('prefs/pick')).list) || {}).defaults || {}; } catch (e) { AP.defs = {}; } return AP.defs; }
   function apClose() { if (AP.panel) { AP.panel.remove(); AP.panel = null; } const f = AP.multiFire; AP.multiFire = null; if (f) f(); }      // a multiple dropdown tells its page when it closes
