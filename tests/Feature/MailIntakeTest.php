@@ -165,7 +165,9 @@ class MailIntakeTest extends TestCase
         $b = MailIntake::ingest(1, $this->mail('eBay <members@ebay.co.uk>', 'You have a new message', 'Buyer two asks about colour'));
         $this->assertNotSame('DUP', $this->row($b)->status, 'two buyers, two emails');
         // an old wrong copy (made before the text counted) comes back
-        DB::table('mail_messages')->where('id', $b)->update(['status' => 'DUP', 'dup_of' => $a]); DB::table('mail_messages')->where('id', $a)->update(['dup_count' => 1]);
+        DB::table('mail_messages')->where('id', $b)->update(['status' => 'DUP', 'dup_of' => $a, 'body_text' => null]); DB::table('mail_messages')->where('id', $a)->update(['dup_count' => 1]);
+        $this->assertSame(0, MailIntake::redoDups(1), 'waits for its whole text');
+        DB::table('mail_messages')->where('id', $b)->update(['body_text' => 'Buyer two asks about colour']);
         $this->assertSame(1, MailIntake::redoDups(1));
         $this->assertSame(['NOTE', null, 0], [$this->row($b)->status, $this->row($b)->dup_of, (int) $this->row($a)->dup_count]);
     }

@@ -119,6 +119,7 @@ class MailIntake
                 if (! self::$adapter) usleep(200000);      // gentle: about 5 emails a second keeps under Google's per-minute limit
             }
             self::labelBackfill($ent, $ad);
+            self::redoDups($ent);      // copies put aside before the text counted come back once their texts are read
         } catch (\Throwable $e) {
             if (preg_match('/quota|rate ?limit|429|too many/i', $e->getMessage())) $busy = true;      // Google's per-minute limit: not a broken connection – the next run (15 minutes) goes on
             else { $err = mb_substr($e->getMessage(), 0, 250); report($e); }
@@ -383,8 +384,9 @@ class MailIntake
         $n = 0;
         foreach (DB::table('mail_messages')->where('fk_id_ent', $ent)->where('status', 'DUP')->get() as $d) {
             $o = DB::table('mail_messages')->where('id', $d->dup_of)->first();
-            $same = $o && preg_replace('/\s+/', ' ', trim((string) ($o->body_text ?? $o->snippet))) !== '' && mb_substr(preg_replace('/\s+/', ' ', trim((string) ($o->body_text ?? $o->snippet))), 0, 400) === mb_substr(preg_replace('/\s+/', ' ', trim((string) ($d->body_text ?? $d->snippet))), 0, 400);
-            if ($same) continue;
+            if ($o && ($o->body_text === null || $d->body_text === null)) continue;      // decided once both whole clean texts are in (the old start of text could be a style sheet)
+            $cut = fn ($x) => mb_substr(preg_replace('/\s+/', ' ', trim((string) $x)), 0, 400);
+            if ($o && $cut($o->body_text) !== '' && $cut($o->body_text) === $cut($d->body_text)) { DB::table('mail_messages')->where('id', $d->id)->update(['fingerprint' => $o->fingerprint]); continue; }
             $status = match ($d->kind) { 'JUNK' => 'JUNK', 'OFFER' => 'OFFER', 'SECURITY', 'NOTE', 'OTHER', 'REPORT_FILE' => 'NOTE', default => 'NEW' };
             DB::table('mail_messages')->where('id', $d->id)->update(['status' => $status, 'dup_of' => null, 'fingerprint' => sha1('redo|' . $d->id), 'updated_at' => now()]);
             if ($o) DB::table('mail_messages')->where('id', $o->id)->where('dup_count', '>', 0)->decrement('dup_count');
