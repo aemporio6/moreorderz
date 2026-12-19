@@ -20,7 +20,7 @@ class GmailReader extends Adapter
     public static function signInUrl(string $clientId, string $redirect, string $state): string
     {
         return 'https://accounts.google.com/o/oauth2/v2/auth?' . http_build_query(['client_id' => $clientId, 'redirect_uri' => $redirect, 'response_type' => 'code', 'scope' => implode(' ', self::SCOPES),
-            'access_type' => 'offline', 'prompt' => 'consent', 'state' => $state]);
+            'access_type' => 'offline', 'prompt' => 'consent select_account', 'state' => $state]);
     }
 
     public function exchange(string $code, string $redirect): array
