@@ -119,7 +119,7 @@ class MailIntakeTest extends TestCase
         MailIntake::$adapter = new class { public function ids(string $q, int $max): array { return ['q1']; } public function message(string $id): array { throw new \RuntimeException("HTTP 403: Quota exceeded for quota metric 'Total Query Cost'"); } };
         $r = MailIntake::pull();
         MailIntake::$adapter = null;
-        $this->assertSame(0, $r['new']); $this->assertStringContainsString('slow down', (string) $r['why']);
+        $this->assertSame(0, $r['new']); $this->assertStringContainsString('slow or busy', (string) $r['why']);
     }
 
     public function test_folders_by_urgency_company_shop_and_own_labels_with_tick_boxes_and_the_whole_email(): void

@@ -126,14 +126,14 @@ class MailIntake
             self::labelBackfill($ent, $ad);
             self::redoDups($ent);      // copies put aside before the text counted come back once their texts are read
         } catch (\Throwable $e) {
-            if (preg_match('/quota|rate ?limit|429|too many/i', $e->getMessage())) $busy = true;      // Google's per-minute limit: not a broken connection – the next run (15 minutes) goes on
+            if (preg_match('/quota|rate ?limit|429|too many|timed out|could not be reached|cURL error (6|7|28|35|52|56)/i', $e->getMessage())) $busy = true;      // Google's per-minute limit: not a broken connection – the next run (15 minutes) goes on
             else { $err = mb_substr($e->getMessage(), 0, 250); report($e); }
         }
         finally { if ($c && ! self::$adapter) Connections::keepRenewed($c, $ad); }
         if ($c) { $cfg = json_decode((string) DB::table('api_connections')->where('id', $c->id)->value('settings_json'), true) ?: [];
             DB::table('api_connections')->where('id', $c->id)->update(['last_error' => $err, 'settings_json' => json_encode(['last_pull' => now()->format('Y-m-d H:i')] + $cfg)]); }
         if ($new) self::retryProof($ent);
-        return ['read' => $read, 'new' => $new, 'why' => $err ?? (isset($busy) ? 'Google asked to slow down – the rest comes in the next run.' : null)];
+        return ['read' => $read, 'new' => $new, 'why' => $err ?? (isset($busy) ? 'Google was slow or busy – the rest comes in the next run.' : null)];
     }
 
     // ---------------- one email ----------------
