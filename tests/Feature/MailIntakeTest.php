@@ -177,4 +177,18 @@ class MailIntakeTest extends TestCase
         $t = \App\Services\Connect\GmailReader::htmlText('<html><head><style>@font-face { font-family: "Amazon Ember"; }</style></head><body><div style="display:none">preheader junk</div><p>Refund&nbsp;initiated</p><table><tr><td>Order</td><td>114-36</td></tr></table><!-- x --><script>var a=1;</script></body></html>');
         $this->assertSame("Refund initiated\nOrder 114-36", $t);
     }
+
+    public function test_an_email_deleted_from_the_mailbox_does_not_stop_the_catch_up(): void
+    {
+        $gone = MailIntake::ingest(1, $this->mail('eBay <members@ebay.co.uk>', 'Old one', 'first text'));
+        $kept = MailIntake::ingest(1, $this->mail('eBay <members@ebay.co.uk>', 'Old two', 'second text'));
+        $pg = DB::table('mail_messages')->where('id', $gone)->value('provider_id'); $pk = DB::table('mail_messages')->where('id', $kept)->value('provider_id');
+        DB::table('mail_messages')->whereIn('id', [$gone, $kept])->update(['body_text' => null, 'labels_json' => null]);
+        MailIntake::$adapter = new class($pg, $pk) { public function __construct(public string $g, public string $k) {}
+            public function ids(string $q, int $max): array { return []; }
+            public function message(string $id): array { if ($id === $this->g) throw new \RuntimeException('Gmail message failed – HTTP 404: Requested entity was not found.'); return ['labels' => [], 'text' => 'whole second text']; } };
+        $r = MailIntake::pull(); MailIntake::$adapter = null;
+        $this->assertNull($r['why']);
+        $this->assertSame(['first text', 'whole second text'], [$this->row($gone)->body_text, $this->row($kept)->body_text]);
+    }
 }

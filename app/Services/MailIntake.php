@@ -93,7 +93,12 @@ class MailIntake
     {
         foreach (DB::table('mail_messages')->where('fk_id_ent', $ent)->where(fn ($w) => $w->whereNull('labels_json')->orWhere(fn ($b) => $b->whereNull('body_text')->whereNotIn('kind', ['SECURITY', 'JUNK'])))
             ->orderByDesc('received_at')->limit(60)->get(['id', 'provider_id', 'kind']) as $x) {
-            $m = $ad->message((string) $x->provider_id); $keep = ! in_array($x->kind, ['SECURITY', 'JUNK'], true); $text = (string) ($m['text'] ?? '');
+            try { $m = $ad->message((string) $x->provider_id); }
+            catch (\Throwable $e) {      // live 19-12: an email deleted from the mailbox since (404) – keep what was read, go on with the next
+                if (! preg_match('/404|not found/i', $e->getMessage())) throw $e;
+                DB::table('mail_messages')->where('id', $x->id)->update(['labels_json' => DB::raw("COALESCE(labels_json, '[]')"), 'body_text' => DB::raw("COALESCE(body_text, snippet, '')")]); continue;
+            }
+            $keep = ! in_array($x->kind, ['SECURITY', 'JUNK'], true); $text = (string) ($m['text'] ?? '');
             DB::table('mail_messages')->where('id', $x->id)->update(['labels_json' => self::labelJson($m['labels'] ?? [])]
                 + ($keep ? ['body_text' => mb_substr($text, 0, 60000), 'snippet' => mb_substr(trim(preg_replace('/\s+/', ' ', $text)), 0, 600)] : []));
             if (! self::$adapter) usleep(200000);
