@@ -138,7 +138,7 @@ class PartnerCapital
             'products' => DB::table('pc_products')->where('fk_id_ent', $ent)->orderBy('owner_party_id')->orderBy('name')->get()->map(fn ($r) => ['id' => (int) $r->id, 'name' => $r->name, 'words' => $r->match_words, 'owner_party_id' => $r->owner_party_id ? (int) $r->owner_party_id : null, 'owner' => $r->owner_party_id ? $name($r->owner_party_id) : 'The partnership', 'treatment' => $r->treatment, 'landed_each' => $r->landed_each_p !== null ? (int) $r->landed_each_p : null, 'owner_share_pct' => $r->owner_share_pct !== null ? (float) $r->owner_share_pct : null, 'from' => $r->date_from, 'to' => $r->date_to, 'note' => $r->note]),
             'shops' => DB::table('t_branches')->where('fk_id_ent', $ent)->orderBy('shop_no')->get(['id', 'shop_no', 'shop_name', 'fk_id_marketplace'])->map(fn ($b) => ['id' => (int) $b->id, 'name' => trim($b->shop_no . ' ' . $b->shop_name), 'mp' => (int) $b->fk_id_marketplace]),
             'kinds' => self::KINDS, 'sources' => self::SOURCES, 'treatments' => self::TREATMENTS, 'snapshot' => $snap ? ['id' => (int) $snap->id, 'title' => $snap->title, 'taken_at' => \Illuminate\Support\Carbon::parse($snap->taken_at)->setTimezone('Asia/Karachi')->format('Y-m-d H:i'), 'source' => $snap->source, 'data' => json_decode($snap->data_json, true)] : null,
-            'cash' => $only ? [] : self::cash($ent), 'owner_sales' => $only ? [] : self::ownerSales($ent),
+            'cash' => $only ? [] : self::cash($ent), 'vat' => $only ? null : (function () use ($ent) { try { return self::vat($ent); } catch (\Throwable $e) { return ['periods' => [], 'error' => $e->getMessage()]; } })(), 'owner_sales' => $only ? [] : self::ownerSales($ent),
             'banks' => $only ? [] : DB::table('fin_bank_accounts')->where('is_active', 1)->orderBy('bank_name')->get(['id', 'bank_name', 'account_label', 'currency'])->map(fn ($b) => ['id' => (int) $b->id, 'name' => trim($b->bank_name . ' ' . $b->account_label . ' ' . $b->currency)]),
             'can_edit' => ! $only && (SecretLock::realOwner($u) || Perm::has($u, 'admin.permissions') || ($u->role_code ?? '') === 'FINANCE')];
     }
@@ -492,5 +492,38 @@ class PartnerCapital
         $id = (int) DB::table('t_account')->insertGetId(RecordService::fillNotNull('t_account', ['fk_id_ent' => $ent, 'first_name' => mb_substr($first, 0, 60), 'sur_name' => mb_substr($sur, 0, 60), 'f_active' => 1]));
         Audit::log('t_account', $id, 'INSERT', ['person' => [null, $full]], 'partner made on Partner capital', $ent);
         return ['id' => $id, 'name' => PartnerService::name($id), 'message' => "$full made – he is in every list now."];
+    }
+
+    // ---------------- VAT per quarter and platform, and each venture's share (owner 20-12) ----------------
+    /**
+     * Every VAT period (the company's stagger): per marketplace its sales and the output VAT of its settlement TAX lines; the input VAT (bank lines) of the
+     * company; the net – and each venture's share of the net by the sales of its shops (as Partner Audit takes Vartleaves' "VAT share").
+     */
+    public static function vat(int $ent, int $n = 6): array
+    {
+        $shops = DB::table('t_branches')->where('fk_id_ent', $ent)->get(['id', 'fk_id_marketplace'])->keyBy('id');
+        $mpName = DB::table('cat_marketplaces')->pluck('marketplace_short', 'id');
+        $ventures = DB::table('pc_ventures')->where('fk_id_ent', $ent)->get()->map(fn ($v) => ['id' => (int) $v->id, 'name' => $v->name, 'shops' => array_map('intval', json_decode((string) $v->scope_json, true)['shops'] ?? [])])->filter(fn ($v) => $v['shops'])->values();
+        $out = [];
+        foreach (VatCard::periods($ent, null, $n) as $per) { $from = $per['from']; $to = $per['to'];
+            $card = VatCard::card($ent, $from, $to);
+            $sales = DB::table('t_sales')->where('fk_id_ent', $ent)->whereBetween('d_order', [$from, $to])->whereNotIn('status', ['Cancelled', 'Refunded'])
+                ->selectRaw('fk_id_branch b, SUM(COALESCE(total_amount_gbp, total_amount)) s')->groupBy('b')->pluck('s', 'b')->map(fn ($x) => (float) $x);
+            $tax = [];
+            foreach (DB::table('fin_settlement_lines')->where('company_id', $ent)->where('bucket', 'TAX')->whereBetween('posted_date', [$from, $to])->get(['branch_id', 'amount', 'currency', 'posted_date']) as $l) {
+                try { $tax[(int) $l->branch_id] = ($tax[(int) $l->branch_id] ?? 0) + Fx::toBase((float) $l->amount, $l->currency ?: Fx::base($ent), (string) $l->posted_date, $ent); } catch (\Throwable $e) { }
+            }
+            $byMp = [];
+            foreach (array_unique(array_merge(array_keys($sales->all()), array_keys($tax))) as $b) {
+                $mp = (int) ($shops[$b]->fk_id_marketplace ?? 0); $k = $mpName[$mp] ?? ($mp ? '#' . $mp : 'No shop');
+                $byMp[$k] ??= ['platform' => $k, 'sales' => 0.0, 'output_vat' => 0.0]; $byMp[$k]['sales'] += $sales[$b] ?? 0; $byMp[$k]['output_vat'] += $tax[$b] ?? 0;
+            }
+            $total = array_sum($sales->all());
+            $vs = $ventures->map(function ($v) use ($sales, $total, $card) { $s = array_sum(array_intersect_key($sales->all(), array_flip($v['shops']))); $sh = $total > 0 ? $s / $total : 0;
+                return ['venture_id' => $v['id'], 'name' => $v['name'], 'sales' => round($s, 2), 'share_pct' => round(100 * $sh, 1), 'vat_share' => round($card['net'] * $sh, 2)]; })->values()->all();
+            $out[] = ['from' => $from, 'to' => $to, 'platforms' => array_values(array_map(fn ($r) => ['platform' => $r['platform'], 'sales' => round($r['sales'], 2), 'output_vat' => round($r['output_vat'], 2)], $byMp)),
+                'output_vat' => $card['output_vat'], 'input_vat' => $card['input_vat'], 'net' => $card['net'], 'obligation' => $card['obligation'], 'all_locked' => $card['all_locked'], 'ventures' => $vs];
+        }
+        return ['periods' => $out, 'plan' => VatCard::plan($ent)];
     }
 }

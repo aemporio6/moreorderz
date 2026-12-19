@@ -180,4 +180,19 @@ class PartnerCapitalTest extends TestCase
         $this->assertSame([20000, 10000], [$apr[$a], $apr[$b]]);      // A 30 days, B 15 days of the same capital
         $this->assertSame(10000, $may[$a]); $this->assertFalse(isset($may[$b]) && $may[$b] !== 0);
     }
+
+    public function test_vat_by_quarter_and_platform_and_each_ventures_share(): void
+    {
+        $this->actingAs($this->owner);
+        $mp = (int) DB::table('cat_marketplaces')->value('id') ?: (int) DB::table('cat_marketplaces')->insertGetId(\App\Services\RecordService::fillNotNull('cat_marketplaces', ['marketplace_short' => 'TestMP']));
+        $s1 = (int) DB::table('t_branches')->insertGetId(\App\Services\RecordService::fillNotNull('t_branches', ['fk_id_ent' => 1, 'shop_no' => 'V1', 'shop_name' => 'One', 'iso_branch' => 'V1', 'fk_id_marketplace' => $mp]));
+        $s2 = (int) DB::table('t_branches')->insertGetId(\App\Services\RecordService::fillNotNull('t_branches', ['fk_id_ent' => 1, 'shop_no' => 'V2', 'shop_name' => 'Two', 'iso_branch' => 'V2', 'fk_id_marketplace' => $mp]));
+        $d = date('Y-m-d'); $i = 0;
+        foreach ([[$s1, 300], [$s2, 100]] as [$b, $amt]) DB::table('t_sales')->insert(\App\Services\RecordService::fillNotNull('t_sales', ['fk_id_ent' => 1, 'fk_id_branch' => $b, 'd_order' => $d, 'order_no' => 'VAT-' . (++$i), 'sku' => 'X', 'qty' => 1, 'total_amount' => $amt, 'total_amount_gbp' => $amt, 'status' => 'Confirmed']));
+        DB::table('fin_settlement_lines')->insert(\App\Services\RecordService::fillNotNull('fin_settlement_lines', ['company_id' => 1, 'branch_id' => $s1, 'amount' => 50, 'currency' => 'GBP', 'posted_date' => $d, 'bucket' => 'TAX', 'row_hash' => 'vat-test-1']));
+        $this->postJson('/api/partner-capital/venture', ['name' => 'Shop one', 'start' => '2026-01-01', 'shops' => [$s1]])->assertOk();
+        $v = $this->getJson('/api/partner-capital')->assertOk()->json('vat'); $this->assertArrayNotHasKey('error', $v, (string) ($v['error'] ?? '')); $p = $v['periods'][0];
+        $this->assertSame(50.0, (float) $p['output_vat']); $this->assertSame(400.0, (float) array_sum(array_column($p['platforms'], 'sales')));
+        $this->assertSame([75.0, 37.5], [(float) $p['ventures'][0]['share_pct'], (float) $p['ventures'][0]['vat_share']]);      // 300 of 400 sales → 75% of the net 50
+    }
 }

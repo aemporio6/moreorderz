@@ -4,7 +4,7 @@
 (window.MO.mods = window.MO.mods || {}).partnercapital = function (core) {
   const { $, $$, esc, api, busy, toast, modal } = core;
   const P = n => { const v = (Number(n) || 0) / 100; return (v < 0 ? '−£' : '£') + Math.abs(v).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
-  const TABS = [['overview', 'Overview'], ['ventures', 'Ventures & partners'], ['money', 'Money & profit lines'], ['cash', 'Pool cash'], ['statement', 'Capital statement'], ['products', 'Products: whose stock'], ['audit', 'Partner Audit 2026 figures']];
+  const TABS = [['overview', 'Overview'], ['ventures', 'Ventures & partners'], ['money', 'Money & profit lines'], ['cash', 'Pool cash'], ['statement', 'Capital statement'], ['vat', 'VAT by quarter'], ['products', 'Products: whose stock'], ['audit', 'Partner Audit 2026 figures']];
   const KIND_HELP = { OPEN: 'What he had in it at the start (e.g. 31 Dec 2025).', IN: 'Money he put in – e.g. when the pool\'s cash ran out and his money paid the buying. From this date his share grows.', OUT: 'Money he took out (or paid back to him at exit). His capital and share go down from this date.',
     PROFIT: 'The month\'s profit (minus = loss) of this venture. It is shared by capital × days, or by the fixed %.', JOIN: 'He joins this venture with this % of his capital in the pool above it – that part leaves the pool and enters here.', LEAVE: 'He leaves this venture – this % of his capital here goes back to the pool.' };
   let PAPER = null;      // owner 20-12 01:44: a paper from the document desk fills the form; the line keeps it
@@ -33,7 +33,7 @@
     $$('#main [data-t]').forEach(b => b.onclick = () => { T = b.dataset.t; history.replaceState(null, '', '#/partner-capital?tab=' + T); page(); });
     if ($('#pcAdd')) $('#pcAdd').onclick = () => { const m = modal('Add', 'What do you want to add?', `<div style="display:grid;gap:8px">${[['venture', '🏢 A venture or pool', 'e.g. Vartleaves (pool), TikTok inside it, Amazon beside it'], ['member', '👥 Partners to a venture', 'with their fixed % or the share of their pool capital they bring'], ['event', '💷 Money or profit line', 'opening capital, money in / out, a month\'s profit, a join'], ['product', '📦 A product: whose stock', 'partnership or an owner\'s, and how it counts when sold']].map(([k, t, s]) => `<button class="btn" data-a="${k}" style="text-align:left;padding:10px"><b>${t}</b><div class="small muted">${s}</div></button>`).join('')}</div>`, '');
       $$('[data-a]', m.ov).forEach(b => b.onclick = () => { m.close(); ({ venture: () => formVenture(), member: () => formMember(), event: () => formEvent(), product: () => formProduct() })[b.dataset.a](); }); };
-    ({ overview, ventures, money, cash, statement, products, audit })[T]();
+    ({ overview, ventures, money, cash, statement, vat, products, audit })[T]();
     $('#pcPrint').onclick = printAsk;
     if ($('#pcPaper')) $('#pcPaper').onchange = e => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) core.deskUpload(fs); };
     if (D.can_edit && !page.wired) { page.wired = true;      // drop or paste a paper anywhere on this page → the document desk
@@ -139,6 +139,19 @@
       ${field('Reference', `<input id="ccR">`)}${field('Note', `<input id="ccN" placeholder="needed when typed by hand">`)}</div>`,
       ov => api('partner-capital/cash', { method: 'POST', body: { venture_id: vid, ...pb(), date: $('#ccD', ov).value, amount: $('#ccA', ov).value, source: $('#ccS', ov).value, ref: $('#ccR', ov).value, note: $('#ccN', ov).value } }));
     if (pre) setv(m.ov, { date: '#ccD', amount: '#ccA', source: '#ccS', ref: '#ccR', note: '#ccN' }, pre);
+  }
+
+  // ---------- VAT by quarter and platform ----------
+  function vat() {
+    const V = D.vat || { periods: [] }, gbp = n => P(Math.round((n || 0) * 100));
+    if (!V.periods.length) { $('#pcBody').innerHTML = `<div class="card" style="margin-top:10px"><div class="empty">${esc(V.error || 'No VAT period yet.')}</div></div>`; return; }
+    $('#pcBody').innerHTML = `<div class="card" style="margin-top:10px"><div class="card-b small muted">Each VAT period of the company (${esc((V.plan || [])[2] || '')}): per platform its sales and the output VAT on its settlement reports; the input VAT from the bank lines; the net to pay. Each venture carries a share of the net by the sales of its shops – as the Partner Audit's "VAT share". Give a venture its shops (Ventures › Edit) to see its share.</div></div>
+      ${V.periods.map(p => `<div class="card"><div class="card-h" style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px"><h3>${esc(p.from)} → ${esc(p.to)}</h3><span class="small">${p.all_locked ? '✅ every month locked' : '⏳ not every month locked yet'}${p.obligation ? ` · return ${esc(p.obligation.status || '')} · due ${esc(p.obligation.due || '')}` : ''}</span></div>
+        <div class="tbl-wrap"><table class="t"><thead><tr><th>Platform</th><th class="num">Sales (incl VAT)</th><th class="num">Output VAT (reports)</th></tr></thead><tbody>
+        ${p.platforms.map(r => `<tr><td>${esc(r.platform)}</td><td class="num">${gbp(r.sales)}</td><td class="num">${gbp(r.output_vat)}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">No sales in this period.</td></tr>'}</tbody>
+        <tfoot><tr><th>Output VAT</th><th></th><th class="num">${gbp(p.output_vat)}</th></tr><tr><th>− Input VAT (bank lines)</th><th></th><th class="num">${gbp(p.input_vat)}</th></tr><tr><th>= Net</th><th></th><th class="num"><b>${gbp(p.net)}</b></th></tr></tfoot></table></div>
+        ${p.ventures.length ? `<div class="tbl-wrap"><table class="t"><thead><tr><th>Venture</th><th class="num">Its sales</th><th class="num">Share</th><th class="num">Its VAT share</th></tr></thead><tbody>${p.ventures.map(v => `<tr><td>${esc(v.name)}</td><td class="num">${gbp(v.sales)}</td><td class="num">${v.share_pct}%</td><td class="num">${gbp(v.vat_share)}</td></tr>`).join('')}</tbody></table></div>` : ''}</div>`).join('')}
+      ${D.snapshot && D.snapshot.data && D.snapshot.data.pages && D.snapshot.data.pages.VAT ? '<div class="card"><div class="card-b small">The Partner Audit\'s own VAT figures are beside it: tab "Partner Audit 2026 figures" › VAT.</div></div>' : ''}`;
   }
 
   // ---------- statement ----------
