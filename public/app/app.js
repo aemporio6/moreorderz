@@ -6648,7 +6648,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
     const open = d.requests.filter(r => r.status === 'PENDING'), done = d.requests.filter(r => r.status !== 'PENDING');
     const note = n => `<div class="small">${{ ok: '🟢', warn: '⚠️', bad: '🔴' }[n[0]] || '•'} ${esc(n[1])}</div>`;
     const card = r => `<div class="card la-req ${+focus === r.id ? 'la-focus' : ''}" data-r="${r.id}"><div class="card-b" style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start">
-        <div style="flex:1;min-width:220px"><b>${esc(r.name)}</b> <span class="muted small">(${esc(r.login)})</span><div class="small muted">${esc(r.device || '')} · IP ${esc(r.ip || '')} · asked ${esc(laWhen(r.at))}${r.tries > 1 ? ' · tried ' + r.tries + ' times' : ''}</div>
+        <div style="flex:1;min-width:220px"><b>${esc(r.name)}</b> <span class="muted small">(${esc(r.login)})</span>${r.signup ? ' <span class="chip accent">🆕 made his own login – give his role</span>' : ''}<div class="small muted">${esc(r.device || '')} · IP ${esc(r.ip || '')} · asked ${esc(laWhen(r.at))}${r.tries > 1 ? ' · tried ' + r.tries + ' times' : ''}</div>
           <div style="margin-top:6px">${r.notes.map(note).join('')}</div><div class="small muted" style="margin-top:6px">Number <b>${esc(r.code)}</b> – on WhatsApp reply YES ${esc(r.code)} / NO ${esc(r.code)} · ends ${esc(laWhen(r.expires_at))}</div></div>
         <div style="display:flex;gap:8px"><button class="btn primary" data-laok="${r.id}">✅ Approve</button><button class="btn" data-lano="${r.id}">❌ Refuse</button></div></div></div>`;
     $('#main').innerHTML = `<div class="page-head"><div><h1>Login approvals</h1><div class="sub">Every login except the Owner's needs your approval once. After that it comes and goes freely – until you press Stop. A request lasts ${d.hours} hours (reminder after ${d.remind}).</div></div>
@@ -6661,7 +6661,11 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
       <div class="card" style="margin-top:14px"><div class="card-h"><h3>History</h3></div><div class="tbl-wrap"><table class="t"><thead><tr><th>When</th><th>Who</th><th>Device</th><th>Answer</th><th>By</th></tr></thead><tbody>
         ${done.length ? done.map(r => `<tr><td class="small">${esc(laWhen(r.at))}</td><td>${esc(r.name)}</td><td class="small">${esc(r.device || '')} · ${esc(r.ip || '')}</td><td><span class="chip ${r.status === 'APPROVED' ? 'done' : r.status === 'REFUSED' ? 'lock' : 'plain'}">${esc(r.status.toLowerCase())}</span></td><td class="small">${esc(r.decided_by || '')}${r.via ? ' · ' + esc(r.via.toLowerCase()) : ''}</td></tr>`).join('') : '<tr><td colspan="5" class="muted">Nothing yet.</td></tr>'}</tbody></table></div></div>`;
     const go = async (id, yes) => { busy(true); try { const r = await api(`login-approvals/${id}/${yes ? 'approve' : 'refuse'}`, { method: 'POST' }); toast(r.message, r.ok ? '' : 'err'); } catch (e) { toast(e.message, 'err'); } busy(false); pageLoginApprovals(); };
-    $$('[data-laok]').forEach(b => b.onclick = () => go(+b.dataset.laok, true)); $$('[data-lano]').forEach(b => b.onclick = () => go(+b.dataset.lano, false));
+    $$('[data-laok]').forEach(b => b.onclick = () => { const r = d.requests.find(x => x.id === +b.dataset.laok);
+      if (!r || !r.signup) return go(+b.dataset.laok, true);
+      miniForm(`Approve ${r.name}`, `${r.name} made this login himself (${r.login}). Give his role – his shops and rights follow the role; change them for him alone on his access page afterwards.`,      // owner 19-12 19:38: a self-made login gets its role here
+        [{ name: 'role', label: 'His role', required: true, options: d.roles, value: 'VA' }, { name: 'view_only', label: 'View only (looks, changes nothing)', options: [['0', 'No – he works'], ['1', 'Yes – view only']], value: '0' }],
+        async v => { const x = await api(`login-approvals/${r.id}/approve`, { method: 'POST', body: { role: v.role, view_only: +v.view_only } }); toast(x.message, x.ok ? '' : 'err'); pageLoginApprovals(); return x; }, 'Approve'); }); $$('[data-lano]').forEach(b => b.onclick = () => go(+b.dataset.lano, false));
     $$('#main button[data-lastop]').forEach(b => b.onclick = () => laStop(+b.dataset.lastop, b.dataset.name, () => pageLoginApprovals()));
     if (focus) { const el = $(`.la-req[data-r="${focus}"]`); if (el) el.scrollIntoView({ block: 'center' }); }
   }
@@ -6861,9 +6865,51 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
     const c = $('#paClear'); if (c) c.onclick = () => { Object.keys(PA).forEach(k => PA[k] = ''); PA.sort = 'az'; re(); };
     $$('#main [data-pa]').forEach(tr => tr.onclick = e => { if (!e.target.closest('a')) go('#/access/' + tr.dataset.pa); });
   }
+  /** Owner 19-12 19:38: give somebody more access for a while – it ends by itself and his usual access is back (nothing of his own access is changed). */
+  async function paGrants(uid, name) {
+    const box = $('#paGrants'); if (!box) return; let d; try { d = await api('access/grants/' + uid); } catch (e) { box.innerHTML = `<div class="card-b small muted">${esc(e.message)}</div>`; return; }
+    const first = String(name || '').split(' ')[0] || 'him', ST = { ON: ['done', 'on now'], COMING: ['warn', 'starts later'], ENDED: ['plain', 'ended'] };
+    const on = d.grants.filter(g => g.state !== 'ENDED'), old = d.grants.filter(g => g.state === 'ENDED');
+    const row = g => `<tr><td><b>${esc(g.what)}</b><div class="small muted">${esc(g.reason || '')}</div></td><td class="small">${esc(g.from)} → <b>${esc(g.until)}</b></td><td><span class="chip ${ST[g.state][0]}">${ST[g.state][1]}</span>${g.ended ? `<div class="small muted">${esc(g.ended)}</div>` : ''}</td><td class="small muted">${esc(g.by || '')}</td><td>${g.state !== 'ENDED' ? `<button class="btn sm" data-gend="${g.id}">End now</button>` : ''}</td></tr>`;
+    box.innerHTML = `<div class="card-h"><h3>⏳ Access for a while</h3><span class="small muted">more access for a time – when it ends, ${esc(first)}'s usual access is simply back (nothing of his own access is changed)</span></div><div class="card-b">
+      ${on.length ? `<div class="tbl-wrap"><table class="t"><thead><tr><th>What</th><th>From → until</th><th>State</th><th>Given by</th><th></th></tr></thead><tbody>${on.map(row).join('')}</tbody></table></div>` : `<div class="small muted">${esc(first)} has only his usual access now.</div>`}
+      <button class="btn primary" id="paGive" style="margin-top:10px">+ Give ${esc(first)} more access for a while</button>
+      ${old.length ? `<details style="margin-top:10px"><summary class="small" style="cursor:pointer">Earlier (${old.length})</summary><div class="tbl-wrap"><table class="t"><tbody>${old.map(row).join('')}</tbody></table></div></details>` : ''}</div>`;
+    $$('#paGrants [data-gend]').forEach(b => b.onclick = async () => { try { const x = await api(`access/grants/${b.dataset.gend}/end`, { method: 'POST', body: {} }); toast(x.message); } catch (e) { toast(e.message, 'err'); } paGrants(uid, name); });
+    $('#paGive').onclick = () => {
+      const m = modal(`More access for ${name} – for a while`, 'Pick what, for how long and why. It starts now (or at the time you set) and ends by itself.', `
+        <div class="small" style="display:grid;gap:10px">
+          <label>What<select id="gKind" style="width:100%">${Object.entries(d.kinds).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}</select></label>
+          <label id="gValRole">Which role<select id="gRole" style="width:100%">${d.roles.map(([k, l]) => `<option value="${esc(k)}" ${k === 'MANAGER' ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+          <label id="gValPerson" hidden>Same as<select id="gPerson" style="width:100%">${d.people.map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}</select></label>
+          <label id="gValRight" hidden>Which right<input id="gRightQ" placeholder="Type to find a right…" style="width:100%;margin-bottom:4px"><select id="gRight" size="6" style="width:100%">${d.rights.map(([k, l]) => `<option value="${esc(k)}">${esc(l)}</option>`).join('')}</select></label>
+          <div>For how long<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">${[[1, '1 hour'], [4, '4 hours'], ['today', 'Till tonight'], [24, '1 day'], [72, '3 days'], [168, '1 week'], [720, '1 month'], ['own', 'Until…']].map(([v, l]) => `<button type="button" class="btn sm" data-gfor="${v}">${l}</button>`).join('')}</div>
+            <div id="gOwn" hidden style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap"><label>From <input type="datetime-local" id="gFrom"></label><label>Until <input type="datetime-local" id="gUntil"></label></div>
+            <div class="small muted" id="gEnds" style="margin-top:4px">Choose how long.</div></div>
+          <label>Why (kept in his history)<input id="gWhy" style="width:100%" placeholder="e.g. covers for the manager this week"></label>
+        </div>`, `<button class="btn" data-x>Cancel</button><button class="btn primary" id="gGo">Give access</button>`);
+      const q = s2 => $(s2, m.ov); let pick = null;
+      const show = () => { const k = q('#gKind').value; q('#gValRole').hidden = k !== 'ROLE'; q('#gValPerson').hidden = k !== 'PERSON'; q('#gValRight').hidden = k !== 'RIGHT'; };
+      q('#gKind').onchange = show; show();
+      q('#gRightQ').oninput = () => { const t = q('#gRightQ').value.toLowerCase(); [...q('#gRight').options].forEach(o => o.hidden = t && !o.text.toLowerCase().includes(t)); };
+      const fmt = dt => dt.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+      $$('[data-gfor]', m.ov).forEach(b => b.onclick = () => { $$('[data-gfor]', m.ov).forEach(x => x.classList.toggle('primary', x === b)); const v = b.dataset.gfor; q('#gOwn').hidden = v !== 'own';
+        if (v === 'own') { pick = 'own'; q('#gEnds').textContent = 'Set the end (and the start, if not now).'; return; }
+        const end = v === 'today' ? (() => { const t = new Date(); t.setHours(23, 59, 0, 0); return t; })() : new Date(Date.now() + (+v) * 3600e3); pick = end; q('#gEnds').textContent = 'Ends ' + fmt(end) + ' – then his usual access is back by itself.'; });
+      $('[data-x]', m.ov).onclick = m.close;
+      q('#gGo').onclick = async () => {
+        const k = q('#gKind').value, body = { user_id: uid, kind: k, reason: q('#gWhy').value.trim() };
+        body.value = k === 'ROLE' ? q('#gRole').value : k === 'PERSON' ? q('#gPerson').value : k === 'RIGHT' ? q('#gRight').value : null;
+        if (pick === 'own') { if (!q('#gUntil').value) return toast('Set the end time', 'err'); body.until = new Date(q('#gUntil').value).toISOString(); if (q('#gFrom').value) body.from = new Date(q('#gFrom').value).toISOString(); }
+        else if (pick) body.until = pick.toISOString(); else return toast('Choose how long', 'err');
+        try { const x = await api('access/grants', { method: 'POST', body }); toast(x.message); m.close(); paGrants(uid, name); } catch (e) { toast(e.message, 'err'); }
+      };
+    };
+  }
   async function pageAccessPerson(uid) {
     busy(true); let d, cr; try { [d, cr] = await Promise.all([api('access/person/' + uid), api('access-cards/' + uid)]); } catch (e) { busy(false); $('#main').innerHTML = `<div class="card"><div class="empty">${esc(e.message)}</div></div>`; return; } busy(false);
     const u = d.user, first = u.name.split(' ')[0], again = () => pageAccessPerson(uid);
+    if (!u.owner) setTimeout(() => paGrants(uid, u.name), 0);      // owner 19-12 19:38: access for a while
     const coName = id => (d.companies.find(c => c.id === id) || {}).name || '#' + id;
     const byMp = {}; d.shops.forEach(s => (byMp[s.marketplace] = byMp[s.marketplace] || []).push(s));
     const sec = (n, title, help, inner) => `<section class="card pa-big pa-sec" style="margin-bottom:14px"><div class="card-h"><h3>${n} · ${title}</h3><span class="small muted">${help}</span></div><div class="card-b">${inner}</div></section>`;
@@ -6871,6 +6917,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
         <div class="sub">Everything ${esc(first)} may do and see, on one page. The role (${esc(u.role)}) only fills the start – change anything here for ${esc(first)} alone; other people with the same role stay as they are. Every change is written in his history.</div></div>
         <div class="actions"><a class="btn" href="#/permissions">All people</a></div></div>
       ${u.owner ? '<div class="card pa-big"><div class="card-b">An Owner can do and see everything, always – nothing to set here.</div></div>' : `
+      <section class="card pa-big pa-sec" id="paGrants" style="margin-bottom:14px;border-left:4px solid var(--accent)"><div class="card-b small muted">Loading…</div></section>
       ${sec(1, 'Role, rights and limits', 'the role fills the ticks; change any tick for him only', '<div id="paCard"></div>')}
       ${sec(2, 'Companies', 'his own company is always his; tick more to let him switch to them', `<div class="pa-ticks">${d.companies.map(c => `<label class="pa-tick"><input type="checkbox" data-co="${c.id}" ${c.on ? 'checked' : ''} ${c.own ? 'disabled' : ''}> ${esc(c.name)}${c.own ? ' <span class="small muted">(his own)</span>' : ''}</label>`).join('')}</div><button class="btn primary" id="paCoSave" style="margin-top:10px">Save companies</button>`)}
       ${sec(3, 'Accounts (shops)', d.shops_all ? 'none ticked = he sees ALL shops of his companies' : 'he sees only the ticked shops', `<div style="margin-bottom:8px"><input class="q" id="paShopQ" placeholder="Find a shop…" style="max-width:320px"> <button class="btn sm" id="paShopNone">Untick all (= all shops)</button></div>
@@ -7187,7 +7234,8 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
       <div class="card" style="margin-top:12px"><div class="card-h"><h3>2-step sign-in</h3></div><div class="card-b"><p class="muted" style="margin-top:0">After the password, the tool asks for a 6-digit code from an authenticator app on your phone. A stolen password alone is then not enough.</p><div id="m2"></div></div></div>`;
     $('#mOut').onclick = () => { try { sessionStorage.setItem('mo_signed_out', '1'); } catch (e) {} $('#logoutForm').submit(); };      // THE BIG PLAN 2.0: signing out here is not undone by the linked phone in this tab
     $('#mNameS').onclick = async () => { try { await api('me/name', { method: 'POST', body: { name: $('#mName').value } }); S.boot = await api('boot'); drawTop(); toast('Name saved'); pageMe(); } catch (e) { toast(e.message, 'err'); } };      // owner 26-11: the name at the top is chosen, not the e-mail
-    $('#mPw').onclick = () => miniForm('Change password', '', [{ name: 'current', label: 'Current password', type: 'password', required: true }, { name: 'new', label: 'New password', type: 'password', required: true, help: 'At least 10 characters.' }], v => api('me/password', { method: 'POST', body: v }));
+    $('#mPw').onclick = () => { miniForm('Change password', 'Your own password – nobody else sees it. Forgot the current one? Sign out and press "Forgot?" on the sign-in page.', [{ name: 'current', label: 'Current password', type: 'password', required: true }, { name: 'new', label: 'New password', type: 'password', required: true }, { name: 'again', label: 'The new password again', type: 'password', required: true }], v => api('me/password', { method: 'POST', body: v }));
+      setTimeout(() => { const ov = [...document.querySelectorAll('.overlay')].pop(); if (!ov || !window.PwKit) return; const q = n => ov.querySelector(`[name="${n}"]`); PwKit.attach(q('current'), {}); PwKit.attach(q('new'), { meter: true, suggest: true, confirm: q('again'), hints: [(S.boot.user || {}).name || '', (S.boot.user || {}).login || ''] }); }, 60); };      // owner 19-12: show / hide, strength, a suggestion, typed twice
     // Phase 9.5: devices & sign-ins – each trusted device stays signed in 30 days (renewed by use); one press signs one out
     const devCard = async all => { let d; try { d = await api('trusted-devices' + (all ? '?all=1' : '')); } catch (e) { return; }
       let box = $('#mDev'); if (!box) { $('#main').insertAdjacentHTML('beforeend', '<div class="card" id="mDev" style="margin-top:12px"></div>'); box = $('#mDev'); }

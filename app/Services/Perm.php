@@ -157,7 +157,7 @@ class Perm
     private static ?array $viewAs = null;
     private static ?array $fieldRules = null;
 
-    public static function flush(): void { ExportLog::flush(); self::$cat = self::$rolePerms = self::$userPerms = self::$roles = self::$extraRoles = []; self::$viewAs = null; self::$fieldRules = null; Rights::flush(); }
+    public static function flush(): void { AccessGrants::flush(); ExportLog::flush(); self::$cat = self::$rolePerms = self::$userPerms = self::$roles = self::$extraRoles = []; self::$viewAs = null; self::$fieldRules = null; Rights::flush(); }
 
     public static function viewAs(?string $base, ?string $key = null): void { self::$viewAs = $base ? [$base, $key ?: $base] : null; }
     public static function viewing(): ?array { return self::$viewAs; }
@@ -296,6 +296,7 @@ class Perm
         if (! $base) return false;
         if ($key === 'OWNER') return true;
         if ((! self::$viewAs || $u->role_code !== 'OWNER') && Hide::denies($u, $code)) return false;
+        if ((! self::$viewAs || $u->role_code !== 'OWNER') && AccessGrants::gives($u, $code)) return true;      // owner 19-12 19:38: access for a while – beside his own access (view only, "until" and his own changes stay as they were), ends by its time
         if (ViewOnly::is($u) && ! ViewOnly::readCode($code)) return false;
         if (str_starts_with($code, 'form:') && str_ends_with($code, ':EXPORT') && ! ExportLog::may($u)) return false;      // Phase 9.8: "Download / export" off on the card = no list export anywhere      // Phase 9.2: a view-only person has no right that changes or takes out anything      // Phase 9.1: a switched-off thing is refused before the role is looked at
         if (! empty($u->access_until) && $u->access_until < date('Y-m-d') && ! preg_match('/(\.SEE$|^report:|^menu:|:VIEW$|^work\.TASK)/', $code)) return false;      // access card: after "access until" the person can only look
@@ -320,6 +321,9 @@ class Perm
 
     /** The extra roles of a person beside his main role (R-A_SALES-82). */
     public static function extraRoles(int $userId): array { return self::$extraRoles[$userId] ??= DB::table('mo_user_roles')->where('user_id', $userId)->orderBy('role_code')->pluck('role_code')->all(); }
+
+    /** May a role (by its code) do it – used by access for a while. */
+    public static function roleCanAs(string $role, string $code): bool { return self::roleCan(self::baseOf($role), $role, $code); }
 
     private static function baseOf(string $role): string { if (in_array($role, User::ROLES, true)) return $role; return (string) (DB::table('mo_roles')->where('role_code', $role)->value('like_role') ?: $role); }
 
@@ -433,6 +437,7 @@ class Perm
     private static function shopsAllowed(?object $u): ?array
     {
         if (! $u || ($u->role_code === 'OWNER' && ! self::$viewAs)) return null;
+        if (! self::$viewAs && AccessGrants::allShops($u)) return null;      // access for a while: all shops
         $scope = self::shopsOfScope($u); $off = self::$viewAs ? [] : Hide::hiddenMarketplaces($u);
         if (! $off) return $scope;      // Phase 9.1: a marketplace switched off for this person takes its shops out of his scope – every screen follows the scope
         $q = DB::table('t_branches')->whereNotIn('fk_id_marketplace', $off); if ($scope !== null) $q->whereIn('id', $scope ?: [0]); elseif (! empty($u->fk_id_ent)) $q->where('fk_id_ent', $u->fk_id_ent);

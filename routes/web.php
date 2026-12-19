@@ -29,6 +29,7 @@ Route::get('/login/recovery', [AuthController::class, 'recovery']);
 Route::post('/login/passkey/options', [AuthController::class, 'passkeyOptions'])->middleware('throttle:20,1');      // Phase 9.7 fingerprint as the second step
 Route::post('/login/passkey', [AuthController::class, 'passkey'])->middleware('throttle:20,1');
 Route::post('/logout', [AuthController::class, 'logout']);
+Route::post('/signup', [AuthController::class, 'signup'])->middleware('throttle:5,10');      // owner 19-12 19:38: a person makes his own login
 Route::get('/forgot', [AuthController::class, 'forgotForm']);      // R-G_CORE-65
 Route::post('/forgot', [AuthController::class, 'forgot'])->middleware('throttle:5,10');
 Route::get('/reset/{token}', [AuthController::class, 'resetForm'])->where('token', '[0-9a-f]{48}');
@@ -716,6 +717,9 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::post('feedback/{id}/move', [\App\Http\Controllers\FeedbackController::class, 'move'])->whereNumber('id');
         Route::get('feedback/{id}/picture', [\App\Http\Controllers\FeedbackController::class, 'picture'])->whereNumber('id');
         Route::get('access/person/{id}', [\App\Http\Controllers\PersonAccessController::class, 'page'])->whereNumber('id');
+        Route::get('access/grants/{id}', [\App\Http\Controllers\CoreExtrasController::class, 'grants'])->whereNumber('id');      // owner 19-12 19:38: access for a while
+        Route::post('access/grants', [\App\Http\Controllers\CoreExtrasController::class, 'grantGive']);
+        Route::post('access/grants/{id}/end', [\App\Http\Controllers\CoreExtrasController::class, 'grantEnd'])->whereNumber('id');
         Route::post('access/person/{id}/scope', [\App\Http\Controllers\PersonAccessController::class, 'scope'])->whereNumber('id');
         Route::post('access/person/{id}/right', [\App\Http\Controllers\PersonAccessController::class, 'right'])->whereNumber('id');
         Route::post('access/person/{id}/option', [\App\Http\Controllers\PersonAccessController::class, 'option'])->whereNumber('id');

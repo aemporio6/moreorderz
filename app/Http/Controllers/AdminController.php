@@ -173,6 +173,8 @@ class AdminController extends Controller
         $d = $r->validate(['current' => 'required|string', 'new' => 'required|string|min:10|max:200|different:current'], ['new.min' => 'The new password needs at least 10 characters.']);
         $u = $r->user();
         if (! Hash::check($d['current'], (string) $u->password_hash)) return response()->json(['message' => 'The current password is not right.', 'errors' => ['current' => ['The current password is not right.']]], 422);
+        if ($r->filled('again') && (string) $r->input('again') !== $d['new']) return response()->json(['message' => 'The two new passwords are not the same.'], 422);      // owner 19-12: typed twice
+        if ($why = \App\Services\SelfSignup::weak($d['new'], array_merge(explode(' ', (string) $u->display_name), [strtok((string) $u->login_id, '@')]))) return response()->json(['message' => $why], 422);
         $u->password_hash = Hash::make($d['new']); $u->save();
         Audit::log('t_users', $u->id, 'UPDATE', ['password' => ['***', '***']]);
         return ['message' => 'Password changed'];

@@ -13,16 +13,33 @@ body{display:grid;place-items:center;min-height:100vh;padding:20px}
 .login input[type=text],.login input[type=password]{width:100%;height:38px;border:1px solid var(--line);border-radius:7px;padding:0 10px;background:var(--surface-2);color:var(--text);font:inherit}
 .login .btn{width:100%;height:38px;margin-top:18px;justify-content:center}
 .login .errbox{background:var(--err-bg);color:var(--err);border:1px solid var(--err-line);border-radius:7px;padding:8px 10px;font-size:13px;margin-bottom:6px}
+body{background:linear-gradient(160deg,var(--accent-soft) 0%,var(--bg,#f4f6f8) 55%)}
+.login{box-shadow:0 10px 30px rgba(10,82,80,.10);border-radius:14px}
+.lg-head{text-align:center;margin:-4px 0 14px}.lg-head svg{width:92px;height:92px;display:block;margin:0 auto 8px;filter:drop-shadow(0 3px 6px rgba(8,63,61,.25))}
+.lg-head h1{font-size:21px;margin:0}.lg-head .lg-sub{color:var(--muted);font-size:12.5px;margin-top:2px}
+.lg-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:0 0 6px}.lg-tabs button{height:40px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--text);font:inherit;font-size:13.5px;cursor:pointer}
+.lg-tabs button.on{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.lg-pane[hidden]{display:none}.login .help{font-size:12px;color:var(--muted);margin-top:4px}
+.login input[type=email]{width:100%;height:38px;border:1px solid var(--line);border-radius:7px;padding:0 10px;background:var(--surface-2);color:var(--text);font:inherit}
+.okbox{background:var(--done-bg,#e7f6ee);color:var(--done,#1d6b46);border:1px solid var(--done-line,#b7e0c8);border-radius:7px;padding:8px 10px;font-size:13px;margin-bottom:6px}
 </style>
+<script src="/app/pwkit.js?v={{ @filemtime(public_path('app/pwkit.js')) }}"></script>
 </head>
 <body>
 @if (\App\Services\Sandbox::site())
 <div style="position:fixed;left:0;right:0;top:0;z-index:9999;background:#b45309;color:#fff;font:600 14px/1.3 system-ui,sans-serif;padding:7px 14px;text-align:center">PRACTICE COPY – this is the copy for trying. Nothing here counts and nothing leaves it. The real tool is at app.moreorderz.com.</div>
 @endif
+@php $badge = '<div class="lg-head"><svg viewBox="0 0 200 200" role="img" aria-label="' . e(config('app.name')) . '"><defs><linearGradient id="bg1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#11807B"/><stop offset="1" stop-color="#083F3D"/></linearGradient><path id="arcT" d="M 30 100 A 70 70 0 0 1 170 100"/><path id="arcB" d="M 36 104 A 64 64 0 0 0 164 104"/></defs>'
+  . '<circle cx="100" cy="100" r="98" fill="url(#bg1)"/><circle cx="100" cy="100" r="95" fill="none" stroke="#C2A06A" stroke-width="3"/><circle cx="100" cy="100" r="56" fill="none" stroke="#E9D9B8" stroke-width="1.6" opacity=".8"/>'
+  . '<text font-family="Inter,system-ui,sans-serif" font-size="17" font-weight="800" letter-spacing="3" fill="#fff"><textPath href="#arcT" startOffset="50%" text-anchor="middle">' . e(mb_strtoupper(config('app.name'))) . '</textPath></text>'
+  . '<text font-family="Inter,system-ui,sans-serif" font-size="11" font-weight="700" letter-spacing="2.5" fill="#E9D9B8"><textPath href="#arcB" startOffset="50%" text-anchor="middle">SELL · SOURCE · GROW</textPath></text>'
+  . '<circle cx="34" cy="100" r="2.6" fill="#E9D9B8"/><circle cx="166" cy="100" r="2.6" fill="#E9D9B8"/>'
+  . '<g transform="translate(66 64) scale(.7)" fill="#fff"><path d="M12 42 L31 36 L37 84 L22 87 Z"/><path d="M37 29 L57 23 L60 81 L44 83 Z"/><path d="M63 15 L85 9 L83 78 L67 80 Z"/></g></svg>'
+  . '<h1>' . e(config('app.name')) . '</h1></div>'; @endphp
 @if (($step ?? '') === 'code')
 <form class="login" method="post" action="/login/code">
   @csrf
-  <h1>{{ config('app.name') }}</h1>
+  {!! $badge !!}
   @if (($via ?? 'APP') === 'WA')<p>We sent a 6-digit code to your WhatsApp {{ $to }}. It works for 5 minutes.</p>@else<p>Enter the 6-digit code from the authenticator app on your phone – or one of your recovery codes.</p>@endif
   @if ($errors->any())<div class="errbox">{{ $errors->first() }}</div>@endif
   <label for="code">Code</label>
@@ -75,18 +92,16 @@ body{display:grid;place-items:center;min-height:100vh;padding:20px}
 @elseif (($step ?? '') === 'forgot')
 <form class="login" method="post" action="/forgot">
   @csrf
-  <h1>{{ config('app.name') }}</h1>
-  <p>Forgot your password? Type your login and the e-mail address on file – we send a link to choose a new one.</p>
-  <label for="login">Login</label>
+  {!! $badge !!}
+  <p>Forgot your password? Type your e-mail (or your login) – a link to choose a new one comes to your e-mail and WhatsApp. It works once.</p>
+  <label for="login">E-mail or login</label>
   <input id="login" name="login" type="text" autocomplete="username" autofocus required>
-  <label for="email">E-mail</label>
-  <input id="email" name="email" type="email" autocomplete="email" required>
   <button class="btn primary" type="submit">Send the link</button>
   <p style="margin-top:14px"><a href="/login">Back to sign in</a></p>
 </form>
 @elseif (($step ?? '') === 'wait')
 <div class="login" id="waitBox">
-  <h1>{{ config('app.name') }}</h1>
+  {!! $badge !!}
   @if (in_array($status ?? '', ['REFUSED', 'EXPIRED', 'GONE'], true))
   <p>{{ ($status ?? '') === 'REFUSED' ? 'Your sign-in was not approved.' : 'Your request ran out before it was approved.' }}</p>
   <form method="post" action="/login/wait/again">@csrf<button class="btn primary" type="submit">Ask again</button></form>
@@ -107,14 +122,14 @@ body{display:grid;place-items:center;min-height:100vh;padding:20px}
 </script>
 @elseif (($step ?? '') === 'sent')
 <div class="login">
-  <h1>{{ config('app.name') }}</h1>
+  {!! $badge !!}
   <p>{{ $message ?? '' }}</p>
   <p style="margin-top:14px"><a href="/login">Back to sign in</a></p>
 </div>
 @elseif (($step ?? '') === 'reset')
 <form class="login" method="post" action="/reset/{{ $token }}">
   @csrf
-  <h1>{{ config('app.name') }}</h1>
+  {!! $badge !!}
   <p>@if (!empty($first))Welcome, <b>{{ $for_name }}</b> – choose your password (at least 10 characters).@else Choose a new password for <b>{{ $for_name }}</b> (at least 10 characters). Every other sign-in of this login ends.@endif</p>
   <div style="font-size:12.5px;padding:8px 10px;border:1px solid var(--line);border-radius:7px;background:var(--surface-2);margin-bottom:6px">This link is only for the login <b>{{ $for_login }}</b>.</div>
   @if (!empty($other))<div class="errbox">You are signed in on this browser as <b>{{ $other }}</b>. This link is NOT for you – saving here signs you out of this browser and sets the password of <b>{{ $for_login }}</b>.</div>@endif
@@ -125,21 +140,60 @@ body{display:grid;place-items:center;min-height:100vh;padding:20px}
   <input id="password_again" name="password_again" type="password" autocomplete="new-password" minlength="10" required>
   <button class="btn primary" type="submit">Save the new password</button>
 </form>
+<script>PwKit.attach(document.getElementById('password'), { meter: true, suggest: true, confirm: document.getElementById('password_again'), hints: [@json($for_login ?? '')] });</script>
 @else
-<form class="login" method="post" action="/login">
-  @csrf
-  <h1>{{ config('app.name') }}</h1>
-  <p>Sign in to continue.</p>
-  @if (session('status'))<div class="errbox" style="background:var(--done-bg, #e7f6ee);color:var(--done, #1d6b46);border-color:var(--done-line, #b7e0c8)">{{ session('status') }}</div>@endif
-  @if ($errors->any())<div class="errbox">{{ $errors->first() }}</div>@endif
-  <label for="login">Login</label>
-  <input id="login" name="login" type="text" value="{{ old('login', request('login')) }}" autocomplete="username" autofocus required>
-  <label for="password">Password</label>
-  <input id="password" name="password" type="password" autocomplete="current-password" required>
-  <label style="font-weight:400;display:flex;gap:8px;align-items:center"><input type="checkbox" name="remember" value="1" checked> Keep me signed in on this device (30 days – untick on a computer that is not yours)</label>
-  <button class="btn primary" type="submit">Sign in</button>
-  <p style="margin-top:14px"><a href="/forgot">Forgot your password?</a></p>
-</form>
+@php $tab = $errors->has('signup') || request('tab') === 'create' ? 'create' : (request('tab') === 'forgot' ? 'forgot' : 'in'); $su = \App\Services\SelfSignup::on(); @endphp
+<div class="login" style="width:min(420px,100%)">
+  {!! $badge !!}
+  <div class="lg-tabs" role="tablist"><button type="button" data-tab="in" class="{{ $tab === 'in' ? 'on' : '' }}">Sign in</button>@if ($su)<button type="button" data-tab="create" class="{{ $tab === 'create' ? 'on' : '' }}">Create account</button>@endif<button type="button" data-tab="forgot" class="{{ $tab === 'forgot' ? 'on' : '' }}" style="{{ $su ? '' : 'grid-column:span 2' }}">Forgot?</button></div>
+  <form class="lg-pane" data-pane="in" method="post" action="/login" {{ $tab === 'in' ? '' : 'hidden' }}>
+    @csrf
+    @if (session('status'))<div class="okbox">{{ session('status') }}</div>@endif
+    @if ($errors->any() && ! $errors->has('signup'))<div class="errbox">{{ $errors->first() }}</div>@endif
+    <label for="login">E-mail or login</label>
+    <input id="login" name="login" type="text" value="{{ old('login', request('login')) }}" autocomplete="username" {{ $tab === 'in' ? 'autofocus' : '' }} required>
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required>
+    <label style="font-weight:400;display:flex;gap:8px;align-items:center"><input type="checkbox" name="remember" value="1" checked> Keep me signed in on this device for 30 days</label>
+    <div class="help">Untick on a computer that is not yours.</div>
+    <button class="btn primary" type="submit">Sign in</button>
+  </form>
+  @if ($su)
+  <form class="lg-pane" data-pane="create" method="post" action="/signup" {{ $tab === 'create' ? '' : 'hidden' }} autocomplete="on">
+    @csrf
+    @if ($errors->has('signup'))<div class="errbox">{{ $errors->first('signup') }}</div>@endif
+    <label for="su_name">Your full name</label>
+    <input id="su_name" name="name" type="text" value="{{ old('name') }}" autocomplete="name" maxlength="80" required>
+    <div class="help">Shown in the history next to every change you make.</div>
+    <label for="su_email">Your e-mail</label>
+    <input id="su_email" name="email" type="email" value="{{ old('email') }}" autocomplete="email" maxlength="100" required>
+    <div class="help">Use your own e-mail. You sign in with it, and a forgotten password comes to it.</div>
+    <label for="su_pw">Choose a password</label>
+    <input id="su_pw" name="password" type="password" autocomplete="new-password" minlength="10" maxlength="200" required>
+    <label for="su_pw2">The same password again</label>
+    <input id="su_pw2" name="password_again" type="password" autocomplete="new-password" minlength="10" maxlength="200" required>
+    <input type="text" name="website" value="" tabindex="-1" autocomplete="off" style="position:absolute;left:-5000px" aria-hidden="true">
+    <label style="font-weight:400;display:flex;gap:8px;align-items:center;margin-top:12px"><input type="checkbox" name="remember" value="1" checked> Keep me signed in on this device for 30 days</label>
+    <button class="btn primary" type="submit">Create account</button>
+    <div class="help" style="margin-top:10px">Next: the second step on your phone once (you get recovery codes – keep them), then the Owner approves your account and gives your role. Until then it opens nothing.</div>
+  </form>
+  @endif
+  <form class="lg-pane" data-pane="forgot" method="post" action="/forgot" {{ $tab === 'forgot' ? '' : 'hidden' }}>
+    @csrf
+    <p style="margin-top:6px">Type your e-mail (or your login). A link to choose a new password comes to your e-mail and WhatsApp – it works once. Lost your phone for the second step? Use one of your recovery codes on the code page.</p>
+    <label for="fg_login">E-mail or login</label>
+    <input id="fg_login" name="login" type="text" autocomplete="username" required>
+    <button class="btn primary" type="submit">Send the link</button>
+  </form>
+</div>
+<script>
+(() => { const tabs = document.querySelectorAll('.lg-tabs [data-tab]'), panes = document.querySelectorAll('.lg-pane');
+  tabs.forEach(b => b.onclick = () => { tabs.forEach(x => x.classList.toggle('on', x === b)); panes.forEach(p => p.hidden = p.dataset.pane !== b.dataset.tab); const f = document.querySelector(`.lg-pane[data-pane="${b.dataset.tab}"] input:not([type=hidden])`); if (f) f.focus(); });
+  PwKit.attach(document.getElementById('password'), {});
+  const n = document.getElementById('su_name'), e = document.getElementById('su_email');
+  if (n) PwKit.attach(document.getElementById('su_pw'), { meter: true, suggest: true, confirm: document.getElementById('su_pw2'), hints: () => n.value.split(' ').concat([(e.value || '').split('@')[0]]) });
+})();
+</script>
 @endif
 <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});</script>
 <script>/* THE BIG PLAN 2.0: the page asked for keeps waiting through the sign-in; a phone linked once (My devices) opens without the password */

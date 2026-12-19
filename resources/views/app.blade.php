@@ -22,6 +22,7 @@
 <form id="logoutForm" method="post" action="/logout" hidden>@csrf</form>
 <script src="/app/icons.js?v={{ filemtime(public_path('app/icons.js')) }}"></script>
 <script>window.MO_V = '{{ \App\Http\Middleware\SlowLog::appV() }}';</script>
+<script src="/app/pwkit.js?v={{ filemtime(public_path('app/pwkit.js')) }}"></script>
 <script src="/app/app.js?v={{ filemtime(public_path('app/app.js')) }}"></script>
 <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});</script>
 </body>

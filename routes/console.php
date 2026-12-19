@@ -26,3 +26,4 @@ Schedule::command('mo:bank-holidays')->monthlyOn(2, '05:20')->withoutOverlapping
 Schedule::command('mo:logos')->dailyAt('05:40')->withoutOverlapping(120);      // owner 27-11 09:26: logos – missing ones daily, each refreshed monthly
 Schedule::command('mo:fx-history')->dailyAt('06:50')->withoutOverlapping(120);      // owner 10-12 06:25: every old day's rate filled from the ECB history (never overwrites), then POs and batches locked to their own day
 Schedule::command('mo:fx-history --lock-only')->hourlyAt(47)->withoutOverlapping(30);      // a new PO or batch takes its own day's rate within the hour
+Schedule::call(function () { try { \App\Services\AccessGrants::sweep(); } catch (\Throwable $e) { report($e); } })->name('access-grants-end')->everyFiveMinutes()->withoutOverlapping(10);      // owner 19-12 19:38: access for a while ends by its time (it stops counting at the minute; this writes it down and tells the person)

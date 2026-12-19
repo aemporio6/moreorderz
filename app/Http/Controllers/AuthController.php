@@ -25,6 +25,7 @@ class AuthController extends Controller
             return back()->withErrors(['login' => 'Too many tries. Wait ' . ceil(RateLimiter::availableIn($key) / 60) . ' minute(s) and try again.'])->onlyInput('login');
         }
         $u = User::where('login_id', $data['login'])->where('f_active', 1)->first();
+        if (! $u && str_contains($data['login'], '@') && ($m = \App\Services\SelfSignup::userByEmail($data['login'])) && (int) $m->f_active === 1) $u = User::find($m->id);      // owner 19-12: sign in with the login name or the e-mail
         if (! $u || ! $u->password_hash || ! Hash::check($data['password'], $u->password_hash)) {
             RateLimiter::hit($key, 900); \App\Services\Access::attempt($data['login'], $r->ip(), false); \App\Services\OwnerWatch::failed($data['login'], $u, 'wrong password');      // owner 16-12: the Owners know who is stuck
             Audit::log('t_users', $u?->id, 'LOGIN_FAIL', ['login' => $data['login']], null, $u?->fk_id_ent ?? 0);
@@ -110,11 +111,28 @@ class AuthController extends Controller
         return view('login', ['step' => 'recovery', 'codes' => $codes]);
     }
 
+    /* ---------- owner 19-12 19:38: a person makes his own login; the Owner approves it once and gives the role ---------- */
+    public function signup(Request $r)
+    {
+        if ($r->filled('website')) return redirect('/login');      // a robot fills the hidden box
+        try { $u = \App\Services\SelfSignup::create((string) $r->input('name'), (string) $r->input('email'), (string) $r->input('password'), (string) $r->input('password_again'), $r->ip()); }
+        catch (\InvalidArgumentException $e) { return redirect('/login?tab=create')->withErrors(['signup' => $e->getMessage()])->withInput($r->only('name', 'email')); }
+        $user = User::find($u->id);
+        if (\App\Services\TwoStep::required($user)) {      // the same steps as every login: the second step once (with recovery codes), then the Owner's approval
+            $r->session()->put('login_setup', ['id' => $user->id, 'remember' => $r->boolean('remember'), 'at' => time(), 'secret' => \App\Services\TwoStep::newSecret()]);
+            return redirect('/login/setup');
+        }
+        return $this->finish($r, $user, $r->boolean('remember'));
+    }
+
     /* ---------- R-G_CORE-65 forgot password ---------- */
     public function forgotForm() { return view('login', ['step' => 'forgot']); }
     public function forgot(Request $r)
     {
-        $msg = \App\Services\PasswordReset::request((string) $r->input('login'), (string) $r->input('email'), $r->ip());
+        $login = trim((string) $r->input('login')); $email = trim((string) $r->input('email'));
+        if ($email === '' && str_contains($login, '@') && ($m = \App\Services\SelfSignup::userByEmail($login))) { $email = $login; $login = (string) $m->login_id; }      // owner 19-12: one box – the login or the e-mail
+        elseif ($email === '' && $login !== '' && ($m = DB::table('t_users')->where('login_id', $login)->first())) $email = (string) (filter_var($m->login_id, FILTER_VALIDATE_EMAIL) ? $m->login_id : ($m->fk_id_account ? DB::table('t_account_emails')->where('fk_id_account', $m->fk_id_account)->where('f_active', 1)->orderBy('id')->value('email') : ''));
+        $msg = \App\Services\PasswordReset::request($login, $email, $r->ip());
         return view('login', ['step' => 'sent', 'message' => $msg]);
     }
     /** owner 06-12 21:28: the link always opens for ITS OWN login – it says whose it is, and warns when somebody else is signed in on this browser. */

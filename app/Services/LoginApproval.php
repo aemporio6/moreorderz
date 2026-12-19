@@ -205,12 +205,13 @@ class LoginApproval
     /** Login approvals page: open requests first, then the history; every login and its state. */
     public static function page(int $ent): array
     {
-        $users = DB::table('t_users')->where('f_active', 1)->orderBy('id')->get(['id', 'login_id', 'display_name', 'role_code', 'custom_role', 'view_only', 'access_approved_at', 'access_approved_by', 'access_stopped_at', 'last_login_at', 'fk_id_account']);
+        $users = DB::table('t_users')->where('f_active', 1)->orderBy('id')->get(['id', 'login_id', 'display_name', 'role_code', 'custom_role', 'view_only', 'access_approved_at', 'access_approved_by', 'access_stopped_at', 'last_login_at', 'fk_id_account', 'signup_at']);
         $wa = DB::table('t_account')->whereIn('id', $users->pluck('fk_id_account')->filter()->all())->whereNotNull('whatsapp_number')->where('whatsapp_number', '<>', '')->pluck('id')->flip();
         $names = $users->pluck('display_name', 'id');
         $reqs = DB::table('sys_login_requests')->orderByRaw("status = 'PENDING' DESC")->orderByDesc('id')->limit(200)->get();
         return [
-            'requests' => $reqs->map(fn ($r) => ['id' => (int) $r->id, 'user_id' => (int) $r->user_id, 'name' => $names[$r->user_id] ?? ('#' . $r->user_id), 'login' => $users->firstWhere('id', $r->user_id)->login_id ?? '', 'code' => $r->status === 'PENDING' ? $r->code : null,
+            'roles' => collect(Perm::roles())->except('OWNER')->filter(fn ($x) => $x['active'])->map(fn ($x, $k) => [$k, $x['label']])->values(),
+            'requests' => $reqs->map(fn ($r) => ['id' => (int) $r->id, 'user_id' => (int) $r->user_id, 'signup' => ($x = $users->firstWhere('id', $r->user_id)) && $x->signup_at && ! $x->access_approved_at, 'name' => $names[$r->user_id] ?? ('#' . $r->user_id), 'login' => $users->firstWhere('id', $r->user_id)->login_id ?? '', 'code' => $r->status === 'PENDING' ? $r->code : null,
                 'status' => $r->status === 'PENDING' && strtotime((string) $r->expires_at) <= now()->getTimestamp() ? 'EXPIRED' : $r->status, 'device' => $r->device, 'ip' => $r->ip, 'tries' => (int) $r->tries, 'notes' => json_decode((string) $r->risk_json, true) ?: [],
                 'at' => (string) $r->created_at, 'expires_at' => (string) $r->expires_at, 'decided_at' => $r->decided_at, 'decided_by' => $r->decided_by ? ($names[$r->decided_by] ?? null) : null, 'via' => $r->decided_via])->all(),
             'logins' => $users->map(fn ($u) => ['id' => (int) $u->id, 'name' => $u->display_name ?: $u->login_id, 'login' => $u->login_id, 'role' => $u->role_code, 'view_only' => (bool) $u->view_only,
