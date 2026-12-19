@@ -413,7 +413,7 @@ class AdminController extends Controller
         try { return redirect()->away(\App\Services\DriveBackup::start($this->driveRedirect(), $state)); }
         catch (\InvalidArgumentException $e) { return redirect('/#/' . ($r->query('from') === 'google' ? 'google' : 'backups') . '?drive=missing'); }
     }
-    private function mailRedirect(): string { return rtrim((string) config('app.url'), '/') . '/connect/google-mail/back'; }
+    private function mailRedirect(): string { return $this->driveRedirect(); }      /* 19-12: Google knows only the Drive return address (redirect_uri_mismatch on its own) – the mail sign-in comes back there and driveBack hands it on by its state */
     public function mailStart(Request $r)
     {
         if (! \App\Services\SecretLock::realOwner($r->user())) return redirect('/#/mail?mail=owner');
@@ -431,6 +431,8 @@ class AdminController extends Controller
     }
     public function driveBack(Request $r)
     {
+        $ms = (string) $r->session()->get('mail_state', '');
+        if ($ms !== '' && hash_equals($ms, (string) $r->query('state', ''))) return $this->mailBack($r);
         $to = '/#/' . ((string) $r->session()->pull('drive_from', 'backups') === 'google' ? 'google' : 'backups') . '?drive=';      // owner 06-12: back to the page the sign-in started from
         if (! \App\Services\SecretLock::realOwner($r->user())) return redirect($to . 'owner');
         $state = (string) $r->session()->pull('drive_state', '');

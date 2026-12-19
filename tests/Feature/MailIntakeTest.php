@@ -106,4 +106,11 @@ class MailIntakeTest extends TestCase
         $this->assertSame([], $this->getJson('/api/mail')->assertOk()->json('rules'), 'only the Owner / a manager sees the rules');
         $this->postJson('/api/mail/rule', ['match_from' => 'a.test', 'kind' => 'BANK'])->assertStatus(422);
     }
+
+    public function test_the_mail_sign_in_comes_back_through_the_drive_return_address(): void
+    {
+        // Google knows only the Drive return address: a mail sign-in that comes back there goes to the Mail page, a Drive one stays Drive
+        $this->withSession(['mail_state' => 'm123'])->get('/connect/google-drive/back?state=m123&error=access_denied')->assertRedirect('/#/mail?mail=refused');
+        $this->withSession(['drive_state' => 'd123', 'mail_state' => 'other'])->get('/connect/google-drive/back?state=d123&error=access_denied')->assertRedirect('/#/backups?drive=refused');
+    }
 }
