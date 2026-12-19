@@ -129,6 +129,8 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::post('practice/load-audit', [\App\Http\Controllers\CoreExtrasController::class, 'practiceLoadAudit']);
         Route::get('mail', [\App\Http\Controllers\CoreExtrasController::class, 'mail']);
         Route::post('mail/pull', [\App\Http\Controllers\CoreExtrasController::class, 'mailPull']);
+        Route::get('marks', [\App\Http\Controllers\CoreExtrasController::class, 'marks']); Route::post('marks', [\App\Http\Controllers\CoreExtrasController::class, 'markPut']); Route::post('marks/{id}/done', [\App\Http\Controllers\CoreExtrasController::class, 'markDone'])->whereNumber('id');      // owner 20-12: highlight / right-wrong / notes on any screen
+        Route::get('rates-on', [\App\Http\Controllers\CoreExtrasController::class, 'ratesOn']);      // owner 20-12: the calculator & converter and the calendar use the rate of the date
         Route::get('partner-capital', [\App\Http\Controllers\CoreExtrasController::class, 'pcPage']);      // owner 20-12: partner capital by ventures
         Route::post('partner-capital/venture/{id?}', [\App\Http\Controllers\CoreExtrasController::class, 'pcVenture'])->whereNumber('id');
         Route::post('partner-capital/member/{id?}', [\App\Http\Controllers\CoreExtrasController::class, 'pcMember'])->whereNumber('id');

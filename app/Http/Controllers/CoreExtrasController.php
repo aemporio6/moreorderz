@@ -84,6 +84,10 @@ class CoreExtrasController extends Controller
     public function pcOwnerSale(Request $r) { return $this->pd(fn () => \App\Services\PartnerCapital::saveOwnerSale($r->user(), $this->ent(), $r->all())); }
     public function pcTreatment(Request $r, int $id) { return $this->pd(fn () => \App\Services\PartnerCapital::switchTreatment($r->user(), $this->ent(), $id, (string) $r->input('treatment', ''), $r->filled('owner_share_pct') ? (float) $r->input('owner_share_pct') : null)); }
     public function pcParty(Request $r) { return $this->pd(fn () => \App\Services\PartnerCapital::newParty($r->user(), $this->ent(), $r->all())); }
+    public function marks(Request $r) { return \App\Services\PageMarks::list($r->user(), $this->ent(), (string) $r->query('route', '#/')); }      // owner 20-12: marks on any screen
+    public function markPut(Request $r) { return $this->pd(fn () => \App\Services\PageMarks::put($r->user(), $this->ent(), $r->all())); }
+    public function markDone(Request $r, int $id) { return $this->pd(fn () => \App\Services\PageMarks::done($r->user(), $this->ent(), $id)); }
+    public function ratesOn(Request $r) { return \App\Services\PageMarks::ratesOn($this->ent(), (string) $r->query('date', date('Y-m-d'))); }
     public function pcSnapshot(Request $r) { return $this->pd(fn () => \App\Services\PartnerCapital::saveSnapshot($r->user(), $this->ent(), (array) $r->input('data', []), (string) $r->input('title', 'Partner Audit 2026'), (string) $r->input('source', ''))); }
     public function pushKey() { return ['key' => \App\Services\WebPush::publicKey()]; }      // Rule 0: free phone notifications
     public function pushOn(Request $r) { return $this->pd(fn () => \App\Services\WebPush::subscribe($r->user(), (array) $r->input('subscription', []), (string) $r->userAgent())); }

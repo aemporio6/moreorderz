@@ -10170,6 +10170,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
       if (ev.state && ev.state.mo === 'top' && h === S.route) { appBack(); return; }      // an extra entry left by a link: still one step back in the app
       if (h && h !== S.route) { if (ev.state && ev.state.mo === 'top' && S.hist[S.hist.length - 1] === h) { S.fwd.push(S.route); S.hist.pop(); return go(h, false); } go(h, !(ev.state && ev.state.mo === 'top')); } });
     window.addEventListener('hashchange', () => { let h = ''; try { h = location.hash; } catch (e) {} if (h && h.startsWith('#/') && h !== S.route) go(h); });
+    loadMod('tools').then(t => t.start()).catch(() => {});      // owner 20-12 02:49: right-click on every screen – calculator & converter (rate of the date), calendar, highlight, right / wrong, notes
     /* audit 10-12: a link to the screen that is already open ("+ New group" on the new-group form) did nothing – it opens the screen again, fresh */
     document.addEventListener('click', e => { const a = e.target.closest && e.target.closest('a[href^="#/"]'); if (!a || e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || a.target === '_blank') return; const h = a.getAttribute('href'); let cur = ''; try { cur = location.hash; } catch (x) {} if (h === cur && !a.closest('.seg, .tabs, [role=tablist]')) { e.preventDefault(); go(h, false); } });
   })();

@@ -46,7 +46,10 @@ class PartnerCapital
             ->when($until, fn ($q) => $q->where('event_date', '<=', $until))->orderBy('event_date')->orderByRaw("FIELD(kind,'OPEN','IN','JOIN','LEAVE','OUT','PROFIT')")->orderBy('id')->get();
         $cap = []; $acc = []; $last = null; $rows = []; $vprof = []; $vpct = []; $warn = []; $tot = ['in' => 0, 'out' => 0, 'profit' => 0, 'open' => 0];
         $row = function ($v, $p, $m) use (&$rows, &$cap) { $rows[$v][$p][$m] ??= ['opening' => $cap[$v][$p] ?? 0, 'in' => 0, 'out' => 0, 'join' => 0, 'profit' => 0, 'closing' => 0, 'pct' => null]; };
-        $advance = function (string $to) use (&$cap, &$acc, &$last) { if ($last !== null && $to > $last) { $d = self::days($last, $to); foreach ($cap as $v => $ps) foreach ($ps as $p => $c) $acc[$v][$p] = ($acc[$v][$p] ?? 0) + max(0, $c) * $d; } $last = $to; };
+        // owner 20-12 (as Partner Audit: "Fahad stops on his exit date"): a partner whose membership of a venture ended earns there only up to that day
+        $ends = []; foreach ($members as $vv => $ms) foreach ($ms->groupBy('party_id') as $pp => $rs) $ends[$vv][(int) $pp] = $rs->contains(fn ($r) => ! $r->date_to) ? null : date('Y-m-d', strtotime($rs->max('date_to') . ' +1 day'));
+        $span = function ($v, $p, string $a, string $b) use (&$ends) { $e = $ends[$v][$p] ?? null; if ($e !== null && $e < $b) $b = $e; return $b > $a ? self::days($a, $b) : 0; };
+        $advance = function (string $to) use (&$cap, &$acc, &$last, $span) { if ($last !== null && $to > $last) { foreach ($cap as $v => $ps) foreach ($ps as $p => $c) $acc[$v][$p] = ($acc[$v][$p] ?? 0) + max(0, $c) * $span($v, $p, $last, $to); } $last = $to; };
         $monthOf = fn (string $d) => substr($d, 0, 7);
         $curMonth = null;
         foreach ($ev as $e) {
@@ -72,7 +75,7 @@ class PartnerCapital
                     if (($vs[$v]->method ?? '') === 'POOL') {      // owner 20-12: a venture on the pool's money – profit by its members' pool capital × days (as Partner Audit: Vartleaves by Omer's and Aashiq's capital); the profit is the venture's own
                         $par = (int) ($vs[$v]->parent_id ?? 0); if (! $par) { $warn[] = ($vs[$v]->name ?? $v) . ' shares the pool\'s money but has no pool above it.'; break; }
                         $mem = []; foreach ($members[$v] ?? [] as $mb) if ($mb->date_from <= $e->event_date && (! $mb->date_to || $mb->date_to >= $e->event_date)) $mem[(int) $mb->party_id] = (float) ($mb->fixed_pct ?: 1);
-                        $tmp = $acc[$par] ?? []; if ($last !== null && $end > $last) foreach ($cap[$par] ?? [] as $pp => $c) $tmp[$pp] = ($tmp[$pp] ?? 0) + max(0, $c) * self::days($last, $end);
+                        $tmp = $acc[$par] ?? []; if ($last !== null && $end > $last) foreach ($cap[$par] ?? [] as $pp => $c) $tmp[$pp] = ($tmp[$pp] ?? 0) + max(0, $c) * $span($par, $pp, $last, $end);
                         $weights = array_filter(array_intersect_key($tmp, $mem), fn ($w) => $w > 0); if (! $weights) $weights = $mem;
                         if (! $weights) { $warn[] = 'Profit of ' . $m . ' in ' . ($vs[$v]->name ?? $v) . ' has nobody to go to – add its partners.'; break; }
                         $sumW = array_sum($weights);
@@ -85,7 +88,7 @@ class PartnerCapital
                     if (($vs[$v]->method ?? 'CAPITAL') === 'FIXED') {
                         foreach ($members[$v] ?? [] as $mb) if ($mb->date_from <= $e->event_date && (! $mb->date_to || $mb->date_to >= $e->event_date)) $weights[(int) $mb->party_id] = (float) $mb->fixed_pct;
                     } else {
-                        $tmp = $acc[$v] ?? []; if ($last !== null && $end > $last) foreach ($cap[$v] ?? [] as $pp => $c) $tmp[$pp] = ($tmp[$pp] ?? 0) + max(0, $c) * self::days($last, $end);
+                        $tmp = $acc[$v] ?? []; if ($last !== null && $end > $last) foreach ($cap[$v] ?? [] as $pp => $c) $tmp[$pp] = ($tmp[$pp] ?? 0) + max(0, $c) * $span($v, $pp, $last, $end);
                         $weights = array_filter($tmp, fn ($w) => $w > 0);
                         if (! $weights) foreach ($members[$v] ?? [] as $mb) if ($mb->date_from <= $e->event_date && (! $mb->date_to || $mb->date_to >= $e->event_date)) $weights[(int) $mb->party_id] = (float) ($mb->fixed_pct ?: 1);
                     }

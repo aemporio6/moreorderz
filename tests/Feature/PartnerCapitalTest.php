@@ -165,4 +165,19 @@ class PartnerCapitalTest extends TestCase
         $this->assertSame([[$a, 5000]], collect($V[$vt]['partners'])->map(fn ($p) => [$p['id'], $p['profit']])->all());
         $this->assertSame(250000, $V[$pool]['opening_goods']); $this->assertTrue($d['proofs'][0]['ok']);
     }
+
+    public function test_a_partner_stops_earning_on_his_exit_date(): void
+    {
+        $this->actingAs($this->owner); $a = $this->party('Alpha'); $b = $this->party('Bravo');
+        $pool = $this->postJson('/api/partner-capital/venture', ['name' => 'Pool', 'start' => '2025-12-31'])->assertOk()->json('id');
+        $ev = fn (array $d) => $this->postJson('/api/partner-capital/event', $d + ['source' => 'SNAPSHOT'])->assertOk();
+        $ev(['venture_id' => $pool, 'party_id' => $a, 'kind' => 'OPEN', 'date' => '2025-12-31', 'amount' => 1000]); $ev(['venture_id' => $pool, 'party_id' => $b, 'kind' => 'OPEN', 'date' => '2025-12-31', 'amount' => 1000]);
+        $this->postJson('/api/partner-capital/member', ['venture_id' => $pool, 'party_ids' => [$a], 'from' => '2025-12-31'])->assertOk();
+        $this->postJson('/api/partner-capital/member', ['venture_id' => $pool, 'party_ids' => [$b], 'from' => '2025-12-31', 'to' => '2026-04-15'])->assertOk();      // B leaves on 15 April
+        $ev(['venture_id' => $pool, 'kind' => 'PROFIT', 'date' => '2026-04-30', 'amount' => 300]); $ev(['venture_id' => $pool, 'kind' => 'PROFIT', 'date' => '2026-05-31', 'amount' => 100]);
+        $rows = collect($this->getJson('/api/partner-capital')->json('statement'));
+        $apr = $rows->where('month', '2026-04')->pluck('profit', 'party_id'); $may = $rows->where('month', '2026-05')->pluck('profit', 'party_id');
+        $this->assertSame([20000, 10000], [$apr[$a], $apr[$b]]);      // A 30 days, B 15 days of the same capital
+        $this->assertSame(10000, $may[$a]); $this->assertFalse(isset($may[$b]) && $may[$b] !== 0);
+    }
 }
