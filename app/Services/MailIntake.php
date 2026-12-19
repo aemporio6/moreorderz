@@ -222,7 +222,7 @@ class MailIntake
         [$shop, $sale, $shopWhy] = self::shopOf($ent, $to, $subject . "\n" . mb_substr($text, 0, 4000), $ref, $rules);
         $conf = 40 + ($trust === 'PASS' ? 25 : 0) + ($trustedSender ? 15 : 0) + ($amount !== null ? 10 : 0) + ($shop ? 10 : 0); if ($trust === 'FAIL') $conf = min($conf, 20);
         // a duplicate: the same sender, subject (numbers kept) and amount within the days of MAIL_DUP_DAYS
-        $fp = sha1($domain . '|' . preg_replace('/\s+/', ' ', mb_strtolower(preg_replace('/^(re|fw|fwd):\s*/i', '', $subject))) . '|' . $amount . '|' . $ref);
+        $fp = self::fingerprint($domain, $subject, $amount, $ref, $text);
         $dupDays = (int) (Choices::get('MAIL_DUP_DAYS', $ent) ?: 3); $when = $m['date'] ?? now()->toDateTimeString();
         $dup = DB::table('mail_messages')->where('fk_id_ent', $ent)->where('fingerprint', $fp)->whereNull('dup_of')->where('received_at', '>=', date('Y-m-d H:i:s', strtotime($when . " -$dupDays day")))->orderBy('id')->first();
         $status = $dup ? 'DUP' : match ($kind) { 'JUNK' => 'JUNK', 'OFFER' => 'OFFER', 'SECURITY', 'NOTE', 'OTHER', 'REPORT_FILE' => 'NOTE', default => 'NEW' };
@@ -369,6 +369,30 @@ class MailIntake
         return 'GREEN';
     }
 
+    /** Live 19-12: "You have a new message" from one sender is many different emails – a copy is the same sender, subject AND text. */
+    public static function fingerprint(string $domain, string $subject, $amount, ?string $ref, string $text): string
+    {
+        $norm = fn ($x) => preg_replace('/\s+/', ' ', mb_strtolower(trim($x)));
+        return sha1($domain . '|' . $norm(preg_replace('/^(re|fw|fwd):\s*/i', '', $subject)) . '|' . $amount . '|' . $ref . '|' . sha1($norm(mb_substr($text, 0, 600))));
+    }
+
+    /** Emails wrongly put aside as copies before the text counted: back in their own folder, routed like a new one. */
+    public static function redoDups(int $ent): int
+    {
+        $n = 0;
+        foreach (DB::table('mail_messages')->where('fk_id_ent', $ent)->where('status', 'DUP')->get() as $d) {
+            $o = DB::table('mail_messages')->where('id', $d->dup_of)->first();
+            $same = $o && preg_replace('/\s+/', ' ', trim((string) ($o->body_text ?? $o->snippet))) !== '' && mb_substr(preg_replace('/\s+/', ' ', trim((string) ($o->body_text ?? $o->snippet))), 0, 400) === mb_substr(preg_replace('/\s+/', ' ', trim((string) ($d->body_text ?? $d->snippet))), 0, 400);
+            if ($same) continue;
+            $status = match ($d->kind) { 'JUNK' => 'JUNK', 'OFFER' => 'OFFER', 'SECURITY', 'NOTE', 'OTHER', 'REPORT_FILE' => 'NOTE', default => 'NEW' };
+            DB::table('mail_messages')->where('id', $d->id)->update(['status' => $status, 'dup_of' => null, 'fingerprint' => sha1('redo|' . $d->id), 'updated_at' => now()]);
+            if ($o) DB::table('mail_messages')->where('id', $o->id)->where('dup_count', '>', 0)->decrement('dup_count');
+            if ($status === 'NEW' && $d->trust !== 'FAIL') { try { self::route($ent, (int) $d->id); } catch (\Throwable $e) { report($e); } }
+            $n++;
+        }
+        return $n;
+    }
+
     public static function whatOf(object $r): string
     {
         if (in_array($r->status, ['JUNK', 'DUP'], true)) return 'JUNK';
@@ -428,7 +452,7 @@ class MailIntake
         foreach (self::FOLDERS as $code => [$name, $icon]) $sec['what'][1][] = ($t['what:' . $code] ?? self::blank('what:' . $code)) + ['name' => $name, 'icon' => $icon];
         foreach ($t as $k => $x) {
             [$type, $val] = explode(':', $k, 2);
-            if ($type === 'co') { $f = self::FAMILY[$fam[$val] ?? ''] ?? null; $sec[$f ?? 'co'][1][] = $x + ['name' => $val, 'icon' => mb_strtoupper(mb_substr($val, 0, 1))]; }
+            if ($type === 'co') { $f = self::FAMILY[$fam[$val] ?? ''] ?? null; $sec[$f ?? 'co'][1][] = $x + ['name' => $val, 'icon' => '']; }
             elseif ($type === 'dom') { if ($x['total'] >= 3 || $x['act']) $sec['dom'][1][] = $x + ['name' => $val, 'icon' => '@']; }      // a sender with one or two emails stays in "Other mail"
             elseif ($type === 'shop') { $b = $shops[(int) $val] ?? null; $sec['shop'][1][] = $x + ['name' => $b ? trim($b->shop_no . ' ' . $b->shop_name) : '#' . $val, 'icon' => '🏪']; }
             elseif ($type === 'va') $sec['va'][1][] = $x + ['name' => $vaNames[(int) $val] ?? 'VA #' . $val, 'icon' => '👤'];

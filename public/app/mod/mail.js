@@ -48,14 +48,14 @@
     const hid = new Set(LAY.tilesHidden);
     const tile = (t, sk) => {
       if (hid.has(t.key) && !arranging) return '';
-      const c = TONE[t.tone] || TONE.NONE, badge = (n, txt, col) => n ? `<span class="chip" style="background:${col}1f;color:${col};border-color:${col}55">${txt}</span>` : '';
+      const junk = t.key === 'what:JUNK', c = TONE[junk ? 'GREY' : t.tone] || TONE.NONE, badge = (n, txt, col) => n ? `<span class="chip" style="background:${col}1f;color:${col};border-color:${col}55">${txt}</span>` : '';
       return `<div class="card ml-tile" data-tile="${esc(t.key)}" data-sec="${esc(sk)}" style="margin:0;padding:10px 12px;cursor:pointer;border-left:6px solid ${c};${hid.has(t.key) ? 'opacity:.45;' : ''}min-height:104px;display:flex;flex-direction:column;gap:4px">
-        <div style="display:flex;align-items:center;gap:8px"><span style="font-size:18px;width:22px;text-align:center;color:${c}">${esc(t.icon || '')}</span><b style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(t.name)}">${esc(t.name)}</b>
-          <span style="font-size:22px;font-weight:700;color:${t.open ? c : 'var(--muted,#888)'}" title="not ticked yet">${t.open}</span></div>
+        <div style="display:flex;align-items:center;gap:8px">${t.icon ? `<span style="font-size:18px;width:22px;text-align:center;color:${c}">${esc(t.icon)}</span>` : ''}<b style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(t.name)}">${esc(t.name)}</b>
+          <span style="font-size:22px;font-weight:700;color:${t.open ? c : 'var(--muted,#888)'}" title="${junk ? 'kept out of sight' : 'not ticked yet'}">${junk ? t.total : t.open}</span></div>
         ${t.about ? `<div class="small muted">${esc(t.about)}</div>` : ''}
         <div style="display:flex;gap:4px;flex-wrap:wrap">${badge(t.risk, '🛡 ' + t.risk + ' risk', TONE.RED)}${badge(t.late, '⏰ ' + t.late + ' late', TONE.RED)}${badge(t.act, '⚑ ' + t.act + ' to do', TONE.ORANGE)}${badge(t.money, '💷 ' + t.money + ' money', TONE.YELLOW)}${badge(t.today, t.today + ' today', TONE.GREEN)}</div>
         <div class="small muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(t.last || '')}">${t.last ? esc(t.last_when.slice(5) + ' · ' + t.last) : (t.total ? '' : 'Nothing yet')}</div>
-        <div class="small muted">${t.total} in all · ${t.total - t.open} ticked</div>
+        <div class="small muted">${junk ? 'kept out of sight – nothing to do' : `${t.total} in all · ${t.total - t.open} ticked`}</div>
         ${arranging ? `<div style="display:flex;gap:4px;margin-top:2px"><button class="btn sm" data-mv="-1" title="Earlier">◀</button><button class="btn sm" data-mv="1" title="Later">▶</button><button class="btn sm" data-hide>${hid.has(t.key) ? 'Show' : 'Hide'}</button></div>` : ''}</div>`;
     };
     $('#mlBody').innerHTML = secs.map(s => {

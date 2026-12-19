@@ -43,7 +43,7 @@ class MailIntakeTest extends TestCase
         $this->assertSame(['ACCOUNT_WARNING', 'TASK', $this->shop, 'eBay'], [$w->kind, $w->status, (int) $w->fk_id_branch, $w->platform]);
         $t = DB::table('tasks')->where('id', $w->task_id)->first(); $this->assertSame('MAIL_ACTION', $t->rule_code); $this->assertSame(date('Y-m-d', strtotime('+1 day')), (string) $t->due_at);
         // the same email again → one item, a copy counted
-        $d = $this->row(MailIntake::ingest(1, $this->mail('eBay <ebay@ebay.co.uk>', 'Action required: your account is restricted', 'again')));
+        $d = $this->row(MailIntake::ingest(1, $this->mail('eBay <ebay@ebay.co.uk>', 'Action required: your account is restricted', "Hello Zentrova Homeware,\nyour selling limits ...")));
         $this->assertSame(['DUP', (int) $w->id], [$d->status, (int) $d->dup_of]); $this->assertSame(1, (int) $this->row($w->id)->dup_count); $this->assertSame(1, DB::table('tasks')->where('rule_code', 'MAIL_ACTION')->count());
         // a look-alike sender → suspicious, nothing made, an alarm
         $l = $this->row(MailIntake::ingest(1, $this->mail('eBay Support <help@ebay-account-security.co>', 'Your account will be suspended – verify now', 'click here')));
@@ -157,5 +157,16 @@ class MailIntakeTest extends TestCase
         $va = $this->makeUser('VA'); $this->actingAs($va); Context::set(1, $va->id);
         $this->assertNull($this->getJson("/api/mail/$sec/body")->assertOk()->json('text'));
         $this->assertNull($this->row($sec)->body_text);
+    }
+
+    public function test_same_subject_with_another_text_is_not_a_copy_and_old_wrong_copies_come_back(): void
+    {
+        $a = MailIntake::ingest(1, $this->mail('eBay <members@ebay.co.uk>', 'You have a new message', 'Buyer one asks about size'));
+        $b = MailIntake::ingest(1, $this->mail('eBay <members@ebay.co.uk>', 'You have a new message', 'Buyer two asks about colour'));
+        $this->assertNotSame('DUP', $this->row($b)->status, 'two buyers, two emails');
+        // an old wrong copy (made before the text counted) comes back
+        DB::table('mail_messages')->where('id', $b)->update(['status' => 'DUP', 'dup_of' => $a]); DB::table('mail_messages')->where('id', $a)->update(['dup_count' => 1]);
+        $this->assertSame(1, MailIntake::redoDups(1));
+        $this->assertSame(['NOTE', null, 0], [$this->row($b)->status, $this->row($b)->dup_of, (int) $this->row($a)->dup_count]);
     }
 }
