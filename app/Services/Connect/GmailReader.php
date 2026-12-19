@@ -63,6 +63,17 @@ class GmailReader extends Adapter
     }
 
     /** One message in the shape MailIntake::ingest reads: id, thread, headers (lower-case name => value), labels, date, text, files [name, mime, size, attId]. */
+    /** The mailbox's own folders (Gmail labels the owner made): id => name. Owner 19-12: "I made folders with tags in the mailbox". */
+    public function labelNames(): array
+    {
+        $j = $this->get('labels', [], 'Gmail labels'); $o = [];
+        foreach ($j['labels'] ?? [] as $l) if (($l['type'] ?? '') === 'user') $o[(string) $l['id']] = (string) $l['name'];
+        return $o;
+    }
+
+    /** Only the label ids of one message (cheap – for emails read before folders were kept). */
+    public function labelsOf(string $id): array { return $this->get('messages/' . rawurlencode($id), ['format' => 'minimal'], 'Gmail message')['labelIds'] ?? []; }
+
     public function message(string $id): array
     {
         $j = $this->get('messages/' . rawurlencode($id), ['format' => 'full'], 'Gmail message');

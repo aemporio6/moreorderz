@@ -39,6 +39,8 @@ class Choices
             '1' => ['1 day', ''], '2' => ['2 days – suggested', ''], '3' => ['3 days', ''], '5' => ['5 days', '']]],
         'MAIL_PROOF_DAYS' => ['Company mailbox: money in an email without its bank line – a finance task after', 'An email is never proof; the bank line is.', '5', [
             '3' => ['3 days', ''], '5' => ['5 days – suggested', ''], '10' => ['10 days', '']]],
+        'MAIL_FOLDER_DAYS' => ['Company mailbox: how far back the folders (tiles) count', 'Older emails stay searchable with the date filter.', '120', [
+            '30' => ['30 days', ''], '120' => ['120 days – suggested', ''], '365' => ['1 year', '']]],
         'ALARM_DUP_DAYS' => ['Alarm: two payments to one supplier of the same amount within how many days?', 'THE BIG PLAN 3.3: the same supplier, the same amount, close together – paid twice?', '7', [
             '3' => ['3 days', ''], '7' => ['7 days – suggested', ''], '14' => ['14 days', '']]],
         'ALARM_LOOKBACK' => ['Alarms: how many days back are sales and payments checked?', 'THE BIG PLAN 3.3: older ones are not raised again.', '30', [

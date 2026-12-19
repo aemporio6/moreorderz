@@ -121,4 +121,41 @@ class MailIntakeTest extends TestCase
         MailIntake::$adapter = null;
         $this->assertSame(0, $r['new']); $this->assertStringContainsString('slow down', (string) $r['why']);
     }
+
+    public function test_folders_by_urgency_company_shop_and_own_labels_with_tick_boxes_and_the_whole_email(): void
+    {
+        MailIntake::$labelNames = ['Label_7' => 'Amazon issues'];
+        $warn = MailIntake::ingest(1, $this->mail('eBay <ebay@ebay.co.uk>', 'Action required: your account is restricted', "Hello Zentrova Homeware,\nlong text " . str_repeat('x', 900)));
+        $case = MailIntake::ingest(1, $this->mail('Amazon <seller@amazon.co.uk>', 'Refund request for order 204-1', 'A buyer asks for a refund', ['labels' => ['INBOX', 'Label_7']]));
+        $bill = MailIntake::ingest(1, $this->mail('Shopify <billing@shopify.test>', 'Your invoice for December', 'Amount due £25.00'));
+        $info = MailIntake::ingest(1, $this->mail('AliExpress <news@aliexpress.com>', 'Your parcel has shipped', 'tracking'));
+        $junk = MailIntake::ingest(1, $this->mail('Deals <news@shoppy-deals.test>', 'Big weekend sale', 'buy now', ['headers' => ['list-unsubscribe' => '<mailto:x>']]));
+        MailIntake::$labelNames = null;
+        $this->assertSame(['RED', 'ORANGE', 'YELLOW', 'GREEN'], array_map(fn ($i) => MailIntake::levelOf($this->row($i)), [$warn, $case, $bill, $info]), 'each email in one urgency box');
+        $this->assertSame('["Amazon issues"]', $this->row($case)->labels_json, 'the mailbox own folder is kept by name');
+
+        $d = $this->getJson('/api/mail')->assertOk()->json();
+        $tiles = collect($d['tiles'])->flatMap(fn ($s) => collect($s['tiles'])->map(fn ($t) => $t + ['sec' => $s['key']]))->keyBy('key');
+        $this->assertSame([1, 1, 1, 1], [$tiles['level:RED']['open'], $tiles['level:ORANGE']['open'], $tiles['level:YELLOW']['open'], $tiles['level:GREEN']['open']]);
+        $this->assertSame(['Marketplaces', 'Suppliers'], [collect($d['tiles'])->firstWhere('key', $tiles['co:eBay']['sec'])['title'], collect($d['tiles'])->firstWhere('key', $tiles['co:AliExpress']['sec'])['title']]);
+        $this->assertSame('RED', $tiles['co:eBay']['tone']); $this->assertSame(1, $tiles['shop:' . $this->shop]['open']); $this->assertSame(1, $tiles['label:Amazon issues']['total']);
+        $this->assertSame(1, $tiles['what:JUNK']['total']); $this->assertFalse($tiles->has('level:GREY'), 'junk sits only in its own folder');
+
+        // a folder → its emails; tick → gone from "not ticked", in "ticked"
+        $f = $this->getJson('/api/mail?tile=co:Amazon')->assertOk()->json();
+        $this->assertSame([$case], array_column($f['rows'], 'id')); $this->assertSame('Amazon', $f['tile_name']);
+        $this->postJson('/api/mail/tick', ['ids' => [$case, $junk], 'done' => 1])->assertOk()->assertJsonPath('changed', 1);
+        $this->assertSame([], $this->getJson('/api/mail?tile=co:Amazon')->json('rows'));
+        $this->assertSame([$case], array_column($this->getJson('/api/mail?tile=co:Amazon&tick=done')->json('rows'), 'id'));
+        $this->postJson('/api/mail/tick', ['ids' => [$case], 'done' => 0])->assertOk()->assertJsonPath('changed', 1);
+        // filters: urgency + dates + VA-less all emails
+        $this->assertSame([$warn], array_column($this->getJson('/api/mail?level=RED&tick=all')->json('rows'), 'id'));
+        $this->assertSame([], $this->getJson('/api/mail?tick=all&to=2000-01-01')->json('rows'));
+        // the whole email; a security message opens for the Owner only and is never kept
+        $this->assertSame(1, preg_match('/^Hello Zentrova Homeware.*x{900}$/s', (string) $this->getJson("/api/mail/$warn/body")->assertOk()->json('text')));
+        $sec = MailIntake::ingest(1, $this->mail('Amazon <account@amazon.co.uk>', 'Your verification code is 482913', 'Use 482913 to sign in'));
+        $va = $this->makeUser('VA'); $this->actingAs($va); Context::set(1, $va->id);
+        $this->assertNull($this->getJson("/api/mail/$sec/body")->assertOk()->json('text'));
+        $this->assertNull($this->row($sec)->body_text);
+    }
 }

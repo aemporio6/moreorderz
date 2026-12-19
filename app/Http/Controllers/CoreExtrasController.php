@@ -63,6 +63,8 @@ class CoreExtrasController extends Controller
     public function mailLink(Request $r, int $id) { return $this->pd(fn () => \App\Services\MailIntake::link($id, $r->input('shop') ? (int) $r->input('shop') : null, (bool) $r->input('remember'))); }
     public function mailJunk(Request $r, int $id) { return $this->pd(fn () => \App\Services\MailIntake::junk($id, (bool) $r->input('junk', true), (bool) $r->input('remember'))); }
     public function mailRule(Request $r, ?int $id = null) { return $this->pd(fn () => \App\Services\MailIntake::saveRule($r->user(), $r->all(), $id)); }
+    public function mailBody(Request $r, int $id) { return $this->pd(fn () => \App\Services\MailIntake::body($r->user(), $id)); }      // owner 19-12: click → the whole email
+    public function mailTick(Request $r) { return $this->pd(fn () => \App\Services\MailIntake::tick((array) $r->input('ids', []), (bool) $r->input('done', true))); }
     public function mailPull(Request $r) { if (! in_array((string) $r->user()->role_code, ['OWNER', 'MANAGER'], true)) return response()->json(['message' => 'Only the Owner or a manager.'], 422); if (PHP_SAPI !== 'cli') @set_time_limit(300); return \App\Services\MailIntake::pull(); }
     public function vaScores(Request $r) { return $this->pd(fn () => \App\Services\MonthTeam::scores($r->user(), (int) ($r->query('months') ?: 3))); }      // owner 19-12: Audit Desk's VA scores, reminders, lock all clean
     public function vaChase(Request $r) { return $this->pd(fn () => \App\Services\MonthTeam::chase($r->user(), $r->query('month'))); }

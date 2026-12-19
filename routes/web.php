@@ -124,6 +124,8 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::post('practice/load-audit', [\App\Http\Controllers\CoreExtrasController::class, 'practiceLoadAudit']);
         Route::get('mail', [\App\Http\Controllers\CoreExtrasController::class, 'mail']);
         Route::post('mail/pull', [\App\Http\Controllers\CoreExtrasController::class, 'mailPull']);
+        Route::post('mail/tick', [\App\Http\Controllers\CoreExtrasController::class, 'mailTick']);
+        Route::get('mail/{id}/body', [\App\Http\Controllers\CoreExtrasController::class, 'mailBody'])->whereNumber('id');
         Route::post('mail/rule/{id?}', [\App\Http\Controllers\CoreExtrasController::class, 'mailRule'])->whereNumber('id');
         Route::post('mail/{id}/done', [\App\Http\Controllers\CoreExtrasController::class, 'mailDone'])->whereNumber('id');
         Route::post('mail/{id}/link', [\App\Http\Controllers\CoreExtrasController::class, 'mailLink'])->whereNumber('id');
