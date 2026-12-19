@@ -69,7 +69,7 @@ class PartnerCapital
                 case 'PROFIT':
                     $end = date('Y-m-d', strtotime($m . '-01 +1 month'));
                     $weights = [];
-                    if (($vs[$v]->method ?? '') === 'POOL') {      // owner 20-12: a venture on the pool's money – profit by its members' pool capital × days; the capital (and the profit) stay in the pool
+                    if (($vs[$v]->method ?? '') === 'POOL') {      // owner 20-12: a venture on the pool's money – profit by its members' pool capital × days (as Partner Audit: Vartleaves by Omer's and Aashiq's capital); the profit is the venture's own
                         $par = (int) ($vs[$v]->parent_id ?? 0); if (! $par) { $warn[] = ($vs[$v]->name ?? $v) . ' shares the pool\'s money but has no pool above it.'; break; }
                         $mem = []; foreach ($members[$v] ?? [] as $mb) if ($mb->date_from <= $e->event_date && (! $mb->date_to || $mb->date_to >= $e->event_date)) $mem[(int) $mb->party_id] = (float) ($mb->fixed_pct ?: 1);
                         $tmp = $acc[$par] ?? []; if ($last !== null && $end > $last) foreach ($cap[$par] ?? [] as $pp => $c) $tmp[$pp] = ($tmp[$pp] ?? 0) + max(0, $c) * self::days($last, $end);
@@ -77,7 +77,7 @@ class PartnerCapital
                         if (! $weights) { $warn[] = 'Profit of ' . $m . ' in ' . ($vs[$v]->name ?? $v) . ' has nobody to go to – add its partners.'; break; }
                         $sumW = array_sum($weights);
                         foreach (self::split((int) $e->amount_p, $weights) as $pp => $part) {
-                            $row($par, $pp, $m); $rows[$par][$pp][$m]['profit'] += $part; $cap[$par][$pp] = ($cap[$par][$pp] ?? 0) + $part;
+                            $row($v, $pp, $m); $rows[$v][$pp][$m]['profit'] += $part; $rows[$v][$pp][$m]['pct'] = round(100 * $weights[$pp] / $sumW, 4); $cap[$v][$pp] = ($cap[$v][$pp] ?? 0) + $part;
                             $vprof[$v][$pp] = ($vprof[$v][$pp] ?? 0) + $part; $vpct[$v][$pp] = round(100 * $weights[$pp] / $sumW, 4);
                         }
                         $tot['profit'] += (int) $e->amount_p; break;
@@ -116,10 +116,7 @@ class PartnerCapital
         $name = fn ($id) => PartnerService::name((int) $id);
         $ventures = $vs->map(function ($v) use ($c, $name, $only) {
             $mem = DB::table('pc_members')->where('venture_id', $v->id)->get();
-            if ($v->method === 'POOL') {      // its partners' money is in the pool: show their pool capital and their share of this venture's profit
-                $ids = $mem->filter(fn ($m) => ! $m->date_to || $m->date_to >= date('Y-m-d'))->pluck('party_id')->map(fn ($x) => (int) $x)->unique()->all();
-                $caps = array_intersect_key($c['capital'][$v->parent_id] ?? [], array_flip($ids)); $prof = $c['venture_profit'][$v->id] ?? [];
-            } else { $caps = $c['capital'][$v->id] ?? []; $prof = []; foreach ($c['rows'][$v->id] ?? [] as $p => $ms) $prof[$p] = array_sum(array_column($ms, 'profit')); }
+            $caps = $c['capital'][$v->id] ?? []; $prof = []; foreach ($c['rows'][$v->id] ?? [] as $p => $ms) $prof[$p] = array_sum(array_column($ms, 'profit'));
             $tot = array_sum($caps);
             return ['id' => (int) $v->id, 'name' => $v->name, 'parent_id' => $v->parent_id ? (int) $v->parent_id : null, 'method' => $v->method, 'color' => $v->color, 'scope' => json_decode((string) $v->scope_json, true) ?: [], 'start' => $v->start_date, 'note' => $v->note,
                 'opening_cash' => $v->opening_cash_p !== null ? (int) $v->opening_cash_p : null, 'opening_goods' => isset($v->opening_goods_p) && $v->opening_goods_p !== null ? (int) $v->opening_goods_p : null, 'funder_party_id' => $v->funder_party_id ? (int) $v->funder_party_id : null,

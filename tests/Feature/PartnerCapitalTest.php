@@ -158,7 +158,8 @@ class PartnerCapitalTest extends TestCase
         $ev(['venture_id' => $pool, 'party_id' => $a, 'kind' => 'OPEN', 'date' => '2025-12-31', 'amount' => 1000]); $ev(['venture_id' => $pool, 'party_id' => $b, 'kind' => 'OPEN', 'date' => '2025-12-31', 'amount' => 3000]);
         $ev(['venture_id' => $amz, 'kind' => 'PROFIT', 'date' => '2026-01-15', 'amount' => 400]); $ev(['venture_id' => $vt, 'kind' => 'PROFIT', 'date' => '2026-01-20', 'amount' => 50]);
         $d = $this->getJson('/api/partner-capital')->assertOk()->json(); $V = collect($d['ventures'])->keyBy('id');
-        $this->assertSame([115000, 330000], [collect($V[$pool]['partners'])->firstWhere('id', $a)['capital'], collect($V[$pool]['partners'])->firstWhere('id', $b)['capital']]);      // all in the pool
+        $this->assertSame([100000, 300000], [collect($V[$pool]['partners'])->firstWhere('id', $a)['capital'], collect($V[$pool]['partners'])->firstWhere('id', $b)['capital']]);      // the pool's money is not moved
+        $this->assertSame(40000, $V[$amz]['capital']);      // the venture's own profit is its own capital (as Partner Audit keeps Vartleaves beside Amazon)
         $this->assertSame([10000, 30000], [collect($V[$amz]['partners'])->firstWhere('id', $a)['profit'], collect($V[$amz]['partners'])->firstWhere('id', $b)['profit']]);
         $this->assertEquals(25, collect($V[$amz]['partners'])->firstWhere('id', $a)['pct']); $this->assertSame(45000, $d['totals']['profit']);
         $this->assertSame([[$a, 5000]], collect($V[$vt]['partners'])->map(fn ($p) => [$p['id'], $p['profit']])->all());
