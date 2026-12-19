@@ -88,14 +88,15 @@ class MailIntake
         $n = self::$labelNames ?? []; return json_encode(array_values(array_filter(array_map(fn ($i) => $n[$i] ?? null, $ids))), JSON_UNESCAPED_UNICODE);
     }
 
-    /** Emails read before folders were kept get theirs, a few each run (cheap call, gentle pace). */
+    /** Emails read before folders and whole texts were kept get them, a few each run (gentle pace): the whole, clean text and the mailbox folders. */
     private static function labelBackfill(int $ent, object $ad): void
     {
-        $q = DB::table('mail_messages')->where('fk_id_ent', $ent)->whereNull('labels_json');
-        if (! self::$labelNames || ! method_exists($ad, 'labelsOf')) { $q->update(['labels_json' => '[]']); return; }      // no folders made in the mailbox: nothing to look up
-        foreach ($q->orderByDesc('received_at')->limit(60)->get(['id', 'provider_id']) as $x) {
-            DB::table('mail_messages')->where('id', $x->id)->update(['labels_json' => self::labelJson($ad->labelsOf((string) $x->provider_id))]);
-            if (! self::$adapter) usleep(150000);
+        foreach (DB::table('mail_messages')->where('fk_id_ent', $ent)->where(fn ($w) => $w->whereNull('labels_json')->orWhere(fn ($b) => $b->whereNull('body_text')->whereNotIn('kind', ['SECURITY', 'JUNK'])))
+            ->orderByDesc('received_at')->limit(60)->get(['id', 'provider_id', 'kind']) as $x) {
+            $m = $ad->message((string) $x->provider_id); $keep = ! in_array($x->kind, ['SECURITY', 'JUNK'], true); $text = (string) ($m['text'] ?? '');
+            DB::table('mail_messages')->where('id', $x->id)->update(['labels_json' => self::labelJson($m['labels'] ?? [])]
+                + ($keep ? ['body_text' => mb_substr($text, 0, 60000), 'snippet' => mb_substr(trim(preg_replace('/\s+/', ' ', $text)), 0, 600)] : []));
+            if (! self::$adapter) usleep(200000);
         }
     }
 

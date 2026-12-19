@@ -87,9 +87,20 @@ class GmailReader extends Adapter
             foreach ($p['parts'] ?? [] as $c) $walk($c);
         };
         $walk($j['payload'] ?? []);
-        if (trim($text) === '' && $html !== '') $text = trim(html_entity_decode(strip_tags(preg_replace('/<(br|p|div|tr)[^>]*>/i', "\n", $html)), ENT_QUOTES | ENT_HTML5));
+        if (trim($text) === '' && $html !== '') $text = self::htmlText($html);
         return ['id' => (string) $j['id'], 'thread' => (string) ($j['threadId'] ?? ''), 'headers' => $h, 'labels' => $j['labelIds'] ?? [], 'date' => isset($j['internalDate']) ? date('Y-m-d H:i:s', intdiv((int) $j['internalDate'], 1000)) : null,
             'text' => mb_substr($text, 0, 20000), 'files' => $files];
+    }
+
+    /** Readable text of an HTML email: no style sheets, scripts, hidden pre-headers or code; links kept as words; tidy lines (live 19-12: CSS showed as the email). */
+    public static function htmlText(string $html): string
+    {
+        $h = preg_replace(['#<(style|script|head|title|xml|noscript)\b[^>]*>.*?</\1>#is', '#<!--.*?-->#s', '#<[^>]+display\s*:\s*none[^>]*>.*?</(div|span|td|p)>#is'], ' ', $html) ?? $html;
+        $h = preg_replace(['#<(br|/p|/div|/tr|/h[1-6]|/li|/table)[^>]*>#i', '#<li[^>]*>#i', '#</t[dh]>#i'], ["\n", "\n• ", '  '], $h) ?? $h;
+        $t = html_entity_decode(strip_tags($h), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $t = str_replace(["\u{00A0}", "\u{200C}", "\u{200B}", "\u{034F}", "\u{FEFF}", "\r"], [' ', '', '', '', '', ''], $t);
+        $t = preg_replace(['/[ \t]+/', '/ *\n */', '/\n{3,}/'], [' ', "\n", "\n\n"], $t) ?? $t;
+        return trim($t);
     }
 
     public function attachment(string $msgId, string $attId): string

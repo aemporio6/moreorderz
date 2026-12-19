@@ -169,4 +169,10 @@ class MailIntakeTest extends TestCase
         $this->assertSame(1, MailIntake::redoDups(1));
         $this->assertSame(['NOTE', null, 0], [$this->row($b)->status, $this->row($b)->dup_of, (int) $this->row($a)->dup_count]);
     }
+
+    public function test_html_emails_read_as_clean_text_without_style_sheets(): void
+    {
+        $t = \App\Services\Connect\GmailReader::htmlText('<html><head><style>@font-face { font-family: "Amazon Ember"; }</style></head><body><div style="display:none">preheader junk</div><p>Refund&nbsp;initiated</p><table><tr><td>Order</td><td>114-36</td></tr></table><!-- x --><script>var a=1;</script></body></html>');
+        $this->assertSame("Refund initiated\nOrder 114-36", $t);
+    }
 }
