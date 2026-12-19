@@ -28,6 +28,9 @@ Route::post('/login/setup', [AuthController::class, 'setup']);
 Route::get('/login/recovery', [AuthController::class, 'recovery']);
 Route::post('/login/passkey/options', [AuthController::class, 'passkeyOptions'])->middleware('throttle:20,1');      // Phase 9.7 fingerprint as the second step
 Route::post('/login/passkey', [AuthController::class, 'passkey'])->middleware('throttle:20,1');
+Route::post('/login/passkey-first/options', [AuthController::class, 'passkeyFirstOptions'])->middleware('throttle:20,1');      // owner 19-12 22:03: fingerprint / face alone
+Route::post('/login/passkey-first', [AuthController::class, 'passkeyFirst'])->middleware('throttle:20,1');
+Route::post('/push/act/{token}', fn (string $token) => response()->json(\App\Services\PushActions::act($token)))->where('token', '[a-f0-9]{40}')->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class])->middleware('throttle:30,1');      // owner 19-12 22:12: a button on the phone notification (one-time key)
 Route::post('/logout', [AuthController::class, 'logout']);
 Route::post('/signup', [AuthController::class, 'signup'])->middleware('throttle:5,10');
 Route::get('/signup/confirm/{token}', [AuthController::class, 'signupConfirm'])->where('token', '[a-f0-9]{48}')->middleware('throttle:20,10');      // owner 19-12 19:38: a person makes his own login

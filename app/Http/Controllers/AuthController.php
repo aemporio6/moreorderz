@@ -109,6 +109,28 @@ class AuthController extends Controller
         return response()->json(['ok' => true, 'go' => $res->getTargetUrl()])->withCookies($res->headers->getCookies());
     }
 
+    /* ---------- owner 19-12 22:03: fingerprint / face alone, no password ---------- */
+    public function passkeyFirstOptions(Request $r)
+    {
+        if (\App\Services\Choices::get('PASSKEY_SIGNIN', 1) === 'OFF') return response()->json(['message' => 'Sign in with your password – fingerprint sign-in is switched off.'], 422);
+        return \App\Services\Passkeys::firstOptions($r);
+    }
+
+    public function passkeyFirst(Request $r)
+    {
+        if (\App\Services\Choices::get('PASSKEY_SIGNIN', 1) === 'OFF') return response()->json(['message' => 'Fingerprint sign-in is switched off.'], 422);
+        try { $row = \App\Services\Passkeys::whoAnswered($r, (array) $r->input('credential', [])); }
+        catch (\InvalidArgumentException $e) { \App\Services\Access::attempt('(fingerprint)', $r->ip(), false); return response()->json(['message' => $e->getMessage()], 422); }
+        $u = User::find($row->id);
+        if (! \App\Services\Access::ipAllowed((int) $u->fk_id_ent, (int) $u->id, $u->role_code, $r->ip())) return response()->json(['message' => 'Signing in from this network is not allowed for your login. Ask the Owner.'], 422);
+        if ($why = \App\Services\PartnerOnboarding::blocked($u)) return response()->json(['message' => $why], 422);
+        if (\App\Services\SelfSignup::needsConfirm($u)) return response()->json(['message' => 'Confirm your e-mail first – open the link we sent you.'], 422);
+        Audit::log('t_users', $u->id, 'UPDATE', ['sign_in' => 'fingerprint / face alone'], null, $u->fk_id_ent ?? 0);
+        $res = $this->finish($r, $u, true);      // the Owner's one-time approval still applies; the device + fingerprint is both steps
+        if ($res instanceof \Illuminate\Http\JsonResponse) return $res;
+        return response()->json(['ok' => true, 'go' => $res->getTargetUrl()])->withCookies($res->headers->getCookies());
+    }
+
     public function recovery(Request $r)
     {
         $codes = $r->session()->pull('recovery_once'); if (! $codes || ! Auth::check()) return redirect('/');

@@ -157,6 +157,10 @@ body{background:linear-gradient(160deg,var(--accent-soft) 0%,var(--bg,#f4f6f8) 5
     <label style="font-weight:400;display:flex;gap:8px;align-items:center"><input type="checkbox" name="remember" value="1" checked> Keep me signed in on this device for 30 days</label>
     <div class="help">Untick on a computer that is not yours.</div>
     <button class="btn primary" type="submit">Sign in</button>
+    @if (\App\Services\Choices::get('PASSKEY_SIGNIN', 1) !== 'OFF')
+    <button class="btn" type="button" id="pkFirst" style="margin-top:8px;display:none">🔐 Sign in with fingerprint / face</button>
+    <div id="pkFirstMsg" class="help" style="display:none">No password needed – once you have added your fingerprint / face in My account on this phone or computer.</div>
+    @endif
   </form>
   @if ($su)
   <form class="lg-pane" data-pane="create" method="post" action="/signup" {{ $tab === 'create' ? '' : 'hidden' }} autocomplete="on">
@@ -190,6 +194,20 @@ body{background:linear-gradient(160deg,var(--accent-soft) 0%,var(--bg,#f4f6f8) 5
 (() => { const tabs = document.querySelectorAll('.lg-tabs [data-tab]'), panes = document.querySelectorAll('.lg-pane');
   tabs.forEach(b => b.onclick = () => { tabs.forEach(x => x.classList.toggle('on', x === b)); panes.forEach(p => p.hidden = p.dataset.pane !== b.dataset.tab); const f = document.querySelector(`.lg-pane[data-pane="${b.dataset.tab}"] input:not([type=hidden])`); if (f) f.focus(); });
   PwKit.attach(document.getElementById('password'), {});
+  const pk = document.getElementById('pkFirst');      // owner 19-12 22:03: the fingerprint / face alone
+  if (pk && window.PublicKeyCredential && navigator.credentials) {
+    pk.style.display = ''; document.getElementById('pkFirstMsg').style.display = '';
+    const B = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), c => c.charCodeAt(0));
+    const S = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const tok = document.querySelector('input[name=_token]').value, msg = document.getElementById('pkFirstMsg');
+    const post = (u, b) => fetch(u, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': tok }, body: JSON.stringify(b || {}) }).then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.message || 'Not possible now'); return j; });
+    pk.onclick = async () => { msg.style.color = ''; msg.textContent = 'Touch the fingerprint / look at the camera…';
+      try { const o = await post('/login/passkey-first/options');
+        const c = await navigator.credentials.get({ publicKey: { ...o, challenge: B(o.challenge), allowCredentials: [] } });
+        const r = await post('/login/passkey-first', { credential: { id: S(c.rawId), clientDataJSON: S(c.response.clientDataJSON), authenticatorData: S(c.response.authenticatorData), signature: S(c.response.signature), userHandle: c.response.userHandle ? S(c.response.userHandle) : null } });
+        let to = r.go || '/'; try { const h = sessionStorage.getItem('mo_after_login'); if (h && to === '/') { to = '/' + h; sessionStorage.removeItem('mo_after_login'); } } catch (e) {} location.href = to;
+      } catch (e) { msg.style.color = 'var(--err)'; msg.textContent = (e && e.name === 'NotAllowedError') ? 'Not done – try again, or sign in with your password.' : (e.message || 'Not possible – sign in with your password.'); } };
+  }
   const n = document.getElementById('su_name'), e = document.getElementById('su_email');
   if (n) PwKit.attach(document.getElementById('su_pw'), { meter: true, suggest: true, confirm: document.getElementById('su_pw2'), hints: () => n.value.split(' ').concat([(e.value || '').split('@')[0]]) });
 })();

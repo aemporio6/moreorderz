@@ -54,4 +54,25 @@ class WebPushTest extends TestCase
         $this->assertSame(0, DB::table('push_subscriptions')->count());
         WebPush::$poster = null;
     }
+
+    public function test_buttons_on_the_notification_answer_without_opening_the_tool(): void
+    {
+        [$priv, $pub, $auth] = $this->phone();
+        $this->actingAs($this->owner)->postJson('/api/push/on', ['subscription' => ['endpoint' => 'https://push.example.test/x2', 'keys' => ['p256dh' => WebPush::b64u($pub), 'auth' => WebPush::b64u($auth)]]])->assertOk();
+        $got = []; WebPush::$poster = function ($url, $h, $body) use (&$got, $priv, $pub, $auth) { $got[] = json_decode($this->open($body, $priv, $pub, $auth), true); return 201; };
+        // a sign-in waiting → ✅ Approve / ❌ Refuse on the phone
+        $va = $this->makeUser('VA');
+        $req = (int) DB::table('sys_login_requests')->insertGetId(['fk_id_ent' => 1, 'user_id' => $va->id, 'code' => '5511', 'token_hash' => hash('sha256', 'y'), 'status' => 'PENDING', 'tries' => 1, 'created_at' => now(), 'expires_at' => now()->addDay()]);
+        Notify::push($this->owner->id, 'ACCESS', 'VA asks to sign in – approve or refuse', '#/login-approvals?r=' . $req);
+        WebPush::run();
+        $acts = $got[0]['actions']; $this->assertSame(['approve', 'refuse'], array_column($acts, 'action'));
+        \Illuminate\Support\Facades\Auth::logout();
+        $this->postJson($acts[0]['url'])->assertOk()->assertJsonPath('ok', true);
+        $this->assertSame('APPROVED', DB::table('sys_login_requests')->where('id', $req)->value('status'));
+        $this->assertSame('PUSH', DB::table('sys_login_requests')->where('id', $req)->value('decided_via'));
+        $this->postJson($acts[1]['url'])->assertOk()->assertJsonPath('ok', true);      // its own key – the request is decided already, so it answers that
+        $this->postJson($acts[0]['url'])->assertOk()->assertJsonPath('ok', false);      // one time only
+        $this->postJson('/push/act/' . str_repeat('a', 40))->assertOk()->assertJsonPath('ok', false);
+        WebPush::$poster = null;
+    }
 }

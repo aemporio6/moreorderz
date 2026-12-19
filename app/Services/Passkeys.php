@@ -89,7 +89,7 @@ class Passkeys
         $ex = DB::table('sys_passkeys')->where('user_id', $u->id)->pluck('credential_id')->map(fn ($id) => ['type' => 'public-key', 'id' => $id])->all();
         return ['rp' => ['name' => config('app.name'), 'id' => self::rpId($r)], 'user' => ['id' => self::b64u(hash('sha256', 'mo-user|' . $u->id, true)), 'name' => (string) $u->login_id, 'displayName' => (string) ($u->display_name ?: $u->login_id)],
             'challenge' => self::challenge($r, 'reg'), 'pubKeyCredParams' => [['type' => 'public-key', 'alg' => -7], ['type' => 'public-key', 'alg' => -257]], 'timeout' => 60000,
-            'authenticatorSelection' => ['authenticatorAttachment' => 'platform', 'userVerification' => 'required', 'residentKey' => 'preferred'], 'attestation' => 'none', 'excludeCredentials' => $ex];
+            'authenticatorSelection' => ['authenticatorAttachment' => 'platform', 'userVerification' => 'required', 'residentKey' => 'required', 'requireResidentKey' => true], 'attestation' => 'none', 'excludeCredentials' => $ex];
     }
 
     public static function register(Request $r, object $u, array $in, string $name): array
@@ -115,6 +115,22 @@ class Passkeys
         $allow = DB::table('sys_passkeys')->where('user_id', $u->id)->pluck('credential_id')->map(fn ($id) => ['type' => 'public-key', 'id' => $id])->all();
         if (! $allow) throw new \InvalidArgumentException('No fingerprint / face is added for this login yet.');
         return ['challenge' => self::challenge($r, $kind), 'rpId' => self::rpId($r), 'allowCredentials' => $allow, 'userVerification' => 'required', 'timeout' => 60000];
+    }
+
+    /** Owner 19-12 22:03: sign in with the fingerprint / face alone – the phone offers its own keys for this site (no name, no password). */
+    public static function firstOptions(Request $r): array
+    {
+        return ['challenge' => self::challenge($r, 'first'), 'rpId' => self::rpId($r), 'allowCredentials' => [], 'userVerification' => 'required', 'timeout' => 60000];
+    }
+
+    /** Whose key answered (and is the answer right): the login, or an error. The key itself is the person (device + fingerprint = both steps). */
+    public static function whoAnswered(Request $r, array $in): object
+    {
+        $pk = DB::table('sys_passkeys')->where('credential_id', (string) ($in['id'] ?? ''))->first() ?? throw new \InvalidArgumentException('This fingerprint / face is not added to any login here – sign in with your password, then add it in My account.');
+        $u = DB::table('t_users')->where('id', $pk->user_id)->where('f_active', 1)->first() ?? throw new \InvalidArgumentException('This login is switched off.');
+        if (! empty($in['userHandle']) && ! hash_equals(self::b64u(hash('sha256', 'mo-user|' . $u->id, true)), (string) $in['userHandle'])) throw new \InvalidArgumentException('The device named another person – refused.');
+        self::verify($r, $u, $in, 'first');
+        return $u;
     }
 
     /** True when the answer is right (the counter is moved on). */

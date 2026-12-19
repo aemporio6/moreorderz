@@ -39,6 +39,8 @@ class Choices
             '1' => ['1 day', ''], '2' => ['2 days – suggested', ''], '3' => ['3 days', ''], '5' => ['5 days', '']]],
         'MAIL_PROOF_DAYS' => ['Company mailbox: money in an email without its bank line – a finance task after', 'An email is never proof; the bank line is.', '5', [
             '3' => ['3 days', ''], '5' => ['5 days – suggested', ''], '10' => ['10 days', '']]],
+        'PASSKEY_SIGNIN' => ['Sign-in page: sign in with the fingerprint / face alone (no password)?', 'The phone\'s own key is the person – the device and the fingerprint are both steps. Added once in My account.', 'ON', [
+            'ON' => ['Yes – suggested', ''], 'OFF' => ['No – password first', '']]],
         'SELF_SIGNUP' => ['Sign-in page: may a person make his own login (name, e-mail, password)?', 'The Owner approves every new login once and gives its role; until then it opens nothing.', 'ON', [
             'ON' => ['Yes – suggested', ''], 'OFF' => ['No – only the Owner makes logins', '']]],
         'MAIL_TEXT_KEEP_DAYS' => ['Company mailbox: keep the whole text of an email for', 'After this only its start, sender, amount and links stay (less personal data kept).', '365', [

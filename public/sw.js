@@ -1,6 +1,6 @@
 /* MoreOrderz phone app: the screen shell is kept on the phone so the app opens fast and shows a clear message without network.
    Data (/api/…) always comes from the server – never from the phone's cache, so nothing old or private is kept there. */
-const SHELL = 'mo-shell-v4';
+const SHELL = 'mo-shell-v5';
 const FILES = ['/app/design.css', '/app/app.css', '/app/app.js', '/app/icons.js', '/app/icons/icon-192.png', '/offline.html'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(SHELL).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== SHELL && k !== 'mo-share').map(k => caches.delete(k)))).then(() => self.clients.claim())); });
@@ -24,9 +24,18 @@ self.addEventListener('fetch', e => {
 // Owner 19-12 (Rule 0): free phone notifications – what is new in the bell shows on the lock screen; a tap opens the page it is about.
 self.addEventListener('push', e => {
   let d = {}; try { d = e.data ? e.data.json() : {}; } catch (x) { d = { title: 'MoreOrderz', body: e.data ? e.data.text() : '' }; }
-  e.waitUntil(self.registration.showNotification(d.title || 'MoreOrderz', { body: d.body || '', icon: '/app/icons/icon-192.png', badge: '/app/icons/icon-192.png', tag: d.tag || 'mo-bell', renotify: true, data: { url: d.url || '/' } }));
+  const acts = Array.isArray(d.actions) ? d.actions : [];
+  e.waitUntil(self.registration.showNotification(d.title || 'MoreOrderz', { body: d.body || '', icon: '/app/icons/icon-192.png', badge: '/app/icons/icon-192.png', tag: d.tag || 'mo-bell', renotify: true,
+    actions: acts.map(a => ({ action: a.action, title: a.title })), data: { url: d.url || '/', acts: Object.fromEntries(acts.map(a => [a.action, a.url])) } }));
 });
 self.addEventListener('notificationclick', e => {
-  e.notification.close(); const url = (e.notification.data && e.notification.data.url) || '/';
+  const dt = e.notification.data || {};
+  if (e.action && dt.acts && dt.acts[e.action]) {      // owner 19-12 22:12: a button on the notification – done without opening the tool, the answer shows as a short notification
+    e.notification.close();
+    e.waitUntil(fetch(dt.acts[e.action], { method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json' } }).then(r => r.json()).catch(() => ({ ok: false, message: 'No internet – open MoreOrderz.' }))
+      .then(j => self.registration.showNotification(j.ok ? 'MoreOrderz ✓' : 'MoreOrderz', { body: j.message || '', icon: '/app/icons/icon-192.png', tag: 'mo-answer', data: { url: dt.url || '/' } })));
+    return;
+  }
+  e.notification.close(); const url = dt.url || '/';
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(ws => { for (const w of ws) if (new URL(w.url).origin === location.origin && 'focus' in w) { w.navigate(url).catch(() => {}); return w.focus(); } return self.clients.openWindow(url); }));
 });

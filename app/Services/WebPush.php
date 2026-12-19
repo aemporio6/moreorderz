@@ -96,11 +96,12 @@ class WebPush
         if (! \Illuminate\Support\Facades\Schema::hasTable('push_subscriptions') || (string) Settings::get('WEB_PUSH', null, 'ON') === 'OFF') return 0;
         $users = DB::table('push_subscriptions')->distinct()->pluck('user_id'); $sent = 0;
         foreach ($users as $uid) {
-            $new = DB::table('tm_notifications')->where('user_id', $uid)->whereNull('pushed_at')->whereNull('read_at')->where('created_at', '>=', now()->subMinutes(30))->orderBy('id')->get(['id', 'text', 'url', 'type']);
+            $new = DB::table('tm_notifications')->where('user_id', $uid)->whereNull('pushed_at')->whereNull('read_at')->where('created_at', '>=', now()->subMinutes(30))->orderBy('id')->get(['id', 'user_id', 'task_id', 'text', 'url', 'type']);
             if ($new->isEmpty()) continue;
             DB::table('tm_notifications')->whereIn('id', $new->pluck('id'))->update(['pushed_at' => now()]);
             $f = $new->last(); $n = $new->count();
             $msg = ['title' => $n > 1 ? "$n new in " . config('app.name') : (Notify::TYPES[$f->type] ?? config('app.name')), 'body' => mb_strimwidth((string) $f->text, 0, 180, '…'), 'url' => '/' . ltrim((string) ($n > 1 ? '#/home' : ($f->url ?: '#/home')), '/'), 'tag' => 'mo-bell'];
+            if ($n === 1 && \Illuminate\Support\Facades\Schema::hasTable('push_actions') && ($acts = PushActions::for($f))) { $msg['actions'] = $acts; $msg['tag'] = 'mo-' . $f->id; }      // owner 19-12 22:12: answer from the notification itself
             foreach (DB::table('push_subscriptions')->where('user_id', $uid)->get() as $s) {
                 try { $st = self::sendTo($s, $msg); } catch (\Throwable $e) { $st = 0; report($e); }
                 if (in_array($st, [404, 410], true)) DB::table('push_subscriptions')->where('id', $s->id)->delete();      // the phone threw it away
