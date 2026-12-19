@@ -9652,6 +9652,9 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
     ov.innerHTML = `<div class="modal ${wide ? 'wide' : ''}"><div class="modal-h"><div><h2>${esc(title)}</h2>${sub ? `<div class="small muted">${esc(sub)}</div>` : ''}</div><button class="btn ghost sm x" title="Close">${ic('x')}</button></div><div class="modal-b">${body}</div>${foot ? `<div class="modal-f">${foot}</div>` : ''}</div>`;
     document.body.appendChild(ov);
     const close = () => ov.remove(); $('.x', ov).onclick = close; ov.addEventListener('mousedown', e => { if (e.target === ov) close(); });
+    /* owner 20-12 02:49: the boxes in a window get the same searchable dropdown / tick-dropdown (All · None · search · + Add) as the page – after the caller has filled them */
+    let apT; const ap = () => { clearTimeout(apT); apT = setTimeout(() => { try { if (ov.isConnected) autoPick(ov); } catch (e) {} }, 80); }; ap();
+    new MutationObserver(ap).observe(ov, { childList: true, subtree: true });
     return { ov, close };
   }
   document.addEventListener('keydown', e => { const typing = /INPUT|TEXTAREA|SELECT/.test((e.target.tagName || ''));
