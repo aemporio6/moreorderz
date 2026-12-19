@@ -225,6 +225,7 @@ class AlertRules
         $later = $urgent ? null : (PersonChannels::quietUntil($acc) ?? (! empty($r->wait_workday) ? PersonChannels::workdayFrom($acc) : null));
         foreach (json_decode($r->channels_json, true) ?: [] as $ch) {
             $to = null; $error = null;
+            if ($ch === 'WHATSAPP' && TmQueue::waGate((object) ['rule_code' => $code, 'template_key' => $template ?? $r->template_key, 'user_id' => $userId, 'link_table' => null], null, now())) continue;      // owner 19-12 20:57: no WhatsApp row at all when it would not go (9,068 rows "no number" were made) – the bell below carries it
             $off = in_array($ch, ['WHATSAPP', 'EMAIL'], true) && ! $r->is_locked && $acc && ! (int) ($acc->{$ch === 'WHATSAPP' ? 'wa_enabled' : 'email_enabled'} ?? 1);      // R-G_CORE-48 / 46: switched off → FAILED at once with the reason
             if ($off) { $to = null; $error = $ch === 'WHATSAPP' ? 'WhatsApp switched off for this person' : 'Email switched off for this person'; }
             elseif ($ch === 'WHATSAPP') { $to = $user->fk_id_account ? Connect\Messenger::whatsappOf((int) $user->fk_id_account) : null; if (! $to) $error = 'No WhatsApp number – add it on Alerts & Messages'; }

@@ -41,7 +41,8 @@ abstract class TestCase extends BaseTestCase
         DB::table('sys_settings')->updateOrInsert(['setting_key' => 'TWO_STEP_FOR', 'fk_id_ent' => 0], ['setting_value' => 'OFF']); Settings::flush();
         DB::table('sys_settings')->updateOrInsert(['setting_key' => 'LOGIN_APPROVAL', 'fk_id_ent' => 0], ['setting_value' => 'OFF']); Settings::flush();
         DB::table('sys_settings')->updateOrInsert(['setting_key' => 'OWNER_WATCH', 'fk_id_ent' => 0], ['setting_value' => 'OFF']); Settings::flush();
-        DB::table('sys_settings')->updateOrInsert(['setting_key' => 'WA_ONLY_IMPORTANT', 'fk_id_ent' => 0], ['setting_value' => 'OFF']); Settings::flush();      // WaRelayTest switches it on      // OwnerWatchTest switches it on
+        DB::table('sys_settings')->updateOrInsert(['setting_key' => 'WA_ONLY_IMPORTANT', 'fk_id_ent' => 0], ['setting_value' => 'OFF']); Settings::flush();
+        DB::table('sys_settings')->updateOrInsert(['setting_key' => 'WA_OWNER_ONLY', 'fk_id_ent' => 0], ['setting_value' => 'OFF']); DB::table('sys_settings')->updateOrInsert(['setting_key' => 'WA_DAILY_MAX', 'fk_id_ent' => 0], ['setting_value' => '100000']); Settings::flush();      // owner 19-12: tested on its own (WaOwnerOnlyTest)      // WaRelayTest switches it on      // OwnerWatchTest switches it on
         DB::table('sys_settings')->updateOrInsert(['setting_key' => 'RISK_CONFIRM', 'fk_id_ent' => 0], ['setting_value' => 'OFF']); Settings::flush();      // Phase 11.5 tested on its own (RiskConfirmTest)      // owner 06-12: the approval gate is tested on its own (LoginApprovalTest)      // Phase 9.6: the two-step gate is tested on its own (TwoStepTest / SensitiveZoneTest switch it on)
         $this->owner = User::create(['login_id' => 'owner@test', 'password_hash' => bcrypt('secret-password'), 'role_code' => 'OWNER', 'display_name' => 'Owner', 'fk_id_ent' => 1, 'f_active' => 1]);
         Context::set(1, $this->owner->id);

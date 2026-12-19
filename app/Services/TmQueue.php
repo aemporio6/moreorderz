@@ -51,6 +51,28 @@ class TmQueue
     /** What keeps WhatsApp when the free messages run short: the Owners' relay and answers, sign-in watch, approvals, greetings, sign-in links. */
     public const WA_IMPORTANT = 'FREE_TEXT,OWNER_WATCH,LOGIN_APPROVAL,LOGIN_CODE,PASSWORD_RESET,N7,CAPITAL_CALL,PARTNER_NOTICE,STATEMENT,PAY_SLIP';
 
+    /** Owner 19-12 20:57: WhatsApp is the Owner's only – the 1,000 free a month are gone in a day otherwise. Other people get the bell, the app and e-mail;
+     *  only a sign-in code may go to anybody (else he cannot sign in). Settings WA_OWNER_ONLY (ON) and WA_DAILY_MAX (30 a day, sign-in codes and approvals not counted). */
+    public const WA_ANYONE = ['LOGIN_CODE'];
+    public static function forOwner(?int $userId, ?int $accountId): bool
+    {
+        $q = DB::table('t_users')->where('f_active', 1)->where('role_code', 'OWNER')->whereNull('custom_role');
+        if ($userId) return (clone $q)->where('id', $userId)->exists();
+        return $accountId ? (clone $q)->where('fk_id_account', $accountId)->exists() : false;
+    }
+    /** May this WhatsApp go at all (before the free / paid checks)? null = yes, else the reason it goes by bell / e-mail instead. */
+    public static function waGate(object $m, ?int $accountId, \DateTimeInterface $now): ?string
+    {
+        $code = (string) ($m->rule_code ?: $m->template_key ?: 'FREE_TEXT');
+        if (in_array($code, self::WA_ANYONE, true)) return null;
+        if ((string) Settings::get('WA_OWNER_ONLY', null, 'ON') !== 'OFF' && ! self::forOwner($m->user_id ? (int) $m->user_id : null, $accountId)) return 'not sent on WhatsApp – WhatsApp is kept for the Owner; bell, app and e-mail';
+        if (! self::important($m) && (string) Settings::get('WA_ONLY_IMPORTANT', null, 'ON') !== 'OFF') return 'not sent on WhatsApp (only important messages go there) – bell and e-mail';
+        $max = max(1, (int) (Settings::get('WA_DAILY_MAX', null, '30') ?: 30));
+        if (! in_array($code, ['LOGIN_APPROVAL', 'LOGIN_CODE'], true) && DB::table('tm_messages')->where('channel', 'WHATSAPP')->where('direction', 'OUT')->whereNotNull('sent_at')->where('sent_at', '>=', \DateTimeImmutable::createFromInterface($now)->format('Y-m-d 00:00:00'))->where('status', '<>', 'FAILED')->whereNotIn('rule_code', ['LOGIN_APPROVAL', 'LOGIN_CODE'])->count() >= $max)
+            return "not sent on WhatsApp – today's $max WhatsApp messages are used (sign-in approvals still go); bell and e-mail";
+        return null;
+    }
+
     /** Owner 17-12: WhatsApp only for what matters – approvals (sign-in, waiting approval), 🔴 danger zone / ⚠️ stuck / 🔑 sign-in, the relay and his answers,
      *  sign-in links, partners' money notices. Everything else goes to the bell and e-mail. The list: Settings WA_IMPORTANT_CODES. */
     public static function important(object $m): bool
@@ -166,8 +188,8 @@ class TmQueue
                     if (! $c) { self::wait($m, 'No WhatsApp connection is set up (System › API connections). It goes out as soon as one is.'); $done['waiting']++; continue; }
                     $ad = Connections::adapter($c);
                     $free = self::inWindow($acc ?: null, $now, (string) $m->to_address); $billable = $free ? 0 : 1;
-                    if (! self::important($m) && (string) Settings::get('WA_ONLY_IMPORTANT', null, 'ON') !== 'OFF') {      // owner 17-12: not important → never WhatsApp; bell (already there) + e-mail
-                        DB::table('tm_messages')->where('id', $m->id)->update(['status' => 'IGNORED', 'note' => 'not sent on WhatsApp (only important messages go there) – bell and e-mail']);
+                    if ($why = self::waGate($m, $acc ?: null, $now)) {      // owner 17-12 / 19-12: only important, only the Owner, at most WA_DAILY_MAX a day → bell (already there) + e-mail
+                        DB::table('tm_messages')->where('id', $m->id)->update(['status' => 'IGNORED', 'note' => mb_substr($why, 0, 250)]);
                         if ($acc && ($mail = Messenger::emailOf($acc))) Messenger::queueEmail($ent, $acc, $mail, (string) ($m->subject ?: 'MoreOrderz'), (string) $m->text, null, 'WA_CAP_MAIL', 'tm_messages', (int) $m->id, 'CAPMAIL:' . $m->id);
                         $done['waiting']++; continue;
                     }
