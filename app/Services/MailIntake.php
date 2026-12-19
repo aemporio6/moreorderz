@@ -92,17 +92,21 @@ class MailIntake
         $q = ($last ? 'after:' . (strtotime((string) $last) - 86400) : 'newer_than:3d') . ' -in:chats -in:sent -in:drafts';
         $new = 0; $read = 0; $err = null;
         try {
-            foreach ($ad->ids($q, $max) as $id) {
+            foreach ($ad->ids($q, $max) as $id) {      // oldest first (ids() turns the list) – a run that stops half way carries on from there next time
                 if (DB::table('mail_messages')->where('fk_id_ent', $ent)->where('provider_id', $id)->exists()) continue;
                 $m = $ad->message($id); $read++;
                 self::ingest($ent, $m, $ad); $new++;
+                if (! self::$adapter) usleep(200000);      // gentle: about 5 emails a second keeps under Google's per-minute limit
             }
-        } catch (\Throwable $e) { $err = mb_substr($e->getMessage(), 0, 250); report($e); }
+        } catch (\Throwable $e) {
+            if (preg_match('/quota|rate ?limit|429|too many/i', $e->getMessage())) $busy = true;      // Google's per-minute limit: not a broken connection – the next run (15 minutes) goes on
+            else { $err = mb_substr($e->getMessage(), 0, 250); report($e); }
+        }
         finally { if ($c && ! self::$adapter) Connections::keepRenewed($c, $ad); }
         if ($c) { $cfg = json_decode((string) DB::table('api_connections')->where('id', $c->id)->value('settings_json'), true) ?: [];
             DB::table('api_connections')->where('id', $c->id)->update(['last_error' => $err, 'settings_json' => json_encode(['last_pull' => now()->format('Y-m-d H:i')] + $cfg)]); }
         if ($new) self::retryProof($ent);
-        return ['read' => $read, 'new' => $new, 'why' => $err];
+        return ['read' => $read, 'new' => $new, 'why' => $err ?? (isset($busy) ? 'Google asked to slow down – the rest comes in the next run.' : null)];
     }
 
     // ---------------- one email ----------------

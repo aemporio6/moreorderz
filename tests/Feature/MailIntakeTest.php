@@ -113,4 +113,12 @@ class MailIntakeTest extends TestCase
         $this->withSession(['mail_state' => 'm123'])->get('/connect/google-drive/back?state=m123&error=access_denied')->assertRedirect('/#/mail?mail=refused');
         $this->withSession(['drive_state' => 'd123', 'mail_state' => 'other'])->get('/connect/google-drive/back?state=d123&error=access_denied')->assertRedirect('/#/backups?drive=refused');
     }
+
+    public function test_google_per_minute_limit_is_not_a_broken_connection(): void
+    {
+        MailIntake::$adapter = new class { public function ids(string $q, int $max): array { return ['q1']; } public function message(string $id): array { throw new \RuntimeException("HTTP 403: Quota exceeded for quota metric 'Total Query Cost'"); } };
+        $r = MailIntake::pull();
+        MailIntake::$adapter = null;
+        $this->assertSame(0, $r['new']); $this->assertStringContainsString('slow down', (string) $r['why']);
+    }
 }
