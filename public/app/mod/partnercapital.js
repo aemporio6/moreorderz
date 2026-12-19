@@ -11,6 +11,13 @@
   const pb = () => PAPER ? { paper_id: PAPER.id } : {};
   const setv = (ov, map, pre) => Object.entries(map).forEach(([k, id]) => { if (pre[k] !== undefined && pre[k] !== null && $(id, ov)) $(id, ov).value = pre[k]; });
   const paperLink = id => id ? ` <a href="/api/intake/${id}/file" target="_blank" title="Open the paper it was read from">📄</a>` : '';
+  const pOpts = (sel, pre = '') => { const g = (on, l) => { const xs = D.partners.filter(x => !!x.is_partner === on); return xs.length ? `<optgroup label="${l}">${xs.map(x => `<option value="${x.id}" ${x.id === sel ? 'selected' : ''}>${pre}${esc(x.name)}</option>`).join('')}</optgroup>` : ''; }; return g(true, '⭐ Partners') + g(false, 'Everyone else'); };
+  const newP = id => D.can_edit ? ` <button type="button" class="btn sm" data-newp="${id}" title="A partner not in the tool yet">+ New partner</button>` : '';
+  const wireNewP = ov => $$('[data-newp]', ov).forEach(b => b.onclick = () => core.miniForm('New partner', 'His full name – he is made as a person and comes in every list.', [{ name: 'name', label: 'Full name', required: true }], async v => {
+    const r = await api('partner-capital/party', { method: 'POST', body: v }); if (!D.partners.find(x => x.id === r.id)) D.partners.unshift({ id: r.id, name: r.name || v.name, is_partner: true });
+    const sel = $('#' + b.dataset.newp, ov); if (sel && sel.tagName === 'SELECT') { sel.insertAdjacentHTML('beforeend', `<option value="${r.id}">${esc(r.name || v.name)}</option>`); sel.value = r.id; }
+    else { const box = $(`[data-multi="${b.dataset.newp}"]`, ov); if (box) box.insertAdjacentHTML('beforeend', `<label class="small" style="display:flex;gap:6px;align-items:center;padding:2px 0" data-row><input type="checkbox" value="${r.id}" checked> ${esc(r.name || v.name)}</label>`); }
+    return r; }, 'Make'));
   let T = 'overview', F = { venture: '', partner: '', from: '', to: '', kind: '', source: '' }, D = null;
   const srcChip = (s, d) => { const x = d.sources[s] || [s, '#888']; return `<span class="chip" title="${esc(x[0])}" style="border-color:${x[1]}66;color:${x[1]};background:${x[1]}14">● ${esc(x[0])}</span>`; };
   const vName = id => (D.ventures.find(v => v.id === +id) || {}).name || '#' + id;
@@ -46,6 +53,12 @@
         <div class="card" style="margin:0;padding:12px"><div class="small muted">All partners' capital now</div><div style="font-size:26px;font-weight:700">${P(D.total)}</div><div class="small muted">opening ${P(D.totals.open)} + in ${P(D.totals.in)} − out ${P(D.totals.out)} + profit ${P(D.totals.profit)}</div></div>
         ${D.proofs.map(p => `<div class="card" style="margin:0;padding:12px;border-left:5px solid ${p.ok ? '#1e8449' : '#c0392b'}"><div class="small muted">Proof</div><b>${p.ok ? '✅ equal to the penny' : '❌ differs by ' + P(p.a - p.b)}</b><div class="small muted">${esc(p.check)}</div></div>`).join('')}
       </div>
+      ${D.ventures.length ? `<div class="card" style="margin-top:10px"><div class="card-h"><h3>📖 The story – from the opening to now</h3></div><div class="tbl-wrap"><table class="t"><tbody>
+        <tr><td>1</td><td><b>Partners put in at the start</b> <span class="small muted">opening capital</span></td><td class="num">${P(D.totals.open)}</td></tr>
+        <tr><td>2</td><td><b>Money put in later</b> <span class="small muted">e.g. when the pool's cash ran out</span></td><td class="num">${P(D.totals.in)}</td></tr>
+        <tr><td>3</td><td><b>Paid back / taken out</b></td><td class="num">${D.totals.out ? '(' + P(D.totals.out) + ')' : P(0)}</td></tr>
+        ${D.ventures.filter(v => v.profit).map((v, i) => `<tr><td>${4 + i}</td><td><b>${esc(v.name)} profit</b> <span class="small muted">${v.method === 'FIXED' ? 'shared by fixed %' : 'shared by capital × days'}</span></td><td class="num" style="color:${v.profit < 0 ? '#c0392b' : ''}">${P(v.profit)}</td></tr>`).join('')}
+        <tr><th></th><th>= Partners' capital now ${D.proofs.every(p => p.ok) ? '✅' : '❌'}</th><th class="num">${P(D.total)}</th></tr></tbody></table></div></div>` : ''}
       ${D.warnings.length ? `<div class="card" style="border-left:5px solid #d35400;margin-top:10px"><div class="card-b">${D.warnings.map(w => '⚠ ' + esc(w)).join('<br>')}</div></div>` : ''}
       <h3 style="margin:16px 0 6px">Ventures</h3>
       <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px">${D.ventures.map(v => `<div class="card" style="margin:0;padding:12px;border-left:6px solid ${vColor(v)};cursor:pointer" data-v="${v.id}">
@@ -237,6 +250,7 @@
     const m = modal(title, sub, body, '<button class="btn" data-x>Cancel</button><button class="btn primary" data-ok>Save</button>');
     $('[data-x]', m.ov).onclick = () => { PAPER = null; m.close(); };
     const x = $('.x', m.ov); if (x) x.addEventListener('click', () => { PAPER = null; });
+    wireNewP(m.ov);
     $('[data-ok]', m.ov).onclick = async () => { try { const r = await save(m.ov); PAPER = null; toast(r.message || 'Saved'); m.close(); page(); } catch (e) { toast(e.message, 'err'); } };
     return m;
   }
@@ -254,7 +268,7 @@
       ${field('Since', `<input type="date" id="fvS" value="${esc(v.start || '2026-01-01')}">`)}
       ${field('Its shops (their locked months bring its profit)', multi('shops', D.shops.map(s => [s.id, s.name]), sc.shops || []), 'Tick one or many; "All" ticks the ones shown.')}
       ${field('Opening cash of the pool (£)', `<input type="number" step="0.01" id="fvOc" value="${v.opening_cash != null ? v.opening_cash / 100 : ''}" placeholder="e.g. 23400 – the cash part of the opening">`, 'Only for a pool: the cash it had on its start date (the rest was goods). Then its cash is watched day by day.')}
-      ${field('Who pays when the pool\'s cash runs out', `<select id="fvF"><option value="">— nobody chosen —</option>${D.partners.map(x => `<option value="${x.id}" ${x.id === v.funder_party_id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>`, 'From the day the cash (with the sales money back in) runs out, his money paid – his capital and share grow from that date.')}
+      ${field('Who pays when the pool\'s cash runs out', `<select id="fvF"><option value="">— nobody chosen —</option>${pOpts(v.funder_party_id)}</select>${newP('fvF')}`, 'From the day the cash (with the sales money back in) runs out, his money paid – his capital and share grow from that date.')}
       ${field('Its bank accounts (bring their lines as pool cash)', multi('banks', (D.banks || []).map(b => [b.id, b.name]), sc.banks || []))}
       ${field('Colour', `<input type="color" id="fvC" value="${esc(v.color || '#1f6fb2')}">`, 'Its colour everywhere on this page.')}
       ${field('Note', `<input id="fvO" value="${esc(v.note || '')}">`)}</div>`,
@@ -266,7 +280,7 @@
     const v = D.ventures.find(x => x.id === +ventureId) || D.ventures[0]; if (!v) return toast('Add a venture first', 'err');
     const m = form('Partners to a venture', 'Tick one or many. In a venture inside a pool they can bring a share of their pool capital.', `<div style="display:grid;gap:10px">
       ${field('Venture', `<select id="fmV">${D.ventures.map(x => `<option value="${x.id}" ${x.id === v.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>`)}
-      ${field('Partners', multi('parties', D.partners.map(p => [p.id, p.name]), []))}
+      ${field('Partners', multi('parties', D.partners.map(p => [p.id, (p.is_partner ? '⭐ ' : '') + p.name]), []) + newP('parties'))}
       ${field('From', `<input type="date" id="fmF" value="${new Date().toISOString().slice(0, 10)}">`)}
       ${field('Fixed % (only for a fixed-% venture)', `<input type="number" step="0.0001" min="0" max="100" id="fmP" placeholder="e.g. 50">`)}
       ${field('They bring this % of their capital in the pool', `<input type="number" step="0.01" min="0" max="100" id="fmJ" placeholder="e.g. 100 = all of it, 50 = half">`, 'Leave empty when they bring new money instead (add it as "Money put in").')}
@@ -282,7 +296,7 @@
     const m = form('Money or profit line', 'A line is a fact: it is never changed, only taken out by a reversal.', `<div style="display:grid;gap:10px">
       ${field('Venture', `<select id="feV">${D.ventures.map(x => `<option value="${x.id}" ${String(x.id) === String(F.venture) ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>`)}
       ${field('What happened', `<select id="feK">${Object.entries(D.kinds).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}</select>`, '<span id="feKh"></span>')}
-      <div id="fePw">${field('Whose', `<select id="feP"><option value="">—</option>${D.partners.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select>`)}</div>
+      <div id="fePw">${field('Whose', `<select id="feP"><option value="">—</option>${pOpts(null)}</select>${newP('feP')}`)}</div>
       <div id="feAw">${field('Amount (£)', `<input type="number" step="0.01" id="feA" placeholder="e.g. 17000 or −250 for a loss">`)}</div>
       <div id="fePcw" hidden>${field('% of his capital that moves', `<input type="number" step="0.01" min="0" max="100" id="fePc">`)}</div>
       ${field('Date', `<input type="date" id="feD" value="${new Date().toISOString().slice(0, 10)}">`, 'A month\'s profit is put on the last day of its month by itself.')}
@@ -300,7 +314,7 @@
     form(p.id ? 'Change product' : 'New product', 'Whose stock it is, and how it counts when it sells in a partnership account.', `<div style="display:grid;gap:10px">
       ${field('Product', `<input id="fpN" value="${esc(p.name || '')}" placeholder="e.g. Window handles">`)}
       ${field('Words that find it in SKUs and titles', `<input id="fpW" value="${esc(p.words || '')}" placeholder="e.g. window handle | handle lock">`, 'Separate with |')}
-      ${field('Whose stock', `<select id="fpO"><option value="">🤝 The partnership's</option>${D.partners.map(x => `<option value="${x.id}" ${x.id === p.owner_party_id ? 'selected' : ''}>👤 ${esc(x.name)}'s own</option>`).join('')}</select>`)}
+      ${field('Whose stock', `<select id="fpO"><option value="">🤝 The partnership's</option>${pOpts(p.owner_party_id, '👤 ')}</select>${newP('fpO')}`)}
       ${field('When an owner\'s product sells in a partnership account', `<select id="fpT">${Object.entries(D.treatments).map(([k, t]) => `<option value="${k}" ${k === (p.treatment || 'SHARE') ? 'selected' : ''}>${k} – ${esc(t)}</option>`).join('')}</select>`)}
       ${field('Landed cost of one sold unit (£)', `<input type="number" step="0.0001" id="fpL" value="${p.landed_each != null ? p.landed_each / 100 : ''}" placeholder="e.g. 2.12 for a pack of 2">`, 'Buying + freight of the arrived orders ÷ units. A pack of 2 = two units\' cost.')}
       ${field('Owner\'s % of the profit (only for SHARE)', `<input type="number" step="0.01" min="0" max="100" id="fpS" value="${p.owner_share_pct ?? ''}" placeholder="e.g. 50">`)}

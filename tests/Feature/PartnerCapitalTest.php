@@ -132,4 +132,16 @@ class PartnerCapitalTest extends TestCase
         $this->assertSame('DONE', DB::table('mo_intake')->where('id', $pid)->value('status'));      // kept in Documents
         $this->assertSame($pid, collect($this->getJson('/api/partner-capital')->json('cash'))->first()['lines'][0]['paper']);
     }
+
+    public function test_a_new_partner_is_made_here_and_partners_come_first(): void
+    {
+        $this->actingAs($this->owner);
+        $this->postJson('/api/partner-capital/party', ['name' => ' '])->assertStatus(422);
+        $id = $this->postJson('/api/partner-capital/party', ['name' => 'Quentin  Leaver'])->assertOk()->json('id');
+        $this->assertSame($id, $this->postJson('/api/partner-capital/party', ['name' => 'quentin leaver'])->assertOk()->json('id'));      // never twice
+        $pool = $this->postJson('/api/partner-capital/venture', ['name' => 'Pool', 'start' => '2025-12-31'])->assertOk()->json('id');
+        $this->postJson('/api/partner-capital/event', ['venture_id' => $pool, 'party_id' => $id, 'kind' => 'OPEN', 'date' => '2025-12-31', 'amount' => 50, 'source' => 'SNAPSHOT'])->assertOk();
+        $p = $this->getJson('/api/partner-capital')->assertOk()->json('partners');
+        $this->assertSame([$id, true], [$p[0]['id'], $p[0]['is_partner']]);
+    }
 }

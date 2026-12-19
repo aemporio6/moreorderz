@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * Owner 20-12 (claude/PARTNER_CAPITAL_DESIGN.md) – partner capital by ventures.
@@ -114,7 +115,7 @@ class PartnerCapital
             ->map(fn ($e) => ['id' => (int) $e->id, 'venture_id' => (int) $e->venture_id, 'party_id' => $e->party_id ? (int) $e->party_id : null, 'name' => $e->party_id ? $name($e->party_id) : null, 'date' => $e->event_date, 'kind' => $e->kind, 'amount' => (int) $e->amount_p, 'pct' => $e->pct !== null ? (float) $e->pct : null, 'source' => $e->source, 'ref' => $e->ref, 'note' => $e->note, 'scenario' => (int) $e->scenario_id, 'paper' => $e->paper_id ? (int) $e->paper_id : null, 'reversed' => DB::table('pc_events')->where('reverses_id', $e->id)->exists(), 'is_reversal' => (bool) $e->reverses_id]);
         $snap = DB::table('pc_snapshots')->where('fk_id_ent', $ent)->orderByDesc('id')->first();
         return ['ventures' => $ventures, 'statement' => $statement, 'events' => $events, 'total' => $c['total'], 'totals' => $c['totals'], 'proofs' => $c['proofs'], 'warnings' => $c['warnings'], 'scenario' => $scen,
-            'partners' => $only ? [['id' => $only, 'name' => $name($only)]] : DB::table('t_account')->where('fk_id_ent', $ent)->where('f_active', 1)->orderBy('first_name')->limit(1000)->get(['id'])->map(fn ($a) => ['id' => (int) $a->id, 'name' => $name($a->id)])->values(),
+            'partners' => $only ? [['id' => $only, 'name' => $name($only), 'is_partner' => true]] : self::people($ent, $parties->all()),
             'with_capital' => $parties->map(fn ($p) => ['id' => (int) $p, 'name' => $name($p)])->values(),
             'products' => DB::table('pc_products')->where('fk_id_ent', $ent)->orderBy('owner_party_id')->orderBy('name')->get()->map(fn ($r) => ['id' => (int) $r->id, 'name' => $r->name, 'words' => $r->match_words, 'owner_party_id' => $r->owner_party_id ? (int) $r->owner_party_id : null, 'owner' => $r->owner_party_id ? $name($r->owner_party_id) : 'The partnership', 'treatment' => $r->treatment, 'landed_each' => $r->landed_each_p !== null ? (int) $r->landed_each_p : null, 'owner_share_pct' => $r->owner_share_pct !== null ? (float) $r->owner_share_pct : null, 'from' => $r->date_from, 'to' => $r->date_to, 'note' => $r->note]),
             'shops' => DB::table('t_branches')->where('fk_id_ent', $ent)->orderBy('shop_no')->get(['id', 'shop_no', 'shop_name', 'fk_id_marketplace'])->map(fn ($b) => ['id' => (int) $b->id, 'name' => trim($b->shop_no . ' ' . $b->shop_name), 'mp' => (int) $b->fk_id_marketplace]),
@@ -450,5 +451,26 @@ class PartnerCapital
                 'preset' => ['product_id' => (int) $p->id, 'month' => substr($date, 0, 7), 'units' => $units, 'net' => $amt, 'source' => 'REPORT', 'note' => 'From ' . $ref]];
         }
         return $t;
+    }
+
+    /** Everyone who can be a partner – the partners first (in a venture, with capital or an investor agreement), then the others; by name. */
+    private static function people(int $ent, array $inUse): array
+    {
+        $known = collect($inUse)->merge(Schema::hasTable('fin_investor_agreements') ? DB::table('fin_investor_agreements')->where('company_id', $ent)->pluck('investor_id') : [])->map(fn ($x) => (int) $x)->unique()->flip();
+        return DB::table('t_account')->where('fk_id_ent', $ent)->where('f_active', 1)->orderBy('first_name')->orderBy('sur_name')->limit(2000)->get(['id'])
+            ->map(fn ($a) => ['id' => (int) $a->id, 'name' => PartnerService::name((int) $a->id), 'is_partner' => isset($known[(int) $a->id])])
+            ->sortBy(fn ($p) => ($p['is_partner'] ? '0' : '1') . mb_strtolower($p['name']))->values()->all();
+    }
+
+    /** A partner who is not in the tool yet (e.g. one who left): made here as a person, then in every list. */
+    public static function newParty(object $u, int $ent, array $d): array
+    {
+        self::guard($u);
+        $full = trim(preg_replace('/\s+/u', ' ', (string) ($d['name'] ?? ''))); if (mb_strlen($full) < 2) throw new \InvalidArgumentException('Type his name.');
+        [$first, $sur] = array_pad(explode(' ', $full, 2), 2, '');
+        if ($dup = DB::table('t_account')->where('fk_id_ent', $ent)->whereRaw("LOWER(TRIM(CONCAT_WS(' ', first_name, NULLIF(sur_name,'')))) = ?", [mb_strtolower($full)])->value('id')) return ['id' => (int) $dup, 'message' => 'Already here – chosen.'];
+        $id = (int) DB::table('t_account')->insertGetId(RecordService::fillNotNull('t_account', ['fk_id_ent' => $ent, 'first_name' => mb_substr($first, 0, 60), 'sur_name' => mb_substr($sur, 0, 60), 'f_active' => 1]));
+        Audit::log('t_account', $id, 'INSERT', ['person' => [null, $full]], 'partner made on Partner capital', $ent);
+        return ['id' => $id, 'name' => PartnerService::name($id), 'message' => "$full made – he is in every list now."];
     }
 }

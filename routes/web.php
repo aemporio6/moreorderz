@@ -144,6 +144,7 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::post('partner-capital/owner-sales/pull', [\App\Http\Controllers\CoreExtrasController::class, 'pcOwnerPull']);
         Route::post('partner-capital/owner-sales', [\App\Http\Controllers\CoreExtrasController::class, 'pcOwnerSale']);
         Route::post('partner-capital/product/{id}/treatment', [\App\Http\Controllers\CoreExtrasController::class, 'pcTreatment'])->whereNumber('id');
+        Route::post('partner-capital/party', [\App\Http\Controllers\CoreExtrasController::class, 'pcParty']);
         Route::post('partner-capital/snapshot', [\App\Http\Controllers\CoreExtrasController::class, 'pcSnapshot']);
         Route::get('push/key', [\App\Http\Controllers\CoreExtrasController::class, 'pushKey']);
         Route::post('push/on', [\App\Http\Controllers\CoreExtrasController::class, 'pushOn']);

@@ -83,6 +83,7 @@ class CoreExtrasController extends Controller
     public function pcOwnerPull(Request $r) { return $this->pd(fn () => \App\Services\PartnerCapital::pullOwnerSales($r->user(), $this->ent())); }
     public function pcOwnerSale(Request $r) { return $this->pd(fn () => \App\Services\PartnerCapital::saveOwnerSale($r->user(), $this->ent(), $r->all())); }
     public function pcTreatment(Request $r, int $id) { return $this->pd(fn () => \App\Services\PartnerCapital::switchTreatment($r->user(), $this->ent(), $id, (string) $r->input('treatment', ''), $r->filled('owner_share_pct') ? (float) $r->input('owner_share_pct') : null)); }
+    public function pcParty(Request $r) { return $this->pd(fn () => \App\Services\PartnerCapital::newParty($r->user(), $this->ent(), $r->all())); }
     public function pcSnapshot(Request $r) { return $this->pd(fn () => \App\Services\PartnerCapital::saveSnapshot($r->user(), $this->ent(), (array) $r->input('data', []), (string) $r->input('title', 'Partner Audit 2026'), (string) $r->input('source', ''))); }
     public function pushKey() { return ['key' => \App\Services\WebPush::publicKey()]; }      // Rule 0: free phone notifications
     public function pushOn(Request $r) { return $this->pd(fn () => \App\Services\WebPush::subscribe($r->user(), (array) $r->input('subscription', []), (string) $r->userAgent())); }
