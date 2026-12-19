@@ -2973,7 +2973,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
   // ---------- VA statement per shop + month: make → Owner approves → payable for Finance, statement to the VA ----------
   /* owner 17-12 22:34: the screen file is split into parts. A part (public/app/mod/<name>.js) is loaded the first time one of its screens is opened and then kept;
      it gets the shell's helpers and gives its pages back. Team pay is the first part. */
-  const modCore = () => ({ $, $$, esc, api, act, busy, gbp, go, ic, miniForm, modal, openForm, toast, logoFor });
+  const modCore = () => ({ $, $$, esc, api, act, busy, gbp, go, ic, miniForm, modal, openForm, toast, logoFor, deskUpload, deskOpen });
   const modWait = {};
   const loadMod = name => modWait[name] || (modWait[name] = new Promise((ok, bad) => { const s = document.createElement('script'); s.src = `/app/mod/${name}.js?v=${window.MO_V || ''}`;
     s.onload = () => { try { ok(MO.mods[name](modCore())); } catch (e) { delete modWait[name]; bad(e); } };
@@ -8363,6 +8363,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
         if (t.form === 'supplier') { await api('intake/' + id + '/desk', { method: 'POST', body: { supplier: s.id } }); toast('Supplier made.' + (t.then_bank ? ' Now its bank account:' : '')); return deskOpen(id, after, more); }
         await ixDo(id, { action: 'attach', entity: t.entity_after || t.form, entity_id: s.id, category: $m('#dkKind').value }); next(); } }); }
       if (t.action === 'open') { try { const res = await fetch(d.file, { credentials: 'same-origin' }); const blob = await res.blob(); S.handoff = new File([blob], d.name, { type: blob.type }); } catch (e) { } await ixDo(id, { action: 'open', screen: t.screen }, true); m.close(); return go(t.screen); }
+      if (t.action === 'pc') { window.MO.pcPaper = { id, do: t.do, preset: t.preset || {} }; m.close(); const tab = { cash: 'cash', owner: 'products' }[t.do] || 'money'; if (S.route.startsWith('#/partner-capital')) { history.replaceState(null, '', '#/partner-capital?tab=' + tab); return (await loadMod('partnercapital')).page(); } return go('#/partner-capital?tab=' + tab); }      // owner 20-12: the paper fills a partner-capital line
       if (t.action === 'skip') return $m('#dkSkip').click();
       await ixDo(id, { action: t.action, entity: t.entity, entity_id: t.entity_id, category: t.category || $m('#dkKind').value, kind: t.kind, marketplace: t.marketplace }); m.close(); next();
     } catch (e) { busy(false); toast(e.message, 'err'); } };

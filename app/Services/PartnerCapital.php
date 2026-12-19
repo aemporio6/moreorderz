@@ -111,7 +111,7 @@ class PartnerCapital
         $statement = [];
         foreach ($c['rows'] as $v => $ps) foreach ($ps as $p => $ms) { if ($only && $p !== $only) continue; foreach ($ms as $m => $r) $statement[] = ['venture_id' => $v, 'party_id' => $p, 'name' => $name($p), 'month' => $m] + $r; }
         $events = DB::table('pc_events')->where('fk_id_ent', $ent)->whereIn('scenario_id', [0, $scen])->when($only, fn ($q) => $q->where(fn ($w) => $w->where('party_id', $only)->orWhereNull('party_id')))->orderByDesc('event_date')->orderByDesc('id')->limit(2000)->get()
-            ->map(fn ($e) => ['id' => (int) $e->id, 'venture_id' => (int) $e->venture_id, 'party_id' => $e->party_id ? (int) $e->party_id : null, 'name' => $e->party_id ? $name($e->party_id) : null, 'date' => $e->event_date, 'kind' => $e->kind, 'amount' => (int) $e->amount_p, 'pct' => $e->pct !== null ? (float) $e->pct : null, 'source' => $e->source, 'ref' => $e->ref, 'note' => $e->note, 'scenario' => (int) $e->scenario_id, 'reversed' => DB::table('pc_events')->where('reverses_id', $e->id)->exists(), 'is_reversal' => (bool) $e->reverses_id]);
+            ->map(fn ($e) => ['id' => (int) $e->id, 'venture_id' => (int) $e->venture_id, 'party_id' => $e->party_id ? (int) $e->party_id : null, 'name' => $e->party_id ? $name($e->party_id) : null, 'date' => $e->event_date, 'kind' => $e->kind, 'amount' => (int) $e->amount_p, 'pct' => $e->pct !== null ? (float) $e->pct : null, 'source' => $e->source, 'ref' => $e->ref, 'note' => $e->note, 'scenario' => (int) $e->scenario_id, 'paper' => $e->paper_id ? (int) $e->paper_id : null, 'reversed' => DB::table('pc_events')->where('reverses_id', $e->id)->exists(), 'is_reversal' => (bool) $e->reverses_id]);
         $snap = DB::table('pc_snapshots')->where('fk_id_ent', $ent)->orderByDesc('id')->first();
         return ['ventures' => $ventures, 'statement' => $statement, 'events' => $events, 'total' => $c['total'], 'totals' => $c['totals'], 'proofs' => $c['proofs'], 'warnings' => $c['warnings'], 'scenario' => $scen,
             'partners' => $only ? [['id' => $only, 'name' => $name($only)]] : DB::table('t_account')->where('fk_id_ent', $ent)->where('f_active', 1)->orderBy('first_name')->limit(1000)->get(['id'])->map(fn ($a) => ['id' => (int) $a->id, 'name' => $name($a->id)])->values(),
@@ -177,8 +177,9 @@ class PartnerCapital
         if ($src === 'MANUAL' && trim((string) ($d['note'] ?? '')) === '') throw new \InvalidArgumentException('A figure typed by hand needs its reason.');
         $date = date('Y-m-d', strtotime($date)); if ($kind === 'PROFIT') $date = date('Y-m-t', strtotime($date));      // a month's profit sits on its last day
         $id = (int) DB::table('pc_events')->insertGetId(['fk_id_ent' => $ent, 'venture_id' => $v, 'party_id' => $party, 'event_date' => $date, 'kind' => $kind, 'amount_p' => $amount, 'pct' => $d['pct'] ?? null, 'source' => $src,
-            'ref' => mb_substr((string) ($d['ref'] ?? ''), 0, 120), 'note' => mb_substr((string) ($d['note'] ?? ''), 0, 255), 'scenario_id' => (int) ($d['scenario'] ?? 0), 'created_by' => $u->id, 'created_at' => now(), 'updated_at' => now()]);
-        return ['id' => $id, 'message' => self::KINDS[$kind] . ' saved.'];
+            'ref' => mb_substr((string) ($d['ref'] ?? ''), 0, 120), 'note' => mb_substr((string) ($d['note'] ?? ''), 0, 255), 'scenario_id' => (int) ($d['scenario'] ?? 0), 'paper_id' => self::paper($ent, $d), 'created_by' => $u->id, 'created_at' => now(), 'updated_at' => now()]);
+        self::keepPaper($u, $ent, $d, self::KINDS[$kind]);
+        return ['id' => $id, 'message' => self::KINDS[$kind] . ' saved.' . (self::paper($ent, $d) ? ' Its paper is kept with it.' : '')];
     }
 
     /** A wrong fact is never changed or deleted – a reversal line takes it out (both stay in the history). */
@@ -256,7 +257,7 @@ class PartnerCapital
             $out[] = ['venture_id' => (int) $v->id, 'name' => $v->name, 'opening' => (int) $v->opening_cash_p, 'since' => $v->start_date, 'funder_party_id' => $v->funder_party_id ? (int) $v->funder_party_id : null,
                 'funder' => $v->funder_party_id ? PartnerService::name((int) $v->funder_party_id) : null, 'months' => array_values($months), 'now' => $bal, 'lowest' => ['amount' => $low[0], 'date' => $low[1]],
                 'ran_out' => $short, 'lines' => self::liveCash(DB::table('pc_cash')->where('venture_id', $v->id))->orderByDesc('line_date')->orderByDesc('id')->limit(1500)->get()
-                    ->map(fn ($l) => ['id' => (int) $l->id, 'date' => $l->line_date, 'amount' => (int) $l->amount_p, 'kind' => $l->kind, 'source' => $l->source, 'ref' => $l->ref, 'note' => $l->note])];
+                    ->map(fn ($l) => ['id' => (int) $l->id, 'date' => $l->line_date, 'amount' => (int) $l->amount_p, 'kind' => $l->kind, 'source' => $l->source, 'ref' => $l->ref, 'note' => $l->note, 'paper' => $l->paper_id ? (int) $l->paper_id : null])];
         }
         return $out;
     }
@@ -275,8 +276,9 @@ class PartnerCapital
         $src = isset(self::SOURCES[$d['source'] ?? '']) ? $d['source'] : 'MANUAL';
         if ($src === 'MANUAL' && trim((string) ($d['note'] ?? '')) === '') throw new \InvalidArgumentException('A figure typed by hand needs its reason.');
         $id = (int) DB::table('pc_cash')->insertGetId(['fk_id_ent' => $ent, 'venture_id' => $v->id, 'line_date' => date('Y-m-d', strtotime($date)), 'amount_p' => $amt, 'kind' => ($d['kind'] ?? 'TRADE') === 'PARTNER' ? 'PARTNER' : 'TRADE',
-            'source' => $src, 'ref' => mb_substr((string) ($d['ref'] ?? ''), 0, 120), 'note' => mb_substr((string) ($d['note'] ?? ''), 0, 255), 'created_by' => $u->id, 'created_at' => now(), 'updated_at' => now()]);
-        return ['id' => $id, 'message' => 'Cash line saved.'];
+            'source' => $src, 'ref' => mb_substr((string) ($d['ref'] ?? ''), 0, 120), 'note' => mb_substr((string) ($d['note'] ?? ''), 0, 255), 'paper_id' => self::paper($ent, $d), 'created_by' => $u->id, 'created_at' => now(), 'updated_at' => now()]);
+        self::keepPaper($u, $ent, $d, 'Pool cash line');
+        return ['id' => $id, 'message' => 'Cash line saved.' . (self::paper($ent, $d) ? ' Its paper is kept with it.' : '')];
     }
 
     public static function reverseCash(object $u, int $ent, int $id, string $why): array
@@ -340,7 +342,7 @@ class PartnerCapital
             $p = $prod[$r->product_id] ?? null;
             return ['id' => (int) $r->id, 'product_id' => (int) $r->product_id, 'product' => $p->name ?? '#' . $r->product_id, 'owner' => $p && $p->owner_party_id ? PartnerService::name((int) $p->owner_party_id) : null, 'venture' => $r->venture_id ? ($vn[$r->venture_id] ?? null) : null,
                 'month' => $r->month, 'units' => (int) $r->units, 'sales' => (int) $r->sales_p, 'net' => (int) $r->net_p, 'landed_each' => (int) $r->landed_each_p, 'treatment' => $r->treatment, 'owner_share_pct' => $r->owner_share_pct !== null ? (float) $r->owner_share_pct : null,
-                'owed' => (int) $r->owed_p, 'partnership_keeps' => (int) $r->net_p - (int) $r->owed_p, 'source' => $r->source, 'note' => $r->note];
+                'owed' => (int) $r->owed_p, 'paper' => $r->paper_id ? (int) $r->paper_id : null, 'partnership_keeps' => (int) $r->net_p - (int) $r->owed_p, 'source' => $r->source, 'note' => $r->note];
         })->all();
     }
 
@@ -385,7 +387,8 @@ class PartnerCapital
         $share = isset($d['owner_share_pct']) && $d['owner_share_pct'] !== '' ? (float) $d['owner_share_pct'] : ($p->owner_share_pct !== null ? (float) $p->owner_share_pct : null);
         DB::table('pc_owner_sales')->updateOrInsert(['product_id' => $p->id, 'venture_id' => ! empty($d['venture_id']) ? (int) $d['venture_id'] : null, 'month' => $m],
             ['fk_id_ent' => $ent, 'units' => $units, 'sales_p' => (int) round((float) ($d['sales'] ?? 0) * 100), 'net_p' => $net, 'landed_each_p' => $landed, 'treatment' => $t, 'owner_share_pct' => $share,
-                'owed_p' => self::owed($t, $units, $net, $landed, $share), 'source' => $src === 'REPORT' ? 'REPORT' : 'MANUAL', 'note' => mb_substr((string) ($d['note'] ?? ''), 0, 255), 'created_by' => $u->id, 'created_at' => now(), 'updated_at' => now()]);
+                'owed_p' => self::owed($t, $units, $net, $landed, $share), 'source' => $src === 'REPORT' ? 'REPORT' : 'MANUAL', 'note' => mb_substr((string) ($d['note'] ?? ''), 0, 255), 'paper_id' => self::paper($ent, $d), 'created_by' => $u->id, 'created_at' => now(), 'updated_at' => now()]);
+        self::keepPaper($u, $ent, $d, 'Owner product sale');
         return ['message' => 'Saved – owed to the owner: £' . number_format(self::owed($t, $units, $net, $landed, $share) / 100, 2) . '.'];
     }
 
@@ -399,5 +402,53 @@ class PartnerCapital
             DB::table('pc_owner_sales')->where('id', $r->id)->update(['treatment' => $t, 'owner_share_pct' => $share ?? $r->owner_share_pct, 'owed_p' => self::owed($t, (int) $r->units, (int) $r->net_p, (int) $r->landed_each_p, $share ?? ($r->owner_share_pct !== null ? (float) $r->owner_share_pct : null)), 'updated_at' => now()]);
         Audit::log('pc_products', $p->id, 'UPDATE', ['treatment' => [$p->treatment, $t]], 'owner stock treatment switched', $ent);
         return ['message' => $p->name . ': now ' . $t . ' – every month worked out again.'];
+    }
+
+    // ---------------- papers: the document desk fills a line (owner 20-12 01:44) ----------------
+    private static function paper(int $ent, array $d): ?int
+    {
+        $id = (int) ($d['paper_id'] ?? 0); return $id && DB::table('mo_intake')->where('id', $id)->where('fk_id_ent', $ent)->exists() ? $id : null;
+    }
+
+    /** The paper is kept in Documents (searchable), marked done – the line shows it. */
+    private static function keepPaper(object $u, int $ent, array $d, string $what): void
+    {
+        if (! ($id = self::paper($ent, $d))) return;
+        try { if (DB::table('mo_intake')->where('id', $id)->value('status') !== 'DONE') Intake::decide($ent, $id, ['action' => 'keep', 'category' => 'Partner capital – ' . $what], $u); } catch (\Throwable $e) { }
+    }
+
+    /**
+     * What a paper on the desk can be in Partner capital – each with its boxes already filled (the person checks and saves):
+     * a pool cash line (payout / bank line in, invoice / receipt out), a partner's money in (his name on the paper), a month's profit (a report), an owner product's sale (its words).
+     */
+    public static function paperTargets(int $ent, object $r, string $kind, array $f): array
+    {
+        $vs = DB::table('pc_ventures')->where('fk_id_ent', $ent)->orderBy('parent_id')->orderBy('id')->get(); if ($vs->isEmpty()) return [];
+        $v = fn ($k) => $f[$k]['value'] ?? null; $text = mb_strtolower((string) $r->text . ' ' . $r->name . ' ' . $kind);
+        $amt = DocDesk::num((string) $v('total')) ?? (Intake::money((string) $r->text)['amount'] ?? null); $date = DocDesk::date((string) $v('date')) ?: (Intake::money((string) $r->text)['date'] ?: date('Y-m-d'));
+        $isIn = (bool) preg_match('/payout|settlement|remittance|disbursement|transfer(red)? to you|deposit(ed)?|statement|credit/u', $text);
+        $isOut = (bool) preg_match('/invoice|receipt|proforma|\bpi\b|bill|purchase|freight|order confirmation/u', $text);
+        $ref = 'paper #' . $r->id . ($v('invoice_no') ? ' · ' . $v('invoice_no') : ''); $note = trim((string) ($v('seller') ?: $r->name));
+        $t = []; $pool = $vs->first(fn ($x) => $x->opening_cash_p !== null);
+        if ($pool && $amt) $t[] = ['action' => 'pc', 'do' => 'cash', 'title' => 'Partner capital: pool cash ' . ($isOut && ! $isIn ? 'out' : 'in') . ' £' . number_format(abs($amt), 2) . ' on ' . $date . ' (' . $pool->name . ')',
+            'why' => $isIn ? 'a payout / bank paper – money came into the pool' : ($isOut ? 'an invoice / receipt – the pool paid it' : 'it has an amount and a date'), 'score' => ($isIn || $isOut) ? 74 : 50,
+            'preset' => ['venture_id' => (int) $pool->id, 'date' => $date, 'amount' => ($isOut && ! $isIn ? -1 : 1) * abs($amt), 'source' => $isIn && str_contains($text, 'bank') ? 'BANK' : ($isOut ? 'INVOICE' : 'REPORT'), 'ref' => $ref, 'note' => $note]];
+        $parties = DB::table('pc_members')->whereIn('venture_id', $vs->pluck('id'))->pluck('party_id')->merge(DB::table('pc_events')->where('fk_id_ent', $ent)->whereNotNull('party_id')->pluck('party_id'))->unique();
+        foreach ($parties as $pid) {
+            $nm = PartnerService::name((int) $pid); $first = mb_strtolower(trim(explode(' ', $nm)[0] ?? ''));
+            if (mb_strlen($first) < 3 || ! preg_match('/\b' . preg_quote($first, '/') . '\b/u', $text) || ! $amt) continue;
+            $t[] = ['action' => 'pc', 'do' => 'event', 'title' => "Partner capital: money put in by $nm £" . number_format(abs($amt), 2) . " on $date", 'why' => "his name ($nm) is on the paper", 'score' => 72,
+                'preset' => ['venture_id' => (int) ($pool->id ?? $vs->first()->id), 'kind' => 'IN', 'party_id' => (int) $pid, 'date' => $date, 'amount' => abs($amt), 'source' => str_contains($text, 'bank') ? 'BANK' : 'INVOICE', 'ref' => $ref, 'note' => 'From the paper: ' . $note]];
+        }
+        if ($amt && preg_match('/profit|p\s*&\s*l|net income|monthly report|summary report/u', $text))
+            $t[] = ['action' => 'pc', 'do' => 'event', 'title' => 'Partner capital: profit of ' . substr($date, 0, 7) . ' £' . number_format($amt, 2), 'why' => 'a profit / summary report', 'score' => 66,
+                'preset' => ['venture_id' => (int) $vs->first()->id, 'kind' => 'PROFIT', 'date' => $date, 'amount' => $amt, 'source' => 'REPORT', 'ref' => $ref, 'note' => $note]];
+        foreach (DB::table('pc_products')->where('fk_id_ent', $ent)->whereNotNull('owner_party_id')->get() as $p) {
+            $hit = collect(explode('|', mb_strtolower($p->match_words)))->map(fn ($w) => trim($w))->filter()->first(fn ($w) => str_contains($text, $w)); if (! $hit) continue;
+            $units = preg_match('/(\d{1,6})\s*(?:x|pcs|units|qty|sold)/u', $text, $m) ? (int) $m[1] : null;
+            $t[] = ['action' => 'pc', 'do' => 'owner', 'title' => 'Partner capital: ' . $p->name . ' sold in a partnership account (' . substr($date, 0, 7) . ')', 'why' => "the paper names it (\"$hit\")", 'score' => 68,
+                'preset' => ['product_id' => (int) $p->id, 'month' => substr($date, 0, 7), 'units' => $units, 'net' => $amt, 'source' => 'REPORT', 'note' => 'From ' . $ref]];
+        }
+        return $t;
     }
 }

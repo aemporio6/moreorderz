@@ -115,4 +115,21 @@ class PartnerCapitalTest extends TestCase
         $this->assertSame(3000, (int) DB::table('pc_owner_sales')->where('month', '2026-05')->value('owed_p'));
         $d = $this->getJson('/api/partner-capital')->assertOk()->json(); $this->assertCount(3, $d['owner_sales']);
     }
+
+    public function test_a_paper_on_the_desk_fills_a_partner_capital_line_and_stays_with_it(): void
+    {
+        $this->actingAs($this->owner); $a = $this->party('Zebulon');
+        $pool = $this->postJson('/api/partner-capital/venture', ['name' => 'Pool', 'start' => '2025-12-31', 'opening_cash' => 100])->assertOk()->json('id');
+        $this->postJson('/api/partner-capital/event', ['venture_id' => $pool, 'party_id' => $a, 'kind' => 'OPEN', 'date' => '2025-12-31', 'amount' => 100, 'source' => 'SNAPSHOT'])->assertOk();
+        $pid = (int) DB::table('mo_intake')->insertGetId(\App\Services\RecordService::fillNotNull('mo_intake', ['fk_id_ent' => 1, 'name' => 'payout.pdf', 'status' => 'NEW', 'sha256' => str_repeat('a', 64), 'text' => "Marketplace payout statement\nTransferred to you on 05/03/2026\nTotal £1,234.50\nZebulon Test", 'created_at' => now(), 'updated_at' => now()]));
+        $r = DB::table('mo_intake')->find($pid);
+        $t = PC::paperTargets(1, $r, 'Bank statement', ['total' => ['value' => '1234.50'], 'date' => ['value' => '2026-03-05']]);
+        $cash = collect($t)->firstWhere('do', 'cash'); $in = collect($t)->firstWhere('do', 'event');
+        $this->assertSame(['venture_id' => $pool, 'date' => '2026-03-05', 'amount' => 1234.5], array_intersect_key($cash['preset'], array_flip(['venture_id', 'date', 'amount'])));
+        $this->assertSame(['IN', $a], [$in['preset']['kind'], $in['preset']['party_id']]);      // his name is on the paper
+        $this->postJson('/api/partner-capital/cash', $cash['preset'] + ['paper_id' => $pid])->assertOk();
+        $this->assertSame($pid, (int) DB::table('pc_cash')->where('venture_id', $pool)->value('paper_id'));
+        $this->assertSame('DONE', DB::table('mo_intake')->where('id', $pid)->value('status'));      // kept in Documents
+        $this->assertSame($pid, collect($this->getJson('/api/partner-capital')->json('cash'))->first()['lines'][0]['paper']);
+    }
 }
