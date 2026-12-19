@@ -6884,7 +6884,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
           <label id="gValPerson" hidden>Same as<select id="gPerson" style="width:100%">${d.people.map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}</select></label>
           <label id="gValRight" hidden>Which right<input id="gRightQ" placeholder="Type to find a right…" style="width:100%;margin-bottom:4px"><select id="gRight" size="6" style="width:100%">${d.rights.map(([k, l]) => `<option value="${esc(k)}">${esc(l)}</option>`).join('')}</select></label>
           <div>For how long<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">${[[1, '1 hour'], [4, '4 hours'], ['today', 'Till tonight'], [24, '1 day'], [72, '3 days'], [168, '1 week'], [720, '1 month'], ['own', 'Until…']].map(([v, l]) => `<button type="button" class="btn sm" data-gfor="${v}">${l}</button>`).join('')}</div>
-            <div id="gOwn" hidden style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap"><label>From <input type="datetime-local" id="gFrom"></label><label>Until <input type="datetime-local" id="gUntil"></label></div>
+            <div id="gOwn" style="display:none;gap:8px;margin-top:6px;flex-wrap:wrap"><label>From <input type="datetime-local" id="gFrom"></label><label>Until <input type="datetime-local" id="gUntil"></label></div>
             <div class="small muted" id="gEnds" style="margin-top:4px">Choose how long.</div></div>
           <label>Why (kept in his history)<input id="gWhy" style="width:100%" placeholder="e.g. covers for the manager this week"></label>
         </div>`, `<button class="btn" data-x>Cancel</button><button class="btn primary" id="gGo">Give access</button>`);
@@ -6893,7 +6893,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
       q('#gKind').onchange = show; show();
       q('#gRightQ').oninput = () => { const t = q('#gRightQ').value.toLowerCase(); [...q('#gRight').options].forEach(o => o.hidden = t && !o.text.toLowerCase().includes(t)); };
       const fmt = dt => dt.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-      $$('[data-gfor]', m.ov).forEach(b => b.onclick = () => { $$('[data-gfor]', m.ov).forEach(x => x.classList.toggle('primary', x === b)); const v = b.dataset.gfor; q('#gOwn').hidden = v !== 'own';
+      $$('[data-gfor]', m.ov).forEach(b => b.onclick = () => { $$('[data-gfor]', m.ov).forEach(x => x.classList.toggle('primary', x === b)); const v = b.dataset.gfor; q('#gOwn').style.display = v === 'own' ? 'flex' : 'none';
         if (v === 'own') { pick = 'own'; q('#gEnds').textContent = 'Set the end (and the start, if not now).'; return; }
         const end = v === 'today' ? (() => { const t = new Date(); t.setHours(23, 59, 0, 0); return t; })() : new Date(Date.now() + (+v) * 3600e3); pick = end; q('#gEnds').textContent = 'Ends ' + fmt(end) + ' – then his usual access is back by itself.'; });
       $('[data-x]', m.ov).onclick = m.close;
