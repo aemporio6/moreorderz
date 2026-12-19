@@ -44,7 +44,7 @@ class PartnerCapital
         $ev = DB::table('pc_events')->where('fk_id_ent', $ent)->whereIn('scenario_id', array_unique([0, $scenario]))
             ->whereNotIn('id', DB::table('pc_events')->where('fk_id_ent', $ent)->whereNotNull('reverses_id')->pluck('reverses_id')->all() ?: [0])->whereNull('reverses_id')
             ->when($until, fn ($q) => $q->where('event_date', '<=', $until))->orderBy('event_date')->orderByRaw("FIELD(kind,'OPEN','IN','JOIN','LEAVE','OUT','PROFIT')")->orderBy('id')->get();
-        $cap = []; $acc = []; $last = null; $rows = []; $warn = []; $tot = ['in' => 0, 'out' => 0, 'profit' => 0, 'open' => 0];
+        $cap = []; $acc = []; $last = null; $rows = []; $vprof = []; $vpct = []; $warn = []; $tot = ['in' => 0, 'out' => 0, 'profit' => 0, 'open' => 0];
         $row = function ($v, $p, $m) use (&$rows, &$cap) { $rows[$v][$p][$m] ??= ['opening' => $cap[$v][$p] ?? 0, 'in' => 0, 'out' => 0, 'join' => 0, 'profit' => 0, 'closing' => 0, 'pct' => null]; };
         $advance = function (string $to) use (&$cap, &$acc, &$last) { if ($last !== null && $to > $last) { $d = self::days($last, $to); foreach ($cap as $v => $ps) foreach ($ps as $p => $c) $acc[$v][$p] = ($acc[$v][$p] ?? 0) + max(0, $c) * $d; } $last = $to; };
         $monthOf = fn (string $d) => substr($d, 0, 7);
@@ -69,6 +69,19 @@ class PartnerCapital
                 case 'PROFIT':
                     $end = date('Y-m-d', strtotime($m . '-01 +1 month'));
                     $weights = [];
+                    if (($vs[$v]->method ?? '') === 'POOL') {      // owner 20-12: a venture on the pool's money – profit by its members' pool capital × days; the capital (and the profit) stay in the pool
+                        $par = (int) ($vs[$v]->parent_id ?? 0); if (! $par) { $warn[] = ($vs[$v]->name ?? $v) . ' shares the pool\'s money but has no pool above it.'; break; }
+                        $mem = []; foreach ($members[$v] ?? [] as $mb) if ($mb->date_from <= $e->event_date && (! $mb->date_to || $mb->date_to >= $e->event_date)) $mem[(int) $mb->party_id] = (float) ($mb->fixed_pct ?: 1);
+                        $tmp = $acc[$par] ?? []; if ($last !== null && $end > $last) foreach ($cap[$par] ?? [] as $pp => $c) $tmp[$pp] = ($tmp[$pp] ?? 0) + max(0, $c) * self::days($last, $end);
+                        $weights = array_filter(array_intersect_key($tmp, $mem), fn ($w) => $w > 0); if (! $weights) $weights = $mem;
+                        if (! $weights) { $warn[] = 'Profit of ' . $m . ' in ' . ($vs[$v]->name ?? $v) . ' has nobody to go to – add its partners.'; break; }
+                        $sumW = array_sum($weights);
+                        foreach (self::split((int) $e->amount_p, $weights) as $pp => $part) {
+                            $row($par, $pp, $m); $rows[$par][$pp][$m]['profit'] += $part; $cap[$par][$pp] = ($cap[$par][$pp] ?? 0) + $part;
+                            $vprof[$v][$pp] = ($vprof[$v][$pp] ?? 0) + $part; $vpct[$v][$pp] = round(100 * $weights[$pp] / $sumW, 4);
+                        }
+                        $tot['profit'] += (int) $e->amount_p; break;
+                    }
                     if (($vs[$v]->method ?? 'CAPITAL') === 'FIXED') {
                         foreach ($members[$v] ?? [] as $mb) if ($mb->date_from <= $e->event_date && (! $mb->date_to || $mb->date_to >= $e->event_date)) $weights[(int) $mb->party_id] = (float) $mb->fixed_pct;
                     } else {
@@ -90,7 +103,7 @@ class PartnerCapital
         foreach ($rows as $v => &$ps) foreach ($ps as $p => &$ms) { ksort($ms); $run = null; foreach ($ms as $m => &$r) { if ($run !== null) $r['opening'] = $run; $r['closing'] = $r['opening'] + $r['in'] - $r['out'] + $r['join'] + $r['profit']; $run = $r['closing']; } unset($r); } unset($ps, $ms);
         $capital = 0; foreach ($cap as $ps) $capital += array_sum($ps);
         $proofs = [['Partners\' capital = opening + money in − money out + profit (joins only move it)', $capital, $tot['open'] + $tot['in'] - $tot['out'] + $tot['profit']]];
-        return ['rows' => $rows, 'capital' => $cap, 'total' => $capital, 'totals' => $tot, 'proofs' => array_map(fn ($x) => ['check' => $x[0], 'a' => $x[1], 'b' => $x[2], 'ok' => $x[1] === $x[2]], $proofs), 'warnings' => $warn];
+        return ['rows' => $rows, 'capital' => $cap, 'total' => $capital, 'totals' => $tot, 'proofs' => array_map(fn ($x) => ['check' => $x[0], 'a' => $x[1], 'b' => $x[2], 'ok' => $x[1] === $x[2]], $proofs), 'warnings' => $warn, 'venture_profit' => $vprof, 'venture_pct' => $vpct];
     }
 
     // ---------------- reading for the screen ----------------
@@ -102,11 +115,16 @@ class PartnerCapital
         $only = PartnerService::partnerOfUser((int) $u->id);      // a partner sees only himself
         $name = fn ($id) => PartnerService::name((int) $id);
         $ventures = $vs->map(function ($v) use ($c, $name, $only) {
-            $caps = $c['capital'][$v->id] ?? []; $tot = array_sum($caps);
             $mem = DB::table('pc_members')->where('venture_id', $v->id)->get();
-            return ['id' => (int) $v->id, 'name' => $v->name, 'parent_id' => $v->parent_id ? (int) $v->parent_id : null, 'method' => $v->method, 'color' => $v->color, 'scope' => json_decode((string) $v->scope_json, true) ?: [], 'start' => $v->start_date, 'note' => $v->note, 'opening_cash' => $v->opening_cash_p !== null ? (int) $v->opening_cash_p : null, 'funder_party_id' => $v->funder_party_id ? (int) $v->funder_party_id : null,
-                'capital' => $tot, 'profit' => array_sum(array_map(fn ($ms) => array_sum(array_column($ms, 'profit')), $c['rows'][$v->id] ?? [])),
-                'partners' => collect($caps)->filter(fn ($x, $p) => ! $only || $p === $only)->map(fn ($x, $p) => ['id' => $p, 'name' => $name($p), 'capital' => $x, 'pct' => $tot ? round(100 * $x / $tot, 2) : 0])->values(),
+            if ($v->method === 'POOL') {      // its partners' money is in the pool: show their pool capital and their share of this venture's profit
+                $ids = $mem->filter(fn ($m) => ! $m->date_to || $m->date_to >= date('Y-m-d'))->pluck('party_id')->map(fn ($x) => (int) $x)->unique()->all();
+                $caps = array_intersect_key($c['capital'][$v->parent_id] ?? [], array_flip($ids)); $prof = $c['venture_profit'][$v->id] ?? [];
+            } else { $caps = $c['capital'][$v->id] ?? []; $prof = []; foreach ($c['rows'][$v->id] ?? [] as $p => $ms) $prof[$p] = array_sum(array_column($ms, 'profit')); }
+            $tot = array_sum($caps);
+            return ['id' => (int) $v->id, 'name' => $v->name, 'parent_id' => $v->parent_id ? (int) $v->parent_id : null, 'method' => $v->method, 'color' => $v->color, 'scope' => json_decode((string) $v->scope_json, true) ?: [], 'start' => $v->start_date, 'note' => $v->note,
+                'opening_cash' => $v->opening_cash_p !== null ? (int) $v->opening_cash_p : null, 'opening_goods' => isset($v->opening_goods_p) && $v->opening_goods_p !== null ? (int) $v->opening_goods_p : null, 'funder_party_id' => $v->funder_party_id ? (int) $v->funder_party_id : null,
+                'capital' => $tot, 'profit' => array_sum($prof),
+                'partners' => collect($caps + array_fill_keys(array_keys($prof), 0))->filter(fn ($x, $p) => ! $only || $p === $only)->map(fn ($x, $p) => ['id' => $p, 'name' => $name($p), 'capital' => $x, 'profit' => $prof[$p] ?? 0, 'pct' => $v->method === 'POOL' ? ($c['venture_pct'][$v->id][$p] ?? ($tot ? round(100 * $x / $tot, 2) : 0)) : ($tot ? round(100 * $x / $tot, 2) : 0)])->values(),
                 'members' => $mem->filter(fn ($m) => ! $only || (int) $m->party_id === $only)->map(fn ($m) => ['id' => (int) $m->id, 'party_id' => (int) $m->party_id, 'name' => $name($m->party_id), 'fixed_pct' => $m->fixed_pct !== null ? (float) $m->fixed_pct : null, 'from' => $m->date_from, 'to' => $m->date_to])->values()];
         });
         $statement = [];
@@ -136,10 +154,12 @@ class PartnerCapital
         self::guard($u);
         $name = trim((string) ($d['name'] ?? '')); if ($name === '') throw new \InvalidArgumentException('Name the venture (e.g. TikTok).');
         $parent = ! empty($d['parent_id']) ? (int) $d['parent_id'] : null;
+        if (($d['method'] ?? '') === 'POOL' && ! $parent) throw new \InvalidArgumentException('A venture on the pool\'s money needs its pool.');
         if ($parent && ($parent === $id || ! DB::table('pc_ventures')->where('id', $parent)->where('fk_id_ent', $ent)->exists())) throw new \InvalidArgumentException('Choose its pool.');
-        $row = ['fk_id_ent' => $ent, 'name' => mb_substr($name, 0, 80), 'parent_id' => $parent, 'method' => ($d['method'] ?? 'CAPITAL') === 'FIXED' ? 'FIXED' : 'CAPITAL', 'color' => preg_match('/^#[0-9a-f]{6}$/i', (string) ($d['color'] ?? '')) ? $d['color'] : null,
+        $row = ['fk_id_ent' => $ent, 'name' => mb_substr($name, 0, 80), 'parent_id' => $parent, 'method' => in_array($d['method'] ?? '', ['FIXED', 'POOL'], true) ? $d['method'] : 'CAPITAL', 'color' => preg_match('/^#[0-9a-f]{6}$/i', (string) ($d['color'] ?? '')) ? $d['color'] : null,
             'scope_json' => json_encode(['shops' => array_values(array_map('intval', (array) ($d['shops'] ?? []))), 'products' => array_values(array_map('intval', (array) ($d['products'] ?? []))), 'banks' => array_values(array_map('intval', (array) ($d['banks'] ?? [])))]),
             'opening_cash_p' => isset($d['opening_cash']) && $d['opening_cash'] !== '' && $d['opening_cash'] !== null ? (int) round((float) $d['opening_cash'] * 100) : null, 'funder_party_id' => ! empty($d['funder_party_id']) ? (int) $d['funder_party_id'] : null,
+            'opening_goods_p' => isset($d['opening_goods']) && $d['opening_goods'] !== '' && $d['opening_goods'] !== null ? (int) round((float) $d['opening_goods'] * 100) : null,
             'start_date' => ! empty($d['start']) ? date('Y-m-d', strtotime((string) $d['start'])) : '2026-01-01', 'note' => mb_substr((string) ($d['note'] ?? ''), 0, 255), 'updated_at' => now()];
         if ($id) DB::table('pc_ventures')->where('id', $id)->where('fk_id_ent', $ent)->update($row); else $id = (int) DB::table('pc_ventures')->insertGetId($row + ['created_at' => now()]);
         Audit::log('pc_ventures', $id, $id ? 'UPDATE' : 'INSERT', ['venture' => [null, $name]], null, $ent);

@@ -144,4 +144,24 @@ class PartnerCapitalTest extends TestCase
         $p = $this->getJson('/api/partner-capital')->assertOk()->json('partners');
         $this->assertSame([$id, true], [$p[0]['id'], $p[0]['is_partner']]);
     }
+
+    public function test_ventures_on_the_pools_money_share_by_pool_capital_and_keep_it_in_the_pool(): void
+    {
+        $this->actingAs($this->owner); $a = $this->party('Alpha'); $b = $this->party('Bravo');
+        $pool = $this->postJson('/api/partner-capital/venture', ['name' => 'Pool', 'start' => '2025-12-31', 'opening_cash' => 1500, 'opening_goods' => 2500])->assertOk()->json('id');
+        $this->postJson('/api/partner-capital/venture', ['name' => 'Bad', 'method' => 'POOL', 'start' => '2026-01-01'])->assertStatus(422);      // needs its pool
+        $amz = $this->postJson('/api/partner-capital/venture', ['name' => 'Amazon', 'parent_id' => $pool, 'method' => 'POOL', 'start' => '2026-01-01'])->assertOk()->json('id');
+        $vt = $this->postJson('/api/partner-capital/venture', ['name' => 'Trading', 'parent_id' => $pool, 'method' => 'POOL', 'start' => '2026-01-01'])->assertOk()->json('id');
+        $this->postJson('/api/partner-capital/member', ['venture_id' => $amz, 'party_ids' => [$a, $b], 'from' => '2026-01-01'])->assertOk();
+        $this->postJson('/api/partner-capital/member', ['venture_id' => $vt, 'party_ids' => [$a], 'from' => '2026-01-01'])->assertOk();
+        $ev = fn (array $d) => $this->postJson('/api/partner-capital/event', $d + ['source' => 'SNAPSHOT'])->assertOk();
+        $ev(['venture_id' => $pool, 'party_id' => $a, 'kind' => 'OPEN', 'date' => '2025-12-31', 'amount' => 1000]); $ev(['venture_id' => $pool, 'party_id' => $b, 'kind' => 'OPEN', 'date' => '2025-12-31', 'amount' => 3000]);
+        $ev(['venture_id' => $amz, 'kind' => 'PROFIT', 'date' => '2026-01-15', 'amount' => 400]); $ev(['venture_id' => $vt, 'kind' => 'PROFIT', 'date' => '2026-01-20', 'amount' => 50]);
+        $d = $this->getJson('/api/partner-capital')->assertOk()->json(); $V = collect($d['ventures'])->keyBy('id');
+        $this->assertSame([115000, 330000], [collect($V[$pool]['partners'])->firstWhere('id', $a)['capital'], collect($V[$pool]['partners'])->firstWhere('id', $b)['capital']]);      // all in the pool
+        $this->assertSame([10000, 30000], [collect($V[$amz]['partners'])->firstWhere('id', $a)['profit'], collect($V[$amz]['partners'])->firstWhere('id', $b)['profit']]);
+        $this->assertEquals(25, collect($V[$amz]['partners'])->firstWhere('id', $a)['pct']); $this->assertSame(45000, $d['totals']['profit']);
+        $this->assertSame([[$a, 5000]], collect($V[$vt]['partners'])->map(fn ($p) => [$p['id'], $p['profit']])->all());
+        $this->assertSame(250000, $V[$pool]['opening_goods']); $this->assertTrue($d['proofs'][0]['ok']);
+    }
 }
