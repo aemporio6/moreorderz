@@ -136,6 +136,14 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::post('partner-capital/event/{id}/reverse', [\App\Http\Controllers\CoreExtrasController::class, 'pcReverse'])->whereNumber('id');
         Route::post('partner-capital/venture/{id}/pull', [\App\Http\Controllers\CoreExtrasController::class, 'pcPull'])->whereNumber('id');
         Route::post('partner-capital/product/{id?}', [\App\Http\Controllers\CoreExtrasController::class, 'pcProduct'])->whereNumber('id');
+        Route::post('partner-capital/cash', [\App\Http\Controllers\CoreExtrasController::class, 'pcCash']);      // owner 20-12: the pool's cash watch
+        Route::post('partner-capital/cash/{id}/reverse', [\App\Http\Controllers\CoreExtrasController::class, 'pcCashReverse'])->whereNumber('id');
+        Route::post('partner-capital/cash/{id}/mark', [\App\Http\Controllers\CoreExtrasController::class, 'pcCashMark'])->whereNumber('id');
+        Route::post('partner-capital/venture/{id}/bank', [\App\Http\Controllers\CoreExtrasController::class, 'pcBank'])->whereNumber('id');
+        Route::post('partner-capital/venture/{id}/fund', [\App\Http\Controllers\CoreExtrasController::class, 'pcFund'])->whereNumber('id');
+        Route::post('partner-capital/owner-sales/pull', [\App\Http\Controllers\CoreExtrasController::class, 'pcOwnerPull']);
+        Route::post('partner-capital/owner-sales', [\App\Http\Controllers\CoreExtrasController::class, 'pcOwnerSale']);
+        Route::post('partner-capital/product/{id}/treatment', [\App\Http\Controllers\CoreExtrasController::class, 'pcTreatment'])->whereNumber('id');
         Route::post('partner-capital/snapshot', [\App\Http\Controllers\CoreExtrasController::class, 'pcSnapshot']);
         Route::get('push/key', [\App\Http\Controllers\CoreExtrasController::class, 'pushKey']);
         Route::post('push/on', [\App\Http\Controllers\CoreExtrasController::class, 'pushOn']);

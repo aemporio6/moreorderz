@@ -75,6 +75,14 @@ class CoreExtrasController extends Controller
     public function pcReverse(Request $r, int $id) { return $this->pd(fn () => \App\Services\PartnerCapital::reverse($r->user(), $this->ent(), $id, (string) $r->input('why', ''))); }
     public function pcPull(Request $r, int $id) { return $this->pd(fn () => \App\Services\PartnerCapital::pullProfit($r->user(), $this->ent(), $id, (string) $r->input('from', '2026-01-01'), (string) $r->input('to', date('Y-m-d')))); }
     public function pcProduct(Request $r, ?int $id = null) { return $this->pd(fn () => \App\Services\PartnerCapital::saveProduct($r->user(), $this->ent(), $r->all(), $id)); }
+    public function pcCash(Request $r) { return $this->pd(fn () => \App\Services\PartnerCapital::addCash($r->user(), $this->ent(), $r->all())); }
+    public function pcCashReverse(Request $r, int $id) { return $this->pd(fn () => \App\Services\PartnerCapital::reverseCash($r->user(), $this->ent(), $id, (string) $r->input('why', ''))); }
+    public function pcCashMark(Request $r, int $id) { return $this->pd(fn () => \App\Services\PartnerCapital::markCash($r->user(), $this->ent(), $id, (string) $r->input('kind', 'TRADE'))); }
+    public function pcBank(Request $r, int $id) { return $this->pd(fn () => \App\Services\PartnerCapital::pullBank($r->user(), $this->ent(), $id)); }
+    public function pcFund(Request $r, int $id) { return $this->pd(fn () => \App\Services\PartnerCapital::makeFunding($r->user(), $this->ent(), $id)); }
+    public function pcOwnerPull(Request $r) { return $this->pd(fn () => \App\Services\PartnerCapital::pullOwnerSales($r->user(), $this->ent())); }
+    public function pcOwnerSale(Request $r) { return $this->pd(fn () => \App\Services\PartnerCapital::saveOwnerSale($r->user(), $this->ent(), $r->all())); }
+    public function pcTreatment(Request $r, int $id) { return $this->pd(fn () => \App\Services\PartnerCapital::switchTreatment($r->user(), $this->ent(), $id, (string) $r->input('treatment', ''), $r->filled('owner_share_pct') ? (float) $r->input('owner_share_pct') : null)); }
     public function pcSnapshot(Request $r) { return $this->pd(fn () => \App\Services\PartnerCapital::saveSnapshot($r->user(), $this->ent(), (array) $r->input('data', []), (string) $r->input('title', 'Partner Audit 2026'), (string) $r->input('source', ''))); }
     public function pushKey() { return ['key' => \App\Services\WebPush::publicKey()]; }      // Rule 0: free phone notifications
     public function pushOn(Request $r) { return $this->pd(fn () => \App\Services\WebPush::subscribe($r->user(), (array) $r->input('subscription', []), (string) $r->userAgent())); }

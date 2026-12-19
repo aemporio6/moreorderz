@@ -72,4 +72,47 @@ class PartnerCapitalTest extends TestCase
         $this->assertFalse($d['can_edit']); $this->assertSame([$a], array_values(array_unique(array_column($d['statement'], 'party_id'))));
         $this->postJson('/api/partner-capital/event', ['venture_id' => $pool, 'party_id' => $a, 'kind' => 'IN', 'date' => '2026-04-01', 'amount' => 1, 'source' => 'BANK'])->assertStatus(403);
     }
+
+    public function test_pool_cash_runs_out_and_the_funder_pays_from_that_date(): void
+    {
+        $this->actingAs($this->owner); $a = $this->party('Alpha'); $b = $this->party('Bravo');
+        $pool = $this->postJson('/api/partner-capital/venture', ['name' => 'Pool', 'start' => '2025-12-31', 'opening_cash' => 1000, 'funder_party_id' => $a])->assertOk()->json('id');
+        $cash = fn ($d, $amt, $src = 'REPORT') => $this->postJson('/api/partner-capital/cash', ['venture_id' => $pool, 'date' => $d, 'amount' => $amt, 'source' => $src])->assertOk()->json('id');
+        $this->postJson('/api/partner-capital/cash', ['venture_id' => $pool, 'date' => '2026-01-03', 'amount' => -5, 'source' => 'MANUAL'])->assertStatus(422);      // typed needs a reason
+        $cash('2026-01-05', 400); $cash('2026-01-20', -900); $cash('2026-02-03', 300); $cash('2026-02-10', -1100);      // Jan end 500 · Feb: 800, then −300
+        $x = $cash('2026-02-11', -50); $this->postJson("/api/partner-capital/cash/$x/mark", ['kind' => 'PARTNER'])->assertOk();      // partner money – not pool cash
+        $c = collect($this->getJson('/api/partner-capital')->assertOk()->json('cash'))->firstWhere('venture_id', $pool);
+        $this->assertSame([50000, -30000], array_column($c['months'], 'end'));
+        $this->assertSame([['date' => '2026-02-10', 'amount' => 30000]], $c['ran_out']); $this->assertSame(['amount' => -30000, 'date' => '2026-02-10'], $c['lowest']);
+        $this->postJson("/api/partner-capital/venture/$pool/fund")->assertOk();      // his money in from that date
+        $e = DB::table('pc_events')->where('venture_id', $pool)->where('kind', 'IN')->first();
+        $this->assertSame([$a, '2026-02-10', 30000, 'CALC'], [(int) $e->party_id, $e->event_date, (int) $e->amount_p, $e->source]);
+        $c = collect($this->getJson('/api/partner-capital')->json('cash'))->firstWhere('venture_id', $pool);
+        $this->assertSame([], $c['ran_out']); $this->assertSame(0, $c['now']); $this->assertSame(30000, $c['months'][1]['funded']);
+        $this->postJson("/api/partner-capital/venture/$pool/fund")->assertOk()->assertJsonFragment(['message' => 'The pool never ran out – nothing to make.']);
+        // taking a cash line out works it out again
+        $this->postJson("/api/partner-capital/cash/$x/reverse", ['why' => 'typed twice'])->assertOk();
+        $this->assertSame(1, DB::table('pc_cash')->whereNotNull('reverses_id')->count());
+    }
+
+    public function test_owner_stock_sold_in_partnership_accounts_cost_share_owner(): void
+    {
+        $this->actingAs($this->owner); $o = $this->party('Owner');
+        $this->assertSame(1000, PC::owed('COST', 10, 3000, 100, null));      // units × landed
+        $this->assertSame(2000, PC::owed('SHARE', 10, 3000, 100, 50));      // landed + half the profit
+        $this->assertSame(3000, PC::owed('OWNER', 10, 3000, 100, null));      // all after fees
+        $pid = $this->postJson('/api/partner-capital/product', ['name' => 'Handles X', 'words' => 'handle x', 'owner_party_id' => $o, 'treatment' => 'COST', 'landed_each' => 1.5, 'owner_share_pct' => 40])->assertOk()->json('id');
+        $shop = (int) DB::table('t_branches')->insertGetId(\App\Services\RecordService::fillNotNull('t_branches', ['fk_id_ent' => 1, 'shop_no' => 'S9', 'shop_name' => 'Test shop'])); $i = 0;
+        $v = $this->postJson('/api/partner-capital/venture', ['name' => 'Shop venture', 'start' => '2026-01-01', 'shops' => [$shop]])->assertOk()->json('id');
+        foreach ([['2026-03-04', 2, 20, 15, 'Confirmed'], ['2026-03-09', 1, 10, 7.5, 'Confirmed'], ['2026-03-12', 5, 50, 40, 'Cancelled'], ['2026-04-02', 4, 40, 30, 'Confirmed']] as [$d, $q, $amt, $net, $st])
+            DB::table('t_sales')->insert(\App\Services\RecordService::fillNotNull('t_sales', ['fk_id_ent' => 1, 'fk_id_branch' => $shop, 'd_order' => $d, 'order_no' => 'ORD-' . (++$i), 'sku' => 'HANDLE-X-2', 'product_info' => 'Handle X pack', 'qty' => $q, 'total_amount' => $amt, 'total_amount_gbp' => $amt, 'net_after_charges' => $net, 'status' => $st]));
+        $this->postJson('/api/partner-capital/owner-sales/pull')->assertOk();
+        $r = DB::table('pc_owner_sales')->where('product_id', $pid)->orderBy('month')->get();
+        $this->assertSame([['2026-03', 3, 2250, 450], ['2026-04', 4, 3000, 600]], $r->map(fn ($x) => [$x->month, (int) $x->units, (int) $x->net_p, (int) $x->owed_p])->all());
+        $this->postJson("/api/partner-capital/product/$pid/treatment", ['treatment' => 'SHARE'])->assertOk();      // switched: every month worked out again
+        $this->assertSame([1170, 1560], DB::table('pc_owner_sales')->where('product_id', $pid)->orderBy('month')->pluck('owed_p')->map(fn ($x) => (int) $x)->all());
+        $this->postJson('/api/partner-capital/owner-sales', ['product_id' => $pid, 'month' => '2026-05', 'units' => 10, 'net' => 30, 'treatment' => 'OWNER', 'source' => 'SNAPSHOT'])->assertOk();
+        $this->assertSame(3000, (int) DB::table('pc_owner_sales')->where('month', '2026-05')->value('owed_p'));
+        $d = $this->getJson('/api/partner-capital')->assertOk()->json(); $this->assertCount(3, $d['owner_sales']);
+    }
 }

@@ -17,7 +17,7 @@ class PartnerCapital
     public const KINDS = ['OPEN' => 'Opening capital', 'IN' => 'Money put in', 'OUT' => 'Money taken out', 'PROFIT' => 'Profit / loss of the month', 'JOIN' => 'Joins this venture from the pool', 'LEAVE' => 'Leaves this venture back to the pool'];
     public const SOURCES = ['REPORT' => ['Marketplace report', '#1e8449'], 'INVOICE' => ['Invoice', '#1e8449'], 'BANK' => ['Bank line', '#1e8449'], 'CALC' => ['Worked out from proven figures', '#1f6fb2'],
         'DECISION' => ['Partners\' decision', '#b7950b'], 'SNAPSHOT' => ['Partner Audit 2026 (owner\'s figures)', '#6c3483'], 'MANUAL' => ['Typed by hand (with a reason)', '#d35400']];
-    public const TREATMENTS = ['SHARE' => 'With profit – the partnership sells it; the owner gets landed cost; profit shared', 'COST' => 'Landed cost only – the partnership pays the owner landed cost, keeps the rest', 'OWNER' => 'The owner\'s sale – the account keeps its costs, the rest is owed to the owner'];
+    public const TREATMENTS = ['COST' => 'Landed cost only – the partnership pays the owner the landed cost and keeps the profit', 'SHARE' => 'Landed cost + a share of the profit – the owner gets the landed cost and his agreed % of the profit (or loss)', 'OWNER' => 'The owner\'s sale – all the money after the marketplace fees goes to the owner'];
 
     /** Split $total pence by $weights so the parts add to the penny (largest remainder). */
     public static function split(int $total, array $weights): array
@@ -103,7 +103,7 @@ class PartnerCapital
         $ventures = $vs->map(function ($v) use ($c, $name, $only) {
             $caps = $c['capital'][$v->id] ?? []; $tot = array_sum($caps);
             $mem = DB::table('pc_members')->where('venture_id', $v->id)->get();
-            return ['id' => (int) $v->id, 'name' => $v->name, 'parent_id' => $v->parent_id ? (int) $v->parent_id : null, 'method' => $v->method, 'color' => $v->color, 'scope' => json_decode((string) $v->scope_json, true) ?: [], 'start' => $v->start_date, 'note' => $v->note,
+            return ['id' => (int) $v->id, 'name' => $v->name, 'parent_id' => $v->parent_id ? (int) $v->parent_id : null, 'method' => $v->method, 'color' => $v->color, 'scope' => json_decode((string) $v->scope_json, true) ?: [], 'start' => $v->start_date, 'note' => $v->note, 'opening_cash' => $v->opening_cash_p !== null ? (int) $v->opening_cash_p : null, 'funder_party_id' => $v->funder_party_id ? (int) $v->funder_party_id : null,
                 'capital' => $tot, 'profit' => array_sum(array_map(fn ($ms) => array_sum(array_column($ms, 'profit')), $c['rows'][$v->id] ?? [])),
                 'partners' => collect($caps)->filter(fn ($x, $p) => ! $only || $p === $only)->map(fn ($x, $p) => ['id' => $p, 'name' => $name($p), 'capital' => $x, 'pct' => $tot ? round(100 * $x / $tot, 2) : 0])->values(),
                 'members' => $mem->filter(fn ($m) => ! $only || (int) $m->party_id === $only)->map(fn ($m) => ['id' => (int) $m->id, 'party_id' => (int) $m->party_id, 'name' => $name($m->party_id), 'fixed_pct' => $m->fixed_pct !== null ? (float) $m->fixed_pct : null, 'from' => $m->date_from, 'to' => $m->date_to])->values()];
@@ -116,9 +116,11 @@ class PartnerCapital
         return ['ventures' => $ventures, 'statement' => $statement, 'events' => $events, 'total' => $c['total'], 'totals' => $c['totals'], 'proofs' => $c['proofs'], 'warnings' => $c['warnings'], 'scenario' => $scen,
             'partners' => $only ? [['id' => $only, 'name' => $name($only)]] : DB::table('t_account')->where('fk_id_ent', $ent)->where('f_active', 1)->orderBy('first_name')->limit(1000)->get(['id'])->map(fn ($a) => ['id' => (int) $a->id, 'name' => $name($a->id)])->values(),
             'with_capital' => $parties->map(fn ($p) => ['id' => (int) $p, 'name' => $name($p)])->values(),
-            'products' => DB::table('pc_products')->where('fk_id_ent', $ent)->orderBy('owner_party_id')->orderBy('name')->get()->map(fn ($r) => ['id' => (int) $r->id, 'name' => $r->name, 'words' => $r->match_words, 'owner_party_id' => $r->owner_party_id ? (int) $r->owner_party_id : null, 'owner' => $r->owner_party_id ? $name($r->owner_party_id) : 'The partnership', 'treatment' => $r->treatment, 'from' => $r->date_from, 'to' => $r->date_to, 'note' => $r->note]),
+            'products' => DB::table('pc_products')->where('fk_id_ent', $ent)->orderBy('owner_party_id')->orderBy('name')->get()->map(fn ($r) => ['id' => (int) $r->id, 'name' => $r->name, 'words' => $r->match_words, 'owner_party_id' => $r->owner_party_id ? (int) $r->owner_party_id : null, 'owner' => $r->owner_party_id ? $name($r->owner_party_id) : 'The partnership', 'treatment' => $r->treatment, 'landed_each' => $r->landed_each_p !== null ? (int) $r->landed_each_p : null, 'owner_share_pct' => $r->owner_share_pct !== null ? (float) $r->owner_share_pct : null, 'from' => $r->date_from, 'to' => $r->date_to, 'note' => $r->note]),
             'shops' => DB::table('t_branches')->where('fk_id_ent', $ent)->orderBy('shop_no')->get(['id', 'shop_no', 'shop_name', 'fk_id_marketplace'])->map(fn ($b) => ['id' => (int) $b->id, 'name' => trim($b->shop_no . ' ' . $b->shop_name), 'mp' => (int) $b->fk_id_marketplace]),
-            'kinds' => self::KINDS, 'sources' => self::SOURCES, 'treatments' => self::TREATMENTS, 'snapshot' => $snap ? ['id' => (int) $snap->id, 'title' => $snap->title, 'taken_at' => $snap->taken_at, 'source' => $snap->source, 'data' => json_decode($snap->data_json, true)] : null,
+            'kinds' => self::KINDS, 'sources' => self::SOURCES, 'treatments' => self::TREATMENTS, 'snapshot' => $snap ? ['id' => (int) $snap->id, 'title' => $snap->title, 'taken_at' => \Illuminate\Support\Carbon::parse($snap->taken_at)->setTimezone('Asia/Karachi')->format('Y-m-d H:i'), 'source' => $snap->source, 'data' => json_decode($snap->data_json, true)] : null,
+            'cash' => $only ? [] : self::cash($ent), 'owner_sales' => $only ? [] : self::ownerSales($ent),
+            'banks' => $only ? [] : DB::table('fin_bank_accounts')->where('is_active', 1)->orderBy('bank_name')->get(['id', 'bank_name', 'account_label', 'currency'])->map(fn ($b) => ['id' => (int) $b->id, 'name' => trim($b->bank_name . ' ' . $b->account_label . ' ' . $b->currency)]),
             'can_edit' => ! $only && (SecretLock::realOwner($u) || Perm::has($u, 'admin.permissions') || ($u->role_code ?? '') === 'FINANCE')];
     }
 
@@ -135,7 +137,8 @@ class PartnerCapital
         $parent = ! empty($d['parent_id']) ? (int) $d['parent_id'] : null;
         if ($parent && ($parent === $id || ! DB::table('pc_ventures')->where('id', $parent)->where('fk_id_ent', $ent)->exists())) throw new \InvalidArgumentException('Choose its pool.');
         $row = ['fk_id_ent' => $ent, 'name' => mb_substr($name, 0, 80), 'parent_id' => $parent, 'method' => ($d['method'] ?? 'CAPITAL') === 'FIXED' ? 'FIXED' : 'CAPITAL', 'color' => preg_match('/^#[0-9a-f]{6}$/i', (string) ($d['color'] ?? '')) ? $d['color'] : null,
-            'scope_json' => json_encode(['shops' => array_values(array_map('intval', (array) ($d['shops'] ?? []))), 'products' => array_values(array_map('intval', (array) ($d['products'] ?? [])))]),
+            'scope_json' => json_encode(['shops' => array_values(array_map('intval', (array) ($d['shops'] ?? []))), 'products' => array_values(array_map('intval', (array) ($d['products'] ?? []))), 'banks' => array_values(array_map('intval', (array) ($d['banks'] ?? [])))]),
+            'opening_cash_p' => isset($d['opening_cash']) && $d['opening_cash'] !== '' && $d['opening_cash'] !== null ? (int) round((float) $d['opening_cash'] * 100) : null, 'funder_party_id' => ! empty($d['funder_party_id']) ? (int) $d['funder_party_id'] : null,
             'start_date' => ! empty($d['start']) ? date('Y-m-d', strtotime((string) $d['start'])) : '2026-01-01', 'note' => mb_substr((string) ($d['note'] ?? ''), 0, 255), 'updated_at' => now()];
         if ($id) DB::table('pc_ventures')->where('id', $id)->where('fk_id_ent', $ent)->update($row); else $id = (int) DB::table('pc_ventures')->insertGetId($row + ['created_at' => now()]);
         Audit::log('pc_ventures', $id, $id ? 'UPDATE' : 'INSERT', ['venture' => [null, $name]], null, $ent);
@@ -211,6 +214,7 @@ class PartnerCapital
         $name = trim((string) ($d['name'] ?? '')); $words = trim((string) ($d['words'] ?? '')); if ($name === '' || $words === '') throw new \InvalidArgumentException('Name the product and the words that find it.');
         $t = in_array($d['treatment'] ?? 'SHARE', ['SHARE', 'COST', 'OWNER'], true) ? $d['treatment'] : 'SHARE';
         $row = ['fk_id_ent' => $ent, 'name' => mb_substr($name, 0, 120), 'match_words' => mb_substr($words, 0, 255), 'owner_party_id' => ! empty($d['owner_party_id']) ? (int) $d['owner_party_id'] : null, 'treatment' => $t,
+            'landed_each_p' => isset($d['landed_each']) && $d['landed_each'] !== '' && $d['landed_each'] !== null ? (int) round((float) $d['landed_each'] * 100) : null, 'owner_share_pct' => isset($d['owner_share_pct']) && $d['owner_share_pct'] !== '' ? max(0, min(100, (float) $d['owner_share_pct'])) : null,
             'date_from' => ! empty($d['from']) ? $d['from'] : null, 'date_to' => ! empty($d['to']) ? $d['to'] : null, 'note' => mb_substr((string) ($d['note'] ?? ''), 0, 255), 'updated_at' => now()];
         if ($id) DB::table('pc_products')->where('id', $id)->where('fk_id_ent', $ent)->update($row); else $id = (int) DB::table('pc_products')->insertGetId($row + ['created_at' => now()]);
         return ['id' => $id, 'message' => "Saved: $name."];
@@ -222,5 +226,178 @@ class PartnerCapital
         if (! SecretLock::realOwner($u)) throw new \Illuminate\Auth\Access\AuthorizationException('Only the Owner.');
         $id = (int) DB::table('pc_snapshots')->insertGetId(['fk_id_ent' => $ent, 'title' => mb_substr($title, 0, 120), 'source' => mb_substr($source, 0, 255), 'taken_at' => now(), 'data_json' => json_encode($data, JSON_UNESCAPED_UNICODE), 'created_by' => $u->id, 'created_at' => now(), 'updated_at' => now()]);
         return ['id' => $id, 'message' => 'The Partner Audit figures are kept (read only).'];
+    }
+
+    // ---------------- the pool's cash (owner 20-12 01:02) ----------------
+    private static function liveCash($q) { return $q->whereNull('reverses_id')->whereNotIn('id', DB::table('pc_cash')->whereNotNull('reverses_id')->pluck('reverses_id')->all() ?: [0]); }
+
+    /**
+     * Each pool with an opening cash: month by month money in / out and the cash at month end, the lowest point,
+     * and where the cash (with the sales money back in) would go below nothing – from that date whoever paid (the funder) put his money in.
+     * Partner money paid straight to suppliers is not pool cash (it is a money-in event); a funding line made here is.
+     */
+    public static function cash(int $ent): array
+    {
+        $out = [];
+        foreach (DB::table('pc_ventures')->where('fk_id_ent', $ent)->whereNotNull('opening_cash_p')->orderBy('id')->get() as $v) {
+            $lines = self::liveCash(DB::table('pc_cash')->where('venture_id', $v->id)->where('kind', 'TRADE'))->orderBy('line_date')->orderBy('id')->get()->map(fn ($l) => ['d' => $l->line_date, 'a' => (int) $l->amount_p, 'f' => 0]);
+            $fund = DB::table('pc_events')->where('venture_id', $v->id)->where('kind', 'IN')->where('ref', 'like', 'pool cash ran out%')->where('scenario_id', 0)->whereNull('reverses_id')
+                ->whereNotIn('id', DB::table('pc_events')->whereNotNull('reverses_id')->pluck('reverses_id')->all() ?: [0])->get()->map(fn ($e) => ['d' => $e->event_date, 'a' => (int) $e->amount_p, 'f' => 1]);
+            $all = $lines->concat($fund)->sortBy(fn ($x) => $x['d'] . ($x['f'] ? '0' : '1'))->values();      // a funding line on a day comes before that day's payments
+            $bal = (int) $v->opening_cash_p; $low = [$bal, $v->start_date]; $months = []; $short = []; $sim = $bal;
+            foreach ($all as $x) {
+                $m = substr($x['d'], 0, 7); $months[$m] ??= ['month' => $m, 'in' => 0, 'out' => 0, 'funded' => 0, 'end' => 0];
+                if ($x['f']) $months[$m]['funded'] += $x['a']; elseif ($x['a'] >= 0) $months[$m]['in'] += $x['a']; else $months[$m]['out'] -= $x['a'];
+                $bal += $x['a']; $sim += $x['a']; $months[$m]['end'] = $bal;
+                if ($bal < $low[0]) $low = [$bal, $x['d']];
+                if ($sim < 0) { $short[] = ['date' => $x['d'], 'amount' => -$sim]; $sim = 0; }      // what the funder would have to put in on that day
+            }
+            ksort($months);
+            $out[] = ['venture_id' => (int) $v->id, 'name' => $v->name, 'opening' => (int) $v->opening_cash_p, 'since' => $v->start_date, 'funder_party_id' => $v->funder_party_id ? (int) $v->funder_party_id : null,
+                'funder' => $v->funder_party_id ? PartnerService::name((int) $v->funder_party_id) : null, 'months' => array_values($months), 'now' => $bal, 'lowest' => ['amount' => $low[0], 'date' => $low[1]],
+                'ran_out' => $short, 'lines' => self::liveCash(DB::table('pc_cash')->where('venture_id', $v->id))->orderByDesc('line_date')->orderByDesc('id')->limit(1500)->get()
+                    ->map(fn ($l) => ['id' => (int) $l->id, 'date' => $l->line_date, 'amount' => (int) $l->amount_p, 'kind' => $l->kind, 'source' => $l->source, 'ref' => $l->ref, 'note' => $l->note])];
+        }
+        return $out;
+    }
+
+    private static function pool(int $ent, int $id): object
+    {
+        return DB::table('pc_ventures')->where('id', $id)->where('fk_id_ent', $ent)->first() ?? throw new \InvalidArgumentException('Choose the pool.');
+    }
+
+    public static function addCash(object $u, int $ent, array $d): array
+    {
+        self::guard($u); $v = self::pool($ent, (int) ($d['venture_id'] ?? 0));
+        if ($v->opening_cash_p === null) throw new \InvalidArgumentException('Type the pool\'s opening cash first (Ventures › Edit).');
+        $date = (string) ($d['date'] ?? ''); if (! strtotime($date)) throw new \InvalidArgumentException('Choose the date.');
+        $amt = (int) round(((float) ($d['amount'] ?? 0)) * 100); if ($amt === 0) throw new \InvalidArgumentException('Type the amount (+ came in, − went out).');
+        $src = isset(self::SOURCES[$d['source'] ?? '']) ? $d['source'] : 'MANUAL';
+        if ($src === 'MANUAL' && trim((string) ($d['note'] ?? '')) === '') throw new \InvalidArgumentException('A figure typed by hand needs its reason.');
+        $id = (int) DB::table('pc_cash')->insertGetId(['fk_id_ent' => $ent, 'venture_id' => $v->id, 'line_date' => date('Y-m-d', strtotime($date)), 'amount_p' => $amt, 'kind' => ($d['kind'] ?? 'TRADE') === 'PARTNER' ? 'PARTNER' : 'TRADE',
+            'source' => $src, 'ref' => mb_substr((string) ($d['ref'] ?? ''), 0, 120), 'note' => mb_substr((string) ($d['note'] ?? ''), 0, 255), 'created_by' => $u->id, 'created_at' => now(), 'updated_at' => now()]);
+        return ['id' => $id, 'message' => 'Cash line saved.'];
+    }
+
+    public static function reverseCash(object $u, int $ent, int $id, string $why): array
+    {
+        self::guard($u); if (trim($why) === '') throw new \InvalidArgumentException('Why is it taken out?');
+        $l = DB::table('pc_cash')->where('id', $id)->where('fk_id_ent', $ent)->whereNull('reverses_id')->first() ?? throw new \InvalidArgumentException('Not found.');
+        if (DB::table('pc_cash')->where('reverses_id', $id)->exists()) return ['message' => 'Already taken out.'];
+        DB::table('pc_cash')->insert(['fk_id_ent' => $ent, 'venture_id' => $l->venture_id, 'line_date' => $l->line_date, 'amount_p' => $l->amount_p, 'kind' => $l->kind, 'source' => $l->source, 'ref' => $l->ref, 'bank_txn_id' => null,
+            'note' => 'Taken out: ' . mb_substr($why, 0, 200), 'reverses_id' => $id, 'created_by' => $u->id, 'created_at' => now(), 'updated_at' => now()]);
+        return ['message' => 'Taken out – the cash is worked out again.'];
+    }
+
+    /** A bank line that was partner money (not trade): it is kept, but not counted as pool cash, so it is never counted twice. */
+    public static function markCash(object $u, int $ent, int $id, string $kind): array
+    {
+        self::guard($u); $k = $kind === 'PARTNER' ? 'PARTNER' : 'TRADE';
+        $n = DB::table('pc_cash')->where('id', $id)->where('fk_id_ent', $ent)->whereNull('reverses_id')->update(['kind' => $k, 'updated_at' => now()]);
+        if ($n) Audit::log('pc_cash', $id, 'UPDATE', ['kind' => [null, $k]], 'partner money or trade', $ent);
+        return ['message' => $k === 'PARTNER' ? 'Marked as partner money – add it as his money in, if it is.' : 'Counted as pool cash again.'];
+    }
+
+    /** The pool's bank lines (its bank accounts, from its opening date) as cash lines – each bank line once. */
+    public static function pullBank(object $u, int $ent, int $ventureId): array
+    {
+        self::guard($u); $v = self::pool($ent, $ventureId);
+        $banks = (json_decode((string) $v->scope_json, true)['banks'] ?? []) ?: throw new \InvalidArgumentException('Choose the pool\'s bank accounts first (Ventures › Edit).');
+        if ($v->opening_cash_p === null) throw new \InvalidArgumentException('Type the pool\'s opening cash first.');
+        $have = DB::table('pc_cash')->where('venture_id', $v->id)->whereNotNull('bank_txn_id')->pluck('bank_txn_id')->flip();
+        $n = 0;
+        foreach (DB::table('fin_bank_transactions')->whereIn('bank_account_id', $banks)->where('txn_date', '>', $v->start_date)->orderBy('txn_date')->orderBy('id')->get() as $b) {
+            if (isset($have[$b->id])) continue;
+            $amt = (int) round(((float) ($b->amount_gbp ?? $b->amount)) * 100); if ($amt === 0) continue;
+            DB::table('pc_cash')->insert(['fk_id_ent' => $ent, 'venture_id' => $v->id, 'line_date' => $b->txn_date, 'amount_p' => $amt, 'kind' => 'TRADE', 'source' => 'BANK', 'ref' => mb_substr(trim(($b->counterparty ?? '') . ' ' . ($b->reference_no ?? '')), 0, 120),
+                'bank_txn_id' => $b->id, 'note' => mb_substr((string) $b->description, 0, 255), 'created_by' => $u->id, 'created_at' => now(), 'updated_at' => now()]); $n++;
+        }
+        return ['message' => $n ? "$n bank line(s) brought in. Mark any partner money as such." : 'No new bank line.'];
+    }
+
+    /** Owner 20-12: when the pool's cash ran out, whoever paid put his money in from that date – one money-in line per day it ran out. */
+    public static function makeFunding(object $u, int $ent, int $ventureId): array
+    {
+        self::guard($u); $v = self::pool($ent, $ventureId);
+        if (! $v->funder_party_id) throw new \InvalidArgumentException('Choose who pays when the pool\'s cash runs out (Ventures › Edit).');
+        $c = collect(self::cash($ent))->firstWhere('venture_id', $v->id) ?? throw new \InvalidArgumentException('No cash for this pool yet.');
+        foreach ($c['ran_out'] as $s) self::addEvent($u, $ent, ['venture_id' => $v->id, 'party_id' => $v->funder_party_id, 'kind' => 'IN', 'date' => $s['date'], 'amount' => $s['amount'] / 100, 'source' => 'CALC',
+            'ref' => 'pool cash ran out ' . $s['date'], 'note' => 'The pool\'s cash (with the sales money back in) ran out – paid by ' . PartnerService::name((int) $v->funder_party_id) . ' from this date']);
+        return ['message' => count($c['ran_out']) ? count($c['ran_out']) . ' money-in line(s) made – his capital and share grow from those dates.' : 'The pool never ran out – nothing to make.'];
+    }
+
+    // ---------------- an owner's own stock sold in partnership accounts ----------------
+    public static function owed(string $t, int $units, int $net, int $landed, ?float $sharePct): int
+    {
+        $cost = $units * $landed;
+        return match ($t) { 'OWNER' => $net, 'SHARE' => $cost + (int) round(($net - $cost) * ((float) ($sharePct ?? 50)) / 100), default => $cost };
+    }
+
+    public static function ownerSales(int $ent): array
+    {
+        $prod = DB::table('pc_products')->where('fk_id_ent', $ent)->get()->keyBy('id'); $vn = DB::table('pc_ventures')->where('fk_id_ent', $ent)->pluck('name', 'id');
+        return DB::table('pc_owner_sales')->where('fk_id_ent', $ent)->orderBy('month')->orderBy('product_id')->get()->map(function ($r) use ($prod, $vn) {
+            $p = $prod[$r->product_id] ?? null;
+            return ['id' => (int) $r->id, 'product_id' => (int) $r->product_id, 'product' => $p->name ?? '#' . $r->product_id, 'owner' => $p && $p->owner_party_id ? PartnerService::name((int) $p->owner_party_id) : null, 'venture' => $r->venture_id ? ($vn[$r->venture_id] ?? null) : null,
+                'month' => $r->month, 'units' => (int) $r->units, 'sales' => (int) $r->sales_p, 'net' => (int) $r->net_p, 'landed_each' => (int) $r->landed_each_p, 'treatment' => $r->treatment, 'owner_share_pct' => $r->owner_share_pct !== null ? (float) $r->owner_share_pct : null,
+                'owed' => (int) $r->owed_p, 'partnership_keeps' => (int) $r->net_p - (int) $r->owed_p, 'source' => $r->source, 'note' => $r->note];
+        })->all();
+    }
+
+    /** From the sales of each venture's shops: every owner's product (by its words), month by month – units, sales, money after fees; owed by its treatment. Typed rows are kept. */
+    public static function pullOwnerSales(object $u, int $ent): array
+    {
+        self::guard($u); $n = 0; $miss = [];
+        $products = DB::table('pc_products')->where('fk_id_ent', $ent)->whereNotNull('owner_party_id')->get();
+        foreach (DB::table('pc_ventures')->where('fk_id_ent', $ent)->get() as $v) {
+            $shops = json_decode((string) $v->scope_json, true)['shops'] ?? []; if (! $shops) continue;
+            foreach ($products as $p) {
+                if ($p->landed_each_p === null) { $miss[$p->name] = 1; continue; }
+                $words = array_filter(array_map('trim', explode('|', mb_strtolower($p->match_words)))); if (! $words) continue;
+                $rows = DB::table('t_sales')->where('fk_id_ent', $ent)->whereIn('fk_id_branch', $shops)->whereNotIn('status', ['Cancelled'])
+                    ->when($p->date_from, fn ($q) => $q->where('d_order', '>=', $p->date_from))->when($p->date_to, fn ($q) => $q->where('d_order', '<=', $p->date_to))
+                    ->where(function ($q) use ($words) { foreach ($words as $w) $q->orWhereRaw('LOWER(sku) LIKE ?', ['%' . $w . '%'])->orWhereRaw('LOWER(product_info) LIKE ?', ['%' . $w . '%']); })
+                    ->selectRaw("DATE_FORMAT(d_order,'%Y-%m') m, SUM(CASE WHEN status='Refunded' THEN 0 ELSE qty END) u, SUM(CASE WHEN status='Refunded' THEN 0 ELSE COALESCE(total_amount_gbp,total_amount) END) s, SUM(COALESCE(net_after_charges,0)) nt")->groupBy('m')->get();
+                foreach ($rows as $r) {
+                    $key = ['product_id' => $p->id, 'venture_id' => $v->id, 'month' => $r->m];
+                    if (DB::table('pc_owner_sales')->where($key)->where('source', 'MANUAL')->exists()) continue;      // a typed month is kept as typed
+                    $units = (int) $r->u; $net = (int) round((float) $r->nt * 100);
+                    DB::table('pc_owner_sales')->updateOrInsert($key, ['fk_id_ent' => $ent, 'units' => $units, 'sales_p' => (int) round((float) $r->s * 100), 'net_p' => $net, 'landed_each_p' => (int) $p->landed_each_p, 'treatment' => $p->treatment,
+                        'owner_share_pct' => $p->owner_share_pct, 'owed_p' => self::owed($p->treatment, $units, $net, (int) $p->landed_each_p, $p->owner_share_pct !== null ? (float) $p->owner_share_pct : null), 'source' => 'REPORT',
+                        'note' => 'From the sales of ' . $v->name . '\'s shops', 'created_by' => $u->id, 'created_at' => now(), 'updated_at' => now()]); $n++;
+                }
+            }
+        }
+        return ['message' => ($n ? "$n month(s) of the owners' products worked out." : 'No sale of an owner\'s product found.') . ($miss ? ' Type the landed cost of: ' . implode(', ', array_keys($miss)) . '.' : '')];
+    }
+
+    /** A month typed by hand (e.g. from the Partner Audit) – the owed amount is worked out by the treatment. */
+    public static function saveOwnerSale(object $u, int $ent, array $d): array
+    {
+        self::guard($u);
+        $p = DB::table('pc_products')->where('id', (int) ($d['product_id'] ?? 0))->where('fk_id_ent', $ent)->first() ?? throw new \InvalidArgumentException('Choose the product.');
+        if (! $p->owner_party_id) throw new \InvalidArgumentException('This product is the partnership\'s – choose its owner first.');
+        $m = (string) ($d['month'] ?? ''); if (! preg_match('/^\d{4}-\d{2}$/', $m)) throw new \InvalidArgumentException('Choose the month.');
+        $t = isset(self::TREATMENTS[$d['treatment'] ?? '']) ? $d['treatment'] : $p->treatment;
+        $units = (int) ($d['units'] ?? 0); $net = (int) round((float) ($d['net'] ?? 0) * 100); $landed = (int) round((float) ($d['landed_each'] ?? (($p->landed_each_p ?? 0) / 100)) * 100);
+        if ($units <= 0 || $landed <= 0) throw new \InvalidArgumentException('Type the units sold and the landed cost of one.');
+        $src = isset(self::SOURCES[$d['source'] ?? '']) ? $d['source'] : 'MANUAL'; if ($src === 'MANUAL' && trim((string) ($d['note'] ?? '')) === '') throw new \InvalidArgumentException('A figure typed by hand needs its reason.');
+        $share = isset($d['owner_share_pct']) && $d['owner_share_pct'] !== '' ? (float) $d['owner_share_pct'] : ($p->owner_share_pct !== null ? (float) $p->owner_share_pct : null);
+        DB::table('pc_owner_sales')->updateOrInsert(['product_id' => $p->id, 'venture_id' => ! empty($d['venture_id']) ? (int) $d['venture_id'] : null, 'month' => $m],
+            ['fk_id_ent' => $ent, 'units' => $units, 'sales_p' => (int) round((float) ($d['sales'] ?? 0) * 100), 'net_p' => $net, 'landed_each_p' => $landed, 'treatment' => $t, 'owner_share_pct' => $share,
+                'owed_p' => self::owed($t, $units, $net, $landed, $share), 'source' => $src === 'REPORT' ? 'REPORT' : 'MANUAL', 'note' => mb_substr((string) ($d['note'] ?? ''), 0, 255), 'created_by' => $u->id, 'created_at' => now(), 'updated_at' => now()]);
+        return ['message' => 'Saved – owed to the owner: £' . number_format(self::owed($t, $units, $net, $landed, $share) / 100, 2) . '.'];
+    }
+
+    /** Switch the treatment of a product: every month of it is worked out again (the history keeps the switch). */
+    public static function switchTreatment(object $u, int $ent, int $productId, string $t, ?float $share): array
+    {
+        self::guard($u); if (! isset(self::TREATMENTS[$t])) throw new \InvalidArgumentException('Choose COST, SHARE or OWNER.');
+        $p = DB::table('pc_products')->where('id', $productId)->where('fk_id_ent', $ent)->first() ?? throw new \InvalidArgumentException('Not found.');
+        DB::table('pc_products')->where('id', $p->id)->update(['treatment' => $t, 'owner_share_pct' => $share ?? $p->owner_share_pct, 'updated_at' => now()]);
+        foreach (DB::table('pc_owner_sales')->where('product_id', $p->id)->get() as $r)
+            DB::table('pc_owner_sales')->where('id', $r->id)->update(['treatment' => $t, 'owner_share_pct' => $share ?? $r->owner_share_pct, 'owed_p' => self::owed($t, (int) $r->units, (int) $r->net_p, (int) $r->landed_each_p, $share ?? ($r->owner_share_pct !== null ? (float) $r->owner_share_pct : null)), 'updated_at' => now()]);
+        Audit::log('pc_products', $p->id, 'UPDATE', ['treatment' => [$p->treatment, $t]], 'owner stock treatment switched', $ent);
+        return ['message' => $p->name . ': now ' . $t . ' – every month worked out again.'];
     }
 }
