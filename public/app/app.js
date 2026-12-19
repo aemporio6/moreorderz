@@ -1176,7 +1176,8 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
       if (r.startsWith('#/va-statements')) return await pageVaStatements();
       if (r.startsWith('#/practice-data')) return await (await loadMod('practice')).pagePracticeData();
       if (r.startsWith('#/sku-centre')) return await (await loadMod('skus')).pageSkuCentre();
-      if (r.startsWith('#/mail')) return await (await loadMod('mail')).pageMail();      // owner 19-12: the company mailbox, read only
+      if (r.startsWith('#/mail')) return await (await loadMod('mail')).pageMail();
+      if (r.startsWith('#/partner-capital')) return await (await loadMod('partnercapital')).page();      // owner 20-12: partner capital by ventures      // owner 19-12: the company mailbox, read only
       if (r.startsWith('#/va-scores')) return await (await loadMod('vascores')).pageVaScores();      // owner 19-12: Audit Desk's VA scores, reminders, lock all clean
       if (r.startsWith('#/accounts-register')) return await (await loadMod('register')).pageAccountsRegister();
       if (r.startsWith('#/payroll')) { const u = new URLSearchParams(r.split('?')[1] || ''); const P = await loadMod('pay'); return u.get('tab') === 'contracts' ? await P.pagePayContracts(u.get('all') === '1') : u.get('tab') === 'old' ? await P.pagePayOld() : await P.pagePayroll(u.get('month')); }
@@ -2972,7 +2973,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
   // ---------- VA statement per shop + month: make → Owner approves → payable for Finance, statement to the VA ----------
   /* owner 17-12 22:34: the screen file is split into parts. A part (public/app/mod/<name>.js) is loaded the first time one of its screens is opened and then kept;
      it gets the shell's helpers and gives its pages back. Team pay is the first part. */
-  const modCore = () => ({ $, $$, esc, api, act, busy, gbp, go, ic, miniForm, modal, openForm, toast });
+  const modCore = () => ({ $, $$, esc, api, act, busy, gbp, go, ic, miniForm, modal, openForm, toast, logoFor });
   const modWait = {};
   const loadMod = name => modWait[name] || (modWait[name] = new Promise((ok, bad) => { const s = document.createElement('script'); s.src = `/app/mod/${name}.js?v=${window.MO_V || ''}`;
     s.onload = () => { try { ok(MO.mods[name](modCore())); } catch (e) { delete modWait[name]; bad(e); } };

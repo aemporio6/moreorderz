@@ -129,6 +129,14 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::post('practice/load-audit', [\App\Http\Controllers\CoreExtrasController::class, 'practiceLoadAudit']);
         Route::get('mail', [\App\Http\Controllers\CoreExtrasController::class, 'mail']);
         Route::post('mail/pull', [\App\Http\Controllers\CoreExtrasController::class, 'mailPull']);
+        Route::get('partner-capital', [\App\Http\Controllers\CoreExtrasController::class, 'pcPage']);      // owner 20-12: partner capital by ventures
+        Route::post('partner-capital/venture/{id?}', [\App\Http\Controllers\CoreExtrasController::class, 'pcVenture'])->whereNumber('id');
+        Route::post('partner-capital/member/{id?}', [\App\Http\Controllers\CoreExtrasController::class, 'pcMember'])->whereNumber('id');
+        Route::post('partner-capital/event', [\App\Http\Controllers\CoreExtrasController::class, 'pcEvent']);
+        Route::post('partner-capital/event/{id}/reverse', [\App\Http\Controllers\CoreExtrasController::class, 'pcReverse'])->whereNumber('id');
+        Route::post('partner-capital/venture/{id}/pull', [\App\Http\Controllers\CoreExtrasController::class, 'pcPull'])->whereNumber('id');
+        Route::post('partner-capital/product/{id?}', [\App\Http\Controllers\CoreExtrasController::class, 'pcProduct'])->whereNumber('id');
+        Route::post('partner-capital/snapshot', [\App\Http\Controllers\CoreExtrasController::class, 'pcSnapshot']);
         Route::get('push/key', [\App\Http\Controllers\CoreExtrasController::class, 'pushKey']);
         Route::post('push/on', [\App\Http\Controllers\CoreExtrasController::class, 'pushOn']);
         Route::post('push/off', [\App\Http\Controllers\CoreExtrasController::class, 'pushOff']);

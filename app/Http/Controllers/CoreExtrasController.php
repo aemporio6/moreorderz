@@ -67,6 +67,15 @@ class CoreExtrasController extends Controller
     public function grantGive(Request $r) { return $this->pd(fn () => \App\Services\AccessGrants::give($r->user(), (int) $r->input('user_id'), (string) $r->input('kind'), $r->input('value') !== null ? (string) $r->input('value') : null, $r->input('until') ?: null, $r->input('hours') !== null && $r->input('hours') !== '' ? (float) $r->input('hours') : null, (string) $r->input('reason', ''), $r->input('from') ?: null)); }
     public function grantEnd(Request $r, int $id) { return $this->pd(fn () => \App\Services\AccessGrants::end($r->user(), $id, (string) $r->input('note', ''))); }
     public function mailBody(Request $r, int $id) { return $this->pd(fn () => \App\Services\MailIntake::body($r->user(), $id)); }      // owner 19-12: click → the whole email
+    // owner 20-12: partner capital by ventures (claude/PARTNER_CAPITAL_DESIGN.md)
+    public function pcPage(Request $r) { return \App\Services\PartnerCapital::page($r->user(), $this->ent(), $r->query()); }
+    public function pcVenture(Request $r, ?int $id = null) { return $this->pd(fn () => \App\Services\PartnerCapital::saveVenture($r->user(), $this->ent(), $r->all(), $id)); }
+    public function pcMember(Request $r, ?int $id = null) { return $this->pd(fn () => \App\Services\PartnerCapital::saveMember($r->user(), $this->ent(), $r->all(), $id)); }
+    public function pcEvent(Request $r) { return $this->pd(fn () => \App\Services\PartnerCapital::addEvent($r->user(), $this->ent(), $r->all())); }
+    public function pcReverse(Request $r, int $id) { return $this->pd(fn () => \App\Services\PartnerCapital::reverse($r->user(), $this->ent(), $id, (string) $r->input('why', ''))); }
+    public function pcPull(Request $r, int $id) { return $this->pd(fn () => \App\Services\PartnerCapital::pullProfit($r->user(), $this->ent(), $id, (string) $r->input('from', '2026-01-01'), (string) $r->input('to', date('Y-m-d')))); }
+    public function pcProduct(Request $r, ?int $id = null) { return $this->pd(fn () => \App\Services\PartnerCapital::saveProduct($r->user(), $this->ent(), $r->all(), $id)); }
+    public function pcSnapshot(Request $r) { return $this->pd(fn () => \App\Services\PartnerCapital::saveSnapshot($r->user(), $this->ent(), (array) $r->input('data', []), (string) $r->input('title', 'Partner Audit 2026'), (string) $r->input('source', ''))); }
     public function pushKey() { return ['key' => \App\Services\WebPush::publicKey()]; }      // Rule 0: free phone notifications
     public function pushOn(Request $r) { return $this->pd(fn () => \App\Services\WebPush::subscribe($r->user(), (array) $r->input('subscription', []), (string) $r->userAgent())); }
     public function pushOff(Request $r) { return \App\Services\WebPush::unsubscribe($r->user(), (string) $r->input('endpoint', '')); }
