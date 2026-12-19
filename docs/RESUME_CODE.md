@@ -1,3 +1,4 @@
+20-12 02:40 12508d4 LIVE both: pool cash watch (000331), papers from the document desk fill partner-capital lines + print tab / partner statement (000332). Practice: pool "Vartleaves (pool)" id 1 with 22 SNAPSHOT cash lines – month ends match Partner Audit within £1 (whole-pound inputs). NEXT #69 statements/story/VAT per platform, #70 scenarios + golden.
 20-12 01:40 a13c92d LIVE both: Partner capital (pc_* tables, M_11_CAPITAL #/partner-capital, PartnerCapital service, partnercapital.js 6 tabs). Practice: Partner Audit 2026 snapshot id 1 saved (read only, 16 pages of tables). NEXT: #68 pool cash watch + SHARE/COST/OWNER + shared cost drivers; #69 statements/VAT; #70 scenarios + golden tests (figures in scratch pa_golden.txt, not in repo).
 # How to resume MoreOrderz – exactly as it runs now (updated 06-12 21:05)
 
