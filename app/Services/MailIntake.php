@@ -34,20 +34,26 @@ class MailIntake
     ];
 
     // ---------------- connection ----------------
-    public static function conn(): ?object { return DB::table('api_connections')->where('adapter', 'GOOGLE_MAIL')->whereNotIn('status', ['OFF'])->orderByDesc('fk_id_ent')->first(); }
+    public static function conn(): ?object { return self::$cur ?? DB::table('api_connections')->where('adapter', 'GOOGLE_MAIL')->whereNotIn('status', ['OFF'])->orderBy('id')->first(); }
+    /** owner 20-12 05:21: every connected mailbox (the company one, the one the bank writes to …) */
+    public static function conns() { return DB::table('api_connections')->where('adapter', 'GOOGLE_MAIL')->whereNotIn('status', ['OFF'])->orderBy('id')->get(); }
+    public static ?object $cur = null;      // the mailbox being read now
 
     public static function state(): array
     {
         $c = self::conn(); $s = $c ? Connections::secrets($c) : []; $cfg = $c ? (json_decode((string) $c->settings_json, true) ?: []) : [];
         $drive = DB::table('api_connections')->where('adapter', 'GOOGLE_DRIVE')->whereNotIn('status', ['OFF'])->first(); $ds = $drive ? Connections::secrets($drive) : [];
-        return ['connected' => ! empty($s['refresh_token']), 'mailbox' => $cfg['mailbox'] ?? null, 'last_pull' => $cfg['last_pull'] ?? null, 'last_error' => $c->last_error ?? null,
+        $boxes = self::conns()->map(function ($x) { $xs = Connections::secrets($x); $xc = json_decode((string) $x->settings_json, true) ?: [];
+            return ['id' => (int) $x->id, 'mailbox' => $xc['mailbox'] ?? null, 'connected' => ! empty($xs['refresh_token']), 'last_pull' => $xc['last_pull'] ?? null, 'last_error' => $x->last_error,
+                'emails' => (int) DB::table('mail_messages')->where('conn_id', $x->id)->count()]; })->values()->all();
+        return ['connected' => ! empty($s['refresh_token']), 'mailbox' => $cfg['mailbox'] ?? null, 'last_pull' => $cfg['last_pull'] ?? null, 'last_error' => $c->last_error ?? null, 'mailboxes' => $boxes,
             'signin_ready' => ! empty($s['oauth_client_id'] ?? $ds['oauth_client_id'] ?? null), 'on' => Choices::get('MAIL_INTAKE', Context::ent() ?: null) !== 'OFF'];
     }
 
     /** The connection row (made once; the sign-in client is the same as Google Drive's – copied, never typed). */
-    private static function ensureConn(): object
+    private static function ensureConn(?int $id = null, bool $another = false): object
     {
-        $c = self::conn();
+        $c = $id ? DB::table('api_connections')->where('id', $id)->where('adapter', 'GOOGLE_MAIL')->first() : ($another ? null : self::conn());
         if (! $c) {
             $id = (int) DB::table('api_connections')->insertGetId(RecordService::fillNotNull('api_connections', ['fk_id_ent' => (int) (Context::ent() ?: 1), 'provider' => 'Google', 'adapter' => 'GOOGLE_MAIL', 'label' => 'Company mailbox (read only)', 'status' => 'NEW', 'settings_json' => '{}']));
             $c = Connections::row($id);
@@ -60,16 +66,17 @@ class MailIntake
         return Connections::row((int) $c->id);
     }
 
-    public static function start(string $redirect, string $state): string
+    public static ?int $startedConn = null;      // the mailbox the sign-in is for (kept in the session by the controller)
+    public static function start(string $redirect, string $state, bool $another = false): string
     {
-        $c = self::ensureConn(); $s = Connections::secrets($c);
+        $c = self::ensureConn(null, $another); self::$startedConn = (int) $c->id; $s = Connections::secrets($c);
         if (empty($s['oauth_client_id'])) throw new \InvalidArgumentException('The Google sign-in client is not set up yet (it is the same one as Google Drive).');
         return GmailReader::signInUrl($s['oauth_client_id'], $redirect, $state);
     }
 
-    public static function back(string $code, string $redirect): string
+    public static function back(string $code, string $redirect, ?int $connId = null): string
     {
-        $c = self::ensureConn(); $ad = Connections::adapter($c); $t = $ad->exchange($code, $redirect);
+        $c = self::ensureConn($connId); $ad = Connections::adapter($c); $t = $ad->exchange($code, $redirect);
         Connections::addSecrets($c, $t);
         $who = ''; try { $who = Connections::adapter(Connections::row((int) $c->id))->whoAmI(); } catch (\Throwable $e) {}
         $cfg = json_decode((string) DB::table('api_connections')->where('id', $c->id)->value('settings_json'), true) ?: [];
@@ -103,11 +110,11 @@ class MailIntake
     {
         if (! $c) return 0; $cfg = json_decode((string) DB::table('api_connections')->where('id', $c->id)->value('settings_json'), true) ?: [];
         if (empty($cfg['history_until']) || ! empty($cfg['history_done'])) return 0;
-        $oldest = (string) DB::table('mail_messages')->where('fk_id_ent', $ent)->min('received_at');
+        $oldest = (string) DB::table('mail_messages')->where('fk_id_ent', $ent)->when($c, fn ($q) => $q->where('conn_id', $c->id))->min('received_at');
         $before = $oldest ? strtotime($oldest) + 60 : time();
         $ids = $ad->ids('after:' . strtotime($cfg['history_until']) . ' before:' . $before . ' -in:chats -in:sent -in:drafts', 150); $n = 0;
         foreach ($ids as $id) {
-            if (DB::table('mail_messages')->where('fk_id_ent', $ent)->where('provider_id', $id)->exists()) continue;
+            if (DB::table('mail_messages')->where('fk_id_ent', $ent)->where('provider_id', $id)->when($c, fn ($q) => $q->where('conn_id', $c->id))->exists()) continue;
             self::ingest($ent, $ad->message($id), $ad, true); $n++;
             if (! self::$adapter) usleep(200000);
         }
@@ -143,17 +150,30 @@ class MailIntake
     /** Read new mail (every 15 minutes). First run: the last 3 days; then from the newest email read, one day of overlap (the provider id keeps it once). */
     public static function pull(int $max = 300): array
     {
+        if (self::$adapter) return self::pullOne($max);      // tests
+        $out = ['read' => 0, 'new' => 0, 'why' => null]; $whys = [];
+        foreach (self::conns() as $box) {
+            if (empty(Connections::secrets($box)['refresh_token'])) continue;
+            self::$cur = $box; try { $r = self::pullOne($max); } finally { self::$cur = null; }
+            $out['read'] += $r['read']; $out['new'] += $r['new']; if ($r['why']) $whys[] = (json_decode((string) $box->settings_json, true)['mailbox'] ?? 'mailbox') . ': ' . $r['why'];
+        }
+        if (! self::conns()->first(fn ($b) => ! empty(Connections::secrets($b)['refresh_token']))) return ['read' => 0, 'new' => 0, 'why' => 'The company mailbox is not connected yet.'];
+        $out['why'] = $whys ? implode(' · ', $whys) : null; return $out;
+    }
+
+    private static function pullOne(int $max = 300): array
+    {
         $c = self::conn(); $ent = (int) ($c->fk_id_ent ?? 1) ?: 1;
         if (! self::$adapter && (! $c || empty(Connections::secrets($c)['refresh_token']))) return ['read' => 0, 'new' => 0, 'why' => 'The company mailbox is not connected yet.'];
         if (Choices::get('MAIL_INTAKE', $ent) === 'OFF') return ['read' => 0, 'new' => 0, 'why' => 'Switched off (Settings › Choices › MAIL_INTAKE).'];
         $ad = self::$adapter ?? Connections::adapter($c);
-        $last = DB::table('mail_messages')->where('fk_id_ent', $ent)->max('received_at');
+        $last = DB::table('mail_messages')->where('fk_id_ent', $ent)->when(self::$cur, fn ($q) => $q->where('conn_id', self::$cur->id))->max('received_at');
         $q = ($last ? 'after:' . (strtotime((string) $last) - 86400) : 'newer_than:3d') . ' -in:chats -in:sent -in:drafts';
         $new = 0; $read = 0; $err = null;
         try {
             self::$labelNames = method_exists($ad, 'labelNames') ? $ad->labelNames() : [];      // the owner's own Gmail folders, by name
             foreach ($ad->ids($q, $max) as $id) {      // oldest first (ids() turns the list) – a run that stops half way carries on from there next time
-                if (DB::table('mail_messages')->where('fk_id_ent', $ent)->where('provider_id', $id)->exists()) continue;
+                if (DB::table('mail_messages')->where('fk_id_ent', $ent)->where('provider_id', $id)->when(self::$cur, fn ($q) => $q->where('conn_id', self::$cur->id))->exists()) continue;
                 $m = $ad->message($id); $read++;
                 self::ingest($ent, $m, $ad); $new++;
                 if (! self::$adapter) usleep(200000);      // gentle: about 5 emails a second keeps under Google's per-minute limit
@@ -269,7 +289,7 @@ class MailIntake
         $dupDays = (int) (Choices::get('MAIL_DUP_DAYS', $ent) ?: 3); $when = $m['date'] ?? now()->toDateTimeString();
         $dup = DB::table('mail_messages')->where('fk_id_ent', $ent)->where('fingerprint', $fp)->whereNull('dup_of')->where('received_at', '>=', date('Y-m-d H:i:s', strtotime($when . " -$dupDays day")))->orderBy('id')->first();
         $status = $dup ? 'DUP' : match ($kind) { 'JUNK' => 'JUNK', 'OFFER' => 'OFFER', 'SECURITY', 'NOTE', 'OTHER', 'REPORT_FILE' => 'NOTE', default => 'NEW' };
-        $row = ['fk_id_ent' => $ent, 'mailbox' => mb_substr($to, 0, 190), 'provider_id' => mb_substr((string) $m['id'], 0, 64), 'thread_id' => mb_substr((string) ($m['thread'] ?? ''), 0, 64) ?: null,
+        $row = ['fk_id_ent' => $ent, 'conn_id' => self::$cur->id ?? (self::conn()->id ?? null), 'mailbox' => mb_substr($to, 0, 190), 'provider_id' => mb_substr((string) $m['id'], 0, 64), 'thread_id' => mb_substr((string) ($m['thread'] ?? ''), 0, 64) ?: null,
             'from_addr' => mb_substr($from, 0, 190), 'from_name' => $fromName ? mb_substr($fromName, 0, 120) : null, 'from_domain' => mb_substr($domain, 0, 120), 'to_addr' => mb_substr($to, 0, 190),
             'subject' => $kind === 'SECURITY' ? 'Security message from ' . ($platform ?: $domain) : mb_substr($subject, 0, 250),      // a code or a password link is never kept
             'body_text' => $kind === 'SECURITY' || $kind === 'JUNK' ? null : mb_substr($text, 0, 60000),      // the whole email (owner 19-12: click → the full email); never a code / password message
@@ -539,7 +559,7 @@ class MailIntake
         if ($text === null && $r->kind === 'SECURITY' && ($u->role_code ?? '') !== 'OWNER') return ['text' => null, 'why' => 'Security messages (codes, sign-in links) open for the Owner only.', 'gmail' => self::gmailLink($r)];
         if ($text === null && ($r->kind !== 'JUNK')) {
             try {
-                $c = self::conn(); $ad = self::$adapter ?? ($c ? Connections::adapter($c) : null);
+                $c = ($r->conn_id ?? null) ? DB::table('api_connections')->where('id', $r->conn_id)->first() : self::conn(); $ad = self::$adapter ?? ($c ? Connections::adapter($c) : null);
                 if ($ad) { $m = $ad->message((string) $r->provider_id); $text = (string) ($m['text'] ?? '');
                     if ($r->kind !== 'SECURITY') DB::table('mail_messages')->where('id', $id)->update(['body_text' => mb_substr($text, 0, 60000)]); }
             } catch (\Throwable $e) { return ['text' => $r->snippet, 'why' => 'The mailbox did not answer just now – the start of the email is shown.', 'gmail' => self::gmailLink($r)]; }
@@ -641,10 +661,10 @@ class MailIntake
             $wait = DB::table('mail_messages')->where('fk_id_ent', $ent)->where('status', 'WAIT')->count();
             if ($wait) $out[] = Today::line('mail', 'check', "$wait money email(s) wait for their bank line", 'The email says money moved; the bank file does not show it yet.', '#/mail?view=list&tile=what:MONEY&tick=all', 'Look', null, 40);
         }
-        if ($role === 'OWNER' && ($c = self::conn())) {      // Rule 0: a mailbox that stopped reading is said on the front page, not only on the Mail screen
+        if ($role === 'OWNER') foreach (self::conns() as $c) {      // Rule 0: a mailbox that stopped reading is said on the front page, not only on the Mail screen (each mailbox)
             $cfg = json_decode((string) $c->settings_json, true) ?: []; $last = $cfg['last_pull'] ?? null; $hasKey = ! empty(Connections::secrets($c)['refresh_token']);
             if ($hasKey && ($c->last_error || ! $last || strtotime($last) < time() - 2 * 3600))
-                $out[] = Today::line('mail', 'late', 'The company mailbox stopped reading', ($c->last_error ? mb_strimwidth((string) $c->last_error, 0, 140, '…') : 'Nothing read for more than 2 hours') . ' – open Mail and press Connect again (a changed Google password or a removed permission does this).', '#/mail', 'Open Mail', null, 95);
+                $out[] = Today::line('mail', 'late', 'The mailbox ' . ($cfg['mailbox'] ?? '') . ' stopped reading', ($c->last_error ? mb_strimwidth((string) $c->last_error, 0, 140, '…') : 'Nothing read for more than 2 hours') . ' – open Mail and press Connect again (a changed Google password or a removed permission does this).', '#/mail', 'Open Mail', null, 95);
         }
         return $out;
     }

@@ -420,7 +420,7 @@ class AdminController extends Controller
     {
         if (! \App\Services\SecretLock::realOwner($r->user())) return redirect('/#/mail?mail=owner');
         $state = bin2hex(random_bytes(16)); $r->session()->put('mail_state', $state);
-        try { return redirect()->away(\App\Services\MailIntake::start($this->mailRedirect(), $state)); }
+        try { $url = \App\Services\MailIntake::start($this->mailRedirect(), $state, (bool) $r->query('another')); $r->session()->put('mail_conn', \App\Services\MailIntake::$startedConn); return redirect()->away($url); }
         catch (\InvalidArgumentException $e) { return redirect('/#/mail?mail=missing'); }
     }
     public function mailBack(Request $r)
@@ -428,7 +428,7 @@ class AdminController extends Controller
         if (! \App\Services\SecretLock::realOwner($r->user())) return redirect('/#/mail?mail=owner');
         $state = (string) $r->session()->pull('mail_state', '');
         if ($state === '' || ! hash_equals($state, (string) $r->query('state', '')) || ! $r->query('code')) return redirect('/#/mail?mail=' . ($r->query('error') ? 'refused' : 'bad'));
-        try { \App\Services\MailIntake::back((string) $r->query('code'), $this->mailRedirect()); return redirect('/#/mail?mail=ok'); }
+        try { \App\Services\MailIntake::back((string) $r->query('code'), $this->mailRedirect(), ($cid = (int) $r->session()->pull('mail_conn', 0)) ?: null); return redirect('/#/mail?mail=ok'); }
         catch (\Throwable $e) { report($e); return redirect('/#/mail?mail=failed'); }
     }
     public function driveBack(Request $r)

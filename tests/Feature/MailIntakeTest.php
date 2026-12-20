@@ -207,4 +207,16 @@ class MailIntakeTest extends TestCase
         $this->assertGreaterThanOrEqual(1, MailIntake::trimTexts(1));
         $this->assertSame('', DB::table('mail_messages')->where('id', $now)->value('body_text'));
     }
+
+    public function test_more_than_one_mailbox_is_listed_and_each_email_knows_its_mailbox(): void
+    {
+        $this->actingAs($this->owner);
+        foreach (['company@example.com', 'bank@example.com'] as $mb) DB::table('api_connections')->insert(\App\Services\RecordService::fillNotNull('api_connections', ['fk_id_ent' => 1, 'provider' => 'Google', 'adapter' => 'GOOGLE_MAIL', 'label' => 'Mailbox', 'status' => 'CONNECTED', 'settings_json' => json_encode(['mailbox' => $mb])]));
+        $st = \App\Services\MailIntake::state(); $this->assertSame(['company@example.com', 'bank@example.com'], array_column($st['mailboxes'], 'mailbox'));
+        $second = DB::table('api_connections')->where('adapter', 'GOOGLE_MAIL')->orderByDesc('id')->first();
+        \App\Services\MailIntake::$cur = $second;
+        try { $id = \App\Services\MailIntake::ingest(1, ['id' => 'x-1', 'thread' => 't', 'from' => 'Bank <alerts@bank.example>', 'to' => 'bank@example.com', 'subject' => 'You received £10.00', 'date' => now()->toDateTimeString(), 'text' => 'You received £10.00', 'labels' => []]); }
+        finally { \App\Services\MailIntake::$cur = null; }
+        $this->assertSame((int) $second->id, (int) DB::table('mail_messages')->where('provider_id', 'x-1')->value('conn_id'));
+    }
 }
