@@ -44,7 +44,7 @@ class PartnerCapital
         $ev = DB::table('pc_events')->where('fk_id_ent', $ent)->whereIn('scenario_id', array_unique([0, $scenario]))
             ->whereNotIn('id', DB::table('pc_events')->where('fk_id_ent', $ent)->whereNotNull('reverses_id')->pluck('reverses_id')->all() ?: [0])->whereNull('reverses_id')
             ->when($until, fn ($q) => $q->where('event_date', '<=', $until))->orderBy('event_date')->orderByRaw("FIELD(kind,'OPEN','IN','JOIN','LEAVE','OUT','PROFIT')")->orderBy('id')->get();
-        $cap = []; $acc = []; $last = null; $rows = []; $vprof = []; $vpct = []; $warn = []; $tot = ['in' => 0, 'out' => 0, 'profit' => 0, 'open' => 0];
+        $cap = []; $acc = []; $last = null; $rows = []; $vprof = []; $vpct = []; $warn = []; $evp = []; $tot = ['in' => 0, 'out' => 0, 'profit' => 0, 'open' => 0];
         $row = function ($v, $p, $m) use (&$rows, &$cap) { $rows[$v][$p][$m] ??= ['opening' => $cap[$v][$p] ?? 0, 'in' => 0, 'out' => 0, 'join' => 0, 'profit' => 0, 'closing' => 0, 'pct' => null]; };
         // owner 20-12 (as Partner Audit: "Fahad stops on his exit date"): a partner whose membership of a venture ended earns there only up to that day
         $ends = []; foreach ($members as $vv => $ms) foreach ($ms->groupBy('party_id') as $pp => $rs) $ends[$vv][(int) $pp] = $rs->contains(fn ($r) => ! $r->date_to) ? null : date('Y-m-d', strtotime($rs->max('date_to') . ' +1 day'));
@@ -83,7 +83,7 @@ class PartnerCapital
                             $row($v, $pp, $m); $rows[$v][$pp][$m]['profit'] += $part; $rows[$v][$pp][$m]['pct'] = round(100 * $weights[$pp] / $sumW, 4); $cap[$v][$pp] = ($cap[$v][$pp] ?? 0) + $part;
                             $vprof[$v][$pp] = ($vprof[$v][$pp] ?? 0) + $part; $vpct[$v][$pp] = round(100 * $weights[$pp] / $sumW, 4);
                         }
-                        $tot['profit'] += (int) $e->amount_p; break;
+                        $tot['profit'] += (int) $e->amount_p; $evp[$v] = ($evp[$v] ?? 0) + (int) $e->amount_p; break;
                     }
                     if (($vs[$v]->method ?? 'CAPITAL') === 'FIXED') {
                         foreach ($members[$v] ?? [] as $mb) if ($mb->date_from <= $e->event_date && (! $mb->date_to || $mb->date_to >= $e->event_date)) $weights[(int) $mb->party_id] = (float) $mb->fixed_pct;
@@ -98,7 +98,7 @@ class PartnerCapital
                         $row($v, $pp, $m); $rows[$v][$pp][$m]['profit'] += $part; $rows[$v][$pp][$m]['pct'] = round(100 * $weights[$pp] / $sumW, 4);
                         $cap[$v][$pp] = ($cap[$v][$pp] ?? 0) + $part;
                     }
-                    $tot['profit'] += (int) $e->amount_p; break;
+                    $tot['profit'] += (int) $e->amount_p; $evp[$v] = ($evp[$v] ?? 0) + (int) $e->amount_p; break;
             }
             foreach ($cap as $vv => $ps) foreach ($ps as $pp => $c) if (isset($rows[$vv][$pp][$m])) $rows[$vv][$pp][$m]['closing'] = $c;
         }
@@ -106,6 +106,17 @@ class PartnerCapital
         foreach ($rows as $v => &$ps) foreach ($ps as $p => &$ms) { ksort($ms); $run = null; foreach ($ms as $m => &$r) { if ($run !== null) $r['opening'] = $run; $r['closing'] = $r['opening'] + $r['in'] - $r['out'] + $r['join'] + $r['profit']; $run = $r['closing']; } unset($r); } unset($ps, $ms);
         $capital = 0; foreach ($cap as $ps) $capital += array_sum($ps);
         $proofs = [['Partners\' capital = opening + money in − money out + profit (joins only move it)', $capital, $tot['open'] + $tot['in'] - $tot['out'] + $tot['profit']]];
+        // owner 20-12 (Rule 0, as Partner Audit "all checks match to the penny"): every total worked out a second way, from the statement lines
+        $sIn = 0; $sOut = 0; $sJoin = 0; $sProf = []; $last = []; $perP = [];
+        foreach ($rows as $v => $ps) foreach ($ps as $p => $ms) { foreach ($ms as $r) { $sIn += $r['in']; $sOut += $r['out']; $sJoin += $r['join']; $sProf[$v] = ($sProf[$v] ?? 0) + $r['profit']; } $l = end($ms); $last[$v][$p] = $l['closing']; $perP[$p] = ($perP[$p] ?? 0) + $l['closing']; }
+        $proofs[] = ['Statement: the last closing of every partner in every venture adds up to the capital', array_sum(array_map('array_sum', $last)), $capital];
+        $proofs[] = ['Statement: money in on the lines = opening + money in', $sIn, $tot['open'] + $tot['in']];
+        $proofs[] = ['Statement: money out on the lines = money out', $sOut, $tot['out']];
+        $proofs[] = ['Joins only move capital between pool and venture – they add up to nothing', $sJoin, 0];
+        foreach ($evp as $v => $amt) $proofs[] = [($vs[$v]->name ?? ('Venture ' . $v)) . ': profit shared out to partners = its profit lines', $sProf[$v] ?? 0, $amt];
+        $perC = []; foreach ($cap as $v => $ps) foreach ($ps as $p => $x) $perC[$p] = ($perC[$p] ?? 0) + $x;
+        foreach ($perC as $p => $x) $proofs[] = [($p ? PartnerService::name((int) $p) : 'Not given to anyone') . ': capital worked out line by line = statement closing', $x, $perP[$p] ?? 0];
+        foreach ($cap as $v => $ps) foreach ($ps as $p => $x) if (isset($last[$v][$p])) $proofs[] = [($vs[$v]->name ?? $v) . ' · ' . ($p ? PartnerService::name((int) $p) : '—') . ': capital = statement', $x, $last[$v][$p]];
         return ['rows' => $rows, 'capital' => $cap, 'total' => $capital, 'totals' => $tot, 'proofs' => array_map(fn ($x) => ['check' => $x[0], 'a' => $x[1], 'b' => $x[2], 'ok' => $x[1] === $x[2]], $proofs), 'warnings' => $warn, 'venture_profit' => $vprof, 'venture_pct' => $vpct];
     }
 
@@ -132,11 +143,12 @@ class PartnerCapital
         $events = DB::table('pc_events')->where('fk_id_ent', $ent)->whereIn('scenario_id', [0, $scen])->when($only, fn ($q) => $q->where(fn ($w) => $w->where('party_id', $only)->orWhereNull('party_id')))->orderByDesc('event_date')->orderByDesc('id')->limit(2000)->get()
             ->map(fn ($e) => ['id' => (int) $e->id, 'venture_id' => (int) $e->venture_id, 'party_id' => $e->party_id ? (int) $e->party_id : null, 'name' => $e->party_id ? $name($e->party_id) : null, 'date' => $e->event_date, 'kind' => $e->kind, 'amount' => (int) $e->amount_p, 'pct' => $e->pct !== null ? (float) $e->pct : null, 'source' => $e->source, 'ref' => $e->ref, 'note' => $e->note, 'scenario' => (int) $e->scenario_id, 'paper' => $e->paper_id ? (int) $e->paper_id : null, 'reversed' => DB::table('pc_events')->where('reverses_id', $e->id)->exists(), 'is_reversal' => (bool) $e->reverses_id]);
         $snap = DB::table('pc_snapshots')->where('fk_id_ent', $ent)->orderByDesc('id')->first();
+        $confidence = self::confidence($ent, $scen);
         $compare = null;      // owner 20-12: What-if on top of Actual – each partner's capital both ways
         if ($scen > 0) { $a = self::compute($ent, 0, $f['until'] ?? null); $per = fn ($cc) => collect($cc['capital'])->reduce(function ($t, $ps) { foreach ($ps as $p => $x) $t[$p] = ($t[$p] ?? 0) + $x; return $t; }, []);
             $pa = $per($a); $pw = $per($c); $compare = collect(array_unique(array_merge(array_keys($pa), array_keys($pw))))->filter(fn ($p) => ! $only || $p === $only)->map(fn ($p) => ['id' => $p, 'name' => $name($p), 'actual' => $pa[$p] ?? 0, 'whatif' => $pw[$p] ?? 0, 'diff' => ($pw[$p] ?? 0) - ($pa[$p] ?? 0)])->values()->all();
             $compare = ['rows' => $compare, 'lines' => DB::table('pc_events')->where('fk_id_ent', $ent)->where('scenario_id', $scen)->whereNull('reverses_id')->count()]; }
-        return ['ventures' => $ventures, 'statement' => $statement, 'events' => $events, 'total' => $c['total'], 'totals' => $c['totals'], 'proofs' => $c['proofs'], 'warnings' => $c['warnings'], 'scenario' => $scen, 'compare' => $compare,
+        return ['ventures' => $ventures, 'statement' => $statement, 'events' => $events, 'total' => $c['total'], 'totals' => $c['totals'], 'proofs' => $c['proofs'], 'warnings' => $c['warnings'], 'scenario' => $scen, 'compare' => $compare, 'confidence' => $confidence,
             'partners' => $only ? [['id' => $only, 'name' => $name($only), 'is_partner' => true]] : self::people($ent, $parties->all()),
             'with_capital' => $parties->map(fn ($p) => ['id' => (int) $p, 'name' => $name($p)])->values(),
             'products' => DB::table('pc_products')->where('fk_id_ent', $ent)->orderBy('owner_party_id')->orderBy('name')->get()->map(fn ($r) => ['id' => (int) $r->id, 'name' => $r->name, 'words' => $r->match_words, 'owner_party_id' => $r->owner_party_id ? (int) $r->owner_party_id : null, 'owner' => $r->owner_party_id ? $name($r->owner_party_id) : 'The partnership', 'treatment' => $r->treatment, 'landed_each' => $r->landed_each_p !== null ? (int) $r->landed_each_p : null, 'owner_share_pct' => $r->owner_share_pct !== null ? (float) $r->owner_share_pct : null, 'from' => $r->date_from, 'to' => $r->date_to, 'note' => $r->note]),
@@ -255,6 +267,17 @@ class PartnerCapital
     }
 
     // ---------------- the pool's cash (owner 20-12 01:02) ----------------
+    /** Owner 20-12 (Rule 0, as Partner Audit "confidence"): of all the £ on the money lines, how much comes straight from reports, invoices or the bank. */
+    public static function confidence(int $ent, int $scenario = 0): array
+    {
+        $gone = DB::table('pc_events')->where('fk_id_ent', $ent)->whereNotNull('reverses_id')->pluck('reverses_id')->all() ?: [0];
+        $by = DB::table('pc_events')->where('fk_id_ent', $ent)->whereIn('scenario_id', array_unique([0, $scenario]))->whereNull('reverses_id')->whereNotIn('id', $gone)
+            ->selectRaw('source, SUM(ABS(amount_p)) AS p, COUNT(*) AS n')->groupBy('source')->get();
+        $all = (int) $by->sum('p'); $straight = (int) $by->whereIn('source', ['REPORT', 'INVOICE', 'BANK'])->sum('p');
+        $rows = $by->map(fn ($r) => ['source' => $r->source, 'label' => self::SOURCES[$r->source][0] ?? $r->source, 'color' => self::SOURCES[$r->source][1] ?? '#888', 'amount' => (int) $r->p, 'lines' => (int) $r->n, 'pct' => $all ? round(100 * $r->p / $all, 1) : 0])->sortByDesc('amount')->values()->all();
+        return ['pct' => $all ? round(100 * $straight / $all, 1) : 0, 'straight' => $straight, 'all' => $all, 'by' => $rows];
+    }
+
     private static function liveCash($q) { return $q->whereNull('reverses_id')->whereNotIn('id', DB::table('pc_cash')->whereNotNull('reverses_id')->pluck('reverses_id')->all() ?: [0]); }
 
     /**
@@ -266,7 +289,8 @@ class PartnerCapital
     {
         $out = [];
         foreach (DB::table('pc_ventures')->where('fk_id_ent', $ent)->whereNotNull('opening_cash_p')->orderBy('id')->get() as $v) {
-            $lines = self::liveCash(DB::table('pc_cash')->where('venture_id', $v->id)->where('kind', 'TRADE'))->orderBy('line_date')->orderBy('id')->get()->map(fn ($l) => ['d' => $l->line_date, 'a' => (int) $l->amount_p, 'f' => 0]);
+            $ids = array_merge([(int) $v->id], DB::table('pc_ventures')->where('parent_id', $v->id)->whereNull('opening_cash_p')->pluck('id')->map(fn ($x) => (int) $x)->all());      // a venture inside the pool spends the pool's cash
+            $lines = self::liveCash(DB::table('pc_cash')->whereIn('venture_id', $ids)->where('kind', 'TRADE'))->orderBy('line_date')->orderBy('id')->get()->map(fn ($l) => ['d' => $l->line_date, 'a' => (int) $l->amount_p, 'f' => 0]);
             $fund = DB::table('pc_events')->where('venture_id', $v->id)->where('kind', 'IN')->where('ref', 'like', 'pool cash ran out%')->where('scenario_id', 0)->whereNull('reverses_id')
                 ->whereNotIn('id', DB::table('pc_events')->whereNotNull('reverses_id')->pluck('reverses_id')->all() ?: [0])->get()->map(fn ($e) => ['d' => $e->event_date, 'a' => (int) $e->amount_p, 'f' => 1]);
             $all = $lines->concat($fund)->sortBy(fn ($x) => $x['d'] . ($x['f'] ? '0' : '1'))->values();      // a funding line on a day comes before that day's payments
@@ -281,8 +305,13 @@ class PartnerCapital
             ksort($months);
             $out[] = ['venture_id' => (int) $v->id, 'name' => $v->name, 'opening' => (int) $v->opening_cash_p, 'since' => $v->start_date, 'funder_party_id' => $v->funder_party_id ? (int) $v->funder_party_id : null,
                 'funder' => $v->funder_party_id ? PartnerService::name((int) $v->funder_party_id) : null, 'months' => array_values($months), 'now' => $bal, 'lowest' => ['amount' => $low[0], 'date' => $low[1]],
-                'ran_out' => $short, 'lines' => self::liveCash(DB::table('pc_cash')->where('venture_id', $v->id))->orderByDesc('line_date')->orderByDesc('id')->limit(1500)->get()
-                    ->map(fn ($l) => ['id' => (int) $l->id, 'date' => $l->line_date, 'amount' => (int) $l->amount_p, 'kind' => $l->kind, 'source' => $l->source, 'ref' => $l->ref, 'note' => $l->note, 'paper' => $l->paper_id ? (int) $l->paper_id : null])];
+                'funder_in' => $v->funder_party_id ? DB::table('pc_events')->where('venture_id', $v->id)->where('party_id', $v->funder_party_id)->where('kind', 'IN')->where('scenario_id', 0)->whereNull('reverses_id')
+                    ->whereNotIn('id', DB::table('pc_events')->whereNotNull('reverses_id')->pluck('reverses_id')->all() ?: [0])->orderBy('event_date')->get()->map(fn ($e) => ['date' => $e->event_date, 'amount' => (int) $e->amount_p, 'ref' => $e->ref])->all() : [],
+                'inside' => DB::table('pc_ventures')->where('parent_id', $v->id)->orderBy('name')->get()->map(function ($c) { $run = 0; $peak = 0; $when = null;
+                    foreach (self::liveCash(DB::table('pc_cash')->where('venture_id', $c->id))->orderBy('line_date')->orderBy('id')->get() as $l) { $run += (int) $l->amount_p; if ($run < $peak) { $peak = $run; $when = $l->line_date; } }
+                    return ['id' => (int) $c->id, 'name' => $c->name, 'peak_used' => -$peak, 'on' => $when]; })->all(),
+                'ran_out' => $short, 'lines' => self::liveCash(DB::table('pc_cash')->whereIn('venture_id', $ids))->orderByDesc('line_date')->orderByDesc('id')->limit(1500)->get()
+                    ->map(fn ($l) => ['id' => (int) $l->id, 'venture_id' => (int) $l->venture_id, 'date' => $l->line_date, 'amount' => (int) $l->amount_p, 'kind' => $l->kind, 'source' => $l->source, 'ref' => $l->ref, 'note' => $l->note, 'paper' => $l->paper_id ? (int) $l->paper_id : null])];
         }
         return $out;
     }
@@ -295,7 +324,7 @@ class PartnerCapital
     public static function addCash(object $u, int $ent, array $d): array
     {
         self::guard($u); $v = self::pool($ent, (int) ($d['venture_id'] ?? 0));
-        if ($v->opening_cash_p === null) throw new \InvalidArgumentException('Type the pool\'s opening cash first (Ventures › Edit).');
+        if ($v->opening_cash_p === null && ! $v->parent_id) throw new \InvalidArgumentException('Type the pool\'s opening cash first (Ventures › Edit).');      // a venture inside a pool runs on the pool's money from 0
         $date = (string) ($d['date'] ?? ''); if (! strtotime($date)) throw new \InvalidArgumentException('Choose the date.');
         $amt = (int) round(((float) ($d['amount'] ?? 0)) * 100); if ($amt === 0) throw new \InvalidArgumentException('Type the amount (+ came in, − went out).');
         $src = isset(self::SOURCES[$d['source'] ?? '']) ? $d['source'] : 'MANUAL';

@@ -1,3 +1,4 @@
+- 20-12 Partner capital: every total checked a second way (n checks), confidence % of money straight from reports, whose money was used (lowest pool cash, funder money in, peak pool money used by each venture inside); ventures inside a pool keep their own cash lines.
 - 20-12 Partner capital forms: must-fill boxes marked * and checked before save.
 - 20-12 Shared cost split between ventures (sales / units / equal / fixed %, penny-exact preview); Rule 10 doc added.
 20-12 06:05 more mailboxes: each GOOGLE_MAIL api_connection is read (MailIntake::conns, $cur, pullOne), mail_messages.conn_id (000336), Mail screen "+ Connect another mailbox" (/connect/google-mail/start?another=1). Owner told which banks give no feed and the e-mail alert / CSV / open-banking ways.

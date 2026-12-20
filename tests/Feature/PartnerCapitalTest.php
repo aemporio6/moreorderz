@@ -226,4 +226,31 @@ class PartnerCapitalTest extends TestCase
         $e = DB::table('pc_events')->where('kind', 'PROFIT')->get();
         $this->assertSame(-10000, (int) $e->sum('amount_p')); $this->assertSame(['2026-03-31'], $e->pluck('event_date')->unique()->values()->all()); $this->assertSame(1, $e->pluck('ref')->unique()->count());
     }
+
+    public function test_every_total_is_checked_a_second_way_with_confidence_and_whose_money(): void
+    {
+        $this->actingAs($this->owner); $a = $this->party('Alpha'); $b = $this->party('Bravo');
+        $pool = $this->postJson('/api/partner-capital/venture', ['name' => 'Pool', 'start' => '2025-12-31', 'opening_cash' => 1000, 'funder_party_id' => $a])->assertOk()->json('id');
+        $tik = $this->postJson('/api/partner-capital/venture', ['name' => 'Inside', 'parent_id' => $pool, 'start' => '2026-01-01'])->assertOk()->json('id');
+        $ev = fn (array $d, $src = 'REPORT') => $this->postJson('/api/partner-capital/event', $d + ['source' => $src, 'note' => 'n'])->assertOk()->json('id');
+        $ev(['venture_id' => $pool, 'party_id' => $a, 'kind' => 'OPEN', 'date' => '2026-01-01', 'amount' => 600], 'SNAPSHOT');
+        $ev(['venture_id' => $pool, 'party_id' => $b, 'kind' => 'OPEN', 'date' => '2026-01-01', 'amount' => 400], 'SNAPSHOT');
+        $ev(['venture_id' => $pool, 'party_id' => $a, 'kind' => 'IN', 'date' => '2026-02-10', 'amount' => 300], 'BANK');
+        $ev(['venture_id' => $pool, 'kind' => 'PROFIT', 'date' => '2026-01-31', 'amount' => 100.01]);
+        $ev(['venture_id' => $pool, 'kind' => 'PROFIT', 'date' => '2026-02-28', 'amount' => 33.33]);
+        $x = $ev(['venture_id' => $pool, 'party_id' => $b, 'kind' => 'OUT', 'date' => '2026-03-01', 'amount' => 50], 'MANUAL');
+        $this->postJson("/api/partner-capital/event/$x/reverse", ['why' => 'typed twice'])->assertOk();      // a taken-out line counts nowhere
+        foreach ([['2026-01-05', -200], ['2026-01-20', 80], ['2026-02-02', -30]] as [$d, $amt]) $this->postJson('/api/partner-capital/cash', ['venture_id' => $tik, 'date' => $d, 'amount' => $amt, 'source' => 'REPORT'])->assertOk();
+        $j = $this->getJson('/api/partner-capital')->assertOk()->json();
+        $this->assertGreaterThanOrEqual(8, count($j['proofs']), 'many checks, not one');
+        $this->assertTrue(collect($j['proofs'])->every(fn ($p) => $p['ok']), 'every check equal to the penny');
+        $this->assertTrue(collect($j['proofs'])->contains(fn ($p) => str_contains($p['check'], 'profit shared out')));
+        // confidence: report 133.34 + bank 300 of all 1,433.34 (the 1,000 opening is a snapshot; the reversed 50 is left out)
+        $this->assertSame(143334, $j['confidence']['all']); $this->assertSame(43334, $j['confidence']['straight']); $this->assertSame(30.2, $j['confidence']['pct']);
+        $c = collect($j['cash'])->firstWhere('venture_id', $pool);
+        $this->assertSame([['date' => '2026-02-10', 'amount' => 30000, 'ref' => '']], $c['funder_in']);
+        $this->assertSame([['id' => $tik, 'name' => 'Inside', 'peak_used' => 20000, 'on' => '2026-01-05']], $c['inside']);      // −200 +80 −30 → used up to 200 at once (5 Jan)
+        $this->assertSame(['amount' => 80000, 'date' => '2026-01-05'], $c['lowest'], 'the inside venture spends the pool\'s cash: 1,000 − 200');
+        $this->assertSame(85000, $c['now']); $this->assertSame([$tik, $tik, $tik], array_column($c['lines'], 'venture_id'));
+    }
 }
