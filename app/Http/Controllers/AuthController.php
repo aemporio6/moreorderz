@@ -235,7 +235,9 @@ class AuthController extends Controller
 
     private function finish(Request $r, User $u, bool $remember)
     {
-        if (\App\Services\LoginApproval::needed($u)) {      // owner 06-12: the Owner approves every login once – wait here, the page goes on by itself
+        $newDevice = \App\Services\LoginApproval::newDevice($u, $r);      // owner 20-12: an approved login on a strange device asks again
+        if (\App\Services\LoginApproval::needed($u) || $newDevice) {      // owner 06-12: the Owner approves every login once – wait here, the page goes on by itself
+            if ($newDevice && ! \Illuminate\Support\Facades\DB::table('sys_login_requests')->where('user_id', $u->id)->where('status', 'PENDING')->exists()) \App\Services\LoginApproval::tellPerson($u, $r);      // told once per request, not on every try
             $req = \App\Services\LoginApproval::request($r, $u);
             $r->session()->put('login_wait', ['id' => $u->id, 'req' => (int) $req->id, 'remember' => $remember, 'at' => time()]);
             return $r->expectsJson() ? response()->json(['go' => '/login/wait']) : redirect('/login/wait');

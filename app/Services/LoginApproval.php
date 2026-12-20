@@ -41,6 +41,27 @@ class LoginApproval
         return ! ($u->access_approved_at ?? null);
     }
 
+    /**
+     * Owner 20-12 (sign-in without a password, part 3): an approved login on a phone / computer it has not used before asks again.
+     * Known = this browser carries his live trusted-device mark, or he has signed in before with the same device kind from the same network.
+     */
+    public static function newDevice(object $u, Request $r): bool
+    {
+        if (config('app.practice') || self::exempt($u) || ! self::on((int) ($u->fk_id_ent ?? 1)) || ! ($u->access_approved_at ?? null)) return false;
+        if (Choices::get('LOGIN_APPROVAL_NEW_DEVICE', (int) ($u->fk_id_ent ?? 1)) === 'OFF') return false;
+        $t = TrustedDevices::current($r); if ($t && (int) $t->user_id === (int) $u->id) return false;
+        return ! DB::table('sys_user_sessions')->where('user_id', $u->id)->where('device_label', self::device((string) $r->userAgent()))->where('ip', (string) $r->ip())->exists();
+    }
+
+    /** The person himself is told that a new device asked to sign in with his login (never the code or link). */
+    public static function tellPerson(object $u, Request $r): void
+    {
+        $text = 'MoreOrderz: a new ' . self::device((string) $r->userAgent()) . ' (network ' . $r->ip() . ') asked to sign in with your login ' . $u->login_id . ' at ' . now()->setTimezone('Asia/Karachi')->format('d M H:i') . '. If it was not you, tell the Owner at once – it cannot get in without his approval.';
+        $ent = (int) ($u->fk_id_ent ?? 0); $acc = $u->fk_id_account ? (int) $u->fk_id_account : null;
+        if ($acc && ($wa = Messenger::whatsappOf($acc))) Messenger::queueText($ent, $acc, $wa, $text, 't_users', (int) $u->id);
+        if (filter_var($u->login_id, FILTER_VALIDATE_EMAIL)) Messenger::queueEmail($ent, $acc, (string) $u->login_id, 'A new device asked to sign in', $text, null, 'NEW_DEVICE', 't_users', (int) $u->id);
+    }
+
     /** The Owner logins that approve. */
     public static function approvers(int $ent): \Illuminate\Support\Collection
     {

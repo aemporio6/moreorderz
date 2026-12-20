@@ -69,4 +69,25 @@ class LoginApprovalTest extends TestCase
         $js = (string) file_get_contents(public_path('app/app.js'));
         foreach (['async function pageLoginApprovals(', 'async function laMarkUsers(', "'users/' + id + '/stop-access'"] as $x) $this->assertStringContainsString($x, $js);
     }
+
+    public function test_an_approved_login_on_a_new_device_asks_again_and_he_is_told(): void
+    {
+        $this->on(); $this->ownerOnWhatsApp(); $va = $this->makeUser('VA');
+        DB::table('t_users')->where('id', $va->id)->update(['login_id' => 'pat' . uniqid() . '@example.test', 'access_approved_at' => now()]); $va = $va->fresh();
+        $win = 'Mozilla/5.0 (Windows NT 10.0) Chrome/120'; $phone = 'Mozilla/5.0 (iPhone) Safari/604';
+        DB::table('sys_user_sessions')->insert(['user_id' => $va->id, 'fk_id_ent' => 1, 'session_hash' => str_repeat('b', 64), 'ip' => '127.0.0.1', 'device_label' => 'Windows · Chrome', 'started_at' => now(), 'last_seen_at' => now(), 'ended_at' => now()]);
+        // his known computer on his known network: straight in
+        $this->withHeader('User-Agent', $win)->post('/login', ['login' => $va->login_id, 'password' => 'secret-password'])->assertRedirect('/');
+        $this->assertSame($va->id, Auth::id()); Auth::logout(); $this->flushSession();
+        // a phone he never used: waits for the Owner, and he is told on his own e-mail (once, not on every try)
+        $this->withHeader('User-Agent', $phone)->post('/login', ['login' => $va->login_id, 'password' => 'secret-password'])->assertRedirect('/login/wait');
+        $this->assertFalse(Auth::check());
+        $this->withHeader('User-Agent', $phone)->post('/login', ['login' => $va->login_id, 'password' => 'secret-password'])->assertRedirect('/login/wait');
+        $told = DB::table('tm_messages')->where('channel', 'EMAIL')->where('to_address', $va->login_id)->where('subject', 'A new device asked to sign in')->get();
+        $this->assertCount(1, $told); $this->assertStringContainsString('iPhone · Safari', $told[0]->text);
+        $this->assertSame('PENDING', DB::table('sys_login_requests')->where('user_id', $va->id)->value('status'));
+        // the setting off: approved once is enough again
+        Settings::set('LOGIN_APPROVAL_NEW_DEVICE', 'OFF', 0); Settings::flush(); $this->flushSession();
+        $this->assertFalse(LoginApproval::newDevice($va, request()));
+    }
 }

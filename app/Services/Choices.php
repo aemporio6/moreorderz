@@ -134,6 +134,9 @@ class Choices
         'LOGIN_APPROVAL' => ['Every login needs your approval once?', 'Everyone except the Owner: the first sign-in waits until you approve it (WhatsApp buttons, e-mail, bell – Setup › Login approvals). After that he comes and goes freely until you press Stop. A request lasts 48 hours.', 'ON', [
             'ON' => ['Yes – approve each login once (suggested)', 'Stop a login any time; it needs a new approval.'],
             'OFF' => ['No – the password is enough', 'Anyone with a login and password gets in.']]],
+        'LOGIN_APPROVAL_NEW_DEVICE' => ['A new phone / computer of an approved login needs your approval again?', 'Owner 20-12: someone you approved signs in from a phone or computer he has not used before (no trusted-device mark, and never this device on this network) – it waits for your Yes, and he is told on his own WhatsApp / e-mail that a new device asked to sign in.', 'ON', [
+            'ON' => ['Yes – ask me for every new device (suggested)', 'A stolen password or sign-in link alone never gets in from a strange device.'],
+            'OFF' => ['No – approve each login once only', 'After the first approval every device of his gets in.']]],
         'SIGN_FORMAL_DOCS' => ['Put your signature on formal documents?', 'Your uploaded signature (Setup › Logos › Your stamp & signature) goes on the documents you issue – purchase orders. Lists and reports never carry it; they carry the company stamp only.', 'OFF', [
             'OFF' => ['No – I sign by hand', 'The signature line stays empty.'],
             'ON' => ['Yes, on purchase orders', 'Your signature picture sits on the buyer signature line.']]],
