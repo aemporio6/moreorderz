@@ -70,6 +70,7 @@ body{background:linear-gradient(160deg,var(--accent-soft) 0%,var(--bg,#f4f6f8) 5
 <form class="login" method="post" action="/login/setup" style="width:min(440px,100%)">
   @csrf
   <h1>Set up two-step sign-in</h1>
+  <div class="small" style="display:flex;gap:6px;flex-wrap:wrap;margin:0 0 8px"><span class="chip done" style="">1 Sign in</span><span class="chip" style="font-weight:700">2 Phone code</span><span class="chip" style="">3 Recovery codes</span><span class="chip" style="">4 Fingerprint / face</span></div>
   <p>Once, takes a minute. Every login has it – a password alone is not enough for the company's bank and partner details. On this device you will not be asked again for {{ \App\Services\TrustedDevices::DAYS }} days.</p>
   @if ($errors->any())<div class="errbox">{{ $errors->first() }}</div>@endif
   <ol style="font-size:13px;padding-left:18px;margin:0 0 8px"><li>Open an authenticator app on your phone (Google Authenticator, Microsoft Authenticator…).</li><li>Scan this picture (or type the key below).</li><li>Type the 6-digit code it shows.</li></ol>
@@ -85,9 +86,11 @@ body{background:linear-gradient(160deg,var(--accent-soft) 0%,var(--bg,#f4f6f8) 5
 @elseif (($step ?? '') === 'recovery')
 <div class="login" style="width:min(440px,100%)">
   <h1>Your recovery codes</h1>
+  <div class="small" style="display:flex;gap:6px;flex-wrap:wrap;margin:0 0 8px"><span class="chip done" style="">1 Sign in</span><span class="chip done" style="">2 Phone code</span><span class="chip" style="font-weight:700">3 Recovery codes</span><span class="chip" style="">4 Fingerprint / face</span></div>
   <p>If your phone is lost, each of these lets you in once instead of the 6-digit code. Write them down or keep them in a safe place – they are shown only now (My account makes new ones).</p>
   <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;font-family:monospace;font-size:15px;background:var(--surface-2);border-radius:8px;padding:12px">@foreach ($codes as $c)<span id="rc{{ $loop->index }}">{{ $c }}</span>@endforeach</div>
-  <a class="btn primary" href="/" id="rcDone">I have saved them – continue</a>
+  <a class="btn primary" href="/#/me" id="rcDone">I have saved them – next: fingerprint / face</a>
+  <p class="small muted" style="margin-top:8px">Last step (owner 20-12): on My account press "Add fingerprint / face on this device" – then you sign in with your finger or face, no password. <a href="/">Skip for now</a></p>
 </div>
 @elseif (($step ?? '') === 'forgot')
 <form class="login" method="post" action="/forgot">
