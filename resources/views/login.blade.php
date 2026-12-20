@@ -27,7 +27,7 @@ body{background:linear-gradient(160deg,var(--accent-soft) 0%,var(--bg,#f4f6f8) 5
 </head>
 <body>
 @if (\App\Services\Sandbox::site())
-<div style="position:fixed;left:0;right:0;top:0;z-index:9999;background:#b45309;color:#fff;font:600 14px/1.3 system-ui,sans-serif;padding:7px 14px;text-align:center">PRACTICE COPY – this is the copy for trying. Nothing here counts and nothing leaves it. The real tool is at app.moreorderz.com.</div>
+<div style="position:fixed;left:0;right:0;top:0;z-index:9999;background:#b45309;color:#fff;font:600 14px/1.3 system-ui,sans-serif;padding:7px 14px;text-align:center">PRACTICE COPY – this is the copy for trying. Nothing here counts and nothing leaves it (no e-mail, WhatsApp or code reaches you from here). The real tool is at app.moreorderz.com – sign in there, then My account › <b>Open the practice copy</b> brings you in here without a password.</div>
 @endif
 @php $badge = '<div class="lg-head"><svg viewBox="0 0 200 200" role="img" aria-label="' . e(config('app.name')) . '"><defs><linearGradient id="bg1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#11807B"/><stop offset="1" stop-color="#083F3D"/></linearGradient><path id="arcT" d="M 30 100 A 70 70 0 0 1 170 100"/><path id="arcB" d="M 36 104 A 64 64 0 0 0 164 104"/></defs>'
   . '<circle cx="100" cy="100" r="98" fill="url(#bg1)"/><circle cx="100" cy="100" r="95" fill="none" stroke="#C2A06A" stroke-width="3"/><circle cx="100" cy="100" r="56" fill="none" stroke="#E9D9B8" stroke-width="1.6" opacity=".8"/>'

@@ -247,6 +247,20 @@ class AuthController extends Controller
         return redirect('/login/wait');
     }
 
+    /** owner 20-12 04:29: the real tool sends the signed-in person to the practice copy with a one-time key – no second password there */
+    public function practiceGo(Request $r)
+    {
+        try { $t = \App\Services\PracticeBridge::make($r->user()); } catch (\RuntimeException $e) { return redirect('/')->with('status', $e->getMessage()); }
+        return redirect()->away(rtrim((string) \App\Services\Settings::get('PRACTICE_URL', null, 'https://practice.moreorderz.com'), '/') . '/practice-enter?t=' . rawurlencode($t));
+    }
+    public function practiceEnter(Request $r)
+    {
+        try { $u = \App\Services\PracticeBridge::check((string) $r->query('t', '')); } catch (\RuntimeException $e) { return view('login', ['step' => 'sent', 'message' => $e->getMessage()]); }
+        if (($me = Auth::user()) && (int) $me->id !== (int) $u->id) { Auth::logout(); $r->session()->invalidate(); $r->session()->regenerateToken(); }
+        Audit::log('t_users', $u->id, 'LOGIN', ['via' => [null, 'one-time key from the real tool']], null, $u->fk_id_ent ?? 0);
+        return $this->enter($r, $u, true);
+    }
+
     private function enter(Request $r, User $u, bool $remember)
     {
         Auth::login($u);      // Phase 9.5: staying signed in is the trusted device (30 days, renewed by use) – not Laravel's year-long remember cookie

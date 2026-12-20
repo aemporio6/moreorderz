@@ -34,6 +34,7 @@ Route::post('/push/act/{token}', fn (string $token) => response()->json(\App\Ser
 Route::post('/logout', [AuthController::class, 'logout']);
 Route::post('/signup', [AuthController::class, 'signup'])->middleware('throttle:5,10');
 Route::get('/signup/confirm/{token}', [AuthController::class, 'signupConfirm'])->where('token', '[a-f0-9]{48}')->middleware('throttle:20,10');      // owner 19-12 19:38: a person makes his own login
+Route::get('/practice-enter', [AuthController::class, 'practiceEnter'])->middleware('throttle:20,10');      // owner 20-12: the practice copy opened from the real tool
 Route::get('/forgot', [AuthController::class, 'forgotForm']);      // R-G_CORE-65
 Route::post('/forgot', [AuthController::class, 'forgot'])->middleware('throttle:5,10');
 Route::get('/reset/{token}', [AuthController::class, 'resetForm'])->where('token', '[0-9a-f]{48}');
@@ -82,7 +83,8 @@ Route::middleware([\App\Http\Middleware\DeviceAuth::class, 'throttle:240,1,dv-do
 });
 Route::post('/wa/inbound', [ConnectController::class, 'waInbound'])->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class])->middleware('throttle:120,1');
 
-Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::class])->group(function () {      // Phase 9.8 exports watched
+Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::class])->group(function () {
+    Route::get('/practice-go', [AuthController::class, 'practiceGo']);      // owner 20-12: open the practice copy without a second password      // Phase 9.8 exports watched
     Route::get('/', [AppController::class, 'shell']);
     // short links for messages (old tool: My, T): after sign-in the person lands on the task list / the task
     Route::get('/my', fn () => redirect('/#/tasks'));
