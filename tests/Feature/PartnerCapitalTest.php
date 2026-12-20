@@ -209,4 +209,21 @@ class PartnerCapitalTest extends TestCase
         $this->postJson('/api/partner-capital/what-if/clear', ['scenario' => 1])->assertOk();
         $this->assertSame(20000, $this->getJson('/api/partner-capital?scenario=1')->json('total'));
     }
+
+    public function test_a_shared_cost_is_split_between_ventures_to_the_penny(): void
+    {
+        $this->actingAs($this->owner);
+        $v1 = $this->postJson('/api/partner-capital/venture', ['name' => 'One', 'start' => '2026-01-01'])->assertOk()->json('id');
+        $v2 = $this->postJson('/api/partner-capital/venture', ['name' => 'Two', 'start' => '2026-01-01'])->assertOk()->json('id');
+        $v3 = $this->postJson('/api/partner-capital/venture', ['name' => 'Three', 'start' => '2026-01-01'])->assertOk()->json('id');
+        $this->postJson('/api/partner-capital/shared-cost', ['amount' => 100, 'month' => '2026-03', 'ventures' => [$v1], 'basis' => 'EQUAL', 'note' => 'x'])->assertStatus(422);      // two or more
+        $this->postJson('/api/partner-capital/shared-cost', ['amount' => 100, 'month' => '2026-03', 'ventures' => [$v1, $v2], 'basis' => 'FIXED', 'pcts' => [$v1 => 50, $v2 => 40], 'note' => 'x'])->assertStatus(422);      // must add to 100
+        $p = $this->postJson('/api/partner-capital/shared-cost', ['preview' => 1, 'amount' => 100, 'month' => '2026-03', 'ventures' => [$v1, $v2, $v3], 'basis' => 'EQUAL'])->assertOk()->json();
+        $this->assertSame([3334, 3333, 3333], array_column($p['parts'], 'amount')); $this->assertTrue($p['proof']);
+        $this->assertSame(0, DB::table('pc_events')->count());      // a preview books nothing
+        $this->postJson('/api/partner-capital/shared-cost', ['amount' => 100, 'month' => '2026-03', 'ventures' => [$v1, $v2, $v3], 'basis' => 'EQUAL'])->assertStatus(422);      // what it is
+        $this->postJson('/api/partner-capital/shared-cost', ['amount' => 100, 'month' => '2026-03', 'ventures' => [$v1, $v2, $v3], 'basis' => 'EQUAL', 'note' => 'Software'])->assertOk();
+        $e = DB::table('pc_events')->where('kind', 'PROFIT')->get();
+        $this->assertSame(-10000, (int) $e->sum('amount_p')); $this->assertSame(['2026-03-31'], $e->pluck('event_date')->unique()->values()->all()); $this->assertSame(1, $e->pluck('ref')->unique()->count());
+    }
 }

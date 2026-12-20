@@ -32,8 +32,8 @@
       <div class="card" style="padding:8px 12px;display:flex;gap:6px;flex-wrap:wrap">${TABS.map(([k, l]) => `<button class="btn sm ${T === k ? 'primary' : ''}" data-t="${k}">${l}</button>`).join('')}</div>
       <div id="pcBody"></div>`;
     $$('#main [data-t]').forEach(b => b.onclick = () => { T = b.dataset.t; history.replaceState(null, '', '#/partner-capital?tab=' + T); page(); });
-    if ($('#pcAdd')) $('#pcAdd').onclick = () => { const m = modal('Add', 'What do you want to add?', `<div style="display:grid;gap:8px">${[['venture', '🏢 A venture or pool', 'e.g. Vartleaves (pool), TikTok inside it, Amazon beside it'], ['member', '👥 Partners to a venture', 'with their fixed % or the share of their pool capital they bring'], ['event', '💷 Money or profit line', 'opening capital, money in / out, a month\'s profit, a join'], ['product', '📦 A product: whose stock', 'partnership or an owner\'s, and how it counts when sold']].map(([k, t, s]) => `<button class="btn" data-a="${k}" style="text-align:left;padding:10px"><b>${t}</b><div class="small muted">${s}</div></button>`).join('')}</div>`, '');
-      $$('[data-a]', m.ov).forEach(b => b.onclick = () => { m.close(); ({ venture: () => formVenture(), member: () => formMember(), event: () => formEvent(), product: () => formProduct() })[b.dataset.a](); }); };
+    if ($('#pcAdd')) $('#pcAdd').onclick = () => { const m = modal('Add', 'What do you want to add?', `<div style="display:grid;gap:8px">${[['venture', '🏢 A venture or pool', 'e.g. Vartleaves (pool), TikTok inside it, Amazon beside it'], ['member', '👥 Partners to a venture', 'with their fixed % or the share of their pool capital they bring'], ['event', '💷 Money or profit line', 'opening capital, money in / out, a month\'s profit, a join'], ['product', '📦 A product: whose stock', 'partnership or an owner\'s, and how it counts when sold'], ['shared', '🧾 A shared cost', 'one bill for many ventures – split by sales, units, equally or your %']].map(([k, t, s]) => `<button class="btn" data-a="${k}" style="text-align:left;padding:10px"><b>${t}</b><div class="small muted">${s}</div></button>`).join('')}</div>`, '');
+      $$('[data-a]', m.ov).forEach(b => b.onclick = () => { m.close(); ({ venture: () => formVenture(), member: () => formMember(), event: () => formEvent(), product: () => formProduct(), shared: () => formShared() })[b.dataset.a](); }); };
     ({ overview, ventures, money, cash, statement, vat, products, audit })[T]();
     $('#pcPrint').onclick = printAsk;
     $$('#main [data-sc]').forEach(b => b.onclick = () => { SC = +b.dataset.sc; page(); });
@@ -327,6 +327,23 @@
     const sync = () => { const k = $('#feK', m.ov).value; $('#feKh', m.ov).textContent = KIND_HELP[k] || ''; $('#fePw', m.ov).hidden = k === 'PROFIT'; $('#feAw', m.ov).hidden = k === 'JOIN' || k === 'LEAVE'; $('#fePcw', m.ov).hidden = !(k === 'JOIN' || k === 'LEAVE'); };
     if (pre) setv(m.ov, { venture_id: '#feV', kind: '#feK', party_id: '#feP', amount: '#feA', date: '#feD', source: '#feS', ref: '#feR', note: '#feN' }, pre);
     $('#feK', m.ov).onchange = sync; sync();
+  }
+
+  function formShared() {
+    if (D.ventures.length < 2) return toast('Make at least two ventures first', 'err');
+    const m = form('A shared cost', 'One bill that belongs to several ventures (software, rent, a VA, the accountant). Each venture gets a minus profit line for its part – the parts add up to the penny.', `<div style="display:grid;gap:10px">
+      ${field('What is it', `<input id="scN" placeholder="e.g. Seller Board – December">`)}
+      ${field('Amount (£)', `<input type="number" step="0.01" id="scA">`)}${field('Month', `<input type="month" id="scM" value="${new Date().toISOString().slice(0, 7)}">`)}
+      ${field('Split between', multi('scv', D.ventures.map(v => [v.id, v.name]), D.ventures.map(v => v.id)))}
+      ${field('Split by', `<select id="scB">${Object.entries(D.bases || {}).map(([k, t]) => `<option value="${k}">${esc(t)}</option>`).join('')}</select>`)}
+      <div id="scPc" hidden></div><div id="scPv" class="small"></div></div>`,
+      ov => api('partner-capital/shared-cost', { method: 'POST', body: body(ov) }));
+    const body = ov => { const vs = picked(ov, 'scv'), pc = {}; $$('[data-pc]', ov).forEach(i => pc[i.dataset.pc] = +i.value || 0); return { note: $('#scN', ov).value, amount: $('#scA', ov).value, month: $('#scM', ov).value, ventures: vs, basis: $('#scB', ov).value, pcts: pc, scenario: SC, ...pb() }; };
+    const pcs = () => { const fx = $('#scB', m.ov).value === 'FIXED', vs = picked(m.ov, 'scv'); $('#scPc', m.ov).hidden = !fx; if (fx) $('#scPc', m.ov).innerHTML = vs.map(v => `<label class="small" style="display:flex;gap:8px;align-items:center;margin:3px 0"><span style="flex:1">${esc(vName(v))}</span><input type="number" step="0.01" data-pc="${v}" value="${(100 / vs.length).toFixed(2)}" style="width:90px"> %</label>`).join(''); };
+    let t; const prev = () => { clearTimeout(t); t = setTimeout(async () => { const b = body(m.ov); if (!(+b.amount > 0) || b.ventures.length < 2) { $('#scPv', m.ov).textContent = 'Type the amount and choose two or more ventures to see the split.'; return; }
+      try { const r = await api('partner-capital/shared-cost', { method: 'POST', body: { ...b, preview: 1 } }); $('#scPv', m.ov).innerHTML = `<table class="t"><thead><tr><th>Venture</th><th class="num">Basis</th><th class="num">Share</th><th class="num">Its part</th></tr></thead><tbody>${r.parts.map(x => `<tr><td>${esc(x.name)}</td><td class="num">${x.weight}</td><td class="num">${x.pct}%</td><td class="num"><b>${P(x.amount)}</b></td></tr>`).join('')}</tbody><tfoot><tr><th colspan="3">Total ${r.proof ? '✅ equal to the penny' : '❌'}</th><th class="num">${P(r.amount)}</th></tr></tfoot></table>`; }
+      catch (e) { $('#scPv', m.ov).innerHTML = `<span style="color:#c0392b">${esc(e.message)}</span>`; } }, 300); };
+    $('#scB', m.ov).onchange = () => { pcs(); prev(); }; m.ov.addEventListener('input', prev); m.ov.addEventListener('change', e => { if (e.target.type === 'checkbox') { pcs(); prev(); } }); pcs(); prev();
   }
 
   function formProduct(p) {

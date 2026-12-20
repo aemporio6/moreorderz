@@ -141,7 +141,7 @@ class PartnerCapital
             'with_capital' => $parties->map(fn ($p) => ['id' => (int) $p, 'name' => $name($p)])->values(),
             'products' => DB::table('pc_products')->where('fk_id_ent', $ent)->orderBy('owner_party_id')->orderBy('name')->get()->map(fn ($r) => ['id' => (int) $r->id, 'name' => $r->name, 'words' => $r->match_words, 'owner_party_id' => $r->owner_party_id ? (int) $r->owner_party_id : null, 'owner' => $r->owner_party_id ? $name($r->owner_party_id) : 'The partnership', 'treatment' => $r->treatment, 'landed_each' => $r->landed_each_p !== null ? (int) $r->landed_each_p : null, 'owner_share_pct' => $r->owner_share_pct !== null ? (float) $r->owner_share_pct : null, 'from' => $r->date_from, 'to' => $r->date_to, 'note' => $r->note]),
             'shops' => DB::table('t_branches')->where('fk_id_ent', $ent)->orderBy('shop_no')->get(['id', 'shop_no', 'shop_name', 'fk_id_marketplace'])->map(fn ($b) => ['id' => (int) $b->id, 'name' => trim($b->shop_no . ' ' . $b->shop_name), 'mp' => (int) $b->fk_id_marketplace]),
-            'kinds' => self::KINDS, 'sources' => self::SOURCES, 'treatments' => self::TREATMENTS, 'snapshot' => $snap ? ['id' => (int) $snap->id, 'title' => $snap->title, 'taken_at' => \Illuminate\Support\Carbon::parse($snap->taken_at)->setTimezone('Asia/Karachi')->format('Y-m-d H:i'), 'source' => $snap->source, 'data' => json_decode($snap->data_json, true)] : null,
+            'kinds' => self::KINDS, 'bases' => self::BASES, 'sources' => self::SOURCES, 'treatments' => self::TREATMENTS, 'snapshot' => $snap ? ['id' => (int) $snap->id, 'title' => $snap->title, 'taken_at' => \Illuminate\Support\Carbon::parse($snap->taken_at)->setTimezone('Asia/Karachi')->format('Y-m-d H:i'), 'source' => $snap->source, 'data' => json_decode($snap->data_json, true)] : null,
             'cash' => $only ? [] : self::cash($ent), 'vat' => $only ? null : (function () use ($ent) { try { return self::vat($ent); } catch (\Throwable $e) { return ['periods' => [], 'error' => $e->getMessage()]; } })(), 'owner_sales' => $only ? [] : self::ownerSales($ent),
             'banks' => $only ? [] : DB::table('fin_bank_accounts')->where('is_active', 1)->orderBy('bank_name')->get(['id', 'bank_name', 'account_label', 'currency'])->map(fn ($b) => ['id' => (int) $b->id, 'name' => trim($b->bank_name . ' ' . $b->account_label . ' ' . $b->currency)]),
             'can_edit' => ! $only && (SecretLock::realOwner($u) || Perm::has($u, 'admin.permissions') || ($u->role_code ?? '') === 'FINANCE')];
@@ -537,5 +537,40 @@ class PartnerCapital
         self::guard($u); if ($scen < 1) throw new \InvalidArgumentException('Only a What-if is cleared.');
         $n = 0; foreach (DB::table('pc_events')->where('fk_id_ent', $ent)->where('scenario_id', $scen)->whereNull('reverses_id')->whereNotIn('id', DB::table('pc_events')->whereNotNull('reverses_id')->pluck('reverses_id')->all() ?: [0])->pluck('id') as $id) { self::reverse($u, $ent, (int) $id, 'What-if cleared'); $n++; }
         return ['message' => $n ? "$n What-if line(s) taken out – Actual is as it was." : 'The What-if was empty.'];
+    }
+
+    // ---------------- shared costs split between ventures (owner 20-12) ----------------
+    public const BASES = ['SALES' => 'By the sales of each venture\'s shops in that month', 'UNITS' => 'By the units each venture\'s shops sold in that month', 'EQUAL' => 'Equally', 'FIXED' => 'By the % you type'];
+
+    /** How a shared cost (one bill for many ventures – software, rent, a VA, an accountant) falls on each venture; [preview, parts]. */
+    public static function splitPreview(int $ent, array $d): array
+    {
+        $amt = (int) round(((float) ($d['amount'] ?? 0)) * 100); if ($amt <= 0) throw new \InvalidArgumentException('Type the cost (more than 0).');
+        $ids = array_values(array_unique(array_map('intval', (array) ($d['ventures'] ?? [])))); if (count($ids) < 2) throw new \InvalidArgumentException('Choose at least two ventures to share it.');
+        $vs = DB::table('pc_ventures')->where('fk_id_ent', $ent)->whereIn('id', $ids)->get()->keyBy('id'); if ($vs->count() !== count($ids)) throw new \InvalidArgumentException('Choose the ventures again.');
+        $basis = isset(self::BASES[$d['basis'] ?? '']) ? $d['basis'] : 'SALES';
+        $m = preg_match('/^\d{4}-\d{2}/', (string) ($d['month'] ?? '')) ? substr((string) $d['month'], 0, 7) : date('Y-m'); $from = $m . '-01'; $to = date('Y-m-t', strtotime($from));
+        $w = [];
+        foreach ($ids as $v) {
+            $shops = json_decode((string) $vs[$v]->scope_json, true)['shops'] ?? [];
+            $q = fn () => DB::table('t_sales')->where('fk_id_ent', $ent)->whereIn('fk_id_branch', $shops ?: [0])->whereBetween('d_order', [$from, $to])->whereNotIn('status', ['Cancelled', 'Refunded']);
+            $w[$v] = match ($basis) { 'SALES' => (float) $q()->sum(DB::raw('COALESCE(total_amount_gbp, total_amount)')), 'UNITS' => (float) $q()->sum('qty'), 'FIXED' => (float) (($d['pcts'] ?? [])[$v] ?? 0), default => 1.0 };
+        }
+        if ($basis === 'FIXED' && abs(array_sum($w) - 100) > 0.01) throw new \InvalidArgumentException('The % should add up to 100 (now ' . round(array_sum($w), 2) . ').');
+        if (array_sum($w) <= 0) throw new \InvalidArgumentException($basis === 'SALES' ? 'No sales of these ventures\' shops in ' . $m . ' – choose Equally or type the %.' : ($basis === 'UNITS' ? 'No units sold in ' . $m . ' – choose another way.' : 'Nothing to split by.'));
+        $parts = self::split($amt, $w); $sum = array_sum($w);
+        return ['month' => $m, 'basis' => $basis, 'amount' => $amt, 'proof' => array_sum($parts) === $amt,
+            'parts' => array_map(fn ($v) => ['venture_id' => $v, 'name' => $vs[$v]->name, 'weight' => round($w[$v], 2), 'pct' => round(100 * $w[$v] / $sum, 2), 'amount' => $parts[$v]], $ids)];
+    }
+
+    /** Book it: a minus profit line on each venture for its part (source CALC, one shared reference); the parts add to the penny. */
+    public static function splitCost(object $u, int $ent, array $d): array
+    {
+        self::guard($u); $p = self::splitPreview($ent, $d);
+        $what = trim((string) ($d['note'] ?? '')); if ($what === '') throw new \InvalidArgumentException('What is the cost? (e.g. Software – Seller Board, December)');
+        $ref = 'shared cost ' . substr(bin2hex(random_bytes(4)), 0, 8);
+        foreach ($p['parts'] as $x) if ($x['amount'] !== 0) self::addEvent($u, $ent, ['venture_id' => $x['venture_id'], 'kind' => 'PROFIT', 'date' => $p['month'] . '-01', 'amount' => -$x['amount'] / 100, 'source' => 'CALC', 'ref' => $ref, 'paper_id' => $d['paper_id'] ?? null, 'scenario' => (int) ($d['scenario'] ?? 0),
+            'note' => mb_substr($what . ' – ' . $x['pct'] . '% (' . strtolower(self::BASES[$p['basis']]) . ')', 0, 250)]);
+        return ['message' => 'Shared cost booked on ' . count($p['parts']) . ' ventures – the parts add up to ' . number_format($p['amount'] / 100, 2) . '.', 'ref' => $ref] + $p;
     }
 }
