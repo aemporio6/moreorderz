@@ -248,7 +248,10 @@ class PartnerCapitalTest extends TestCase
         // confidence: report 133.34 + bank 300 of all 1,433.34 (the 1,000 opening is a snapshot; the reversed 50 is left out)
         $this->assertSame(143334, $j['confidence']['all']); $this->assertSame(43334, $j['confidence']['straight']); $this->assertSame(30.2, $j['confidence']['pct']);
         $c = collect($j['cash'])->firstWhere('venture_id', $pool);
-        $this->assertSame([['date' => '2026-02-10', 'amount' => 30000, 'ref' => '']], $c['funder_in']);
+        $this->assertSame([['date' => '2026-02-10', 'amount' => 30000, 'ref' => '', 'at_start' => false]], $c['funder_in']);
+        $ev(['venture_id' => $pool, 'party_id' => $a, 'kind' => 'IN', 'date' => '2026-01-01', 'amount' => 8.02], 'SNAPSHOT');      // his part of money held for 2025 – not money he paid in
+        $f = collect($this->getJson('/api/partner-capital')->json('cash'))->firstWhere('venture_id', $pool)['funder_in'];
+        $this->assertSame([true, false], array_column($f, 'at_start'));
         $this->assertSame([['id' => $tik, 'name' => 'Inside', 'peak_used' => 20000, 'on' => '2026-01-05']], $c['inside']);      // −200 +80 −30 → used up to 200 at once (5 Jan)
         $this->assertSame(['amount' => 80000, 'date' => '2026-01-05'], $c['lowest'], 'the inside venture spends the pool\'s cash: 1,000 − 200');
         $this->assertSame(85000, $c['now']); $this->assertSame([$tik, $tik, $tik], array_column($c['lines'], 'venture_id'));

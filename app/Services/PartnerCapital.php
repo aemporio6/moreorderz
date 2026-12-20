@@ -306,7 +306,8 @@ class PartnerCapital
             $out[] = ['venture_id' => (int) $v->id, 'name' => $v->name, 'opening' => (int) $v->opening_cash_p, 'since' => $v->start_date, 'funder_party_id' => $v->funder_party_id ? (int) $v->funder_party_id : null,
                 'funder' => $v->funder_party_id ? PartnerService::name((int) $v->funder_party_id) : null, 'months' => array_values($months), 'now' => $bal, 'lowest' => ['amount' => $low[0], 'date' => $low[1]],
                 'funder_in' => $v->funder_party_id ? DB::table('pc_events')->where('venture_id', $v->id)->where('party_id', $v->funder_party_id)->where('kind', 'IN')->where('scenario_id', 0)->whereNull('reverses_id')
-                    ->whereNotIn('id', DB::table('pc_events')->whereNotNull('reverses_id')->pluck('reverses_id')->all() ?: [0])->orderBy('event_date')->get()->map(fn ($e) => ['date' => $e->event_date, 'amount' => (int) $e->amount_p, 'ref' => $e->ref])->all() : [],
+                    ->whereNotIn('id', DB::table('pc_events')->whereNotNull('reverses_id')->pluck('reverses_id')->all() ?: [0])->orderBy('event_date')->get()->map(fn ($e) => ['date' => $e->event_date, 'amount' => (int) $e->amount_p, 'ref' => $e->ref,
+                        'at_start' => $e->event_date <= date('Y-m-d', strtotime($v->start_date . ' +1 day'))])->all() : [],      // owner 20-12: money held for the year before (put in on the first day) is his share of the opening, not money he paid in
                 'inside' => DB::table('pc_ventures')->where('parent_id', $v->id)->orderBy('name')->get()->map(function ($c) { $run = 0; $peak = 0; $when = null;
                     foreach (self::liveCash(DB::table('pc_cash')->where('venture_id', $c->id))->orderBy('line_date')->orderBy('id')->get() as $l) { $run += (int) $l->amount_p; if ($run < $peak) { $peak = $run; $when = $l->line_date; } }
                     return ['id' => (int) $c->id, 'name' => $c->name, 'peak_used' => -$peak, 'on' => $when]; })->all(),

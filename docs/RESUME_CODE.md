@@ -1,3 +1,4 @@
+- 20-12 Whose money: the funder's own money shown apart from his share of money held at the start.
 - 20-12 Partner capital: every total checked a second way (n checks), confidence % of money straight from reports, whose money was used (lowest pool cash, funder money in, peak pool money used by each venture inside); ventures inside a pool keep their own cash lines.
 - 20-12 Partner capital forms: must-fill boxes marked * and checked before save.
 - 20-12 Shared cost split between ventures (sales / units / equal / fixed %, penny-exact preview); Rule 10 doc added.
