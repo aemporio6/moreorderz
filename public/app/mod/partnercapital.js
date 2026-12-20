@@ -270,10 +270,13 @@
     $('[data-x]', m.ov).onclick = () => { PAPER = null; m.close(); };
     const x = $('.x', m.ov); if (x) x.addEventListener('click', () => { PAPER = null; });
     wireNewP(m.ov);
-    $('[data-ok]', m.ov).onclick = async () => { try { const r = await save(m.ov); PAPER = null; toast(r.message || 'Saved'); m.close(); page(); } catch (e) { toast(e.message, 'err'); } };
+    $('[data-ok]', m.ov).onclick = async () => { const miss = missing(m.ov); if (miss.length) return toast('Fill in first: ' + miss.join(', '), 'err'); try { const r = await save(m.ov); PAPER = null; toast(r.message || 'Saved'); m.close(); page(); } catch (e) { toast(e.message, 'err'); } };
     return m;
   }
-  const field = (label, html, help) => `<label style="display:flex;flex-direction:column;gap:3px"><span class="small"><b>${label}</b></span>${html}${help ? `<span class="small muted">${help}</span>` : ''}</label>`;
+  // Form Standard: these boxes must be filled – marked * and checked before the form is sent.
+  const MUST = ['Date', 'Amount (£)', 'Name', 'Month', 'Venture', 'Product', 'Split by'];
+  const field = (label, html, help) => { const req = MUST.includes(label); return `<label style="display:flex;flex-direction:column;gap:3px" ${req ? `data-req="${label}"` : ''}><span class="small"><b>${label}</b>${req ? ' <span style="color:#c0392b">*</span>' : ''}</span>${html}${help ? `<span class="small muted">${help}</span>` : ''}</label>`; };
+  const missing = ov => $$('[data-req]', ov).filter(l => l.offsetParent !== null).filter(l => { const i = $('input,select,textarea', l); const empty = !i || String(i.value).trim() === ''; if (i) i.style.outline = empty ? '2px solid #c0392b' : ''; return empty; }).map(l => l.dataset.req);
   const multi = (name, list, picked) => `<div data-multi="${name}" style="border:1px solid var(--line);border-radius:8px;padding:6px;max-height:220px;overflow:auto"><div style="display:flex;gap:6px;margin-bottom:4px"><input placeholder="Find…" data-mq style="flex:1"><button type="button" class="btn sm" data-all>All</button><button type="button" class="btn sm" data-none>None</button></div>${list.map(([v, t]) => `<label class="small" style="display:flex;gap:6px;align-items:center;padding:2px 0" data-row><input type="checkbox" value="${esc(v)}" ${picked.includes(+v) ? 'checked' : ''}> ${esc(t)}</label>`).join('')}</div>`;
   const wireMulti = ov => $$('[data-multi]', ov).forEach(box => { $('[data-mq]', box).oninput = e => $$('[data-row]', box).forEach(r => r.hidden = !r.textContent.toLowerCase().includes(e.target.value.toLowerCase())); $('[data-all]', box).onclick = () => $$('[data-row]:not([hidden]) input', box).forEach(c => c.checked = true); $('[data-none]', box).onclick = () => $$('input[type=checkbox]', box).forEach(c => c.checked = false); });
   const picked = (ov, name) => $$(`[data-multi="${name}"] input[type=checkbox]:checked`, ov).map(c => +c.value);

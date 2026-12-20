@@ -1,3 +1,4 @@
+- 20-12 Partner capital forms: must-fill boxes marked * and checked before save.
 - 20-12 Shared cost split between ventures (sales / units / equal / fixed %, penny-exact preview); Rule 10 doc added.
 20-12 06:05 more mailboxes: each GOOGLE_MAIL api_connection is read (MailIntake::conns, $cur, pullOne), mail_messages.conn_id (000336), Mail screen "+ Connect another mailbox" (/connect/google-mail/start?another=1). Owner told which banks give no feed and the e-mail alert / CSV / open-banking ways.
 20-12 05:50 e874e06 LIVE: same value elsewhere (ValueUse, value-uses / value-replace, form save asks only here / everywhere / chosen); Partner capital What-if (scenario 1, compare, clear); practice bridge: My account › Open the practice copy → /practice-go → practice /practice-enter one-time signed key (key file in the app storage, practice reads it; mo_bridge_nonces 000335).
