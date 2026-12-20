@@ -17,7 +17,7 @@ body{background:linear-gradient(160deg,var(--accent-soft) 0%,var(--bg,#f4f6f8) 5
 .login{box-shadow:0 10px 30px rgba(10,82,80,.10);border-radius:14px}
 .lg-head{text-align:center;margin:-4px 0 14px}.lg-head svg{width:92px;height:92px;display:block;margin:0 auto 8px;filter:drop-shadow(0 3px 6px rgba(8,63,61,.25))}
 .lg-head h1{font-size:21px;margin:0}.lg-head .lg-sub{color:var(--muted);font-size:12.5px;margin-top:2px}
-.lg-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:0 0 6px}.lg-tabs button{height:40px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--text);font:inherit;font-size:13.5px;cursor:pointer}
+.lg-tabs{display:grid;grid-template-columns:repeat(auto-fit,minmax(80px,1fr));gap:6px;margin:0 0 6px}.lg-tabs button{height:40px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--text);font:inherit;font-size:13.5px;cursor:pointer}
 .lg-tabs button.on{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
 .lg-pane[hidden]{display:none}.login .help{font-size:12px;color:var(--muted);margin-top:4px}
 .login input[type=email]{width:100%;height:38px;border:1px solid var(--line);border-radius:7px;padding:0 10px;background:var(--surface-2);color:var(--text);font:inherit}
@@ -142,10 +142,10 @@ body{background:linear-gradient(160deg,var(--accent-soft) 0%,var(--bg,#f4f6f8) 5
 </form>
 <script>PwKit.attach(document.getElementById('password'), { meter: true, suggest: true, confirm: document.getElementById('password_again'), hints: [@json($for_login ?? '')] });</script>
 @else
-@php $tab = $errors->has('signup') || request('tab') === 'create' ? 'create' : (request('tab') === 'forgot' ? 'forgot' : 'in'); $su = \App\Services\SelfSignup::on(); @endphp
+@php $tab = $errors->has('signup') || request('tab') === 'create' ? 'create' : (request('tab') === 'forgot' ? 'forgot' : (request('tab') === 'link' ? 'link' : 'in')); $su = \App\Services\SelfSignup::on(); @endphp
 <div class="login" style="width:min(420px,100%)">
   {!! $badge !!}
-  <div class="lg-tabs" role="tablist"><button type="button" data-tab="in" class="{{ $tab === 'in' ? 'on' : '' }}">Sign in</button>@if ($su)<button type="button" data-tab="create" class="{{ $tab === 'create' ? 'on' : '' }}">Create account</button>@endif<button type="button" data-tab="forgot" class="{{ $tab === 'forgot' ? 'on' : '' }}" style="{{ $su ? '' : 'grid-column:span 2' }}">Forgot?</button></div>
+  <div class="lg-tabs" role="tablist"><button type="button" data-tab="in" class="{{ $tab === 'in' ? 'on' : '' }}">Sign in</button>@if ($su)<button type="button" data-tab="create" class="{{ $tab === 'create' ? 'on' : '' }}">Create account</button>@endif<button type="button" data-tab="link" class="{{ $tab === 'link' ? 'on' : '' }}">No password</button><button type="button" data-tab="forgot" class="{{ $tab === 'forgot' ? 'on' : '' }}">Forgot?</button></div>
   <form class="lg-pane" data-pane="in" method="post" action="/login" {{ $tab === 'in' ? '' : 'hidden' }}>
     @csrf
     @if (session('status'))<div class="okbox">{{ session('status') }}</div>@endif
@@ -182,6 +182,14 @@ body{background:linear-gradient(160deg,var(--accent-soft) 0%,var(--bg,#f4f6f8) 5
     <div class="help" style="margin-top:10px">Next: the second step on your phone once (you get recovery codes – keep them), then the Owner approves your account and gives your role. Until then it opens nothing.</div>
   </form>
   @endif
+  <form class="lg-pane" data-pane="link" method="post" action="/login/link" {{ $tab === 'link' ? '' : 'hidden' }}>
+    @csrf
+    <p style="margin-top:6px">No password needed. Type your e-mail (or your login): a sign-in link comes to your e-mail and WhatsApp. Open it on this phone or computer – it works once, for 15 minutes.</p>
+    <label for="ln_login">E-mail or login</label>
+    <input id="ln_login" name="login" type="text" autocomplete="username" required>
+    <label style="font-weight:400;display:flex;gap:8px;align-items:center"><input type="checkbox" name="remember" value="1" checked> Keep me signed in on this device for 30 days</label>
+    <button class="btn primary" type="submit">Send me a sign-in link</button>
+  </form>
   <form class="lg-pane" data-pane="forgot" method="post" action="/forgot" {{ $tab === 'forgot' ? '' : 'hidden' }}>
     @csrf
     <p style="margin-top:6px">Type your e-mail (or your login). A link to choose a new password comes to your e-mail and WhatsApp – it works once. Lost your phone for the second step? Use one of your recovery codes on the code page.</p>

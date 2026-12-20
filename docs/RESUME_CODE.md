@@ -1,3 +1,4 @@
+- 20-12 Sign-in without a password, part 2: one-time sign-in link by e-mail / WhatsApp ("No password" tab); every other sign-in check unchanged.
 - 20-12 Plan saved: sign-in without a password (docs/PASSWORDLESS_SIGNIN_PLAN.md), approved – build next.
 - 20-12 Whose money: the funder's own money shown apart from his share of money held at the start.
 - 20-12 Partner capital: every total checked a second way (n checks), confidence % of money straight from reports, whose money was used (lowest pool cash, funder money in, peak pool money used by each venture inside); ventures inside a pool keep their own cash lines.

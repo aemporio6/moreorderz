@@ -35,6 +35,8 @@ Route::post('/logout', [AuthController::class, 'logout']);
 Route::post('/signup', [AuthController::class, 'signup'])->middleware('throttle:5,10');
 Route::get('/signup/confirm/{token}', [AuthController::class, 'signupConfirm'])->where('token', '[a-f0-9]{48}')->middleware('throttle:20,10');      // owner 19-12 19:38: a person makes his own login
 Route::get('/practice-enter', [AuthController::class, 'practiceEnter'])->middleware('throttle:20,10');      // owner 20-12: the practice copy opened from the real tool
+Route::post('/login/link', [AuthController::class, 'linkAsk'])->middleware('throttle:5,10');      // owner 20-12 13:08: sign-in without a password – a one-time link
+Route::get('/login/link/{token}', [AuthController::class, 'linkOpen'])->where('token', '[0-9a-f]{48}')->middleware('throttle:20,10');
 Route::get('/forgot', [AuthController::class, 'forgotForm']);      // R-G_CORE-65
 Route::post('/forgot', [AuthController::class, 'forgot'])->middleware('throttle:5,10');
 Route::get('/reset/{token}', [AuthController::class, 'resetForm'])->where('token', '[0-9a-f]{48}');

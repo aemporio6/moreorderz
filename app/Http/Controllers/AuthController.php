@@ -31,35 +31,61 @@ class AuthController extends Controller
             Audit::log('t_users', $u?->id, 'LOGIN_FAIL', ['login' => $data['login']], null, $u?->fk_id_ent ?? 0);
             return back()->withErrors(['login' => 'Login or password is not right.'])->onlyInput('login');
         }
+        return $this->afterFirstStep($r, $u, $data['login'], $r->boolean('remember'), false);
+    }
+
+
+    /** The password – or a one-time sign-in link (owner 20-12 13:08) – was right: every other check of the sign-in runs the same way. */
+    private function afterFirstStep(Request $r, User $u, string $login, bool $remember, bool $viaLink)
+    {
+        $fail = fn (string $m) => $viaLink ? redirect('/login')->withErrors(['login' => $m]) : back()->withErrors(['login' => $m])->onlyInput('login');
         if (\App\Services\SelfSignup::needsConfirm($u)) {      // Rule 0: a self-made login proves its e-mail first; a new link at most every 10 minutes
             if (! $u->email_confirm_sent_at || strtotime((string) $u->email_confirm_sent_at) < time() - 600) \App\Services\SelfSignup::sendConfirm($u);
-            return back()->withErrors(['login' => 'Confirm your e-mail first – open the link we sent to ' . $u->login_id . ' (look in spam too). A new link was sent if the last one was older than 10 minutes.'])->onlyInput('login');
+            return $fail('Confirm your e-mail first – open the link we sent to ' . $u->login_id . ' (look in spam too). A new link was sent if the last one was older than 10 minutes.');
         }
         if (! \App\Services\Access::ipAllowed((int) $u->fk_id_ent, (int) $u->id, $u->role_code, $r->ip())) {
-            \App\Services\Access::attempt($data['login'], $r->ip(), false); Audit::log('t_users', $u->id, 'LOGIN_FAIL', ['reason' => 'address not allowed', 'ip' => $r->ip()], null, $u->fk_id_ent ?? 0); \App\Services\LoginHelp::tell($u, 'his network is not allowed');
-            return back()->withErrors(['login' => 'Signing in from this network is not allowed for your login. Ask the Owner.'])->onlyInput('login');
+            \App\Services\Access::attempt($login, $r->ip(), false); Audit::log('t_users', $u->id, 'LOGIN_FAIL', ['reason' => 'address not allowed', 'ip' => $r->ip()], null, $u->fk_id_ent ?? 0); \App\Services\LoginHelp::tell($u, 'his network is not allowed');
+            return $fail('Signing in from this network is not allowed for your login. Ask the Owner.');
         }
         if ($why = \App\Services\PartnerOnboarding::blocked($u)) {      // R-FIN-3 onboarding gate
-            \App\Services\Access::attempt($data['login'], $r->ip(), false); Audit::log('t_users', $u->id, 'LOGIN_FAIL', ['reason' => 'partner onboarding'], $why, $u->fk_id_ent ?? 0); \App\Services\LoginHelp::tell($u, 'partner papers are not complete');
-            return back()->withErrors(['login' => $why])->onlyInput('login');
+            \App\Services\Access::attempt($login, $r->ip(), false); Audit::log('t_users', $u->id, 'LOGIN_FAIL', ['reason' => 'partner onboarding'], $why, $u->fk_id_ent ?? 0); \App\Services\LoginHelp::tell($u, 'partner papers are not complete');
+            return $fail($why);
         }
-        RateLimiter::clear($key);
+        RateLimiter::clear('login:' . strtolower($login) . '|' . $r->ip());
         if (config('app.practice')) return $this->finish($r, $u, true);      // owner 19-12: the practice copy opens with the person's own login and password only – no phone code (messages are not sent from the practice copy), no set-up, kept signed in
         if (($u->totp_secret || \App\Services\LoginCode::target($u)) && \App\Services\TrustedDevices::skipsStep($r, $u)) return $this->finish($r, $u, true);      // Phase 9.5: this device passed the second step before – not asked again
         if ($u->totp_secret) {      // 2-step sign-in: the password was right, now ask for the code of the phone app
-            $r->session()->put('login_2fa', ['id' => $u->id, 'remember' => $r->boolean('remember'), 'at' => time()]);
+            $r->session()->put('login_2fa', ['id' => $u->id, 'remember' => $remember, 'at' => time()]);
             return redirect('/login/code');
         }
         if ($to = \App\Services\LoginCode::target($u)) {      // A10: Owner / Finance / Partner without the app get a WhatsApp code
             $masked = \App\Services\LoginCode::send($u, $to);
-            $r->session()->put('login_2fa', ['id' => $u->id, 'remember' => $r->boolean('remember'), 'at' => time(), 'via' => 'WA', 'to' => $masked]);
+            $r->session()->put('login_2fa', ['id' => $u->id, 'remember' => $remember, 'at' => time(), 'via' => 'WA', 'to' => $masked]);
             return redirect('/login/code');
         }
         if (\App\Services\TwoStep::required($u)) {      // Phase 9.6: no second step yet → set it up once, before anything opens
-            $r->session()->put('login_setup', ['id' => $u->id, 'remember' => $r->boolean('remember'), 'at' => time(), 'secret' => \App\Services\TwoStep::newSecret()]);
+            $r->session()->put('login_setup', ['id' => $u->id, 'remember' => $remember, 'at' => time(), 'secret' => \App\Services\TwoStep::newSecret()]);
             return redirect('/login/setup');
         }
-        return $this->finish($r, $u, $r->boolean('remember'));
+        return $this->finish($r, $u, $remember);
+    }
+
+    /* ---------- owner 20-12 13:08: sign-in without a password – a one-time link by e-mail / WhatsApp ---------- */
+    public function linkAsk(Request $r)
+    {
+        $d = $r->validate(['login' => 'required|string|max:100']);
+        $msg = \App\Services\SignInLink::request($d['login'], $r->ip(), $r->boolean('remember', true));
+        return redirect('/login')->with('status', $msg);
+    }
+
+    public function linkOpen(Request $r, string $token)
+    {
+        $row = \App\Services\SignInLink::take($token, $r->ip());
+        if (! $row) return redirect('/login')->withErrors(['login' => 'This sign-in link has expired or was used already. Ask for a new one.']);
+        $u = User::where('id', $row->user_id)->where('f_active', 1)->first();
+        if (! $u) return redirect('/login')->withErrors(['login' => 'This login cannot sign in. Ask the Owner.']);
+        Audit::log('t_users', $u->id, 'LOGIN', ['by' => 'sign-in link', 'ip' => $r->ip()], null, $u->fk_id_ent ?? 0);
+        return $this->afterFirstStep($r, $u, (string) $u->login_id, (bool) $row->remember, true);
     }
 
     /* ---------- Phase 9.6: the one-time two-step set-up after the password ---------- */
