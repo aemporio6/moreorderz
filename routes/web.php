@@ -357,6 +357,7 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::post('users/{id?}', [AdminController::class, 'saveUser'])->whereNumber('id');
         Route::post('users/bulk-role', [AdminController::class, 'usersBulkRole']);
         Route::post('users/{id}/reset-password', [AdminController::class, 'userReset'])->whereNumber('id');      // R-C-45
+        Route::post('users/{id}/signin-link', [AdminController::class, 'userSignInLink'])->whereNumber('id');      // owner 20-12: sign-in without a password
         Route::post('users/{id}/two-step-off', [AdminController::class, 'twoStepOff'])->whereNumber('id');
         Route::post('me/password', [AdminController::class, 'password']);
         Route::post('me/name', [AdminController::class, 'myName']);      // owner 26-11

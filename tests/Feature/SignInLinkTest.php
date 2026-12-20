@@ -50,4 +50,27 @@ class SignInLinkTest extends TestCase
     {
         $this->get('/login?tab=link')->assertOk()->assertSee('Send me a sign-in link')->assertSee('No password');
     }
+
+    public function test_the_owner_sends_a_person_his_sign_in_link(): void
+    {
+        $u = $this->makeUser('VA'); $u->login_id = 'sam' . uniqid() . '@example.test'; $u->save();
+        $this->actingAs($this->makeUser('VA'))->postJson("/api/users/{$u->id}/signin-link")->assertForbidden();
+        $r = $this->actingAs($this->owner)->postJson("/api/users/{$u->id}/signin-link")->assertOk()->json();
+        $this->assertStringContainsString('his e-mail s•••@example.test', $r['message']);
+        $this->assertSame(1, DB::table('sys_signin_links')->where('user_id', $u->id)->whereNull('used_at')->count());
+        $mail = DB::table('tm_messages')->where('channel', 'EMAIL')->orderByDesc('id')->first(); $this->assertSame($u->login_id, $mail->to_address);
+        DB::table('t_users')->where('id', $u->id)->update(['f_active' => 0]);
+        $this->actingAs($this->owner)->postJson("/api/users/{$u->id}/signin-link")->assertStatus(422);
+    }
+
+    public function test_the_owner_is_warned_until_he_has_two_keys(): void
+    {
+        $o = $this->owner; DB::table('t_users')->where('id', $o->id)->update(['totp_secret' => null, 'recovery_codes' => null]); DB::table('sys_passkeys')->where('user_id', $o->id)->delete();
+        $lines = fn () => collect(\App\Services\LoginHelp::todayLines($o->fresh(), 1))->pluck('title')->all();
+        $this->assertContains('Add a second key to your own sign-in', $lines());
+        DB::table('t_users')->where('id', $o->id)->update(['totp_secret' => 'X', 'recovery_codes' => json_encode(['a', 'b'])]);
+        $this->assertSame(2, \App\Services\LoginHelp::ownerKeys($o));
+        $this->assertNotContains('Add a second key to your own sign-in', $lines());
+        $this->assertSame([], \App\Services\LoginHelp::todayLines($this->makeUser('VA'), 1), 'only the Owner');
+    }
 }

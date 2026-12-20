@@ -60,7 +60,19 @@ class LoginHelp
     public static function todayLines(object $u, int $ent): array
     {
         if (! SecretLock::realOwner($u)) return [];
-        $p = self::problems(); if (! $p) return [];
-        return [Today::line('loginhelp', 'check', count($p) . ' login' . (count($p) > 1 ? 's' : '') . ' cannot get in', $p[0]['name'] . ': ' . mb_substr($p[0]['problem'], 0, 110), '#/security', 'Fix', null, 85)];
+        $out = [];
+        // owner 20-12 (sign-in without a password, part 6): the Owner's own account must never be locked – two keys, so one lost still opens
+        $keys = self::ownerKeys($u);
+        if ($keys < 2) $out[] = Today::line('loginhelp', 'check', 'Add a second key to your own sign-in', 'You have ' . $keys . ' of 2. Lose your phone and a second key still opens your account: add your fingerprint / face on a second phone or computer, or make recovery codes and keep them safe.', '#/me', 'Add a key', null, 90);
+        $p = self::problems();
+        if ($p) $out[] = Today::line('loginhelp', 'check', count($p) . ' login' . (count($p) > 1 ? 's' : '') . ' cannot get in', $p[0]['name'] . ': ' . mb_substr($p[0]['problem'], 0, 110), '#/security', 'Fix', null, 85);
+        return $out;
+    }
+
+    /** Ways the Owner can open his own account: each fingerprint / face (passkey), the phone code app, and his recovery codes (as one key). */
+    public static function ownerKeys(object $u): int
+    {
+        $r = DB::table('t_users')->where('id', $u->id)->first(['totp_secret', 'recovery_codes']);
+        return Passkeys::count($u) + (! empty($r->totp_secret) ? 1 : 0) + (count(json_decode((string) ($r->recovery_codes ?? ''), true) ?: []) > 0 ? 1 : 0);
     }
 }

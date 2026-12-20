@@ -33,11 +33,17 @@ class SignInLink
     {
         $token = null; $u = self::userFor($typed);
         if (! $u) { Audit::log('t_users', null, 'LOGIN', ['result' => 'no match', 'ip' => $ip], 'sign-in link: no match', 0); return self::ANSWER; }
+        return self::send($u, $ip, $remember, $token)['answer'];
+    }
+
+    /** Make the link for this login and send it to his own e-mail / WhatsApp. */
+    private static function send(object $u, ?string $ip, bool $remember, ?string &$token): array
+    {
         $emails = array_values(array_filter(array_unique(array_map('mb_strtolower', array_merge(
             filter_var($u->login_id, FILTER_VALIDATE_EMAIL) ? [$u->login_id] : [],
             $u->fk_id_account ? DB::table('t_account_emails')->where('fk_id_account', $u->fk_id_account)->where('f_active', 1)->pluck('email')->all() : [])))));
         $wa = $u->fk_id_account ? Connect\Messenger::whatsappOf((int) $u->fk_id_account) : null;
-        if (! $emails && ! $wa) { Audit::log('t_users', (int) $u->id, 'LOGIN', ['result' => 'nowhere to send', 'ip' => $ip], null, (int) ($u->fk_id_ent ?? 0)); LoginHelp::tell($u, 'asked for a sign-in link but has no e-mail or WhatsApp on file'); return self::ANSWER; }
+        if (! $emails && ! $wa) { Audit::log('t_users', (int) $u->id, 'LOGIN', ['result' => 'nowhere to send', 'ip' => $ip], null, (int) ($u->fk_id_ent ?? 0)); LoginHelp::tell($u, 'asked for a sign-in link but has no e-mail or WhatsApp on file'); return ['answer' => self::ANSWER, 'email' => null, 'whatsapp' => false]; }
         $token = bin2hex(random_bytes(24));
         DB::table('sys_signin_links')->where('user_id', $u->id)->whereNull('used_at')->update(['used_at' => now()]);      // an older link stops working
         DB::table('sys_signin_links')->insert(['user_id' => $u->id, 'token_hash' => hash('sha256', $token), 'remember' => $remember, 'ip' => $ip, 'created_at' => now(), 'expires_at' => now()->addMinutes(self::MINUTES)]);
@@ -47,7 +53,20 @@ class SignInLink
         if ($emails) Connect\Messenger::queueEmail($ent, $acc, $emails[0], 'Your MoreOrderz sign-in link', $body, null, 'LOGIN_LINK', 't_users', (int) $u->id);
         if ($wa && $acc) Connect\Messenger::queueText($ent, $acc, $wa, $body, 't_users', (int) $u->id);
         Audit::log('t_users', (int) $u->id, 'LOGIN', ['result' => 'link sent', 'ip' => $ip, 'email' => (bool) $emails, 'whatsapp' => (bool) $wa], null, $ent);
-        return self::ANSWER;
+        return ['answer' => self::ANSWER, 'email' => $emails[0] ?? null, 'whatsapp' => (bool) $wa];
+    }
+
+    /** Owner 20-12 (part 4): the Owner / an administrator sends a person his sign-in link – it goes to the person's own e-mail / WhatsApp only. */
+    public static function byAdmin(int $userId, object $admin, ?string $ip, ?string &$token = null): array
+    {
+        $u = DB::table('t_users')->where('id', $userId)->first() ?? throw new \InvalidArgumentException('User not found.');
+        if (! (int) $u->f_active) throw new \InvalidArgumentException('This person cannot sign in – switch "Can sign in" on first.');
+        if ($u->role_code === 'OWNER' && ($admin->role_code ?? '') !== 'OWNER') throw new \InvalidArgumentException('Only the Owner sends the Owner a sign-in link.');
+        $r = self::send($u, $ip, true, $token);
+        if (! $r['email'] && ! $r['whatsapp']) throw new \InvalidArgumentException('This person has no e-mail or WhatsApp on record – add one to the person first.');
+        Audit::log('t_users', (int) $u->id, 'LOGIN', ['result' => 'sign-in link sent by an administrator', 'by' => (int) $admin->id], null, (int) ($u->fk_id_ent ?? 0));
+        $m = (string) $r['email']; $at = strpos($m, '@'); $shown = $m !== '' ? substr($m, 0, 1) . '•••' . ($at !== false ? substr($m, $at) : '') : null;
+        return ['message' => 'A sign-in link went to ' . implode(' and ', array_filter([$shown ? 'his e-mail ' . $shown : null, $r['whatsapp'] ? 'his WhatsApp' : null])) . '. It works once, for ' . self::MINUTES . ' minutes – no password needed.', 'sent' => true];
     }
 
     /** Step 2: the link is opened – the row when it is valid (and now used), else null. */

@@ -130,6 +130,13 @@ class AdminController extends Controller
         try { return \App\Services\PasswordReset::byAdmin($id, $r->user(), $r->ip()); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); }
     }
 
+    /** Owner 20-12: send a person his one-time sign-in link (no password needed). */
+    public function userSignInLink(Request $r, int $id)
+    {
+        \App\Services\Perm::need($r->user(), 'admin.users');
+        try { return \App\Services\SignInLink::byAdmin($id, $r->user(), $r->ip()); } catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); }
+    }
+
     /** R-G_CORE-69: change the role of ticked users – preview first (apply = 0), then apply (one bulk job with Undo). */
     public function usersBulkRole(Request $r)
     {
