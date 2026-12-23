@@ -30,6 +30,7 @@ class PartnerBleedTest extends TestCase
         $this->assertSame([6010, 1000, 1601, 400, 505, 700], [$t['figure'], $t['exp_in'], $t['loss_in'], $t['back'], $t['after'], $t['note']]);
         $this->assertSame([6010 + 1000 + 1601, 6010 - 505], [$t['before'], $t['left']]); $this->assertSame($t['left'], $t['before'] - $t['exp_in'] - $t['after'] - $t['loss_in']);
         foreach (['month', 'account', 'month_account'] as $by) { $y = $this->see(['by' => $by]); foreach (['before', 'left', 'loss_in', 'note'] as $k) $this->assertSame($y['total'][$k], array_sum(array_column($y['rows'], $k)), "$by $k"); }
+        $this->assertSame(['2026-01', '2026-02', '2026-01 – 2026-02'], array_column($this->see()['rows'], 'key'), 'the line of two months stands last');
         $feb = $this->see(['from' => '2026-02', 'to' => '2026-02']); $this->assertSame(1, $feb['left_out'], 'the line of Jan – Feb is not put into February'); $this->assertSame([], $feb['stock']);
         $this->assertSame([['Brush', 6, 900]], array_map(fn ($s) => [$s['product'], $s['units'], $s['amount']], $x['stock'])); $this->assertSame(['Shop A'], array_column($this->see(['by' => 'account', 'accounts' => 'Shop A'])['rows'], 'key'));
         $this->assertSame(30000, PartnerCapital::compute(1)['total'], 'nobody\'s capital moved');

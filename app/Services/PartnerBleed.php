@@ -46,11 +46,12 @@ class PartnerBleed
 
         // the money by month / account / both
         $blank = ['figure' => 0, 'exp_in' => 0, 'loss_in' => 0, 'back' => 0, 'after' => 0, 'note' => 0];
-        $sumUp = function (callable $kF, callable $kL) use ($F, $L, $blank) {
+        $late = fn ($a, $b) => [str_contains((string) $a, ' – ') ? 1 : 0, (string) $a] <=> [str_contains((string) $b, ' – ') ? 1 : 0, (string) $b];      // a line of many months stands after the months
+        $sumUp = function (callable $kF, callable $kL) use ($F, $L, $blank, $late) {
             $r = []; foreach ($F as $x) { $k = $kF($x->month, $x->account); $r[$k] ??= $blank; $r[$k]['figure'] += (int) $x->profit_p; }
             foreach ($L as $l) { $k = $kL($l); $r[$k] ??= $blank; $c = $l['state'] === 'COUNTED' ? ($l['side'] === 'LOSS' ? 'loss_in' : 'exp_in') : ($l['state'] === 'ADD' ? 'after' : 'note'); $r[$k][$c] += $l['amount']; if ($c === 'loss_in' && $l['amount'] < 0) $r[$k]['back'] -= $l['amount']; }
             foreach ($r as $k => $x) $r[$k] += ['key' => (string) $k, 'before' => $x['figure'] + $x['exp_in'] + $x['loss_in'], 'left' => $x['figure'] - $x['after']];
-            ksort($r); return array_values($r);
+            uksort($r, $late); return array_values($r);
         };
         $span = fn ($l) => $l['from'] === $l['month'] ? $l['month'] : $l['from'] . ' – ' . $l['month'];
         $total = $sumUp(fn () => 'all', fn () => 'all')[0] ?? $blank + ['key' => 'all', 'before' => 0, 'left' => 0];
@@ -76,7 +77,7 @@ class PartnerBleed
             $kinds[$k] ??= ['side' => $l['side'], 'kind' => $l['kind'], 'state' => $l['state'], 'months' => [], 'total' => 0]; $kinds[$k]['months'][$c] = ($kinds[$k]['months'][$c] ?? 0) + $l['amount']; $kinds[$k]['total'] += $l['amount'];
             if ($l['side'] === 'LOSS' && (self::LOSS[$l['kind']] ?? 0)) { $k = ($l['product'] ?: self::NOP) . '|' . $l['kind'] . '|' . $l['account'] . '|' . $l['state']; $stock[$k] ??= ['product' => $l['product'] ?: self::NOP, 'group' => $l['grp'], 'kind' => $l['kind'], 'account' => $l['account'], 'state' => $l['state'], 'units' => 0, 'amount' => 0, 'novalue' => 0]; $stock[$k]['units'] += (int) $l['units']; $stock[$k]['amount'] += $l['amount']; if ($l['units'] && ! $l['amount']) $stock[$k]['novalue'] += $l['units']; }
         }
-        ksort($cols); $kinds = array_values($kinds); usort($kinds, fn ($a, $b) => [$a['side'] === 'LOSS' ? 0 : 1, -abs($a['total'])] <=> [$b['side'] === 'LOSS' ? 0 : 1, -abs($b['total'])]); $stock = array_values($stock); usort($stock, fn ($a, $b) => [-$a['amount'], -$a['units'], $a['product']] <=> [-$b['amount'], -$b['units'], $b['product']]);
+        uksort($cols, $late); $kinds = array_values($kinds); usort($kinds, fn ($a, $b) => [$a['side'] === 'LOSS' ? 0 : 1, -abs($a['total'])] <=> [$b['side'] === 'LOSS' ? 0 : 1, -abs($b['total'])]); $stock = array_values($stock); usort($stock, fn ($a, $b) => [-$a['amount'], -$a['units'], $a['product']] <=> [-$b['amount'], -$b['units'], $b['product']]);
         $goods = (int) DB::table('pc_holdings')->where('fk_id_ent', $ent)->where('kind', 'GOODS')->whereNull('reverses_id')->whereNotIn('id', DB::table('pc_holdings')->where('fk_id_ent', $ent)->whereNotNull('reverses_id')->pluck('reverses_id')->all() ?: [0])->where('as_of', PartnerHoldings::dates($ent)[0] ?? '1970-01-01')->sum('amount_p');
         return ['by' => $by, 'rows' => $rows, 'months' => $by === 'month' ? $rows : $sumUp(fn ($m) => $m, $span), 'total' => $total, 'products' => $P, 'product_total' => $pt, 'not_split' => $grp || $q !== '' || ! $I ? null : $total['left'] - $pt['profit'],
             'kinds' => $kinds, 'cols' => array_keys($cols), 'stock' => $stock, 'goods' => $goods, 'left_out' => $out, 'all_months' => $months, 'accounts' => $accounts, 'groups' => $groups, 'closed' => PartnerPeriods::closed($ent),
