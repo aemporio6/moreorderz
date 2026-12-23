@@ -61,6 +61,7 @@ class DocDesk
         return ['id' => (int) $r->id, 'name' => $r->name, 'ext' => $r->ext, 'mime' => $r->mime, 'status' => $r->status, 'source' => $r->source, 'at' => (string) $r->created_at,
             'file' => '/api/intake/' . $r->id . '/file', 'text' => mb_substr($text, 0, 60000), 'read_by' => $r->read_by, 'kind' => $kind, 'kinds' => array_values(array_unique(array_merge(SupplierUploads::kinds(), ['Bank account details', 'Payment receipt', 'Freight invoice', 'Product information']))),
             'supplier' => $sup ? ['id' => (int) $sup->id, 'name' => $sup->supplier_name, 'why' => $sup->why] : null, 'po' => $po,
+            'grid' => in_array($r->ext, ['xlsx', 'xls', 'csv'], true) && $r->path ? ['sheet' => $paper['sheet'] ?? null, 'at' => $paper['at'] ?? [], 'head' => $paper['head'] ?? null] : null,
             'fields' => $fields, 'labels' => array_map(fn ($f) => $f[0], self::FIELDS), 'lines' => $lines, 'checks' => array_merge(self::checks($ent, $fields, $lines, $po, $sup, (int) $r->id), $paper ? self::paperChecks($paper, $fields) : []),
             'targets' => self::targets($ent, $r, $kind, $sup, $fields, $po), 'checked' => (bool) $saved, 'done' => json_decode((string) $r->done_json, true),
             'opts' => $opts, 'picks' => $picks, 'contact' => self::contact($text),
@@ -117,7 +118,7 @@ class DocDesk
         if ($out['swift']['value'] && ! preg_match('/^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/', $out['swift']['value'])) $out['swift']['level'] = 'GUESS';
         if ($out['swift']['level'] === 'GUESS') $out['swift'] = ['value' => null, 'from' => null, 'level' => 'NONE', 'why' => null];      // right or empty (owner 24-12)
         foreach (['beneficiary', 'bank_name', 'buyer'] as $k) if ($out[$k]['value'] !== null && preg_match('/^(information|details|name|\(bill to\))\b/iu', (string) $out[$k]['value'])) $out[$k] = ['value' => null, 'from' => null, 'level' => 'NONE', 'why' => null];
-        if (! empty($facts['paper'])) $out = self::paperFields($facts['paper'], $out);
+        if (! empty($facts['paper'])) $out = self::paperFields($facts['paper'], $out, $text);
         if ($sup) $out['seller'] = ['value' => $sup->supplier_name, 'from' => $out['seller']['from'] ?? null, 'level' => 'SURE', 'why' => $sup->why];
         return $out;
     }
@@ -172,18 +173,27 @@ class DocDesk
         return [$pid, $how];
     }
 
+    /** An Excel / CSV shown beside the form: its visible sheets as plain rows (the first 400 of each). */
+    public static function grid(int $ent, int $id): array
+    {
+        $r = DB::table('mo_intake')->where('id', $id)->where('fk_id_ent', $ent)->first(); abort_unless($r && $r->path && in_array($r->ext, ['xlsx', 'xls', 'csv'], true) && \Illuminate\Support\Facades\Storage::disk('local')->exists($r->path), 404, 'No table to show.');
+        $cut = fn ($v) => is_string($v) ? mb_substr($v, 0, 400) : (is_float($v) ? round($v, 4) : $v);
+        return ['sheets' => array_map(fn ($s) => ['name' => $s[0], 'count' => count($s[1]), 'rows' => array_map(fn ($x) => array_map($cut, $x), array_slice($s[1], 0, 400))], PaperRead::sheets(\Illuminate\Support\Facades\Storage::disk('local')->path($r->path)))];
+    }
+
     /** The lines the paper reader found, each with our product. */
     private static function paperLines(int $ent, array $p): array
     {
         return array_map(function ($l) use ($ent) { $txt = trim(($l['code'] ?? '') . ' ' . $l['desc'] . ' ' . ($l['colour'] ?? '')); [$pid, $how] = $l['fee'] ? [null, null] : self::productFor($ent, $txt, $txt);
-            return ['desc' => mb_substr(trim($l['desc'] . (! empty($l['colour']) && ! str_contains(mb_strtolower($l['desc']), mb_strtolower($l['colour'])) ? ' · ' . $l['colour'] : '')), 0, 160), 'qty' => (float) $l['qty'], 'rate' => (float) $l['rate'], 'amount' => (float) $l['amount'], 'product' => $pid, 'how' => $how, 'from' => $l['code'] ?? null, 'ctns' => $l['ctns'], 'per' => $l['per'], 'state' => $l['ok'] === false ? 'BAD' : ($l['ok'] ? 'OK' : null)]; }, $p['lines']);
+            return ['desc' => mb_substr(trim($l['desc'] . (! empty($l['colour']) && ! str_contains(mb_strtolower($l['desc']), mb_strtolower($l['colour'])) ? ' · ' . $l['colour'] : '')), 0, 160), 'qty' => (float) $l['qty'], 'rate' => (float) $l['rate'], 'amount' => (float) $l['amount'], 'product' => $pid, 'how' => $how, 'from' => $l['code'] ?? null, 'ctns' => $l['ctns'], 'per' => $l['per'], 'row' => $l['row'] ?? null, 'state' => $l['ok'] === false ? 'BAD' : ($l['ok'] ? 'OK' : null)]; }, $p['lines']);
     }
 
     /** The boxes as the paper reader filled them. What it could not prove or find behind its label stays empty. */
-    private static function paperFields(array $p, array $out): array
+    private static function paperFields(array $p, array $out, string $text): array
     {
         $none = ['value' => null, 'from' => null, 'level' => 'NONE', 'why' => null]; $keep = fn ($k) => ($out[$k]['level'] ?? '') === 'SURE';      // learnt for this supplier: the person showed it
-        $put = function (string $k, $v, string $lv, string $why) use (&$out, $none, $keep) { if ($keep($k) && $v === null) return; $out[$k] = $v === null || $v === '' ? $none : ['value' => (string) $v, 'from' => null, 'level' => $lv, 'why' => $why]; };
+        $put = function (string $k, $v, string $lv, string $why) use (&$out, $none, $keep, $text) { if ($keep($k) && $v === null) return; $from = null; if ($v !== null && $v !== '') foreach (is_numeric($v) ? [number_format((float) $v, 2), number_format((float) $v, 2, '.', ''), number_format((float) $v), (string) $v] : [(string) $v] as $w) if ($w !== '' && str_contains($text, $w)) { $from = $w; break; }
+            $out[$k] = $v === null || $v === '' ? $none : ['value' => (string) $v, 'from' => $from, 'level' => $lv, 'why' => $why]; };
         $put('total', $p['total'], $p['level'], (string) $p['why']); if ($p['level'] === 'SURE' && $p['total'] !== null) $out['total']['proof'] = $p['why'];
         if ($p['total'] === null && ! in_array($p['kind'], ['Packing list', 'Product information'], true)) $out['total']['why'] = 'the paper does not prove a total – type it from the paper';
         $put('invoice_no', $p['no'], 'SURE', 'read beside its label'); $put('date', $p['date'], 'SURE', 'read beside its label'); $put('currency', $p['cur'], 'LIKELY', 'on the paper');
@@ -255,7 +265,7 @@ class DocDesk
         foreach ((array) ($in['fields'] ?? []) as $k => $val) { if (! isset(self::FIELDS[$k]) || $k === 'seller') continue; $val = trim((string) $val); $old = (string) ($fields[$k]['value'] ?? '');
             if ($val === $old) continue; $fields[$k] = ['value' => $val === '' ? null : mb_substr($val, 0, 200), 'from' => null, 'level' => 'SURE', 'why' => 'checked by ' . ($u->name ?? 'a person')];
             if ($supId && $val !== '' && ($lbl = self::labelBefore($text, $val))) { Learn::note($ent, 'desk', $supId . ':' . $k, $lbl); $learnt++; } }
-        $lines = isset($in['lines']) && is_array($in['lines']) ? array_values(array_map(fn ($l) => ['desc' => mb_substr((string) ($l['desc'] ?? ''), 0, 160), 'qty' => (float) ($l['qty'] ?? 0), 'rate' => (float) ($l['rate'] ?? 0), 'amount' => (float) ($l['amount'] ?? 0), 'product' => self::productOf($ent, (array) $l), 'how' => $l['how'] ?? null, 'from' => $l['from'] ?? null, 'ctns' => is_numeric($l['ctns'] ?? null) ? (float) $l['ctns'] : null, 'per' => is_numeric($l['per'] ?? null) ? (float) $l['per'] : null], array_slice($in['lines'], 0, 1000))) : $before['lines'];
+        $lines = isset($in['lines']) && is_array($in['lines']) ? array_values(array_map(fn ($l) => ['desc' => mb_substr((string) ($l['desc'] ?? ''), 0, 160), 'qty' => (float) ($l['qty'] ?? 0), 'rate' => (float) ($l['rate'] ?? 0), 'amount' => (float) ($l['amount'] ?? 0), 'product' => self::productOf($ent, (array) $l), 'how' => $l['how'] ?? null, 'from' => $l['from'] ?? null, 'ctns' => is_numeric($l['ctns'] ?? null) ? (float) $l['ctns'] : null, 'per' => is_numeric($l['per'] ?? null) ? (float) $l['per'] : null, 'row' => is_numeric($l['row'] ?? null) ? (int) $l['row'] : null], array_slice($in['lines'], 0, 1000))) : $before['lines'];
         foreach ($lines as &$ln) unset($ln['sku']); unset($ln);
         $kind = in_array($in['kind'] ?? '', $before['kinds'], true) ? $in['kind'] : $before['kind'];
         if ($supId && ($sn = DB::table('t_src_suppliers')->where('id', $supId)->value('supplier_name'))) { $facts['supplier'] = $sn; $fields['seller'] = ['value' => $sn, 'from' => $fields['seller']['from'] ?? null, 'level' => 'SURE', 'why' => 'checked']; }

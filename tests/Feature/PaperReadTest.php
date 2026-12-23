@@ -89,6 +89,9 @@ class PaperReadTest extends TestCase
         $this->assertSame($right, $d['po']['id'], 'the same number on two orders: the one with this total'); $this->assertSame([2.0, 60.0], [(float) $d['lines'][0]['ctns'], (float) $d['lines'][0]['per']]);
         $txt = implode(' | ', array_column($d['checks'], 'text')); $this->assertStringContainsString('is proved', $txt); $this->assertStringContainsString('3 cartons · 156 pieces, the same as the TOTAL row', $txt); $this->assertNotContains(false, array_column($d['checks'], 'ok'));
         $s = $this->postJson('/api/intake/' . $x['id'] . '/desk', ['lines' => $d['lines']])->assertOk()->json(); $this->assertEquals(2, $s['lines'][0]['ctns'], 'cartons stay on the line');
+        // the Excel itself beside the form: every box and line knows its cell
+        $g = $this->getJson('/api/intake/' . $x['id'] . '/grid')->assertOk()->json('sheets.0.rows'); foreach (['total' => 1560, 'invoice_no' => 'TST-20260101001', 'date' => '2026-05-12', 'deposit' => 450, 'buyer' => 'Test Buyer Limited'] as $k => $v) $this->assertEquals($v, $g[$d['grid']['at'][$k][0]][$d['grid']['at'][$k][1]], $k);
+        $this->assertStringContainsString('pack of 1', implode(' ', $g[$d['lines'][0]['row']])); $this->assertSame('ASIN', $g[$d['grid']['head']][1]); $this->assertSame($d['lines'][0]['row'], $s['lines'][0]['row']);
         // a paper that waited since before is read again when it is opened
         DB::table('mo_intake')->where('id', $x['id'])->update(['status' => 'NEW', 'facts_json' => json_encode(['amount' => 1, 'kind' => 'Proforma invoice (PI)'])]); $this->assertSame('1560', $this->getJson('/api/intake/' . $x['id'] . '/desk')->json('fields.total.value'));
         $y = $this->post('/api/intake', ['files' => [UploadedFile::fake()->createWithContent('r.pdf', "%PDF-1.4\nr")], 'texts' => ["Payment summary\nPay in USD USD 309.00\n[Pay now]"], 'readers' => ['PDF text']])->json('items.0');

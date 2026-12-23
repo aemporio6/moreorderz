@@ -41,6 +41,7 @@ class IntakeController extends Controller
 
     /** owner 11-12 12:50: the document desk – the paper and its form on one screen. */
     public function desk(Request $r, int $id) { $this->may($r); return \App\Services\DocDesk::open($this->ent(), $id); }
+    public function grid(Request $r, int $id) { $this->may($r); return \App\Services\DocDesk::grid($this->ent(), $id); }
     public function deskSave(Request $r, int $id) { $this->may($r); return $this->run(fn () => \App\Services\DocDesk::save($this->ent(), $id, $r->only(['fields', 'lines', 'kind', 'supplier', 'picks']), $r->user())); }
     public function file(Request $r, int $id)
     {

@@ -14,7 +14,10 @@ use PhpOffice\PhpSpreadsheet\Shared\Date as XDate;
 class PaperRead
 {
     /** Goes up when the reading gets better: a paper still waiting is read again when it is opened. */
-    public const VERSION = 1;
+    public const VERSION = 2;
+
+    /** Where the last value was found: [row, column] of the sheet, from 0. */
+    private static ?array $hit = null;
 
     /** The columns of a goods table, by the words suppliers use. The order matters: the first that fits takes the column. */
     private const COLS = [
@@ -95,9 +98,10 @@ class PaperRead
     /** The value right of a label (or behind it in the same cell). */
     private static function right(array $g, string $re, callable $as): mixed
     {
-        foreach ($g as $r) foreach ($r as $j => $c) { if (! is_string($c) || mb_strlen($c) >= 90) continue; $t = trim($c); if (! preg_match('~' . $re . '~iu', $t, $m)) continue;
-            $in = trim(mb_substr($t, mb_strlen($m[0])), " \t:：#"); if ($in !== '' && preg_match('/[:：]/u', $t) && ($v = $as($in)) !== null) return $v;
-            foreach (array_slice($r, $j + 1, 5) as $d) { if ($d === null) continue; if (($v = $as($d)) !== null) return $v; if (is_string($d) && mb_strlen($d) > 1) break; } }
+        self::$hit = null;
+        foreach ($g as $i => $r) foreach ($r as $j => $c) { if (! is_string($c) || mb_strlen($c) >= 90) continue; $t = trim($c); if (! preg_match('~' . $re . '~iu', $t, $m)) continue;
+            $in = trim(mb_substr($t, mb_strlen($m[0])), " \t:：#"); if ($in !== '' && preg_match('/[:：]/u', $t) && ($v = $as($in)) !== null) { self::$hit = [$i, $j]; return $v; }
+            foreach (array_slice($r, $j + 1, 5) as $z => $d) { if ($d === null) continue; if (($v = $as($d)) !== null) { self::$hit = [$i, $j + 1 + $z]; return $v; } if (is_string($d) && mb_strlen($d) > 1) break; } }
         return null;
     }
 
@@ -106,7 +110,7 @@ class PaperRead
     {
         foreach (array_slice($g, 0, 40, true) as $i => $r) foreach ($r as $j => $c) if (is_string($c) && mb_strlen($c) < 70 && preg_match('~^\s*(?:' . $re . ')~iu', $c))
             for ($k = $i; $k < min($i + 7, count($g)); $k++) for ($x = max(0, $j - 1); $x <= $j + 1; $x++) if (is_string($g[$k][$x] ?? null) && preg_match('/^\s*company(\s*name)?\s*[:：]?\s*$/iu', $g[$k][$x]))
-                foreach (array_slice($g[$k], $x + 1, 4) as $v) if (is_string($v) && mb_strlen(trim($v)) > 2) return mb_substr(self::flat($v), 0, 160);
+                foreach (array_slice($g[$k], $x + 1, 4) as $z => $v) if (is_string($v) && mb_strlen(trim($v)) > 2 && (self::$hit = [$k, $x + 1 + $z])) return mb_substr(self::flat($v), 0, 160);
         return null;
     }
 
@@ -135,14 +139,14 @@ class PaperRead
             $ok = $q !== null && $p !== null && $a !== null ? abs($q * $p - $a) <= max(0.02, abs($a) * 0.001) : null; $fee = false; $prev = array_sum(array_map(fn ($x) => (float) $x['amount'], $L));
             if (! $ok && $p !== null && $p > 0 && $p < 1 && $a) foreach (array_merge([0.0], array_map(fn ($x) => (float) $x['amount'], $L)) as $w) if (abs($p * ($prev - $w) - $a) < 0.05) { $ok = true; $fee = true; break; }      // "4 % cost" on the lines above it
             if (! $fee && in_array($q, [null, 1.0], true) && preg_match('/cost|fee|freight|shipping|费|charge/iu', $txt)) $fee = true;
-            $L[] = ['desc' => mb_substr($d, 0, 160), 'code' => trim(self::flat($v('sku') ?? '') . ' ' . self::flat($v('asin') ?? '')) ?: null, 'colour' => is_string($v('colour')) ? mb_substr(self::flat($v('colour')), 0, 60) : null, 'qty' => $q, 'rate' => $p, 'amount' => $a !== null ? round($a, 2) : null, 'raw' => $a, 'ctns' => $ct, 'per' => $per, 'ok' => $ok, 'fee' => $fee];
+            $L[] = ['row' => $i, 'desc' => mb_substr($d, 0, 160), 'code' => trim(self::flat($v('sku') ?? '') . ' ' . self::flat($v('asin') ?? '')) ?: null, 'colour' => is_string($v('colour')) ? mb_substr(self::flat($v('colour')), 0, 60) : null, 'qty' => $q, 'rate' => $p, 'amount' => $a !== null ? round($a, 2) : null, 'raw' => $a, 'ctns' => $ct, 'per' => $per, 'ok' => $ok, 'fee' => $fee];
             if (count($L) >= 1000) break;
         }
         // is the last column money at all? (qty × price holds on a line, or the cells carry a currency)
         $col = []; if (isset($m['amount'])) foreach ($g as $r) if (($r[$m['amount']] ?? null) !== null) $col[] = (string) $r[$m['amount']];
         $money = (bool) array_filter($L, fn ($l) => $l['ok']) || (bool) preg_grep('/[\$¥￥£€]|RMB|USD|GBP|CNY|EUR|元/u', $col); $bad = (bool) array_filter($L, fn ($l) => $l['ok'] === false);
         $sum = array_sum(array_map(fn ($l) => (float) $l['raw'], $L)); $total = null; $why = null; $level = 'NONE';
-        $num = fn ($x) => self::num($x); $final = self::right($g, '^(total invoice value|grand total|invoice total|total amount (?:due|payable)|amount due)[^:：]*[:：]?', $num);
+        $num = fn ($x) => self::num($x); $final = self::right($g, '^(total invoice value|grand total|invoice total|total amount (?:due|payable)|amount due)[^:：]*[:：]?', $num); $atFinal = self::$hit; $at = [];
         if ($goods !== null && $L && $money && ! $bad && self::near($sum, $goods)) { $total = $goods; $why = 'the lines add up to it'; }
         if ($total !== null && $final !== null && ! self::near($final, $total)) { $fee = false; foreach (array_slice($g, $stop + 1) as $r) foreach ($r as $c) if (($x = self::num($c)) !== null && self::near($total + $x, $final)) $fee = true; if ($fee) { $total = $final; $why = 'the lines add up to the goods, and the goods plus the fee are the total'; } else { $total = null; $why = null; } }
         if ($total !== null) $level = 'SURE';
@@ -151,12 +155,15 @@ class PaperRead
         $C = array_filter($L, fn ($l) => $l['ctns'] !== null); $ct = array_sum(array_column($C, 'ctns')); $pc = array_sum(array_map(fn ($l) => $l['fee'] ? 0 : ($l['qty'] ?? (float) $l['ctns'] * (float) $l['per']), $L)); $tp = $tr['qty'] ?? ($tr['per'] ?? null);
         $pack = $C ? ['ctns' => $ct, 'pcs' => $pc, 'total_ctns' => $tr['ctns'] ?? null, 'total_pcs' => $tp, 'ok' => ! isset($tr['ctns']) && $tp === null ? null : ((! isset($tr['ctns']) || $tr['ctns'] == $ct) && ($tp === null || abs($tp - $pc) < 0.01))] : null;
         if ($kind === 'Packing list' || $kind === 'Product information') { $total = null; $level = 'NONE'; $why = null; }
-        $paid = fn (string $re) => (function () use ($g, $re, $total, $num) { foreach ($g as $r) foreach (array_slice($r, 0, 10) as $j => $c) if (is_string($c) && mb_strlen($c) < 90 && preg_match($re, trim($c))) { foreach (array_slice($r, $j + 1, 6) as $d) if (($x = $num($d)) !== null) return $x > 1 && ($total === null || $x <= $total + 0.05) ? round($x, 2) : null; return null; } return null; })();
-        $dep = $paid('/^(?:\d+\s*%\s*)?(?:TT\s*)?deposit/iu'); $bal = $paid('/^(?:\d+\s*%\s*)?(?:TT\s*)?balance/iu');
+        $paid = fn (string $re) => (function () use ($g, $re, $total, $num) { self::$hit = null; foreach ($g as $i => $r) foreach (array_slice($r, 0, 10) as $j => $c) if (is_string($c) && mb_strlen($c) < 90 && preg_match($re, trim($c))) { foreach (array_slice($r, $j + 1, 6) as $z => $d) if (($x = $num($d)) !== null && (self::$hit = [$i, $j + 1 + $z])) return $x > 1 && ($total === null || $x <= $total + 0.05) ? round($x, 2) : null; return null; } return null; })();
+        $dep = $paid('/^(?:\d+\s*%\s*)?(?:TT\s*)?deposit/iu'); if ($dep !== null) $at['deposit'] = self::$hit; $bal = $paid('/^(?:\d+\s*%\s*)?(?:TT\s*)?balance/iu'); if ($bal !== null) $at['balance'] = self::$hit;
         $no = self::right($g, '^(?:pro\s*forma\s*)?(?:PI|invoice|CI)\s*(?:No\.?|number|#)\s*[:：]?', fn ($x) => is_scalar($x) && preg_match('/\d/', (string) $x) && ! preg_match('/^date|日期/iu', (string) $x) && mb_strlen((string) $x) <= 40 ? preg_replace('/\s*[\r\n]+\s*/', '', trim((string) $x)) : null);
-        $date = self::right($g, '^(?:invoice\s*|quotation\s*)?date\s*(?:\([^)]*\))?\s*[:：]?', fn ($x) => DocDesk::date((string) $x)) ?? self::rightAny($g);
-        return ['kind' => $kind, 'no' => $no, 'date' => $date, 'cur' => self::currency($g, $h[0] ?? 12, $all), 'total' => $total !== null ? round($total, 2) : null, 'level' => $level, 'why' => $why, 'proved' => $level === 'SURE', 'deposit' => $dep, 'balance' => $bal,
-            'buyer' => self::party($g, 'buyer|bill to'), 'seller' => self::party($g, 'supplier|seller|from \('), 'pack' => $pack,
+        if ($no) $at['invoice_no'] = self::$hit;
+        $date = self::right($g, '^(?:invoice\s*|quotation\s*)?date\s*(?:\([^)]*\))?\s*[:：]?', fn ($x) => DocDesk::date((string) $x)) ; if ($date) $at['date'] = self::$hit; else $date = self::rightAny($g);
+        if ($total !== null) { if ($atFinal && $final !== null && self::near($final, $total)) $at['total'] = $atFinal; elseif (isset($g[$stop])) foreach ($g[$stop] as $j => $c) if (($x = self::num($c)) !== null && self::near($x, $total)) $at['total'] = [$stop, $j]; }
+        self::$hit = null; $buyer = self::party($g, 'buyer|bill to'); if ($buyer && self::$hit) $at['buyer'] = self::$hit; self::$hit = null; $seller = self::party($g, 'supplier|seller|from \('); if ($seller && self::$hit) $at['seller'] = self::$hit;
+        return ['kind' => $kind, 'at' => $at, 'head' => $h[0] ?? null, 'no' => $no, 'date' => $date, 'cur' => self::currency($g, $h[0] ?? 12, $all), 'total' => $total !== null ? round($total, 2) : null, 'level' => $level, 'why' => $why, 'proved' => $level === 'SURE', 'deposit' => $dep, 'balance' => $bal,
+            'buyer' => $buyer, 'seller' => $seller, 'pack' => $pack,
             'lines' => array_map(function ($l) { unset($l['raw']); return $l; }, $L), 'sheet' => $title];
     }
 
