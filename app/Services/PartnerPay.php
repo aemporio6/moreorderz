@@ -63,7 +63,8 @@ class PartnerPay
         $dec = fn ($t) => self::live($t, $ent)->map(fn ($x) => array_merge((array) $x, isset($x->accounts_json) ? ['accounts' => json_decode($x->accounts_json, true) ?: []] : []))->values();
         return ['lines' => $lines, 'people' => DB::table('pc_people')->where('fk_id_ent', $ent)->orderBy('name')->get(['id', 'name', 'work']), 'rules' => $dec('pc_pay_rules'), 'costs' => $dec('pc_costs'), 'partners' => $ids,
             'figures' => collect($fig)->flatMap(fn ($x) => array_values($x))->values(), 'accounts' => collect(array_keys($fig))->merge(DB::table('pc_costs')->where('fk_id_ent', $ent)->whereNotNull('account')->distinct()->pluck('account'))->unique()->sort()->values(),
-            'types' => collect(self::TYPES)->merge(DB::table('pc_costs')->where('fk_id_ent', $ent)->distinct()->pluck('type'))->unique()->values(), 'bases' => self::BASES, 'loss' => self::LOSS, 'states' => self::STATES, 'to_book' => count(self::plan($ent)['do'])];
+            'types' => collect(self::TYPES)->merge(DB::table('pc_costs')->where('fk_id_ent', $ent)->distinct()->pluck('type'))->unique()->values(), 'bases' => self::BASES, 'loss' => self::LOSS, 'states' => self::STATES, 'to_book' => count(self::plan($ent)['do']),
+            'closed' => PartnerPeriods::closed($ent), 'couriers' => array_values(PartnerCourier::COURIERS), 'checks' => DB::table('pc_account_checks')->where('fk_id_ent', $ent)->orderByDesc('as_of')->orderByDesc('id')->get(['id', 'account', 'as_of', 'money_p', 'goods_p', 'note'])];
     }
 
     public static function savePerson(object $u, int $ent, array $d, ?int $id = null): array
@@ -99,6 +100,7 @@ class PartnerPay
         PartnerCapital::canEdit($u); $row = self::rule($ent, $d); $who = (int) ($d['person_id'] ?? 0); $v = (int) ($d['venture_id'] ?? 0);
         if (! DB::table('pc_people')->where('id', $who)->where('fk_id_ent', $ent)->exists()) throw new \InvalidArgumentException('Choose the person.');
         if (! DB::table('pc_ventures')->where('id', $v)->where('fk_id_ent', $ent)->exists()) throw new \InvalidArgumentException('Choose whose profit it comes from.');
+        PartnerPeriods::guard($ent, $row['from_month']);
         return DB::transaction(function () use ($u, $ent, $id, $row, $who, $v) {
             $msg = 'Saved.';
             if ($id) {
@@ -119,9 +121,11 @@ class PartnerPay
         $a = self::p($d['amount'] ?? 0); if (! $a) throw new \InvalidArgumentException('Type the amount.');
         $from = self::m($d['from'] ?? null, 'the month'); $to = ($d['to'] ?? '') === 'open' ? null : (trim((string) ($d['to'] ?? '')) === '' ? $from : self::m($d['to'], 'the last month')); if ($to && $to < $from) throw new \InvalidArgumentException('The last month is before the first.');
         $who = (int) ($d['person_id'] ?? 0) ?: null; if ($who && ! DB::table('pc_people')->where('id', $who)->where('fk_id_ent', $ent)->exists()) throw new \InvalidArgumentException('Choose the person again.');
+        PartnerPeriods::guard($ent, $from); if ($id) PartnerPeriods::guard($ent, DB::table('pc_costs')->where('id', $id)->where('fk_id_ent', $ent)->value('from_month'));
         return DB::transaction(function () use ($u, $ent, $id, $d, $v, $item, $a, $from, $to, $who) {
             if ($id && ! DB::table('pc_costs')->where('id', $id)->where('fk_id_ent', $ent)->whereNull('out_at')->update(['out_at' => now(), 'out_why' => 'Replaced', 'updated_at' => now()])) throw new \InvalidArgumentException('Not found.');
             $new = (int) DB::table('pc_costs')->insertGetId(['fk_id_ent' => $ent, 'venture_id' => $v, 'person_id' => $who, 'account' => mb_substr(trim((string) ($d['account'] ?? '')), 0, 80) ?: null, 'type' => mb_substr(trim((string) ($d['type'] ?? '')) ?: 'Other', 0, 60), 'item' => mb_substr($item, 0, 160), 'amount_p' => $a,
+                'units' => (int) ($d['units'] ?? 0) > 0 ? (int) $d['units'] : null, 'courier' => mb_substr(trim((string) ($d['courier'] ?? '')), 0, 40) ?: null,
                 'from_month' => $from, 'to_month' => $to, 'state' => isset(self::STATES[$d['state'] ?? '']) ? $d['state'] : 'NOTE', 'source' => isset(PartnerCapital::SOURCES[$d['source'] ?? '']) ? $d['source'] : 'MANUAL', 'note' => mb_substr((string) ($d['note'] ?? ''), 0, 255) ?: null, 'created_by' => $u->id, 'created_at' => now(), 'updated_at' => now()]);
             Audit::log('pc_costs', $new, $id ? 'UPDATE' : 'INSERT', ['amount' => $a, 'from' => $from, 'to' => $to, 'replaces' => $id]);
             return ['id' => $new, 'message' => 'Saved.'];
@@ -131,13 +135,14 @@ class PartnerPay
     public static function takeOut(object $u, int $ent, string $what, int $id, string $why): array
     {
         PartnerCapital::canEdit($u); if (trim($why) === '') throw new \InvalidArgumentException('Why is it taken out?'); $t = ['rule' => 'pc_pay_rules', 'cost' => 'pc_costs'][$what] ?? throw new \InvalidArgumentException('Not found.');
+        PartnerPeriods::guard($ent, DB::table($t)->where('id', $id)->where('fk_id_ent', $ent)->value('from_month'));
         if (! DB::table($t)->where('id', $id)->where('fk_id_ent', $ent)->whereNull('out_at')->update(['out_at' => now(), 'out_why' => mb_substr($why, 0, 255), 'updated_at' => now()])) throw new \InvalidArgumentException('Not found.');
         Audit::log($t, $id, 'UPDATE', ['taken_out' => $why]); return ['message' => 'Taken out. It stays in the history.'];
     }
 
     public static function saveFigure(object $u, int $ent, array $d): array
     {
-        PartnerCapital::canEdit($u); $a = mb_substr(trim((string) ($d['account'] ?? '')), 0, 80); if ($a === '') throw new \InvalidArgumentException('Which account?'); $m = self::m($d['month'] ?? null);
+        PartnerCapital::canEdit($u); $a = mb_substr(trim((string) ($d['account'] ?? '')), 0, 80); if ($a === '') throw new \InvalidArgumentException('Which account?'); $m = self::m($d['month'] ?? null); PartnerPeriods::guard($ent, $m);
         $new = ['sales_p' => self::p($d['sales'] ?? 0), 'gross_p' => self::p(($d['gross'] ?? '') === '' ? ($d['profit'] ?? 0) : $d['gross']), 'profit_p' => self::p($d['profit'] ?? 0)];
         $old = DB::table('pc_account_months')->where(['fk_id_ent' => $ent, 'account' => $a, 'month' => $m])->first();
         DB::table('pc_account_months')->updateOrInsert(['fk_id_ent' => $ent, 'account' => $a, 'month' => $m], $new + ['source' => isset(PartnerCapital::SOURCES[$d['source'] ?? '']) ? $d['source'] : 'MANUAL', 'note' => mb_substr((string) ($d['note'] ?? ''), 0, 255) ?: null, 'updated_at' => now()] + ($old ? [] : ['created_at' => now()]));
@@ -145,12 +150,21 @@ class PartnerPay
         return ['message' => 'Saved.'];
     }
 
+    /** What the marketplace itself says it holds of this account on a day (money and goods at cost) – compared with what should be there. The newest line of a day counts. */
+    public static function saveCheck(object $u, int $ent, array $d): array
+    {
+        PartnerCapital::canEdit($u); $a = mb_substr(trim((string) ($d['account'] ?? '')), 0, 80); if ($a === '') throw new \InvalidArgumentException('Which account?'); if (! strtotime((string) ($d['date'] ?? ''))) throw new \InvalidArgumentException('Choose the date.');
+        $n = fn ($k) => is_numeric($d[$k] ?? null) ? self::p($d[$k]) : null; if ($n('money') === null && $n('goods') === null) throw new \InvalidArgumentException('Type the money or the goods.');
+        $id = (int) DB::table('pc_account_checks')->insertGetId(['fk_id_ent' => $ent, 'account' => $a, 'as_of' => date('Y-m-d', strtotime($d['date'])), 'money_p' => $n('money'), 'goods_p' => $n('goods'), 'note' => mb_substr((string) ($d['note'] ?? ''), 0, 255) ?: null, 'created_by' => $u->id, 'created_at' => now(), 'updated_at' => now()]);
+        Audit::log('pc_account_checks', $id, 'INSERT', ['account' => $a]); return ['id' => $id, 'message' => 'Saved.'];
+    }
+
     /** The figures of the tool's own locked months, a line per shop and month. A figure typed or brought from a report before is not touched. */
     public static function pullFigures(object $u, int $ent): array
     {
-        PartnerCapital::canEdit($u); $n = 0;
+        PartnerCapital::canEdit($u); $n = 0; $shut = PartnerPeriods::closed($ent);
         foreach (DB::table('aud_runs as r')->join('t_branches as b', 'b.id', '=', 'r.fk_id_branch')->where('r.fk_id_ent', $ent)->where('r.status', 'LOCKED')->orderBy('r.version')->get(['r.*', 'b.shop_no', 'b.shop_name']) as $r) {
-            $a = mb_substr(trim($r->shop_no . ' ' . $r->shop_name), 0, 80); $k = ['fk_id_ent' => $ent, 'account' => $a, 'month' => $r->period_month]; $old = DB::table('pc_account_months')->where($k)->first(); if ($old && $old->source !== 'CALC') continue;
+            $a = mb_substr(trim($r->shop_no . ' ' . $r->shop_name), 0, 80); $k = ['fk_id_ent' => $ent, 'account' => $a, 'month' => $r->period_month]; $old = DB::table('pc_account_months')->where($k)->first(); if (($old && $old->source !== 'CALC') || ($shut && $r->period_month <= $shut)) continue;
             $s = (float) $r->gross_sales - abs((float) $r->refunds); $g = $s - abs((float) $r->fees) - abs((float) $r->ads) - abs((float) $r->postage) - abs((float) $r->cost_of_goods);
             DB::table('pc_account_months')->updateOrInsert($k, ['sales_p' => self::p($s), 'gross_p' => self::p($g), 'profit_p' => self::p($r->net_profit), 'source' => 'CALC', 'note' => 'Locked month', 'updated_at' => now()] + ($old ? [] : ['created_at' => now()])); $n++;
         }
@@ -166,6 +180,7 @@ class PartnerPay
         $do = [];
         foreach ($have as $k => $e) if (! isset($want[$k]) || -$want[$k]['amount'] !== (int) $e->amount_p || $want[$k]['venture_id'] !== (int) $e->venture_id) $do[] = ['take_out' => (int) $e->id, 'key' => $k, 'month' => substr($e->event_date, 0, 7), 'text' => (string) $e->note, 'venture_id' => (int) $e->venture_id, 'amount' => -(int) $e->amount_p];
         foreach ($want as $k => $l) if (! isset($have[$k]) || (int) $have[$k]->amount_p !== -$l['amount'] || (int) $have[$k]->venture_id !== $l['venture_id']) $do[] = ['take_out' => null, 'key' => $k, 'month' => $l['month'], 'text' => trim(($l['person'] ? $l['person'] . ' – ' : '') . $l['type'] . ' – ' . $l['item']), 'venture_id' => $l['venture_id'], 'amount' => -$l['amount']];
+        if ($shut = PartnerPeriods::closed($ent)) $do = array_values(array_filter($do, fn ($x) => $x['month'] > $shut));      // a closed month is not touched
         return ['do' => $do, 'total' => array_sum(array_column($do, 'amount'))];
     }
 

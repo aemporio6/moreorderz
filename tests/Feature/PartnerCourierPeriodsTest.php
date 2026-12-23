@@ -1,0 +1,60 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Services\MailIntake;
+use App\Services\PartnerCapital;
+use App\Services\PartnerCourier;
+use App\Services\RecordService;
+use Illuminate\Support\Facades\DB;
+use Tests\TestCase;
+
+/** Owner 23-12 18:06: the courier account from the mailbox (found / likely / not found), a closed month with its balances, and what a marketplace says. All names and figures here are made up. */
+class PartnerCourierPeriodsTest extends TestCase
+{
+    private function go(string $w, array $d = [], ?int $id = null) { return $this->postJson("/api/partner-capital/people/do/$w" . ($id ? "/$id" : ''), $d); }
+    private function mail(string $id, string $subject, string $text, string $at): array { return ['id' => $id, 'thread' => $id, 'headers' => ['from' => 'Parcel2Go.com <info@mail.parcel2go.com>', 'subject' => $subject], 'labels' => [], 'date' => $at, 'text' => $text, 'files' => []]; }
+    private function world(): int
+    {
+        $this->actingAs($this->owner); $a = (int) DB::table('t_account')->insertGetId(RecordService::fillNotNull('t_account', ['fk_id_ent' => 1, 'first_name' => 'Alpha', 'sur_name' => 'Test', 'f_active' => 1]));
+        $v = $this->postJson('/api/partner-capital/venture', ['name' => 'Shops', 'start' => '2025-12-31'])->assertOk()->json('id');
+        $this->postJson('/api/partner-capital/event', ['venture_id' => $v, 'party_id' => $a, 'kind' => 'OPEN', 'date' => '2025-12-31', 'amount' => 300, 'source' => 'SNAPSHOT'])->assertOk();
+        $this->postJson('/api/partner-capital/event', ['venture_id' => $v, 'kind' => 'PROFIT', 'date' => '2026-03-10', 'amount' => 50, 'source' => 'REPORT'])->assertOk();
+        return $v;
+    }
+
+    public function test_the_courier_account_says_what_was_found_and_what_not(): void
+    {
+        $v = $this->world(); $name = 'TestMart'; $mp = (int) DB::table('cat_marketplaces')->insertGetId(RecordService::fillNotNull('cat_marketplaces', ['marketplace_short' => 'TM', 'marketplace_descr' => 'TestMart Shop', 'f_active' => 1])); $this->go('figure', ['account' => $name, 'month' => '2026-03', 'profit' => 5])->assertOk(); $shop = (int) DB::table('t_branches')->insertGetId(RecordService::fillNotNull('t_branches', ['fk_id_ent' => 1, 'shop_no' => '7T1', 'shop_name' => 'Couriertest store', 'iso_branch' => 'T71', 'f_active' => 1, 'fk_id_marketplace' => $mp]));
+        DB::table('t_sales')->insert(RecordService::fillNotNull('t_sales', ['fk_id_ent' => 1, 'fk_id_branch' => $shop, 'order_no' => 'T-1', 'd_order' => '2026-03-04', 'ship_to_postcode' => 'zz1 1zz', 'qty' => 1]));
+        $box = [$this->mail('m1', 'Parcel2Go.com Order Confirmation - invoice #90000001', 'Total Parcels: 2 Parcels. protected up to £50.00. Order Reference: P2G100000001 A B 1 Road ZZ1 1ZZ Order Reference: P2G100000002 C D 2 Road YY2 2YY thanks', '2026-03-05 10:00:00'),
+            $this->mail('m2', 'Parcel2Go.com Order Confirmation - invoice #90000002', 'Total Parcels: 12 Parcels', '2026-03-09 10:00:00'), $this->mail('m3', 'PrePay Confirmation', 'topped up with £100.00', '2026-03-05 09:00:00'), $this->mail('m4', 'Your Parcel Is on Its Way confirmation', 'x', '2026-03-05 09:00:00')];
+        MailIntake::$adapter = new class($box) { public int $n = 0; public function __construct(public array $box) {} public function ids(string $q, int $max): array { return array_column($this->box, 'id'); } public function message(string $id): array { $this->n++; return collect($this->box)->firstWhere('id', $id); } };
+        try { $this->assertSame(3, $this->go('courier-read', ['from' => '2026-01-01'])->assertOk()->json('new')); $this->assertSame(0, $this->go('courier-read', ['from' => '2026-01-01'])->json('new')); $this->assertSame(4, MailIntake::$adapter->n, 'an e-mail is read once'); } finally { MailIntake::$adapter = null; }
+        foreach ([['2026-02', 5, 'Evri'], ['2026-03', 10, 'Evri'], ['2026-03', 3, 'Royal Mail']] as [$m, $n, $c]) $this->go('cost', ['venture_id' => $v, 'item' => 'Postage', 'type' => 'Shipping & 3PL', 'amount' => $n * 2.3, 'from' => $m, 'account' => $name, 'units' => $n, 'courier' => $c])->assertOk();
+        $r = $this->getJson('/api/partner-capital/courier')->assertOk()->json(); $this->assertSame(['2026-01-01', '2026-03-05', '2026-03-09'], [$r['read_from'], $r['first'], $r['last']]);
+        $o = collect($r['mails'])->firstWhere('ref', '90000001'); $this->assertSame([2, 2, null], [$o['parcels'], $o['listed'], $o['amount']], 'the cover is not a price'); $this->assertSame(1, $o['split'][$name]); $this->assertSame(10000, collect($r['mails'])->firstWhere('kind', 'TOPUP')['amount']);
+        $this->assertStringNotContainsString('ZZ1', json_encode(DB::table('pc_courier_mails')->get()), 'no buyer address is kept');
+        $by = collect($r['need'])->mapWithKeys(fn ($n) => [$n['month'] . $n['courier'] => [$n['found'], $n['likely'], $n['missing']]])->all();
+        $this->assertSame(['2026-02Evri' => [0, 0, 5], '2026-03Evri' => [1, 9, 0], '2026-03Royal Mail' => [0, 0, 3]], $by);
+        $this->go('courier-account', ['ids' => [], 'account' => $name])->assertStatus(422); $this->go('courier-account', ['ids' => [collect($r['mails'])->firstWhere('parcels', 12)['id']], 'account' => $name])->assertOk();
+        $this->assertSame(10, collect($this->getJson('/api/partner-capital/courier')->json('need'))->where('month', '2026-03')->where('courier', 'Evri')->first()['found']);
+        $this->assertSame([null, null], MailIntake::money('your parcels are confirmed and protected up to £175.00.')); $this->assertSame([12.5, 'GBP'], MailIntake::money('protected up to £175.00. Paid £12.50'));
+        $this->actingAs($this->makeUser('VA')); $this->getJson('/api/partner-capital/courier')->assertStatus(403); $this->getJson('/api/partner-capital/periods')->assertStatus(403);
+    }
+
+    public function test_a_closed_month_keeps_its_balances_and_cannot_be_changed(): void
+    {
+        $v = $this->world(); $c = $this->go('cost', ['venture_id' => $v, 'item' => 'Rent', 'amount' => 10, 'from' => '2026-02', 'state' => 'ADD'])->assertOk()->json('id');
+        $this->go('close', ['month' => '2026-03'])->assertStatus(422); $this->go('book')->assertOk(); $this->assertSame(34000, $this->go('close-preview', ['month' => '2026-03'])->assertOk()->json('total'));
+        $id = $this->go('close', ['month' => '2026-03'])->assertOk()->json('id'); $this->assertSame('2026-03', $this->getJson('/api/partner-capital/people')->json('closed'));
+        $this->go('cost', ['venture_id' => $v, 'item' => 'Late', 'amount' => 1, 'from' => '2026-03'])->assertStatus(422); $this->go('out-cost', ['why' => 'x'], $c)->assertStatus(422); $this->go('figure', ['account' => 'Shop T', 'month' => '2026-01', 'profit' => 1])->assertStatus(422);
+        $this->postJson('/api/partner-capital/event', ['venture_id' => $v, 'kind' => 'PROFIT', 'date' => '2026-02-01', 'amount' => 5, 'source' => 'REPORT'])->assertStatus(422);
+        $e = (int) DB::table('pc_events')->where('kind', 'PROFIT')->value('id'); $this->postJson("/api/partner-capital/event/$e/reverse", ['why' => 'x'])->assertStatus(422);
+        $this->postJson('/api/partner-capital/event', ['venture_id' => $v, 'kind' => 'PROFIT', 'date' => '2026-04-01', 'amount' => 5, 'source' => 'REPORT'])->assertOk(); $this->assertTrue($this->getJson('/api/partner-capital/periods')->assertOk()->json('rows.0.same'), 'April does not touch March');
+        DB::table('pc_events')->where('id', $e)->update(['amount_p' => 5100]); $this->assertFalse($this->getJson('/api/partner-capital/periods')->json('rows.0.same'), 'a change behind the closing is seen');
+        $this->actingAs($this->makeUser('FINANCE')); $this->go('open', ['why' => 'x'], $id)->assertStatus(403); $this->actingAs($this->owner); $this->go('open', ['why' => ''], $id)->assertStatus(422); $this->go('open', ['why' => 'a bill came late'], $id)->assertOk();
+        $this->go('cost', ['venture_id' => $v, 'item' => 'Late', 'amount' => 1, 'from' => '2026-03'])->assertOk();
+        $this->go('check', ['account' => 'Shop T', 'date' => '2026-03-31'])->assertStatus(422); $this->go('check', ['account' => 'Shop T', 'date' => '2026-03-31', 'money' => 12.34])->assertOk(); $this->assertSame(1234, $this->getJson('/api/partner-capital/people')->json('checks.0.money_p'));
+    }
+}

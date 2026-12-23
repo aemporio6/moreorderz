@@ -227,6 +227,7 @@ class PartnerCapital
         $src = isset(self::SOURCES[$d['source'] ?? '']) ? $d['source'] : 'MANUAL';
         if ($src === 'MANUAL' && trim((string) ($d['note'] ?? '')) === '') throw new \InvalidArgumentException('A figure typed by hand needs its reason.');
         $date = date('Y-m-d', strtotime($date)); if ($kind === 'PROFIT') $date = date('Y-m-t', strtotime($date));      // a month's profit sits on its last day
+        if (! (int) ($d['scenario'] ?? 0)) PartnerPeriods::guard($ent, $date);
         $id = (int) DB::table('pc_events')->insertGetId(['fk_id_ent' => $ent, 'venture_id' => $v, 'party_id' => $party, 'event_date' => $date, 'kind' => $kind, 'amount_p' => $amount, 'pct' => $d['pct'] ?? null, 'source' => $src,
             'ref' => mb_substr((string) ($d['ref'] ?? ''), 0, 120), 'note' => mb_substr((string) ($d['note'] ?? ''), 0, 255), 'scenario_id' => (int) ($d['scenario'] ?? 0), 'paper_id' => self::paper($ent, $d), 'created_by' => $u->id, 'created_at' => now(), 'updated_at' => now()]);
         self::keepPaper($u, $ent, $d, self::KINDS[$kind]);
@@ -239,6 +240,7 @@ class PartnerCapital
         self::guard($u); if (trim($why) === '') throw new \InvalidArgumentException('Why is it taken out?');
         $e = DB::table('pc_events')->where('id', $id)->where('fk_id_ent', $ent)->whereNull('reverses_id')->first() ?? throw new \InvalidArgumentException('Not found.');
         if (DB::table('pc_events')->where('reverses_id', $id)->exists()) return ['message' => 'Already taken out.'];
+        if (! $e->scenario_id) PartnerPeriods::guard($ent, (string) $e->event_date);
         DB::table('pc_events')->insert(['fk_id_ent' => $ent, 'venture_id' => $e->venture_id, 'party_id' => $e->party_id, 'event_date' => $e->event_date, 'kind' => $e->kind, 'amount_p' => $e->amount_p, 'pct' => $e->pct, 'source' => $e->source, 'ref' => $e->ref,
             'note' => 'Taken out: ' . mb_substr($why, 0, 200), 'scenario_id' => $e->scenario_id, 'reverses_id' => $id, 'created_by' => $u->id, 'created_at' => now(), 'updated_at' => now()]);
         return ['message' => 'Taken out – the figures are worked out again.'];

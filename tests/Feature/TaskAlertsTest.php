@@ -76,6 +76,8 @@ class TaskAlertsTest extends TestCase
         $t = $this->task(['owner_user_id' => $va->id, 'assigned_by_user_id' => $mgr->id, 'due_at' => '2026-11-04 23:59:59', 'status' => 'DOING']);
         TaskAlerts::late($this->at('2026-11-05 08:59:00')); $this->assertSame([], $this->bell($t, 'N5'), 'before late_time 09:00');
         TaskAlerts::late($this->at('2026-11-05 09:00:00')); TaskAlerts::late($this->at('2026-11-05 15:00:00'));
+        $this->assertLessThanOrEqual(1, DB::table('tm_messages')->where('user_id', $va->id)->where('rule_code', 'N5')->where('channel', 'EMAIL')->count(), 'e-mail: one list a day (owner 23-12)');
+        $this->assertSame(0, DB::table('tm_messages')->where('task_id', $t)->where('rule_code', 'N5')->whereIn('channel', ['EMAIL', 'WHATSAPP'])->count(), 'no e-mail or WhatsApp per task');
         $d1 = $this->bell($t, 'N5'); $this->assertEqualsCanonicalizing([$va->id, $mgr->id], array_column($d1, 0), 'day 1: owner + assigner, once a day');
         $this->assertStringContainsString('is 1 day(s) late (owner', $d1[0][1]);
         TaskAlerts::late($this->at('2026-11-07 09:00:00'));

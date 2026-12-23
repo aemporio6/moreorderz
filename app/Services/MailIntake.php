@@ -211,6 +211,7 @@ class MailIntake
     /** Money in the text: [amount, currency] of the first clear amount. */
     public static function money(string $t): array
     {
+        $t = preg_replace('/(?:protected|covered|cover|insured|protection|compensation)[^£€$\n]{0,30}(?:up to|of|:)\s*[£€$]\s?[\d,.]+/iu', ' ', $t) ?? $t;      // the cover of a parcel is not the price (23-12)
         $cur = ['£' => 'GBP', '€' => 'EUR', '$' => 'USD', 'GBP' => 'GBP', 'EUR' => 'EUR', 'USD' => 'USD', 'PKR' => 'PKR', 'Rs' => 'PKR'];
         if (preg_match('/(£|€|\$|GBP|EUR|USD|PKR|Rs\.?)\s?(-?[0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?|-?[0-9]+(?:\.[0-9]{1,2})?)/u', $t, $m))
             return [round((float) str_replace(',', '', $m[2]), 2), $cur[rtrim($m[1], '.')] ?? null];

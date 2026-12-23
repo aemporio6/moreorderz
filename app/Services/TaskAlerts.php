@@ -103,15 +103,23 @@ class TaskAlerts
     /** N5: due < company today; daily at the receiver's local late_time; owner + assigner, Managers from day late_manager_day. */
     public static function late(CarbonImmutable $now): int
     {
-        $sent = 0; $at = AlertRules::threshold('late_time') ?: '09:00'; $mgrDay = max(1, (int) AlertRules::threshold('late_manager_day'));
+        $sent = 0; $daily = []; $at = AlertRules::threshold('late_time') ?: '09:00'; $mgrDay = max(1, (int) AlertRules::threshold('late_manager_day'));
         foreach (DB::table('tasks')->whereIn('status', self::ACTIVE)->whereNotNull('owner_user_id')->whereNotNull('due_at')->get() as $t) {
             $today = self::companyDay($now, (int) $t->fk_id_ent); $due = substr((string) $t->due_at, 0, 10); if ($due >= $today) continue;
             $days = (int) CarbonImmutable::parse($due)->diffInDays(CarbonImmutable::parse($today));
             $to = array_merge([(int) $t->owner_user_id], $t->assigned_by_user_id ? [(int) $t->assigned_by_user_id] : [], $days >= $mgrDay ? self::managers((int) $t->fk_id_ent) : []);
             foreach (array_unique($to) as $uid) {
                 $loc = self::local($uid, $now); if ($loc->format('H:i') < $at) continue;
-                $sent += count(AlertRules::send('N5', $uid, self::vars($t, $uid, ['days_late' => $days, 'days' => $days]), (int) $t->id, "N5:$t->id:" . $loc->format('Ymd')));
+                $sent += count(AlertRules::send('N5', $uid, self::vars($t, $uid, ['days_late' => $days, 'days' => $days]), (int) $t->id, "N5:$t->id:" . $loc->format('Ymd'), null, 'en', '', '', ['INAPP']));
+                $daily[$uid]['day'] = $loc->format('Ymd'); $daily[$uid]['t'][(int) $t->id] = [$t, $days];
             }
+        }
+        foreach ($daily as $uid => $d) {      // owner 23-12: the bell per task; e-mail / WhatsApp one list a day, the longest late first
+            $ts = $d['t']; uasort($ts, fn ($a, $b) => $b[1] <=> $a[1]); $n = count($ts); $names = [];
+            foreach ($ts as [$t, $days]) $names[] = '• ' . TaskFlow::ref((int) $t->id) . ' ' . mb_strimwidth((string) $t->title, 0, 60, '…') . " – $days day" . ($days > 1 ? 's' : '') . ' late' . ((int) $t->owner_user_id === (int) $uid ? '' : ' – ' . self::name((int) $t->owner_user_id));
+            [$t, $days] = reset($ts); $link = rtrim((string) config('app.url'), '/') . '/#/tasks';
+            $sent += count(AlertRules::send('N5', $uid, self::vars($t, $uid, ['days_late' => $days, 'days' => $days]), null, "N5D:$uid:" . $d['day'], null, 'en', '', '', ['EMAIL', 'WHATSAPP'],
+                ['subject' => "$n late task" . ($n > 1 ? 's' : ''), 'text' => "$n task" . ($n > 1 ? 's are' : ' is') . " late:\n" . implode("\n", array_slice($names, 0, 25)) . ($n > 25 ? "\n… and " . ($n - 25) . ' more' : '') . "\nOpen: $link"]));
         }
         return $sent;
     }

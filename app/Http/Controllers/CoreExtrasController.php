@@ -74,12 +74,16 @@ class CoreExtrasController extends Controller
     public function phReverse(Request $r, int $id) { return $this->pd(fn () => \App\Services\PartnerHoldings::reverse($r->user(), $this->ent(), $id, (string) $r->input('why', ''))); }
     public function phPull(Request $r, int $id) { return $this->pd(fn () => \App\Services\PartnerHoldings::pull($r->user(), $this->ent(), $id)); }
     public function ppShow(Request $r) { return \App\Services\PartnerPay::show($r->user(), $this->ent()); }
+    public function ppCourier(Request $r) { return \App\Services\PartnerCourier::show($r->user(), $this->ent()); }
+    public function ppPeriods(Request $r) { return \App\Services\PartnerPeriods::show($r->user(), $this->ent()); }
     public function ppDo(Request $r, string $what, ?int $id = null)
     {
         $u = $r->user(); $e = $this->ent(); $d = $r->all(); $P = \App\Services\PartnerPay::class;
         return $this->pd(fn () => match ($what) {
             'person' => $P::savePerson($u, $e, $d, $id), 'rule' => $P::saveRule($u, $e, $d, $id), 'preview' => $P::preview($u, $e, $d), 'cost' => $P::saveCost($u, $e, $d, $id), 'figure' => $P::saveFigure($u, $e, $d), 'figures' => $P::pullFigures($u, $e),
-            'out-rule' => $P::takeOut($u, $e, 'rule', (int) $id, (string) $r->input('why', '')), 'out-cost' => $P::takeOut($u, $e, 'cost', (int) $id, (string) $r->input('why', '')), 'book' => $P::book($u, $e, $r->boolean('preview')) });
+            'out-rule' => $P::takeOut($u, $e, 'rule', (int) $id, (string) $r->input('why', '')), 'out-cost' => $P::takeOut($u, $e, 'cost', (int) $id, (string) $r->input('why', '')), 'book' => $P::book($u, $e, $r->boolean('preview')), 'check' => $P::saveCheck($u, $e, $d),
+            'courier-read' => \App\Services\PartnerCourier::pull($u, $e, (string) $r->input('from', date('Y-01-01'))), 'courier-account' => \App\Services\PartnerCourier::setAccount($u, $e, (array) $r->input('ids', []), (string) $r->input('account', '')),
+            'close-preview' => \App\Services\PartnerPeriods::preview($u, $e, (string) $r->input('month', '')), 'close' => \App\Services\PartnerPeriods::close($u, $e, (string) $r->input('month', ''), (string) $r->input('note', '')), 'open' => \App\Services\PartnerPeriods::open($u, $e, (int) $id, (string) $r->input('why', '')) });
     }
     public function pcVenture(Request $r, ?int $id = null) { return $this->pd(fn () => \App\Services\PartnerCapital::saveVenture($r->user(), $this->ent(), $r->all(), $id)); }
     public function pcMember(Request $r, ?int $id = null) { return $this->pd(fn () => \App\Services\PartnerCapital::saveMember($r->user(), $this->ent(), $r->all(), $id)); }
