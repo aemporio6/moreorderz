@@ -316,7 +316,7 @@ class Intake
             $doc = (int) DB::table('sys_documents')->insertGetId(RecordService::fillNotNull('sys_documents', ['fk_id_ent' => $ent, 'doc_no' => 'TMP-' . bin2hex(random_bytes(6)), 'fk_id_doc_type' => self::docType($ent, $cat),
                 'title' => mb_substr($cat . ' – ' . $r->name, 0, 200), 'drive_url' => mb_substr(url('/api/intake/' . $id . '/file'), 0, 500), 'stored_name' => $r->path, 'orig_name' => $r->name, 'mime' => $r->mime, 'size_bytes' => (int) $r->size_bytes,
                 'sha256' => $r->sha256, 'ref_no' => isset($facts['refs'][0]) ? mb_substr((string) $facts['refs'][0], 0, 80) : null, 'd_doc' => $facts['date'] ?? null, 'amount' => $facts['amount'] ?? null,
-                'version' => 1, 'status' => 'ACTIVE', 'uploaded_by' => $u->id, 'created_at' => now(), 'notes' => 'From Import anything (' . strtolower((string) $r->source) . ')']));
+                'version' => 1, 'status' => 'ACTIVE', 'uploaded_by' => $u->id, 'created_at' => now(), 'notes' => 'From Import anything (' . strtolower((string) $r->source) . ')' . DocDesk::extraText($facts)]));
             DB::table('sys_documents')->where('id', $doc)->update(['doc_no' => mb_substr(Numbering::next('DOC', $ent), 0, 30)]);
             self::searchable((int) $doc, $r);      // owner 27-11: what a document says is found by the search too
         }

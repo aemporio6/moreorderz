@@ -184,13 +184,13 @@ class BuyingService
     }
 
     /** Confirm: the FX rate of the PO date is kept on the PO, the payment schedule is made (deposit % now, balance before shipping). */
-    public static function confirmPo(int $poId): array
+    public static function confirmPo(int $poId, ?float $typed = null): array
     {
-        return DB::transaction(function () use ($poId) {
+        return DB::transaction(function () use ($poId, $typed) {
             $po = self::po($poId, true);
             if ($po->status !== 'DRAFT') throw new \RuntimeException("This PO is {$po->status}; only a draft can be confirmed.");
             $ent = (int) $po->fk_id_ent; $cur = Fx::code($po->fk_id_currency, $ent);
-            $rate = Fx::rate($cur, $po->po_date, $ent);
+            $rate = $typed ?: Fx::rate($cur, $po->po_date, $ent);
             $dep = max(0, min(100, (float) ($po->deposit_pct ?? 30)));
             $depAmt = round($po->po_total * $dep / 100, 2); $balAmt = round($po->po_total - $depAmt, 2);
             $terms = [];

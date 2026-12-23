@@ -76,7 +76,7 @@ class DirectPo
                 foreach ($poLines as $x) if ($x['_upc'] > 0)
                     DB::table('t_src_cartons')->insert(['fk_id_ent' => $ent, 'fk_id_cycle' => $cycle, 'fk_id_po' => $po, 'fk_id_cycle_product' => $x['_cp'], 'sku' => $x['_sku'], 'units_per_carton' => $x['_upc'], 'total_planned_units' => (int) $x['qty'],
                         'full_cartons' => intdiv((int) $x['qty'], $x['_upc']), 'loose_units' => (int) $x['qty'] % $x['_upc'], 'carton_qty' => (int) ceil($x['qty'] / $x['_upc']), 'created_by' => Context::userId(), 'f_active' => 1, 'created_at' => now()]);
-                BuyingService::confirmPo($po);      // terms (deposit % or one 100 % term) and PO_CONFIRMED
+                BuyingService::confirmPo($po, isset($d['rate']) && (float) $d['rate'] > 0 ? round((float) $d['rate'], 6) : null);      // terms (deposit % or one 100 % term) and PO_CONFIRMED
                 if (isset($d['rate']) && (float) $d['rate'] > 0) { DB::table('t_src_po')->where('id', $po)->update(['exchange_rate' => round((float) $d['rate'], 6)]); PoLines::resyncPo($po); }      // the rate typed on the form is kept
                 $p = DB::table('t_src_po')->where('id', $po)->first(['po_number', 'po_total']);
                 DB::table('t_src_po')->where('id', $po)->update(['balance_amount' => DB::raw('po_total')]);      // the rule: po_total = balance_amount = Σ line_total (nothing paid yet)

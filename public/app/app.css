@@ -632,3 +632,10 @@ tr.mpf-off { display: none; }
 .pa-co{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.pa-co select{min-height:34px;border:1px solid var(--line,#d9e1e5);border-radius:8px;padding:4px 8px;font:inherit;max-width:260px}
 .fl-is{background:#e6f4ee;color:#1d4d39;border-radius:10px;padding:10px 12px;margin-bottom:8px}.fl-is.bad{background:#fbe9e5;color:#8c2f1d}
 .fl-f{width:100%;border-collapse:collapse;margin-bottom:10px}.fl-f td{padding:6px 4px;border-bottom:1px solid var(--line,#d9e1e5)}.fl-f td:last-child{text-align:right;font-weight:600}
+.dk-lines.nocart .dk-ct{display:none}.dk-ex{margin-bottom:6px}.dk-ex input{border:1px solid var(--line,#d9e1e5);border-radius:8px;padding:6px 9px;min-height:36px;font:inherit;box-sizing:border-box}.dk-ex input:first-child{flex:0 0 38%}#dkKept{align-self:center}
+.pa-more{margin:8px 0 0 24px}.pa-more>summary{cursor:pointer;font-size:13px;font-weight:600;color:var(--accent,#2b7a78);padding:4px 0}
+.pa-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px 12px;margin-top:6px}.pa-grid label{display:flex;flex-direction:column;gap:3px;min-height:0;margin:0}
+.pa-grid input,.pa-grid select,.pa-stage input,.pa-ct input[type=number],#paRate{border:1px solid var(--line,#d9e1e5);border-radius:8px;padding:5px 8px;min-height:34px;font:inherit;box-sizing:border-box;width:100%}#paRate{width:120px}
+#paStages{margin:4px 0 0 24px}.pa-stage{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr) auto;gap:6px;margin-bottom:6px;align-items:center}.pa-add{margin:0 0 0 24px}
+.pa-ct{border-collapse:collapse;font-size:13px;margin:6px 0 0 24px}.pa-ct th{font-weight:500;color:var(--muted,#6b7a85);text-align:left;padding:3px 6px}.pa-ct td{padding:3px 6px;vertical-align:top}.pa-ct input[type=number]{width:84px}.pa-ct label{display:flex;gap:6px;align-items:center;min-height:34px;margin:0}
+@media (max-width:860px){.pa-more,#paStages,.pa-add,.pa-ct{margin-left:0}.pa-stage{grid-template-columns:1fr 1fr auto}.pa-stage [data-sg=name]{grid-column:1/-1}.pa-ct input[type=number]{width:68px}}

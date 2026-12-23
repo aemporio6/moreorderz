@@ -65,7 +65,7 @@ class DocDesk
             'grid' => in_array($r->ext, ['xlsx', 'xls', 'csv'], true) && $r->path ? ['sheet' => $paper['sheet'] ?? null, 'at' => $paper['at'] ?? [], 'head' => $paper['head'] ?? null] : null,
             'fields' => $fields, 'labels' => array_map(fn ($f) => $f[0], self::FIELDS), 'lines' => $lines, 'checks' => array_merge(self::checks($ent, $fields, $lines, $po, $sup, (int) $r->id), $paper ? self::paperChecks($paper + ['far' => $po ? null : ($facts['far'] ?? null)], $fields) : []),
             'targets' => self::targets($ent, $r, $kind, $sup, $fields, $po), 'checked' => (bool) $saved, 'done' => json_decode((string) $r->done_json, true),
-            'opts' => $opts, 'picks' => $picks, 'contact' => self::contact($text),
+            'extra' => $saved['extra'] ?? [], 'extra_names' => self::extraNames($ent), 'opts' => $opts, 'picks' => $picks, 'contact' => self::contact($text),
             'suppliers' => DB::table('t_src_suppliers')->where(fn ($q) => $q->where('fk_id_ent', $ent)->orWhereNull('fk_id_ent')->orWhere('fk_id_ent', 0))->where('f_active', 1)->orderBy('supplier_name')->limit(3000)->get(['id', 'supplier_name as name'])->all()];
     }
 
@@ -246,6 +246,19 @@ class DocDesk
         return $p ? ['id' => (int) $p->id, 'no' => $p->po_number ?: $p->po_code, 'total' => (float) $p->po_total, 'why' => $facts['po_guess'] ?? (isset($facts['po_by_ref']) ? 'the supplier\'s order reference ' . $facts['po_by_ref'] . ' is on it' : 'the PO number is written on it')] : null;
     }
 
+    /** Names offered for a box made by hand: the boxes of an order and a shipment, and the names used before. */
+    public static function extraNames(int $ent): array
+    {
+        $n = array_column(PaperSave::boxes($ent, 'ship', false), 'label'); foreach (Learn::suggest($ent, 'deskbox', 'name', 40) as $l) $n[] = $l['value'];
+        return array_values(array_unique(array_merge($n, ['HS code', 'Country of origin', 'Contact person', 'Bank charge', 'Customer reference'])));
+    }
+
+    /** The boxes made by hand, as words kept with the document and the order. */
+    public static function extraText(array $facts): string
+    {
+        $o = ''; foreach ($facts['desk']['extra'] ?? [] as [$n, $v]) if ($v !== '') $o .= "\n" . ($n !== '' ? $n . ': ' : '') . $v; return $o;
+    }
+
     /** Our own companies (not a supplier's), as in the list at the top of the tool. */
     public static function companies(int $ent): array
     {
@@ -307,13 +320,13 @@ class DocDesk
     {
         $r = DB::table('mo_intake')->where('id', $id)->where('fk_id_ent', $ent)->first() ?? abort(404, 'Not found.');
         $facts = json_decode((string) $r->facts_json, true) ?: []; $text = (string) $r->text; $before = self::open($ent, $id);
-        $fields = $before['fields']; $learnt = 0; $supId = (int) ($in['supplier'] ?? ($before['supplier']['id'] ?? 0));
+        $fields = $before['fields']; $learnt = 0; $draft = ! empty($in['draft']); $supId = (int) ($in['supplier'] ?? ($before['supplier']['id'] ?? 0));
         foreach ((array) ($in['fields'] ?? []) as $k => $val) { if (! isset(self::FIELDS[$k]) || $k === 'seller') continue; $val = trim((string) $val); $old = (string) ($fields[$k]['value'] ?? '');
             if ($val === $old) continue; $fields[$k] = ['value' => $val === '' ? null : mb_substr($val, 0, 200), 'from' => null, 'level' => 'SURE', 'why' => 'checked by ' . ($u->name ?? 'a person')];
-            if ($supId && $val !== '' && ($lbl = self::labelBefore($text, $val))) { Learn::note($ent, 'desk', $supId . ':' . $k, $lbl); $learnt++; } }
+            if (! $draft && $supId && $val !== '' && ($lbl = self::labelBefore($text, $val))) { Learn::note($ent, 'desk', $supId . ':' . $k, $lbl); $learnt++; } }
         $lines = isset($in['lines']) && is_array($in['lines']) ? array_values(array_map(fn ($l) => ['desc' => mb_substr((string) ($l['desc'] ?? ''), 0, 160), 'qty' => (float) ($l['qty'] ?? 0), 'rate' => (float) ($l['rate'] ?? 0), 'amount' => (float) ($l['amount'] ?? 0), 'product' => self::productOf($ent, (array) $l), 'how' => $l['how'] ?? null, 'from' => $l['from'] ?? null, 'ctns' => is_numeric($l['ctns'] ?? null) ? (float) $l['ctns'] : null, 'per' => is_numeric($l['per'] ?? null) ? (float) $l['per'] : null, 'row' => is_numeric($l['row'] ?? null) ? (int) $l['row'] : null, 'fee' => ! empty($l['fee']), 'sure' => self::productOf($ent, (array) $l) !== null && ($l['sure'] ?? true) !== false, 'state' => ! empty($l['fee']) || ! (float) ($l['amount'] ?? 0) || ! (float) ($l['rate'] ?? 0) ? null : (abs((float) $l['qty'] * (float) $l['rate'] - (float) $l['amount']) <= max(0.02, abs((float) $l['amount']) * 0.001) ? 'OK' : 'BAD')], array_slice($in['lines'], 0, 1000))) : $before['lines'];
         // the product a person chose for a line of this supplier comes by itself next time (only when the same words never meant two products on this paper)
-        if ($supId && isset($in['lines'])) { $was = []; foreach ($before['lines'] as $l) $was[mb_strtolower(trim((string) $l['desc']))] = (int) ($l['product'] ?? 0); $by = []; foreach ($lines as $l) if (! empty($l['product'])) $by[mb_strtolower(trim($l['desc']))][(int) $l['product']] = true;
+        if (! $draft && $supId && isset($in['lines'])) { $was = []; foreach ($before['lines'] as $l) $was[mb_strtolower(trim((string) $l['desc']))] = (int) ($l['product'] ?? 0); $by = []; foreach ($lines as $l) if (! empty($l['product'])) $by[mb_strtolower(trim($l['desc']))][(int) $l['product']] = true;
             foreach ($by as $d => $ps) if (count($ps) === 1 && mb_strlen($d) >= 6 && ($was[$d] ?? 0) !== ($pid = array_key_first($ps))) { Learn::note($ent, 'deskline', $supId . ':' . md5($d), (string) $pid); $learnt++; } }
         foreach ($lines as &$ln) unset($ln['sku']); unset($ln);
         $kind = in_array($in['kind'] ?? '', $before['kinds'], true) ? $in['kind'] : $before['kind'];
@@ -322,11 +335,15 @@ class DocDesk
         if (! empty($picks['currency'])) $fields['currency']['value'] = DB::table('cat_currency')->where('id', $picks['currency'])->value('currency_code') ?: $fields['currency']['value'];
         if (! empty($picks['bank'])) $fields['bank_name']['value'] = DB::table('cat_banks')->where('id', $picks['bank'])->value('bank_name') ?: $fields['bank_name']['value'];
         if (! empty($picks['co'])) $fields['buyer']['value'] = DB::table('cat_company_house')->where('id', $picks['co'])->value('company_name') ?: $fields['buyer']['value'];
-        $facts['desk'] = ['fields' => $fields, 'lines' => $lines, 'kind' => $kind, 'picks' => $picks + (array) ($facts['desk']['picks'] ?? []), 'by' => $u->id, 'at' => now()->toDateTimeString()];
+        $extra = isset($in['extra']) && is_array($in['extra']) ? array_values(array_filter(array_map(fn ($x) => [mb_substr(trim((string) (((array) $x)[0] ?? '')), 0, 60), mb_substr(trim((string) (((array) $x)[1] ?? '')), 0, 300)], array_slice($in['extra'], 0, 40)), fn ($x) => $x[0] !== '' || $x[1] !== '')) : ($facts['desk']['extra'] ?? []);
+        if (! $draft) foreach ($extra as [$n, $v]) if ($n !== '' && $v !== '') Learn::note($ent, 'deskbox', 'name', $n);      // a box made by hand is offered by its name next time
+        $win = isset($in['win']) && is_array($in['win']) ? $in['win'] : ($facts['desk']['win'] ?? null); if ($win && strlen(json_encode($win)) > 60000) $win = null;
+        $facts['desk'] = ['extra' => $extra, 'win' => $win, 'fields' => $fields, 'lines' => $lines, 'kind' => $kind, 'picks' => $picks + (array) ($facts['desk']['picks'] ?? []), 'by' => $u->id, 'at' => now()->toDateTimeString()];
         foreach (['total' => 'amount', 'currency' => 'currency', 'date' => 'date'] as $k => $fk) if ($fields[$k]['value'] ?? null) $facts[$fk] = $fields[$k]['value'];
         if ($fields['invoice_no']['value'] ?? null) $facts['refs'] = array_values(array_unique(array_merge([$fields['invoice_no']['value']], (array) ($facts['refs'] ?? []))));
         $facts['kind'] = $kind;
         DB::table('mo_intake')->where('id', $id)->update(['facts_json' => json_encode($facts, JSON_UNESCAPED_UNICODE), 'kind' => mb_substr($kind, 0, 60), 'updated_at' => now()]);
+        if ($draft) return ['ok' => true];      // kept while working: nothing is learnt from half-typed words
         return self::open($ent, $id) + ['message' => 'Checked and kept on the paper' . ($learnt ? " – $learnt box(es) learnt for this supplier, the next paper comes filled." : '.')];
     }
 
