@@ -129,6 +129,7 @@ class Intake
         $ent = (int) $r->fk_id_ent; $text = (string) $r->text; $ext = (string) $r->ext; $path = Storage::disk('local')->path((string) $r->path);
         $props = []; $facts = ['read' => $text !== '' ? (mb_strlen($text) . ' characters read' . ($r->read_by ? " ({$r->read_by})" : '')) : 'nothing could be read from it'];
         $kind = null; $paper = PaperRead::of($path, $ext, $text); $facts['reader'] = PaperRead::VERSION; if ($paper) $facts['paper'] = $paper;      /* owner 24-12: a supplier's paper is read by its cells and proves its own total; the amount is right or empty */
+        $text = PaperRead::part($text, $paper);      // numbers and names of an "Instructions" or example sheet are not this paper's
         $isTable = in_array($ext, self::TABLE, true) && ! $paper;
         // 0. a Seller Central report (owner 03-12) → the Amazon reports screen
         if (in_array($ext, ['txt', 'tsv', 'csv', 'xlsx', 'xlsm'], true)) { try { if ($ar = AmazonReports::read($path, (string) $r->name)) { $kind = 'Amazon: ' . AmazonReports::KINDS[$ar['kind']];
@@ -184,6 +185,7 @@ class Intake
             if ($text !== '') { [$shp, $shf] = ShipmentMatch::propose($ent, $text, $money, $sup, $dk); $props = array_merge($props, $shp); $facts += $shf; }      /* owner 10-12: a shipping / freight paper is recognised by its cartons, weight, CBM, container, amount */
             $poForm = RecordService::formOfTable('t_src_po') ?: 't_src_po'; $supForm = RecordService::formOfTable('t_src_suppliers') ?: 't_src_suppliers';
             $far = fn ($p) => $paper && $paper['total'] && (float) $p->po_total > 0 && abs((float) $p->po_total - $paper['total']) > $paper['total'] * 0.005;      /* the number alone is not enough: suppliers use one number twice */
+            if ($pos && $far(reset($pos))) $facts['far'] = [reset($pos)->po_number ?: reset($pos)->po_code, (float) reset($pos)->po_total];
             foreach (array_slice($pos, 0, 3, true) as $p) $props[] = ['action' => 'attach', 'entity' => $poForm, 'entity_id' => (int) $p->id, 'category' => $dk, 'title' => 'Put it on ' . (RecordFace::of('t_src_po', (int) $p->id) ?? ($p->po_number ?: $p->po_code)) . ' as ' . $dk,
                 'why' => (isset($facts['po_guess']) ? $facts['po_guess'] : 'the PO number is written in it') . ($far($p) ? ' – but this paper says ' . number_format($paper['total'], 2) . ' and the order ' . number_format((float) $p->po_total, 2) : ''), 'score' => $far($p) ? 72 : (isset($facts['po_guess']) ? 80 : 92)];
             if ($sup) $props[] = ['action' => 'attach', 'entity' => $supForm, 'entity_id' => (int) $sup->id, 'category' => $dk, 'title' => "Put it on the supplier {$sup->supplier_name}", 'why' => 'the supplier\'s name is in it', 'score' => $pos ? 60 : 85];
@@ -194,12 +196,12 @@ class Intake
                 $payForm = RecordService::formOfTable('t_src_payments');
                 if ($payForm) foreach (DB::table('t_src_payments')->where('fk_id_ent', $ent)->whereBetween('payment_amount', [$amt * 0.999, $amt * 1.001])->orderByDesc('payment_date')->limit(2)->get(['id', 'payment_amount', 'payment_date', 'fk_id_po']) as $pm) {
                     $props[] = ['action' => 'attach', 'entity' => $payForm, 'entity_id' => (int) $pm->id, 'category' => $dk === 'Other' ? 'Payment proof' : $dk, 'title' => 'Put it on the supplier payment of ' . number_format((float) $pm->payment_amount, 2) . ' (' . substr((string) $pm->payment_date, 0, 10) . ')', 'why' => 'a payment of exactly this amount', 'score' => preg_match('/\b(paid|payment|transfer|remittance|receipt)\b/i', $text) ? 86 : 74]; } }
-            if (! $skus && ! $pos && $text !== '') {      // the goods named in words (toilet brush, plunger…) → the product
+            if (! $skus && ! $pos && $text !== '' && ! ($paper && $paper['lines'])) {      // the goods named in words (toilet brush, plunger…) → the product
                 $words = array_values(array_unique(array_filter(preg_split('/[^a-z]+/', mb_strtolower($text . ' ' . $r->name)), fn ($w) => strlen($w) >= 4 && ! in_array($w, ['with', 'from', 'this', 'that', 'your', 'have', 'order', 'total', 'price', 'thanks', 'please', 'delivered', 'parcel', 'today'], true))));
                 if (count($words) >= 1) { $best = [];
                     foreach (DB::table('t_product_vendors')->where('fk_id_ent', $ent)->where('f_active', 1)->where(fn ($w) => array_map(fn ($x) => $w->orWhere('product_name_vendor', 'like', '%' . $x . '%'), array_slice($words, 0, 12)))->limit(300)->get(['id', 'SKU_VENDOR', 'product_name_vendor']) as $pv) {
                         $nw = array_filter(preg_split('/[^a-z]+/', mb_strtolower((string) $pv->product_name_vendor)), fn ($w) => strlen($w) >= 4); $hit = array_values(array_intersect($nw, $words));
-                        if (count($hit) >= min(2, count($nw))) $best[] = [count($hit) / max(1, count($nw)), $pv, $hit]; }
+                        if (count($hit) >= 2) $best[] = [count($hit) / max(1, count($nw)), $pv, $hit]; }
                     usort($best, fn ($a, $b) => $b[0] <=> $a[0]);
                     foreach (array_slice($best, 0, 2) as [$sc, $pv, $hit]) $props[] = ['action' => 'attach', 'entity' => RecordService::formOfTable('t_product_vendors') ?: 't_product_vendor', 'entity_id' => (int) $pv->id, 'category' => $dk, 'title' => 'Put it on ' . $pv->SKU_VENDOR . ' · ' . $pv->product_name_vendor, 'why' => 'the goods named in it: ' . implode(', ', $hit), 'score' => (int) round(55 + 25 * min(1, $sc))]; } }
             if (count($skus) === 1 && ! $pos) { $pid = array_key_first($skus); $props[] = ['action' => 'attach', 'entity' => RecordService::formOfTable('t_product_vendors') ?: 't_product_vendor', 'entity_id' => (int) $pid, 'category' => $dk, 'title' => 'Put it on the product ' . $skus[$pid], 'why' => 'its SKU is in it', 'score' => 70]; }

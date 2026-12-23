@@ -607,7 +607,7 @@ tr.mpf-off { display: none; }
 #dkTo{width:100%}
 @media (max-width:860px){.dk{grid-template-columns:1fr}.dk-paper #dkPaper,.dk-paper #dkText{min-height:40vh;max-height:50vh}.dk-form{max-height:none}.dk-grid{grid-template-columns:1fr}}
 .dk-row{display:flex;gap:6px;align-items:center}.dk-row>select,.dk-row>input{flex:1;min-width:0}
-.dk-f[hidden]{display:none}.dk-row{flex-wrap:wrap}.dk-row .ap-add{display:none}
+.dk-f[hidden]{display:none}.dk-f .dk-row{flex-wrap:nowrap}.dk-f .dk-row>*:first-child{flex:1;min-width:0}.dk-row .ap-add{display:none}.dk-ask{color:#8a6100;margin-top:3px}.dk-ask .btn{padding:2px 7px;min-height:26px;font-size:12px;margin:2px 0}
 .dk-lines input{font-size:13px;min-height:32px;padding:4px 7px}.dk-lines{font-size:13px}.dk-goods{min-width:215px}.dk-goods .dk-row{margin-top:4px;flex-wrap:nowrap}.dk-lines td{vertical-align:top}
 .dk-lines.only tr[data-dl]:not(.dk-need){display:none}.nomoney .dk-money{display:none}
 .dk-need [data-l=sku]{border-color:#d9a21b}.dk-flash td{background:#fff3c4}
@@ -622,7 +622,7 @@ tr.mpf-off { display: none; }
 .dk-x tr.hd td{background:#e7f1f0;color:#17413f;font-weight:600}.dk-x tr.rd th{box-shadow:inset 3px 0 0 #2e9b6f}
 .dk-x td.at{background:#e6f4ee;color:#1d4d39}.dk-x td.now{background:#ffe58a;color:#3d3000}
 .btn.dk-flip{display:none}
-@media (min-width:861px){.dk-modal .modal-b{max-height:none;overflow:hidden}.dk{height:calc(92vh - 190px);min-height:440px}.dk-paper,.dk-form{height:100%;min-height:0;max-height:none}.dk-paper #dkPaper,.dk-paper #dkText{min-height:0;max-height:none}.dk-paper iframe{min-height:0}}
+@media (min-width:861px){.dk-modal .modal-b{max-height:none;overflow:hidden}.dk{height:calc(100vh - 285px);min-height:300px}.dk-paper,.dk-form{height:100%;min-height:0;max-height:none}.dk-paper #dkPaper,.dk-paper #dkText{min-height:0;max-height:none}.dk-paper iframe{min-height:0}}
 @media (max-width:860px){.dk-modal .modal-f{flex-wrap:wrap}.dk-modal .modal-f>span{display:none}.dk-modal .modal-f .btn{flex:1 1 40%;justify-content:center;white-space:nowrap}.btn.dk-flip{display:inline-flex}.dk .dk-paper{display:none}.dk.see .dk-paper{display:flex}.dk.see .dk-form{display:none}.dk-paper #dkPaper,.dk-paper #dkText{max-height:68vh}.dk-goods{min-width:210px}}
 .dk-drop{border:2px dashed var(--line,#cfd8dc);border-radius:12px;padding:26px 16px;text-align:center;cursor:pointer}
 .dk-drop.on{border-color:var(--accent,#2b7a78);background:var(--bg2,#f2f7f6)}

@@ -14,7 +14,7 @@ use PhpOffice\PhpSpreadsheet\Shared\Date as XDate;
 class PaperRead
 {
     /** Goes up when the reading gets better: a paper still waiting is read again when it is opened. */
-    public const VERSION = 2;
+    public const VERSION = 3;
 
     /** Where the last value was found: [row, column] of the sheet, from 0. */
     private static ?array $hit = null;
@@ -48,6 +48,13 @@ class PaperRead
             $g = self::layout($text); $o = $g ? self::table($g, '') : null;
             return $o && $o['kind'] && ($o['lines'] || $o['total'] !== null) ? $o + ['sheets' => 1] : null;
         } catch (\Throwable $e) { report($e); return null; }
+    }
+
+    /** The text of the sheet that was read (an Excel text is "## name" and its rows), else the whole text. */
+    public static function part(string $text, ?array $paper): string
+    {
+        $n = (string) ($paper['sheet'] ?? ''); if ($n === '' || ($i = strpos("\n" . $text, "\n## " . $n . "\n")) === false) return $text;
+        $end = strpos($text, "\n## ", $i + 3); return $end === false ? substr($text, $i) : substr($text, $i, $end - $i);
     }
 
     /** Every visible sheet as rows of plain values (a date cell as yyyy-mm-dd, a formula as the number the supplier saw). */

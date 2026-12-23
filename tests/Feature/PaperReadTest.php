@@ -97,4 +97,28 @@ class PaperReadTest extends TestCase
         $y = $this->post('/api/intake', ['files' => [UploadedFile::fake()->createWithContent('r.pdf', "%PDF-1.4\nr")], 'texts' => ["Payment summary\nPay in USD USD 309.00\n[Pay now]"], 'readers' => ['PDF text']])->json('items.0');
         $this->assertEmpty(array_filter($y['proposals'], fn ($p) => ($p['form'] ?? '') === 'src_payment'));
     }
+
+    /** Seen on real papers 24-12: "Pack of 2" was given the SKU of "Pack of 1", an old number in an example sheet chose the order, dollars were offered as pounds. */
+    public function test_the_product_and_the_order_are_right_or_empty(): void
+    {
+        Storage::fake('local'); $this->actingAs($this->owner); Context::set(1, $this->owner->id); $f = fn (string $t, array $d) => (int) DB::table($t)->insertGetId(RecordService::fillNotNull($t, $d));
+        $p = fn (string $sku, string $n) => $f('t_product_vendors', ['fk_id_ent' => 1, 'SKU_VENDOR' => $sku, 'product_name_vendor' => $n, 'stock' => 0, 'f_active' => 1, 'e_product_type' => 'pool']);
+        $one = $p('CMUG-WHT-1', 'Enamel Camping Mug with Lid Pack of 1 White'); $two = $p('CMUG-WHT-2', 'Enamel Camping Mug with Lid Pack of 2 White'); $p('CMUG-BLU-1', 'Enamel Camping Mug with Lid Pack of 1 Blue'); $asin = $p('ZZ-LISTED-9', 'Quite another name');
+        $branch = (int) DB::table('t_branches')->where('fk_id_ent', 1)->value('id') ?: $f('t_branches', ['fk_id_ent' => 1, 'shop_name' => 'PR shop', 'f_active' => 1]); $f('t_product_listings', ['fk_id_branch' => $branch, 'fk_id_product' => $asin, 'asin' => 'B0TEST0009']);
+        $sup = $f('t_src_suppliers', ['fk_id_ent' => 1, 'supplier_code' => 'S-PR2', 'supplier_name' => 'Sample Kettle Factory', 'f_active' => 1]); $cy = $f('t_src_cycles', ['fk_id_ent' => 1, 'cycle_code' => 'CYC-PR2', 'product_name' => 'Mug', 'status' => 'OPEN', 'f_active' => 1]);
+        $f('t_src_po', ['fk_id_ent' => 1, 'po_code' => 'PO-PR-9', 'po_number' => 'PO-PR-9', 'po_date' => '2026-05-01', 'fk_id_cycle' => $cy, 'fk_id_supplier' => $sup, 'po_total' => 7777, 'status' => 'CONFIRMED', 'f_active' => 1, 'notes' => 'Order ref: OLD-20250101001']);
+        $rows = $this->invoice('TST-20260202002'); $rows[5][6] = 'USD'; $rows[7][2] = 'Camping Mug - Pack of 2 - White'; $rows[7][1] = null; $rows[7][3] = null; $rows[8][1] = 'B0TEST0009';
+        $x = $this->post('/api/intake', ['files' => [UploadedFile::fake()->createWithContent('ci2.xlsx', file_get_contents($this->book($rows, 'x', [], ['Instructions' => [['Our order OLD-20250101001 shows how to fill it']]])))]])->assertOk()->json('items.0');
+        $d = $this->getJson('/api/intake/' . $x['id'] . '/desk')->assertOk()->json();
+        $this->assertNull($d['po'], 'a number in the example sheet is not this paper\'s'); $this->assertStringNotContainsString('PO-PR-9', json_encode($x['proposals'])); $this->assertStringNotContainsString('£', json_encode($d['targets'], JSON_UNESCAPED_UNICODE));
+        $this->assertSame([$asin, true], [$d['lines'][1]['product'], $d['lines'][1]['sure']], 'its ASIN is on our listing'); $this->assertNull($d['lines'][0]['product'], 'words alone do not fill it');
+        $this->assertSame('CMUG-WHT-2', $d['lines'][0]['maybe'][0]['sku']); $this->assertNotContains('CMUG-WHT-1', array_column($d['lines'][0]['maybe'], 'sku'), 'another pack is another product'); $this->assertNotContains('CMUG-BLU-1', array_column($d['lines'][0]['maybe'], 'sku'));
+        // chosen once: it comes by itself on the next paper of this supplier
+        $L = $d['lines']; $L[0]['sku'] = 'CMUG-WHT-2'; $this->postJson('/api/intake/' . $x['id'] . '/desk', ['supplier' => $sup, 'lines' => $L])->assertOk();
+        $rows[3][6] = 'x'; $rows[2][6] = 'TST-20260303003'; $y = $this->post('/api/intake', ['files' => [UploadedFile::fake()->createWithContent('ci3.xlsx', file_get_contents($this->book($rows, 'x')))]])->json('items.0');
+        $d = $this->getJson('/api/intake/' . $y['id'] . '/desk')->json(); $this->assertSame([$two, true], [$d['lines'][0]['product'], $d['lines'][0]['sure']]); $this->assertNotSame($one, $two);
+        // the right number but another total: said, never chosen
+        $rows[2][6] = 'OLD-20250101001'; $z = $this->post('/api/intake', ['files' => [UploadedFile::fake()->createWithContent('ci4.xlsx', file_get_contents($this->book($rows, 'x')))]])->json('items.0');
+        $d = $this->getJson('/api/intake/' . $z['id'] . '/desk')->json(); $this->assertSame('NEW', $z['status']); $this->assertNull($d['po']); $this->assertStringContainsString('also on PO-PR-9', implode(' ', array_column($d['checks'], 'text')));
+    }
 }

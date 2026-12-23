@@ -47,9 +47,10 @@ class DocDesk
         $text = (string) $r->text; $facts = json_decode((string) $r->facts_json, true) ?: [];
         if ($r->status === 'NEW' && empty($facts['desk']) && ($facts['reader'] ?? 0) < PaperRead::VERSION) { Intake::analyse($id); $r = DB::table('mo_intake')->where('id', $id)->first(); $facts = json_decode((string) $r->facts_json, true) ?: []; }
         $saved = $facts['desk'] ?? null;      // what a person already checked here
+        $whole = $text; $text = PaperRead::part($text, $facts['paper'] ?? null);      // an "Instructions" or template sheet is not this paper
         $sup = self::supplier($ent, $text, $facts);
         $fields = $saved['fields'] ?? self::fields($ent, $text, $sup, $facts);
-        $paper = $facts['paper'] ?? null; $lines = $saved['lines'] ?? ($paper ? self::paperLines($ent, $paper) : self::lines($ent, $text));      /* owner 24-12: the paper as it was really read */
+        $paper = $facts['paper'] ?? null; $lines = $saved['lines'] ?? ($paper ? self::paperLines($ent, $paper, (int) ($sup->id ?? 0)) : self::lines($ent, $text));      /* owner 24-12: the paper as it was really read */
         $kind = $saved['kind'] ?? (self::bankOnly($text) && ! $paper ? 'Bank account details' : ($facts['kind'] ?? $r->kind ?? 'Other'));
         $po = self::po($ent, $facts);
         $opts = self::opts($ent, $sup, $fields, $text);
@@ -59,10 +60,10 @@ class DocDesk
         $ids = array_filter(array_column($lines, 'product')); $sk = $ids ? DB::table('t_product_vendors')->whereIn('id', $ids)->pluck('SKU_VENDOR', 'id')->all() : [];
         foreach ($lines as &$ln) $ln['sku'] = $ln['product'] ? ($sk[$ln['product']] ?? null) : null; unset($ln);
         return ['id' => (int) $r->id, 'name' => $r->name, 'ext' => $r->ext, 'mime' => $r->mime, 'status' => $r->status, 'source' => $r->source, 'at' => (string) $r->created_at,
-            'file' => '/api/intake/' . $r->id . '/file', 'text' => mb_substr($text, 0, 60000), 'read_by' => $r->read_by, 'kind' => $kind, 'kinds' => array_values(array_unique(array_merge(SupplierUploads::kinds(), ['Bank account details', 'Payment receipt', 'Freight invoice', 'Product information']))),
+            'file' => '/api/intake/' . $r->id . '/file', 'text' => mb_substr($whole, 0, 60000), 'read_by' => $r->read_by, 'kind' => $kind, 'kinds' => array_values(array_unique(array_merge(SupplierUploads::kinds(), ['Bank account details', 'Payment receipt', 'Freight invoice', 'Product information']))),
             'supplier' => $sup ? ['id' => (int) $sup->id, 'name' => $sup->supplier_name, 'why' => $sup->why] : null, 'po' => $po,
             'grid' => in_array($r->ext, ['xlsx', 'xls', 'csv'], true) && $r->path ? ['sheet' => $paper['sheet'] ?? null, 'at' => $paper['at'] ?? [], 'head' => $paper['head'] ?? null] : null,
-            'fields' => $fields, 'labels' => array_map(fn ($f) => $f[0], self::FIELDS), 'lines' => $lines, 'checks' => array_merge(self::checks($ent, $fields, $lines, $po, $sup, (int) $r->id), $paper ? self::paperChecks($paper, $fields) : []),
+            'fields' => $fields, 'labels' => array_map(fn ($f) => $f[0], self::FIELDS), 'lines' => $lines, 'checks' => array_merge(self::checks($ent, $fields, $lines, $po, $sup, (int) $r->id), $paper ? self::paperChecks($paper + ['far' => $po ? null : ($facts['far'] ?? null)], $fields) : []),
             'targets' => self::targets($ent, $r, $kind, $sup, $fields, $po), 'checked' => (bool) $saved, 'done' => json_decode((string) $r->done_json, true),
             'opts' => $opts, 'picks' => $picks, 'contact' => self::contact($text),
             'suppliers' => DB::table('t_src_suppliers')->where(fn ($q) => $q->where('fk_id_ent', $ent)->orWhereNull('fk_id_ent')->orWhere('fk_id_ent', 0))->where('f_active', 1)->orderBy('supplier_name')->limit(3000)->get(['id', 'supplier_name as name'])->all()];
@@ -153,24 +154,45 @@ class DocDesk
             if (! $hit) continue;
             $desc = trim(preg_replace('/^\s*\d{1,3}[.)]?\s+/u', '', substr($l, 0, $nums[$hit[0]][1])), " \t|-:");
             if ($desc === '' || preg_match('/^(total|subtotal|合计|总计)/iu', $desc)) continue;
-            [$pid, $how] = self::productFor($ent, $l, $desc);
-            $out[] = ['desc' => mb_substr($desc, 0, 160), 'qty' => $nums[$hit[0]][0], 'rate' => $nums[$hit[1]][0], 'amount' => $nums[$hit[2]][0], 'product' => $pid, 'how' => $how, 'from' => mb_substr(trim($l), 0, 200)];
+            [$pid, $how, $sure] = self::productFor($ent, $l, $desc);
+            $out[] = ['desc' => mb_substr($desc, 0, 160), 'qty' => $nums[$hit[0]][0], 'rate' => $nums[$hit[1]][0], 'amount' => $nums[$hit[2]][0], 'product' => $pid, 'how' => $how, 'sure' => $sure, 'from' => mb_substr(trim($l), 0, 200)];
             if (count($out) >= 200) break;
         }
         return $out;
     }
 
-    /** Our product of a line: its SKU (or an ASIN we know) on it, else at least two words of its name. */
-    private static function productFor(int $ent, string $line, string $desc): array
+    /** Colours as one word each, and how many pieces are in one pack – the two things that make a wrong product look right. */
+    private static function traits(string $t): array
+    {
+        $t = ' ' . mb_strtolower($t) . ' '; $c = [];
+        foreach (['white' => 'white|wht', 'black' => 'black|blk', 'grey' => 'gr[ea]y|gry', 'blue' => 'blue|blu', 'red' => 'red', 'green' => 'green|grn', 'pink' => 'pink', 'purple' => 'purple', 'yellow' => 'yellow', 'brown' => 'brown', 'gold' => 'gold', 'silver' => 'silver', 'orange' => 'orange', 'beige' => 'beige', 'clear' => 'clear|transparent'] as $k => $re) if (preg_match('/(?<![a-z])(?:' . $re . ')(?![a-z])/u', $t)) $c[] = $k;
+        $p = preg_match('/pack\s*(?:of\s*)?(\d{1,3})\b|\b(\d{1,3})\s*[- ]?\s*packs?\b|\bset\s*of\s*(\d{1,3})\b|\bp(\d{1,2})\b/u', $t, $m) ? (int) (array_values(array_filter(array_slice($m, 1), fn ($x) => $x !== ''))[0] ?? 0) : null;
+        return [$c, $p ?: null];
+    }
+
+    /**
+     * Our product of a line – right or empty (owner 24-12): its SKU or its ASIN (our listings) on the line, or what a person chose for this supplier's same line before.
+     * Words alone count only when ALL words of one single product are there with the same colour and pack; otherwise nothing is filled and up to three are offered.
+     * [product, why, sure, offers]
+     */
+    private static function productFor(int $ent, string $line, string $desc, int $sup = 0, bool $offer = false): array
     {
         static $all = [], $asin = []; $tag = $ent . '|' . DB::table('t_product_vendors')->where('fk_id_ent', $ent)->max('id');
-        $skus = $all[$tag] ??= DB::table('t_product_vendors')->where('fk_id_ent', $ent)->where('f_active', 1)->whereRaw('CHAR_LENGTH(SKU_VENDOR) >= 4')->limit(8000)->get(['id', 'SKU_VENDOR', 'product_name_vendor']);
-        $U = mb_strtoupper($line);
-        foreach ($skus as $s) if (preg_match('~(?<![A-Z0-9-])' . preg_quote(mb_strtoupper((string) $s->SKU_VENDOR), '~') . '(?![A-Z0-9-])~u', $U)) return [(int) $s->id, 'its SKU ' . $s->SKU_VENDOR . ' is on the line'];
-        $w = array_filter(preg_split('/[^a-z]+/', mb_strtolower($desc)), fn ($x) => strlen($x) >= 4); $best = 0; $pid = null; $how = null;
-        foreach ($skus as $s) { $sw = array_filter(preg_split('/[^a-z]+/', mb_strtolower((string) $s->product_name_vendor)), fn ($x) => strlen($x) >= 4); if (! $sw) continue;
-            $h = count(array_intersect($sw, $w)); if ($h >= 2 && $h > $best) { $best = $h; $pid = (int) $s->id; $how = 'the words “' . implode(' ', array_slice(array_values(array_intersect($sw, $w)), 0, 3)) . '” match its name'; } }
-        return [$pid, $how];
+        $all[$tag] ??= DB::table('t_product_vendors')->where('fk_id_ent', $ent)->where('f_active', 1)->whereRaw('CHAR_LENGTH(SKU_VENDOR) >= 4')->limit(20000)->get(['id', 'SKU_VENDOR', 'product_name_vendor'])->map(function ($s) {
+            $s->u = mb_strtoupper(trim((string) $s->SKU_VENDOR)); $s->w = array_values(array_unique(array_filter(preg_split('/[^a-z]+/', mb_strtolower((string) $s->product_name_vendor)), fn ($x) => strlen($x) >= 4 && ! in_array($x, ['pack', 'with', 'packs'], true)))); return $s; })->all();
+        $U = mb_strtoupper($line); $hit = null;
+        foreach ($all[$tag] as $s) if (str_contains($U, $s->u) && (! str_contains($s->u, ' ') || strlen($s->u) >= 9) && preg_match('/\d/', $s->u) + (strlen($s->u) >= 6 ? 1 : 0) > 0 && preg_match('~(?<![A-Z0-9-])' . preg_quote($s->u, '~') . '(?![A-Z0-9-])~u', $U) && (! $hit || strlen($s->u) > strlen($hit->u))) $hit = $s;
+        if ($hit) return [(int) $hit->id, 'its SKU ' . $hit->SKU_VENDOR . ' is on the line', true, []];
+        if (preg_match_all('/\bB0[A-Z0-9]{8}\b/', $U, $m)) foreach (array_unique($m[0]) as $a) { $k = $ent . '|' . $a; if (! array_key_exists($k, $asin)) $asin[$k] = SkuResolver::find($ent, 0, $a); if ($asin[$k]) return [$asin[$k][0], 'its ASIN ' . $a . ' is on our listing', true, []]; }
+        if ($sup && ($l = Learn::suggest($ent, 'deskline', $sup . ':' . md5(mb_strtolower(trim($desc))), 1)) && DB::table('t_product_vendors')->where('id', (int) $l[0]['value'])->where('fk_id_ent', $ent)->where('f_active', 1)->exists()) return [(int) $l[0]['value'], 'you chose it for this line of this supplier before', true, []];
+        $w = array_values(array_unique(array_filter(preg_split('/[^a-z]+/', mb_strtolower($desc)), fn ($x) => strlen($x) >= 4))); if (count($w) < 2) return [null, null, false, []];
+        [$col, $pack] = self::traits($desc); $full = []; $near = [];
+        foreach ($all[$tag] as $s) { $h = count(array_intersect($s->w, $w)); if ($h < 2) continue; [$c2, $p2] = self::traits($s->product_name_vendor . ' ' . str_replace(['-', '_'], ' ', $s->SKU_VENDOR));
+            if (($col && $c2 && array_diff($col, $c2)) || ($pack && $p2 && $pack !== $p2)) continue;      // another colour or another pack is another product
+            if ($h === count($s->w) && $pack === $p2 && $col == $c2) $full[] = $s; $near[] = [$h * 10 + ($pack && $pack === $p2 ? 6 : 0) + ($col && $col == $c2 ? 6 : 0) - count($s->w), $s]; }
+        if (count($full) === 1) return [(int) $full[0]->id, 'all words of its name are on the line – check', false, []];
+        if (! $offer) return [null, null, false, []]; usort($near, fn ($a, $b) => $b[0] <=> $a[0]);
+        return [null, null, false, array_map(fn ($x) => ['id' => (int) $x[1]->id, 'sku' => $x[1]->SKU_VENDOR, 'name' => mb_substr((string) $x[1]->product_name_vendor, 0, 90)], array_slice($near, 0, 3))];
     }
 
     /** An Excel / CSV shown beside the form: its visible sheets as plain rows (the first 400 of each). */
@@ -182,10 +204,10 @@ class DocDesk
     }
 
     /** The lines the paper reader found, each with our product. */
-    private static function paperLines(int $ent, array $p): array
+    private static function paperLines(int $ent, array $p, int $sup = 0): array
     {
-        return array_map(function ($l) use ($ent) { $txt = trim(($l['code'] ?? '') . ' ' . $l['desc'] . ' ' . ($l['colour'] ?? '')); [$pid, $how] = $l['fee'] ? [null, null] : self::productFor($ent, $txt, $txt);
-            return ['desc' => mb_substr(trim($l['desc'] . (! empty($l['colour']) && ! str_contains(mb_strtolower($l['desc']), mb_strtolower($l['colour'])) ? ' · ' . $l['colour'] : '')), 0, 160), 'qty' => (float) $l['qty'], 'rate' => (float) $l['rate'], 'amount' => (float) $l['amount'], 'product' => $pid, 'how' => $how, 'from' => $l['code'] ?? null, 'ctns' => $l['ctns'], 'per' => $l['per'], 'row' => $l['row'] ?? null, 'state' => $l['ok'] === false ? 'BAD' : ($l['ok'] ? 'OK' : null)]; }, $p['lines']);
+        return array_map(function ($l) use ($ent, $sup) { $txt = trim(($l['code'] ?? '') . ' ' . $l['desc'] . ' ' . ($l['colour'] ?? '')); $d = mb_substr(trim($l['desc'] . (! empty($l['colour']) && ! str_contains(mb_strtolower($l['desc']), mb_strtolower($l['colour'])) ? ' · ' . $l['colour'] : '')), 0, 160); [$pid, $how, $sure, $maybe] = $l['fee'] ? [null, null, true, []] : self::productFor($ent, $txt, $d, $sup, true);
+            return ['desc' => $d, 'fee' => $l['fee'], 'sure' => $sure, 'maybe' => $maybe, 'qty' => (float) $l['qty'], 'rate' => (float) $l['rate'], 'amount' => (float) $l['amount'], 'product' => $pid, 'how' => $how, 'from' => $l['code'] ?? null, 'ctns' => $l['ctns'], 'per' => $l['per'], 'row' => $l['row'] ?? null, 'state' => $l['ok'] === false ? 'BAD' : ($l['ok'] ? 'OK' : null)]; }, $p['lines']);
     }
 
     /** The boxes as the paper reader filled them. What it could not prove or find behind its label stays empty. */
@@ -209,6 +231,7 @@ class DocDesk
         if (! empty($p['unpaid'])) $c[] = ['ok' => false, 'text' => 'NOT PAID YET – this screen still says “Pay now”. No payment is offered from it.'];
         if ($bad) $c[] = ['ok' => false, 'text' => $bad . ' line(s) where quantity × price is not the amount – look at the red ones.'];
         if ($k = $p['pack']) $c[] = $k['ok'] === true ? ['ok' => true, 'text' => $n($k['ctns']) . ' cartons · ' . $n($k['pcs']) . ' pieces, the same as the TOTAL row.'] : ($k['ok'] === false ? ['ok' => false, 'text' => 'The lines give ' . $n($k['ctns']) . ' cartons · ' . $n($k['pcs']) . ' pieces, the TOTAL row says ' . $n($k['total_ctns']) . ' · ' . $n($k['total_pcs']) . '.'] : ['ok' => null, 'text' => $n($k['ctns']) . ' cartons · ' . $n($k['pcs']) . ' pieces (no TOTAL row to compare).']);
+        if (! empty($p['far'])) $c[] = ['ok' => null, 'text' => 'The number on it is also on ' . $p['far'][0] . ' (total ' . number_format($p['far'][1], 2) . '), this paper says ' . number_format((float) $p['total'], 2) . ' – no order was chosen.'];
         if ($p['total'] === null && ($f['total']['value'] ?? null) === null && ! in_array($p['kind'], ['Packing list', 'Product information'], true)) $c[] = ['ok' => null, 'text' => 'No total is filled: the figures on the paper do not prove one. Type it from the paper.'];
         if (($p['sheets'] ?? 1) > 1) $c[] = ['ok' => null, 'text' => 'The file has ' . $p['sheets'] . ' filled sheets; “' . $p['sheet'] . '” is the one read here.'];
         return $c;
@@ -219,6 +242,7 @@ class DocDesk
     {
         $no = $facts['pos'][0] ?? null; if (! $no) return null;
         $p = DB::table('t_src_po')->where('fk_id_ent', $ent)->where(fn ($w) => $w->where('po_number', $no)->orWhere('po_code', $no))->orderByDesc('id')->first(['id', 'po_number', 'po_code', 'po_total', 'fk_id_supplier']);
+        $tot = (float) ($facts['paper']['total'] ?? 0); if ($p && $tot > 0 && (float) $p->po_total > 0 && abs($p->po_total - $tot) > $tot * 0.005) return null;      /* the number alone does not choose the order (24-12): its total must be the paper's */
         return $p ? ['id' => (int) $p->id, 'no' => $p->po_number ?: $p->po_code, 'total' => (float) $p->po_total, 'why' => $facts['po_guess'] ?? (isset($facts['po_by_ref']) ? 'the supplier\'s order reference ' . $facts['po_by_ref'] . ' is on it' : 'the PO number is written on it')] : null;
     }
 
@@ -265,7 +289,10 @@ class DocDesk
         foreach ((array) ($in['fields'] ?? []) as $k => $val) { if (! isset(self::FIELDS[$k]) || $k === 'seller') continue; $val = trim((string) $val); $old = (string) ($fields[$k]['value'] ?? '');
             if ($val === $old) continue; $fields[$k] = ['value' => $val === '' ? null : mb_substr($val, 0, 200), 'from' => null, 'level' => 'SURE', 'why' => 'checked by ' . ($u->name ?? 'a person')];
             if ($supId && $val !== '' && ($lbl = self::labelBefore($text, $val))) { Learn::note($ent, 'desk', $supId . ':' . $k, $lbl); $learnt++; } }
-        $lines = isset($in['lines']) && is_array($in['lines']) ? array_values(array_map(fn ($l) => ['desc' => mb_substr((string) ($l['desc'] ?? ''), 0, 160), 'qty' => (float) ($l['qty'] ?? 0), 'rate' => (float) ($l['rate'] ?? 0), 'amount' => (float) ($l['amount'] ?? 0), 'product' => self::productOf($ent, (array) $l), 'how' => $l['how'] ?? null, 'from' => $l['from'] ?? null, 'ctns' => is_numeric($l['ctns'] ?? null) ? (float) $l['ctns'] : null, 'per' => is_numeric($l['per'] ?? null) ? (float) $l['per'] : null, 'row' => is_numeric($l['row'] ?? null) ? (int) $l['row'] : null], array_slice($in['lines'], 0, 1000))) : $before['lines'];
+        $lines = isset($in['lines']) && is_array($in['lines']) ? array_values(array_map(fn ($l) => ['desc' => mb_substr((string) ($l['desc'] ?? ''), 0, 160), 'qty' => (float) ($l['qty'] ?? 0), 'rate' => (float) ($l['rate'] ?? 0), 'amount' => (float) ($l['amount'] ?? 0), 'product' => self::productOf($ent, (array) $l), 'how' => $l['how'] ?? null, 'from' => $l['from'] ?? null, 'ctns' => is_numeric($l['ctns'] ?? null) ? (float) $l['ctns'] : null, 'per' => is_numeric($l['per'] ?? null) ? (float) $l['per'] : null, 'row' => is_numeric($l['row'] ?? null) ? (int) $l['row'] : null, 'fee' => ! empty($l['fee']), 'sure' => self::productOf($ent, (array) $l) !== null], array_slice($in['lines'], 0, 1000))) : $before['lines'];
+        // the product a person chose for a line of this supplier comes by itself next time (only when the same words never meant two products on this paper)
+        if ($supId && isset($in['lines'])) { $was = []; foreach ($before['lines'] as $l) $was[mb_strtolower(trim((string) $l['desc']))] = (int) ($l['product'] ?? 0); $by = []; foreach ($lines as $l) if (! empty($l['product'])) $by[mb_strtolower(trim($l['desc']))][(int) $l['product']] = true;
+            foreach ($by as $d => $ps) if (count($ps) === 1 && mb_strlen($d) >= 6 && ($was[$d] ?? 0) !== ($pid = array_key_first($ps))) { Learn::note($ent, 'deskline', $supId . ':' . md5($d), (string) $pid); $learnt++; } }
         foreach ($lines as &$ln) unset($ln['sku']); unset($ln);
         $kind = in_array($in['kind'] ?? '', $before['kinds'], true) ? $in['kind'] : $before['kind'];
         if ($supId && ($sn = DB::table('t_src_suppliers')->where('id', $supId)->value('supplier_name'))) { $facts['supplier'] = $sn; $fields['seller'] = ['value' => $sn, 'from' => $fields['seller']['from'] ?? null, 'level' => 'SURE', 'why' => 'checked']; }
