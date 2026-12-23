@@ -162,7 +162,7 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::get('partner-capital/courier', [\App\Http\Controllers\CoreExtrasController::class, 'ppCourier']);      // owner 23-12 18:06: the courier account from the mailbox
         Route::post('partner-capital/courier/file', [\App\Http\Controllers\CoreExtrasController::class, 'ppCourierFile']);
         Route::get('partner-capital/periods', [\App\Http\Controllers\CoreExtrasController::class, 'ppPeriods']);
-        Route::post('partner-capital/people/do/{what}/{id?}', [\App\Http\Controllers\CoreExtrasController::class, 'ppDo'])->whereIn('what', ['person', 'rule', 'preview', 'cost', 'figure', 'figures', 'out-rule', 'out-cost', 'book', 'check', 'courier-read', 'courier-account', 'close-preview', 'close', 'open'])->whereNumber('id');
+        Route::post('partner-capital/people/do/{what}/{id?}', [\App\Http\Controllers\CoreExtrasController::class, 'ppDo'])->whereIn('what', ['person', 'rule', 'preview', 'cost', 'figure', 'figures', 'out-rule', 'out-cost', 'book', 'check', 'courier-read', 'courier-account', 'courier-price', 'courier-line', 'close-preview', 'close', 'open'])->whereNumber('id');
         Route::post('partner-capital/snapshot', [\App\Http\Controllers\CoreExtrasController::class, 'pcSnapshot']);
         Route::get('push/key', [\App\Http\Controllers\CoreExtrasController::class, 'pushKey']);
         Route::post('push/on', [\App\Http\Controllers\CoreExtrasController::class, 'pushOn']);

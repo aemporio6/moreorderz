@@ -109,6 +109,42 @@ class PartnerCourier
         Audit::log('pc_courier_mails', (int) ($ids[0] ?? 0), 'UPDATE', ['account' => $a, 'lines' => $rows->pluck('id')->all()]); return ['message' => count($rows) . ' line(s) set to ' . $a . '.'];
     }
 
+    /** The price of a parcel for a courier's lines without a price of its own (source "worked out"), from a month on; the lines are worked out again. Real prices, hand-typed prices and closed months stay. */
+    public static function setPrice(object $u, int $ent, array $d): array
+    {
+        PartnerCapital::canEdit($u); $c = mb_substr(trim((string) ($d['courier'] ?? '')), 0, 40); if ($c === '') throw new \InvalidArgumentException('Which courier?'); $p = (int) round((float) ($d['price'] ?? 0) * 100); if ($p <= 0) throw new \InvalidArgumentException('Type the price of one parcel.');
+        $from = trim((string) ($d['from'] ?? '')); if (! preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $from)) throw new \InvalidArgumentException('From which month?'); $a = mb_substr(trim((string) ($d['account'] ?? '')), 0, 80) ?: null;
+        return DB::transaction(function () use ($u, $ent, $c, $p, $from, $a, $d) {
+            DB::table('pc_courier_prices')->where(['fk_id_ent' => $ent, 'courier' => $c, 'from_month' => $from])->where(fn ($q) => $a ? $q->where('account', $a) : $q->whereNull('account'))->whereNull('out_at')->update(['out_at' => now(), 'updated_at' => now()]);
+            $id = (int) DB::table('pc_courier_prices')->insertGetId(['fk_id_ent' => $ent, 'courier' => $c, 'account' => $a, 'from_month' => $from, 'price_p' => $p, 'note' => mb_substr((string) ($d['note'] ?? ''), 0, 255) ?: null, 'created_by' => $u->id, 'created_at' => now(), 'updated_at' => now()]);
+            Audit::log('pc_courier_prices', $id, 'INSERT', ['courier' => $c, 'account' => $a, 'from' => $from, 'price_p' => $p]); [$n, $was, $is] = self::reprice($u, $ent, $c); $m = fn ($v) => '£' . number_format($v / 100, 2);
+            return ['id' => $id, 'lines' => $n, 'was' => $was, 'is' => $is, 'message' => $n ? "Saved. $n line(s) worked out again: " . $m($was) . ' → ' . $m($is) . '.' : 'Saved. No line had to change.'];
+        });
+    }
+
+    private static function reprice(object $u, int $ent, string $courier): array
+    {
+        $ps = DB::table('pc_courier_prices')->where('fk_id_ent', $ent)->where('courier', $courier)->whereNull('out_at')->orderBy('from_month')->get(); $shut = PartnerPeriods::closed($ent); $n = 0; $was = 0; $is = 0;
+        foreach (DB::table('pc_costs')->where('fk_id_ent', $ent)->where('courier', $courier)->where('source', 'CALC')->whereNotNull('units')->whereNull('out_at')->get() as $l) {
+            if ($shut && $l->from_month <= $shut) continue; $fit = $ps->filter(fn ($p) => $p->from_month <= $l->from_month && (! $p->account || $p->account === $l->account)); $p = $fit->whereNotNull('account')->last() ?? $fit->last(); if (! $p) continue;
+            $a = (int) $l->units * (int) $p->price_p; if ($a === (int) $l->amount_p) continue; self::line($u, $ent, $l, ['amount' => $a / 100, 'source' => 'CALC', 'note' => $l->units . ' x £' . number_format($p->price_p / 100, 2) . ' – the price set for ' . $courier . ($p->note ? ' (' . $p->note . ')' : '')]); $n++; $was += (int) $l->amount_p; $is += $a;
+        }
+        return [$n, $was, $is];
+    }
+
+    /** The ticked lines get one price of a parcel by hand. */
+    public static function linePrice(object $u, int $ent, array $ids, $price): array
+    {
+        PartnerCapital::canEdit($u); $p = (int) round((float) $price * 100); if ($p <= 0) throw new \InvalidArgumentException('Type the price of one parcel.'); $ls = DB::table('pc_costs')->where('fk_id_ent', $ent)->whereIn('id', array_map('intval', $ids))->whereNotNull('units')->whereNull('out_at')->get(); if ($ls->isEmpty()) throw new \InvalidArgumentException('Tick the lines first.');
+        DB::transaction(function () use ($ls, $u, $ent, $p) { foreach ($ls as $l) self::line($u, $ent, $l, ['amount' => (int) $l->units * $p / 100, 'source' => 'MANUAL', 'note' => $l->units . ' x £' . number_format($p / 100, 2) . ' – price typed by hand']); });
+        return ['message' => $ls->count() . ' line(s) set to £' . number_format($p / 100, 2) . ' a parcel.'];
+    }
+
+    private static function line(object $u, int $ent, object $l, array $new): void
+    {
+        PartnerPay::saveCost($u, $ent, $new + ['venture_id' => $l->venture_id, 'person_id' => $l->person_id, 'account' => $l->account, 'type' => $l->type, 'item' => $l->item, 'from' => $l->from_month, 'to' => $l->to_month ?? 'open', 'units' => $l->units, 'courier' => $l->courier, 'paid_by' => $l->paid_by, 'customer' => $l->customer_p !== null ? $l->customer_p / 100 : null, 'state' => $l->state], (int) $l->id);
+    }
+
     private static function mark(int $ent, string $pid, string $kind, string $at): void { DB::table('pc_courier_mails')->updateOrInsert(['fk_id_ent' => $ent, 'provider_id' => $pid], ['courier' => '–', 'kind' => $kind, 'mail_at' => $at, 'updated_at' => now()]); }
     private static function read(int $ent): ?object { return DB::table('pc_courier_mails')->where('fk_id_ent', $ent)->where('provider_id', 'read')->first(); }
 
@@ -129,6 +165,6 @@ class PartnerCourier
         }
         return ['mails' => $m, 'need' => $out, 'kinds' => self::KINDS, 'paid_by' => PartnerPay::PAID_BY, 'other' => self::OTHER, 'read_from' => ($rd = self::read($ent)) ? substr((string) $rd->mail_at, 0, 10) : null, 'read_at' => $rd ? substr((string) $rd->updated_at, 0, 16) : null, 'first' => $m->min('at'), 'last' => $m->max('at'),
             'accounts' => collect(DB::table('pc_account_months')->where('fk_id_ent', $ent)->distinct()->pluck('account'))->merge($need->pluck('account'))->merge($m->flatMap(fn ($r) => array_keys((array) $r['split'])))->filter()->unique()->sort()->values(),
-            'boxes' => $m->pluck('box')->filter()->unique()->sort()->values(), 'mailboxes' => MailIntake::conns()->map(fn ($b) => json_decode((string) $b->settings_json, true)['mailbox'] ?? null)->filter()->values()];
+            'prices' => DB::table('pc_courier_prices')->where('fk_id_ent', $ent)->whereNull('out_at')->orderBy('courier')->orderBy('from_month')->get(['id', 'courier', 'account', 'from_month', 'price_p', 'note']), 'closed' => PartnerPeriods::closed($ent), 'boxes' => $m->pluck('box')->filter()->unique()->sort()->values(), 'mailboxes' => MailIntake::conns()->map(fn ($b) => json_decode((string) $b->settings_json, true)['mailbox'] ?? null)->filter()->values()];
     }
 }
