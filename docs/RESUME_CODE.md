@@ -1,4 +1,5 @@
 - 20-12 Sign-in parts 4b + 6: "Send a sign-in link" button (Users, person Access); Owner Today line until he has two keys.
+- 23-12 012d895 LIVE (app + practice): not-acknowledged task alerts go by e-mail/WhatsApp once a day as one list (bell stays per task); every phone push is its own notification with vibration + sound and stays until touched; new bell messages show as a banner at the top of the open app. Suite ser463 1,351 (1 push-text assertion fixed after, push tests green). NEXT: profit by month in pence (practice golden compare); watch WhatsApp after the owner fixes the Meta payment method.
 - 20-12 Sign-in part 3: an approved login on a new phone / computer waits for the Owner again (choice LOGIN_APPROVAL_NEW_DEVICE, on); the person is told once on his own e-mail / WhatsApp.
 - 20-12 Sign-in without a password, part 2: one-time sign-in link by e-mail / WhatsApp ("No password" tab); every other sign-in check unchanged.
 - 20-12 Plan saved: sign-in without a password (docs/PASSWORDLESS_SIGNIN_PLAN.md), approved – build next.
