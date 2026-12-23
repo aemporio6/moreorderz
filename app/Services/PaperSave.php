@@ -70,7 +70,7 @@ class PaperSave
         $mid = $terms && $bal !== null && $tot - $dep - $bal > 0.05 ? round($tot - $dep - $bal, 2) : 0.0;      // deposit + balance are less than the total: what is left is the stage in between
         $say = [($d['supplier']['name'] ?? '?') . ' · ' . count($goods) . ' product line(s) · ' . self::n(array_sum(array_column($goods, 'qty'))) . ' pieces', trim($cur . ' ' . number_format($sum, 2)) . ($rate && $cur !== Fx::base($ent) ? ' = £' . number_format($sum * $rate, 2) . ' at the rate ' . self::n($rate, 6) . ' of ' . ($fx->rate_date ?? $date) : '') . ($note ? ' (' . $note . ')' : ''),
             'Date ' . $date . ($given ? ' as on the paper' : ' (no date on the paper: today)') . ($ref !== '' ? ' · their number ' . $ref : ''), $terms ? 'Payment plan: deposit ' . number_format($dep, 2) . ($mid ? ', second payment ' . number_format($mid, 2) : '') . ', balance ' . number_format($tot - $dep - $mid, 2) . '. Nothing is paid by this.' : ($dep !== null ? 'No payment plan: deposit and balance on the paper do not fit the total.' : 'No payment plan is on the paper; it is added on the order.') . ' Nothing is paid by this.'];
-        $mine = (int) ($d['picks']['buyer'] ?? 0); if ($mine && $mine !== $ent) $say[] = 'Look: the paper is written to ' . DB::table('t_enterprise')->where('id', $mine)->value('ent_name') . ', the order is made in the company you are in.';
+        $mine = (int) ($d['picks']['buyer'] ?? 0); $to = $mine ? DB::table('t_enterprise')->where('id', $mine)->value('ent_name') : $f('buyer'); if ($to && $mine !== $ent) $say[] = 'Look: the paper is written to ' . $to . ', the order is made in ' . DB::table('t_enterprise')->where('id', $ent)->value('ent_name') . '.';
         return ['key' => 'order', 'title' => 'Make the order', 'say' => $say, 'can' => ! $why, 'on' => ! $why, 'why' => implode(' ', $why), 'ask' => $ask,
             'do' => ['supplier' => $sup, 'currency' => $cur, 'date' => $date, 'order_ref' => $ref ?: null, 'dup_reason' => $ask ? 'Another order: checked on the document desk by ' . ($u->name ?? 'a person') : null, 'lines' => $lines, 'total' => $tot, 'deposit' => $terms ? $dep : null, 'mid' => $mid, 'notes' => 'From the paper ' . $d['name'] . ($ref !== '' ? ' – number ' . $ref : '')]];
     }
@@ -114,7 +114,7 @@ class PaperSave
     private static function cartons(int $ent, array $lines, ?array $paper, object $u): ?array
     {
         $src = []; foreach ($paper['lines'] ?? [] as $l) $src[$l['row']] = $l; $by = []; $skip = [];
-        foreach ($lines as $l) { if (! empty($l['fee']) || empty($l['product']) || ($l['sure'] ?? true) === false || (float) ($l['per'] ?? 0) <= 0) continue; $p = (int) $l['product'];
+        foreach ($lines as $l) { if (! empty($l['fee']) || empty($l['product']) || ($l['sure'] ?? true) === false || (float) ($l['per'] ?? 0) <= 0 || (! (float) $l['qty'] && ! (float) ($l['ctns'] ?? 0))) continue; $p = (int) $l['product'];      // a line with nothing in it on this paper
             if (! self::whole($l)) { $skip[$p] = 'cartons × pieces is not the quantity'; continue; }
             $x = $src[$l['row'] ?? -1] ?? []; $v = ['units_per_carton' => (int) $l['per']]; if ((float) ($x['per'] ?? 0) == (float) $l['per']) { if (! empty($x['box'])) [$v['carton_l'], $v['carton_w'], $v['carton_h']] = $x['box']; if (! empty($x['gwc'])) $v['carton_gross_weight'] = $x['gwc']; }
             if (! isset($by[$p])) { $by[$p] = $v; continue; } if ($by[$p]['units_per_carton'] !== $v['units_per_carton']) { $skip[$p] = 'two different carton fills on the paper'; continue; }
