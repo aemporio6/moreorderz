@@ -73,6 +73,14 @@ class CoreExtrasController extends Controller
     public function phAdd(Request $r) { return $this->pd(fn () => \App\Services\PartnerHoldings::add($r->user(), $this->ent(), $r->all())); }
     public function phReverse(Request $r, int $id) { return $this->pd(fn () => \App\Services\PartnerHoldings::reverse($r->user(), $this->ent(), $id, (string) $r->input('why', ''))); }
     public function phPull(Request $r, int $id) { return $this->pd(fn () => \App\Services\PartnerHoldings::pull($r->user(), $this->ent(), $id)); }
+    public function ppShow(Request $r) { return \App\Services\PartnerPay::show($r->user(), $this->ent()); }
+    public function ppDo(Request $r, string $what, ?int $id = null)
+    {
+        $u = $r->user(); $e = $this->ent(); $d = $r->all(); $P = \App\Services\PartnerPay::class;
+        return $this->pd(fn () => match ($what) {
+            'person' => $P::savePerson($u, $e, $d, $id), 'rule' => $P::saveRule($u, $e, $d, $id), 'preview' => $P::preview($u, $e, $d), 'cost' => $P::saveCost($u, $e, $d, $id), 'figure' => $P::saveFigure($u, $e, $d), 'figures' => $P::pullFigures($u, $e),
+            'out-rule' => $P::takeOut($u, $e, 'rule', (int) $id, (string) $r->input('why', '')), 'out-cost' => $P::takeOut($u, $e, 'cost', (int) $id, (string) $r->input('why', '')), 'book' => $P::book($u, $e, $r->boolean('preview')) });
+    }
     public function pcVenture(Request $r, ?int $id = null) { return $this->pd(fn () => \App\Services\PartnerCapital::saveVenture($r->user(), $this->ent(), $r->all(), $id)); }
     public function pcMember(Request $r, ?int $id = null) { return $this->pd(fn () => \App\Services\PartnerCapital::saveMember($r->user(), $this->ent(), $r->all(), $id)); }
     public function pcEvent(Request $r) { return $this->pd(fn () => \App\Services\PartnerCapital::addEvent($r->user(), $this->ent(), $r->all())); }

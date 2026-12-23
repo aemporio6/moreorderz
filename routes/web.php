@@ -158,6 +158,8 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::post('partner-capital/holdings', [\App\Http\Controllers\CoreExtrasController::class, 'phAdd']);
         Route::post('partner-capital/holdings/{id}/reverse', [\App\Http\Controllers\CoreExtrasController::class, 'phReverse'])->whereNumber('id');
         Route::post('partner-capital/holdings/pull/{id}', [\App\Http\Controllers\CoreExtrasController::class, 'phPull'])->whereNumber('id');
+        Route::get('partner-capital/people', [\App\Http\Controllers\CoreExtrasController::class, 'ppShow']);      // owner 23-12: people's % and salary by account, and expenses
+        Route::post('partner-capital/people/do/{what}/{id?}', [\App\Http\Controllers\CoreExtrasController::class, 'ppDo'])->whereIn('what', ['person', 'rule', 'preview', 'cost', 'figure', 'figures', 'out-rule', 'out-cost', 'book'])->whereNumber('id');
         Route::post('partner-capital/snapshot', [\App\Http\Controllers\CoreExtrasController::class, 'pcSnapshot']);
         Route::get('push/key', [\App\Http\Controllers\CoreExtrasController::class, 'pushKey']);
         Route::post('push/on', [\App\Http\Controllers\CoreExtrasController::class, 'pushOn']);
