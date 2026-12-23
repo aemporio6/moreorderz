@@ -37,8 +37,9 @@ class PartnerBleed
         $groups = $items->pluck('grp')->merge($losses->pluck('grp'))->filter()->unique()->sort()->values(); $out = 0;
 
         // one list of lines, each with its months, its account and what it does to the profit
-        $L = [];
-        foreach ($pay as $l) if ($inA($l['accounts'][0] ?? null) && $in($l['month'], $l['month'])) $L[] = ['side' => 'EXPENSE', 'kind' => $l['type'], 'month' => $l['month'], 'from' => $l['month'], 'account' => $l['accounts'][0] ?? null, 'grp' => null, 'product' => null, 'units' => null, 'amount' => $l['amount'], 'state' => $l['state'], 'what' => trim(($l['person'] ? $l['person'] . ' – ' : '') . $l['item']), 'id' => null, 'source' => null];
+        // a pay line that is inside the profit is a part of the account's written expenses of that month (e.g. "Team salary"), so it is not counted beside them
+        $L = []; $has = []; foreach ($pay as $l) if ($l['of'] === 'COST' && $l['state'] === 'COUNTED') $has[($l['accounts'][0] ?? '') . '|' . $l['month']] = 1;
+        foreach ($pay as $l) if (! ($l['of'] !== 'COST' && $l['state'] === 'COUNTED' && isset($has[($l['accounts'][0] ?? '') . '|' . $l['month']])) && ($inA($l['accounts'][0] ?? null) && $in($l['month'], $l['month']))) $L[] = ['side' => 'EXPENSE', 'kind' => $l['type'], 'month' => $l['month'], 'from' => $l['month'], 'account' => $l['accounts'][0] ?? null, 'grp' => null, 'product' => null, 'units' => null, 'amount' => $l['amount'], 'state' => $l['state'], 'what' => trim(($l['person'] ? $l['person'] . ' – ' : '') . $l['item']), 'id' => null, 'source' => null];
         foreach ($losses as $l) { if (! $inA($l->account)) continue; if (! $in($l->from_month, $l->month)) { if (! ($to && $l->from_month > $to) && ! ($from && $l->month < $from)) $out++; continue; }
             $L[] = ['side' => $l->side, 'kind' => $l->kind, 'month' => $l->month, 'from' => $l->from_month, 'account' => $l->account, 'grp' => $l->grp, 'product' => $l->product, 'units' => $l->units === null ? null : (int) $l->units, 'amount' => (int) $l->amount_p, 'state' => $l->state, 'what' => (string) $l->note, 'id' => (int) $l->id, 'source' => $l->source]; }
         $F = $figs->filter(fn ($x) => $inA($x->account) && $in($x->month, $x->month)); $I = [];

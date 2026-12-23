@@ -36,6 +36,15 @@ class PartnerBleedTest extends TestCase
         $this->assertSame(30000, PartnerCapital::compute(1)['total'], 'nobody\'s capital moved');
     }
 
+    /** Owner 24-12 00:14: a salary that is inside the written team expense is shown, but not counted beside it. */
+    public function test_a_salary_inside_the_written_expense_is_not_counted_twice(): void
+    {
+        $this->world(); $was = $this->see()['total']; $who = $this->postJson('/api/partner-capital/people/do/person', ['name' => 'Karim'])->json('id');
+        $this->postJson('/api/partner-capital/people/do/rule', ['person_id' => $who, 'venture_id' => $this->v, 'accounts' => ['Shop T'], 'fixed' => 6.67, 'from' => '2026-01', 'to' => '2026-02', 'state' => 'COUNTED'])->assertOk(); $now = $this->see()['total'];
+        $this->assertSame($was['exp_in'] + 667, $now['exp_in'], 'January has no written expense: it counts there; February has one: it is a part of it'); $this->assertSame($was['left'], $now['left']);
+        $this->assertSame(1334, collect($this->getJson('/api/partner-capital/people')->json('lines'))->where('of', 'PAY')->sum('amount'));
+    }
+
     public function test_products_and_the_rest_add_up_to_the_accounts(): void
     {
         $this->world(); $row = ['account' => 'Shop T', 'month' => '2026-02', 'product' => 'Brush', 'group' => 'Home', 'units' => 3, 'sales' => 60, 'fees' => 10, 'goods' => 12.5, 'ads' => 5, 'post' => 3.3, 'lost' => 1.1, 'ref' => 'p1'];

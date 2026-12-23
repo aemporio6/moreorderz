@@ -1,4 +1,5 @@
 - 20-12 Sign-in parts 4b + 6: "Send a sign-in link" button (Users, person Access); Owner Today line until he has two keys.
+- 23-12 (13) A pay line inside the profit is a part of that account-month's written expenses (not counted beside them in Profit & bleeding) and counts as paid on the pay sheet.
 - 23-12 (12) Partner capital › Everything in Excel (PartnerExport, GET partner-capital/export): every live line of every part, each total and a Checks sheet with formulas; reading only; first sheet after Checks = what was taken off here (ADD).
 - 23-12 (11) Partner capital › Profit & bleeding (PartnerBleed, M_000345 pc_item_months + pc_losses): earned − expenses − bleeding = profit left, by month / account / product / group / kind / stock; read-only for capital; a line's ref replaces the older one; products + 'not split' = accounts. Suite 1,365 OK.
 - 23-12 (10) Pay sheet: % and salary may be two rules (each click opens its own); the salary form takes PKR with a rate (fills £, noted).
