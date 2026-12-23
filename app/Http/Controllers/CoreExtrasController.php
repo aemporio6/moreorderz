@@ -69,6 +69,10 @@ class CoreExtrasController extends Controller
     public function mailBody(Request $r, int $id) { return $this->pd(fn () => \App\Services\MailIntake::body($r->user(), $id)); }      // owner 19-12: click → the whole email
     // owner 20-12: partner capital by ventures (claude/PARTNER_CAPITAL_DESIGN.md)
     public function pcPage(Request $r) { return \App\Services\PartnerCapital::page($r->user(), $this->ent(), $r->query()); }
+    public function phShow(Request $r) { \App\Services\PartnerCapital::canRead($r->user()); return \App\Services\PartnerHoldings::show($this->ent(), $r->query('date'), \App\Services\PartnerService::partnerOfUser((int) $r->user()->id) ?: null); }
+    public function phAdd(Request $r) { return $this->pd(fn () => \App\Services\PartnerHoldings::add($r->user(), $this->ent(), $r->all())); }
+    public function phReverse(Request $r, int $id) { return $this->pd(fn () => \App\Services\PartnerHoldings::reverse($r->user(), $this->ent(), $id, (string) $r->input('why', ''))); }
+    public function phPull(Request $r, int $id) { return $this->pd(fn () => \App\Services\PartnerHoldings::pull($r->user(), $this->ent(), $id)); }
     public function pcVenture(Request $r, ?int $id = null) { return $this->pd(fn () => \App\Services\PartnerCapital::saveVenture($r->user(), $this->ent(), $r->all(), $id)); }
     public function pcMember(Request $r, ?int $id = null) { return $this->pd(fn () => \App\Services\PartnerCapital::saveMember($r->user(), $this->ent(), $r->all(), $id)); }
     public function pcEvent(Request $r) { return $this->pd(fn () => \App\Services\PartnerCapital::addEvent($r->user(), $this->ent(), $r->all())); }

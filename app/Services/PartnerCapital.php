@@ -127,6 +127,7 @@ class PartnerCapital
     // ---------------- reading for the screen ----------------
     public static function page(object $u, int $ent, array $f): array
     {
+        self::canRead($u);
         $scen = (int) ($f['scenario'] ?? 0); $c = self::compute($ent, $scen, $f['until'] ?? null);
         $vs = DB::table('pc_ventures')->where('fk_id_ent', $ent)->orderBy('parent_id')->orderBy('name')->get();
         $parties = collect($c['capital'])->flatMap(fn ($ps) => array_keys($ps))->merge(DB::table('pc_members')->whereIn('venture_id', $vs->pluck('id')->all() ?: [0])->pluck('party_id'))->unique()->filter()->values();
@@ -164,6 +165,15 @@ class PartnerCapital
     }
 
     // ---------------- changes (owner / finance) ----------------
+    /** Who may read: the Owner, Finance (or the permissions right), and a partner his own part – as the menu says; nobody else, not even by typing the address (23-12). */
+    public static function canRead(object $u): void
+    {
+        if (! PartnerService::partnerOfUser((int) $u->id)) self::guard($u);
+    }
+
+    /** The same gate for the pages beside this one (holdings). */
+    public static function canEdit(object $u): void { self::guard($u); }
+
     private static function guard(object $u): void
     {
         if (PartnerService::partnerOfUser((int) $u->id) || ! (SecretLock::realOwner($u) || Perm::has($u, 'admin.permissions') || ($u->role_code ?? '') === 'FINANCE')) throw new \Illuminate\Auth\Access\AuthorizationException('Only the Owner or Finance changes partner capital.');

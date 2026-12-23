@@ -4,7 +4,7 @@
 (window.MO.mods = window.MO.mods || {}).partnercapital = function (core) {
   const { $, $$, esc, api, busy, toast, modal } = core;
   const P = n => { const v = (Number(n) || 0) / 100; return (v < 0 ? '−£' : '£') + Math.abs(v).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
-  const TABS = [['overview', 'Overview'], ['ventures', 'Ventures & partners'], ['money', 'Money & profit lines'], ['cash', 'Pool cash'], ['statement', 'Capital statement'], ['vat', 'VAT by quarter'], ['products', 'Products: whose stock'], ['audit', 'Partner Audit 2026 figures']];
+  const TABS = [['overview', 'Overview'], ['where', 'Where it is now'], ['ventures', 'Ventures & partners'], ['money', 'Money & profit lines'], ['cash', 'Pool cash'], ['statement', 'Capital statement'], ['vat', 'VAT by quarter'], ['products', 'Products: whose stock'], ['audit', 'Partner Audit 2026 figures']];
   const KIND_HELP = { OPEN: 'What he had in it at the start (e.g. 31 Dec 2025).', IN: 'Money he put in – e.g. when the pool\'s cash ran out and his money paid the buying. From this date his share grows.', OUT: 'Money he took out (or paid back to him at exit). His capital and share go down from this date.',
     PROFIT: 'The month\'s profit (minus = loss) of this venture. It is shared by capital × days, or by the fixed %.', JOIN: 'He joins this venture with this % of his capital in the pool above it – that part leaves the pool and enters here.', LEAVE: 'He leaves this venture – this % of his capital here goes back to the pool.' };
   let PAPER = null;      // owner 20-12 01:44: a paper from the document desk fills the form; the line keeps it
@@ -34,7 +34,7 @@
     $$('#main [data-t]').forEach(b => b.onclick = () => { T = b.dataset.t; history.replaceState(null, '', '#/partner-capital?tab=' + T); page(); });
     if ($('#pcAdd')) $('#pcAdd').onclick = () => { const m = modal('Add', 'What do you want to add?', `<div style="display:grid;gap:8px">${[['venture', '🏢 A venture or pool', 'e.g. Vartleaves (pool), TikTok inside it, Amazon beside it'], ['member', '👥 Partners to a venture', 'with their fixed % or the share of their pool capital they bring'], ['event', '💷 Money or profit line', 'opening capital, money in / out, a month\'s profit, a join'], ['product', '📦 A product: whose stock', 'partnership or an owner\'s, and how it counts when sold'], ['shared', '🧾 A shared cost', 'one bill for many ventures – split by sales, units, equally or your %']].map(([k, t, s]) => `<button class="btn" data-a="${k}" style="text-align:left;padding:10px"><b>${t}</b><div class="small muted">${s}</div></button>`).join('')}</div>`, '');
       $$('[data-a]', m.ov).forEach(b => b.onclick = () => { m.close(); ({ venture: () => formVenture(), member: () => formMember(), event: () => formEvent(), product: () => formProduct(), shared: () => formShared() })[b.dataset.a](); }); };
-    ({ overview, ventures, money, cash, statement, vat, products, audit })[T]();
+    ({ overview, where, ventures, money, cash, statement, vat, products, audit })[T]();
     $('#pcPrint').onclick = printAsk;
     $$('#main [data-sc]').forEach(b => b.onclick = () => { SC = +b.dataset.sc; page(); });
     if (SC && D.compare) { $('#pcBody').insertAdjacentHTML('afterbegin', `<div class="card" style="margin-top:10px;border-left:6px solid #6c3483;background:#6c34830d"><div class="card-h" style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><h3>🧪 What-if – ${D.compare.lines} line(s) on top of Actual</h3>
@@ -80,6 +80,55 @@
           <div style="margin-top:6px">${v.partners.map(p => `<div class="small" style="display:flex;gap:6px;align-items:center"><span style="flex:1">${esc(p.name)}</span><span style="width:90px;height:6px;background:#e5e7eb;border-radius:3px;overflow:hidden"><span style="display:block;height:100%;width:${Math.max(0, Math.min(100, p.pct))}%;background:${vColor(v)}"></span></span><b style="width:54px;text-align:right">${p.pct}%</b></div>`).join('') || '<div class="small muted">No capital yet – add partners and their opening capital.</div>'}</div></div>`).join('') || '<div class="card"><div class="empty">No venture yet. Press + Add › A venture or pool – start with the pool (e.g. Vartleaves, 31 Dec 2025).</div></div>'}</div>
       <div class="card" style="margin-top:12px"><div class="card-b small"><b>What the colours say (where a figure comes from):</b> ${legend}<div class="muted" style="margin-top:4px">Green = proven by a report, invoice or bank line · blue = worked out from proven figures · yellow = the partners' decision · purple = the owner's Partner Audit figures · orange = typed by hand, always with its reason.</div></div></div>`;
     $$('#pcBody [data-v]').forEach(c => c.onclick = () => { F.venture = c.dataset.v; T = 'statement'; page(); });
+  }
+
+  // ---------- where it is now (owner 23-12): goods and money by place – the whole and each partner ----------
+  let W = { date: '', off: {}, open: {} };
+  const KC = { GOODS: ['📦', '#1f6fb2'], MONEY: ['💷', '#1e8449'], OWED: ['🔁', '#b7950b'], DUE: ['🧾', '#c0392b'] };
+  async function where() {
+    const el = $('#pcBody'); el.innerHTML = '<div class="card" style="margin-top:10px"><div class="empty">Loading…</div></div>';
+    let H; try { H = await api('partner-capital/holdings' + (W.date ? '?date=' + W.date : '')); } catch (e) { el.innerHTML = `<div class="card"><div class="empty">${esc(e.message)}</div></div>`; return; }
+    if (T !== 'where' || !document.contains(el)) return;
+    const roots = D.ventures.filter(v => !v.parent_id);
+    const bar = `<div class="card" style="margin-top:10px;padding:10px 12px;display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+      ${H.dates.length ? `<label class="small" style="display:flex;flex-direction:column;gap:3px"><span class="muted">As it was on</span><select id="whD">${H.dates.map(d => `<option ${d === H.date ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select></label>` : ''}
+      <span style="flex:1"></span>${D.can_edit ? `${roots.map(v => `<button class="btn" data-whpull="${v.id}" title="Stock by place at cost and the pool's cash, as the tool has them now">↻ Bring today from the tool${roots.length > 1 ? ' – ' + esc(v.name) : ''}</button>`).join(' ')} <button class="btn primary" id="whAdd">+ Add a line</button>` : ''}</div>`;
+    const pool = p => {
+      const show = p.partners.filter(x => !W.off[x.id]), cols = show.length, num = (n, b) => `<td class="num" style="${n < 0 ? 'color:#c0392b' : ''}">${b ? '<b>' : ''}${n ? P(n) : '–'}${b ? '</b>' : ''}</td>`;
+      const sumK = (k, id) => id ? ((p.kinds[k] || {}).parts || {})[id] || 0 : (p.kinds[k] || {}).total || 0;
+      const card = (name, id, total) => `<div class="card" style="margin:0;padding:12px;${id ? '' : 'border-left:5px solid #6c3483'}"><div class="small muted">${esc(name)}</div><div style="font-size:21px;font-weight:700">${P(total)}</div>${Object.keys(H.kinds).filter(k => p.kinds[k]).map(k => `<div class="small" style="display:flex;justify-content:space-between;gap:8px"><span>${KC[k][0]} ${esc(H.kinds[k])}</span><b style="color:${KC[k][1]}">${P(sumK(k, id))}</b></div>`).join('')}</div>`;
+      const body = Object.keys(H.kinds).filter(k => p.kinds[k]).map(k => { const rs = p.rows.filter(r => r.kind === k), places = [...new Set(rs.map(r => r.place))];
+        return `<tr style="background:${KC[k][1]}12"><td><b>${KC[k][0]} ${esc(H.kinds[k])}</b></td><td></td>${num(sumK(k), 1)}${show.map(x => num(sumK(k, x.id), 1)).join('')}</tr>` + places.map(pl => { const ls = rs.filter(r => r.place === pl), key = p.id + k + pl, one = ls.length === 1, op = W.open[key], un = ls.some(r => r.units !== null) ? ls.reduce((t, r) => t + (r.units || 0), 0) : null;
+          const line = (r, child) => `<tr><td style="padding-left:${child ? 40 : 22}px">${esc(child ? (r.item || r.note || r.place) : r.place)}${!child && r.item ? ` <span class="small muted">${esc(r.item)}</span>` : ''}${r.venture_id !== p.id ? ` <span class="chip">${esc(r.venture)}</span>` : ''}<div class="small muted">${srcChip(r.source, D)} ${esc([child && !r.item ? '' : r.note, r.ref].filter(Boolean).join(' · '))}${D.can_edit ? ` <a href="#" data-whrv="${r.id}">take out</a>` : ''}</div></td><td class="num">${r.units !== null ? r.units.toLocaleString('en-GB') : ''}</td>${num(r.amount)}${show.map(x => num((r.parts || {})[x.id] || 0)).join('')}</tr>`;
+          return one ? line(ls[0], false) : `<tr style="cursor:pointer" data-whop="${esc(key)}"><td style="padding-left:22px">${op ? '▾' : '▸'} ${esc(pl)} <span class="small muted">${ls.length} lines</span></td><td class="num">${un !== null ? un.toLocaleString('en-GB') : ''}</td>${num(ls.reduce((t, r) => t + r.amount, 0))}${show.map(x => num(ls.reduce((t, r) => t + ((r.parts || {})[x.id] || 0), 0))).join('')}</tr>` + (op ? ls.map(r => line(r, true)).join('') : ''); }).join(''); }).join('');
+      return `<div class="card" style="margin-top:10px"><div class="card-h" style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><h3>${esc(p.name)} – ${esc(H.date)}</h3><span class="small">${p.gap === 0 ? '✅ What is there = the partners\' capital, to the penny' : `⚠ ${P(p.gap)} of the capital ${P(p.capital)} is not found in any place yet`}</span></div>
+        <div class="card-b" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:10px">${D.partners.length === 1 && p.partners.length === 1 ? '' : card('The whole business', 0, p.held)}${show.map(x => card(x.name, x.id, x.held)).join('')}</div>
+        ${p.partners.length > 1 ? `<div class="card-b small" style="display:flex;gap:10px;flex-wrap:wrap"><span class="muted">Show:</span><a href="#" data-whall="1">All</a>${p.partners.map(x => `<label><input type="checkbox" data-whp="${x.id}" ${W.off[x.id] ? '' : 'checked'}> ${esc(x.name)}</label>`).join('')}</div>` : ''}
+        <div class="tbl-wrap"><table class="t"><thead><tr><th>Where</th><th class="num">Units</th><th class="num">Total</th>${show.map(x => `<th class="num">${esc(x.name)}</th>`).join('')}</tr></thead><tbody>${body}</tbody>
+        <tfoot><tr><th>= All together</th><th></th><th class="num">${P(p.held)}</th>${show.map(x => `<th class="num">${P(x.held)}</th>`).join('')}</tr>${p.gap ? `<tr><td>Not found in any place yet</td><td></td>${num(p.gap)}${show.map(x => num(x.gap)).join('')}</tr>` : ''}
+        <tr><td>Capital on that date</td><td></td>${num(p.capital)}${show.map(x => num(x.capital)).join('')}</tr></tfoot></table></div>
+        <div class="card-b small muted">Nobody owns a certain box: each partner has his part of everything. A line marked with a venture is shared only by that venture's partners, by their capital in it; every other line by the rest of each partner's capital. So each column adds up to that partner's own capital.</div></div>`; };
+    el.innerHTML = bar + (H.pools.map(pool).join('') || `<div class="card" style="margin-top:10px"><div class="empty">${H.date ? 'Nothing on this date.' : 'No lines yet. Press "Bring today from the tool" for the stock and the pool\'s cash, then add what marketplaces hold, what is owed to us and the VAT to pay.'}</div></div>`);
+    if ($('#whD')) $('#whD').onchange = e => { W.date = e.target.value; where(); };
+    if ($('#whAdd')) $('#whAdd').onclick = () => formHold(H);
+    $$('[data-whpull]').forEach(b => b.onclick = async () => { busy(true); try { const r = await api('partner-capital/holdings/pull/' + b.dataset.whpull, { method: 'POST', body: {} }); W.date = r.date; toast(r.message); } catch (e) { toast(e.message, 'err'); } busy(false); where(); });
+    $$('[data-whop]').forEach(r => r.onclick = () => { W.open[r.dataset.whop] = !W.open[r.dataset.whop]; where(); });
+    $$('[data-whp]').forEach(c => c.onchange = () => { W.off[c.dataset.whp] = !c.checked; where(); });
+    $$('[data-whall]').forEach(a => a.onclick = e => { e.preventDefault(); W.off = {}; where(); });
+    $$('[data-whrv]').forEach(a => a.onclick = e => { e.preventDefault(); core.miniForm('Take this line out', 'It stays in the history; the figures are worked out again.', [{ name: 'why', label: 'Why', required: true }], async v => { const r = await api(`partner-capital/holdings/${a.dataset.whrv}/reverse`, { method: 'POST', body: v }); where(); return r; }, 'Take out'); });
+  }
+  function formHold(H) {
+    const m = form('What is where', 'One line for one place: goods at cost, money, what others owe us, or what we still have to pay.', `<div style="display:grid;gap:10px">
+      ${field('Date', `<input type="date" id="whfD" value="${H.date || new Date().toISOString().slice(0, 10)}">`, 'All lines of one date make one picture.')}
+      ${field('Venture', `<select id="whfV">${D.ventures.map(v => `<option value="${v.id}">${esc(v.name)}${v.parent_id ? ' – only its partners share it' : ' – all partners share it'}</option>`).join('')}</select>`)}
+      ${field('What is it', `<select id="whfK">${Object.entries(H.kinds).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}</select>`)}
+      ${field('Where is it', '<input id="whfP" list="whfL" placeholder="choose or type a place"><datalist id="whfL"></datalist>')}
+      ${field('Product (if one)', '<input id="whfI">')}${field('Units', '<input type="number" step="1" id="whfU">')}${field('Amount (£)', '<input type="number" step="0.01" id="whfA">')}
+      ${field('Where it comes from', `<select id="whfS">${Object.entries(D.sources).map(([k, v]) => `<option value="${k}" ${k === 'REPORT' ? 'selected' : ''}>${esc(v[0])}</option>`).join('')}</select>`)}
+      ${field('Reference', '<input id="whfR">')}${field('Note', '<input id="whfN" placeholder="needed when typed by hand">')}</div>`,
+      async ov => { const g = id => $(id, ov).value; const r = await api('partner-capital/holdings', { method: 'POST', body: { date: g('#whfD'), venture_id: g('#whfV'), kind: g('#whfK'), place: g('#whfP'), item: g('#whfI'), units: g('#whfU'), amount: g('#whfA'), source: g('#whfS'), ref: g('#whfR'), note: g('#whfN') } }); W.date = g('#whfD'); return r; });
+    const seen = {}; H.pools.forEach(p => p.rows.forEach(r => (seen[r.kind] = seen[r.kind] || []).push(r.place)));
+    const fill = () => { const k = $('#whfK', m.ov).value; $('#whfL', m.ov).innerHTML = [...new Set([...(H.places[k] || []), ...(seen[k] || [])])].map(x => `<option value="${esc(x)}">`).join(''); }; $('#whfK', m.ov).onchange = fill; fill();
   }
 
   // ---------- ventures ----------
@@ -281,7 +330,7 @@
     return m;
   }
   // Form Standard: these boxes must be filled – marked * and checked before the form is sent.
-  const MUST = ['Date', 'Amount (£)', 'Name', 'Month', 'Venture', 'Product', 'Split by'];
+  const MUST = ['Date', 'Amount (£)', 'Name', 'Month', 'Venture', 'Product', 'Split by', 'What is it', 'Where is it'];
   const field = (label, html, help) => { const req = MUST.includes(label); return `<label style="display:flex;flex-direction:column;gap:3px" ${req ? `data-req="${label}"` : ''}><span class="small"><b>${label}</b>${req ? ' <span style="color:#c0392b">*</span>' : ''}</span>${html}${help ? `<span class="small muted">${help}</span>` : ''}</label>`; };
   const missing = ov => $$('[data-req]', ov).filter(l => l.offsetParent !== null).filter(l => { const i = $('input,select,textarea', l); const empty = !i || String(i.value).trim() === ''; if (i) i.style.outline = empty ? '2px solid #c0392b' : ''; return empty; }).map(l => l.dataset.req);
   const multi = (name, list, picked) => `<div data-multi="${name}" style="border:1px solid var(--line);border-radius:8px;padding:6px;max-height:220px;overflow:auto"><div style="display:flex;gap:6px;margin-bottom:4px"><input placeholder="Find…" data-mq style="flex:1"><button type="button" class="btn sm" data-all>All</button><button type="button" class="btn sm" data-none>None</button></div>${list.map(([v, t]) => `<label class="small" style="display:flex;gap:6px;align-items:center;padding:2px 0" data-row><input type="checkbox" value="${esc(v)}" ${picked.includes(+v) ? 'checked' : ''}> ${esc(t)}</label>`).join('')}</div>`;

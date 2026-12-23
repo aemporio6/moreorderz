@@ -154,6 +154,10 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::post('partner-capital/party', [\App\Http\Controllers\CoreExtrasController::class, 'pcParty']);
         Route::post('partner-capital/what-if/clear', [\App\Http\Controllers\CoreExtrasController::class, 'pcWhatIfClear']);
         Route::post('partner-capital/shared-cost', [\App\Http\Controllers\CoreExtrasController::class, 'pcSplit']);      // owner 20-12: one bill, many ventures
+        Route::get('partner-capital/holdings', [\App\Http\Controllers\CoreExtrasController::class, 'phShow']);      // owner 23-12: where the partners' goods and money are
+        Route::post('partner-capital/holdings', [\App\Http\Controllers\CoreExtrasController::class, 'phAdd']);
+        Route::post('partner-capital/holdings/{id}/reverse', [\App\Http\Controllers\CoreExtrasController::class, 'phReverse'])->whereNumber('id');
+        Route::post('partner-capital/holdings/pull/{id}', [\App\Http\Controllers\CoreExtrasController::class, 'phPull'])->whereNumber('id');
         Route::post('partner-capital/snapshot', [\App\Http\Controllers\CoreExtrasController::class, 'pcSnapshot']);
         Route::get('push/key', [\App\Http\Controllers\CoreExtrasController::class, 'pushKey']);
         Route::post('push/on', [\App\Http\Controllers\CoreExtrasController::class, 'pushOn']);
