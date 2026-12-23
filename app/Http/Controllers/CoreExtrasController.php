@@ -76,6 +76,7 @@ class CoreExtrasController extends Controller
     public function ppShow(Request $r) { return \App\Services\PartnerPay::show($r->user(), $this->ent()); }
     public function ppCourier(Request $r) { return \App\Services\PartnerCourier::show($r->user(), $this->ent()); }
     public function ppCourierFile(Request $r) { $r->validate(['file' => 'required|file|max:20480']); return $this->pd(fn () => \App\Services\PartnerCourier::file($r->user(), $this->ent(), $r->file('file')->getRealPath())); }
+    public function peFile(Request $r) { $x = \App\Services\PartnerExport::file($r->user(), $this->ent()); return response($x['body'], 200, ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition' => 'attachment; filename="' . $x['name'] . '"']); }
     public function pbShow(Request $r) { return $this->pd(fn () => \App\Services\PartnerBleed::show($r->user(), $this->ent(), $r->query())); }
     public function pbDo(Request $r, string $what)
     {

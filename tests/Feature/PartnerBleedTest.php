@@ -52,4 +52,17 @@ class PartnerBleedTest extends TestCase
         $this->world(); $this->go('pull', ['from' => '2026-01', 'to' => '2026-02'])->assertOk(); $this->go('loss', ['kind' => '', 'month' => '2026-02', 'amount' => 1])->assertStatus(422); $this->go('loss', ['kind' => 'Other loss', 'month' => 'x', 'amount' => 1])->assertStatus(422);
         foreach (['VA' => 403, 'MANAGER' => 403, 'FINANCE' => 200] as $role => $st) { $this->actingAs($this->makeUser($role)); $this->getJson('/api/partner-capital/bleeding')->assertStatus($st); $this->go('loss', ['kind' => 'Other loss', 'month' => '2026-02', 'amount' => 1])->assertStatus($st); }
     }
+
+    /** Owner 23-12 23:45: one file with every line and total, so another tool can be given exactly the same. */
+    public function test_everything_goes_into_one_file_and_every_total_adds_up(): void
+    {
+        $this->world(); $who = $this->postJson('/api/partner-capital/people/do/person', ['name' => 'Karim'])->json('id');
+        $this->postJson('/api/partner-capital/people/do/rule', ['person_id' => $who, 'venture_id' => $this->v, 'accounts' => ['Shop T'], 'pct' => 25, 'from' => '2026-02', 'fixed' => 3.33, 'state' => 'ADD'])->assertOk(); $this->postJson('/api/partner-capital/people/do/book', [])->assertOk();
+        $r = $this->get('/api/partner-capital/export')->assertOk(); $t = tempnam(sys_get_temp_dir(), 'x') . '.xlsx'; file_put_contents($t, $r->getContent()); $b = \PhpOffice\PhpSpreadsheet\IOFactory::load($t); @unlink($t); $k = $b->getSheetByName('Checks'); $seen = [];
+        for ($i = 2; $i <= $k->getHighestRow(); $i++) { $n = $k->getCell("A$i")->getValue(); $seen[$n] = [$k->getCell("C$i")->getValue(), $k->getCell("D$i")->getValue()]; if ($k->getCell("F$i")->getValue() !== null) $this->assertEquals(0, $k->getCell("F$i")->getCalculatedValue(), "row $i $n"); }
+        $lines = collect($this->getJson('/api/partner-capital/people')->json('lines')); $off = $lines->where('state', 'ADD')->sum('amount'); $this->assertGreaterThan(0, $off);
+        $this->assertEquals($off / 100, $seen['Taken off here'][1]); $this->assertEquals(PartnerCapital::compute(1)['total'] / 100, $seen['Partners\' capital'][1]); $this->assertEquals(30000 - $off, PartnerCapital::compute(1)['total']);
+        $this->assertSame([DB::table('pc_losses')->count(), $lines->count()], [$seen['Bleeding'][0], $seen['Pay and expenses'][0]]);
+        $this->actingAs($this->makeUser('MANAGER')); $this->get('/api/partner-capital/export')->assertStatus(403);
+    }
 }

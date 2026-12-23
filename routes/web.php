@@ -161,6 +161,7 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::get('partner-capital/people', [\App\Http\Controllers\CoreExtrasController::class, 'ppShow']);      // owner 23-12: people's % and salary by account, and expenses
         Route::get('partner-capital/courier', [\App\Http\Controllers\CoreExtrasController::class, 'ppCourier']);      // owner 23-12 18:06: the courier account from the mailbox
         Route::post('partner-capital/courier/file', [\App\Http\Controllers\CoreExtrasController::class, 'ppCourierFile']);
+        Route::get('partner-capital/export', [\App\Http\Controllers\CoreExtrasController::class, 'peFile']);      // owner 23-12 23:45: everything in one Excel file
         Route::get('partner-capital/bleeding', [\App\Http\Controllers\CoreExtrasController::class, 'pbShow']);      // owner 23-12 23:00: profit, bleeding and expenses
         Route::post('partner-capital/bleeding/{what}', [\App\Http\Controllers\CoreExtrasController::class, 'pbDo'])->whereIn('what', ['item', 'loss', 'out-item', 'out-loss', 'pull']);
         Route::get('partner-capital/periods', [\App\Http\Controllers\CoreExtrasController::class, 'ppPeriods']);
