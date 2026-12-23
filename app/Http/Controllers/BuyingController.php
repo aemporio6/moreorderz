@@ -319,7 +319,7 @@ class BuyingController extends Controller
     {
         $this->can($r, 'buying.SEE');
         $po = DB::table('t_src_po as p')->leftJoin('t_src_suppliers as s', 's.id', '=', 'p.fk_id_supplier')->leftJoin('cat_currency as c', 'c.id', '=', 'p.fk_id_currency')->where('p.id', $id)->where('p.fk_id_ent', Context::ent())
-            ->first(['p.id', 'p.po_number', 'p.po_date', 'p.status', 'p.po_total', 'p.exchange_rate', 'p.deposit_pct', 'p.fk_id_cycle', 'p.fk_id_supplier', 'p.f_paid_in_full', 's.supplier_name as supplier', 'c.currency_code as currency']) ?? abort(404);
+            ->first(['p.id', 'p.po_number', 'p.po_date', 'p.status', 'p.po_total', 'p.exchange_rate', 'p.deposit_pct', 'p.fk_id_cycle', 'p.fk_id_supplier', 'p.f_paid_in_full', 's.supplier_name as supplier', 'c.currency_code as currency', DB::raw('(SELECT h.company_name FROM cat_company_house h WHERE h.id = p.fk_id_company_house) as our_company')]) ?? abort(404);
         $money = \App\Services\Perm::has($r->user(), 'buying.MONEY');
         $lines = DB::table('t_src_po_lines as l')->leftJoin('t_product_vendors as p', 'p.id', '=', 'l.fk_id_product')->where('l.fk_id_po', $id)->where('l.f_active', 1)
             ->get(['l.id', 'l.fk_id_product as product_id', 'l.sku', 'p.product_name_vendor as name', 'l.qty_confirmed as qty', 'l.unit_price', 'l.line_total', 'l.line_type', 'l.line_notes', 'l.fk_id_sample',

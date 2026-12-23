@@ -21,7 +21,8 @@ class PoPdf
     {
         $po = DB::table('t_src_po')->where('id', $id)->where('fk_id_ent', $ent)->first() ?? throw new \InvalidArgumentException('Not found.');
         $sup = $po->fk_id_supplier ? DB::table('t_src_suppliers')->where('id', $po->fk_id_supplier)->first() : null;
-        $co = DB::table('cat_company_house')->where('fk_id_ent', $ent)->where('f_active', 1)->orderByDesc('f_tenant_main')->orderBy('id')->first();
+        $co = ! empty($po->fk_id_company_house) ? DB::table('cat_company_house')->where('id', $po->fk_id_company_house)->whereIn('fk_id_ent', [0, $ent])->first() : null;      // owner 24-12: the company that buys stands on it
+        $co ??= DB::table('cat_company_house')->where('fk_id_ent', $ent)->where('f_active', 1)->orderByDesc('f_tenant_main')->orderBy('id')->first();
         $en = DB::table('t_enterprise')->where('id', $ent)->first();
         $company = ['name' => $co->company_name ?? $en->ent_name ?? '', 'address' => $co->trading_address ?? $co->company_address ?? $en->ent_address ?? null, 'number' => $co->registration_no ?? null, 'vat' => $co->vat_no ?? null,
             'phone' => $co->company_telephone ?? $en->ent_phone ?? null, 'email' => $co->company_email_1 ?? null];

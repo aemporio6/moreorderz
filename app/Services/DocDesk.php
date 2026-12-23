@@ -52,9 +52,9 @@ class DocDesk
         $fields = $saved['fields'] ?? self::fields($ent, $text, $sup, $facts);
         $paper = $facts['paper'] ?? null; $lines = $saved['lines'] ?? ($paper ? self::paperLines($ent, $paper, (int) ($sup->id ?? 0)) : self::lines($ent, $text));      /* owner 24-12: the paper as it was really read */
         $kind = $saved['kind'] ?? (self::bankOnly($text) && ! $paper ? 'Bank account details' : ($facts['kind'] ?? $r->kind ?? 'Other'));
-        $po = self::po($ent, $facts);
+        $po = self::fromRecord($ent, $r) ?? self::po($ent, $facts);
         $opts = self::opts($ent, $sup, $fields, $text);
-        $picks = ($saved['picks'] ?? []) + ['po' => $po['id'] ?? null, 'buyer' => $opts['buyer'], 'currency' => $opts['currency'], 'bank' => $opts['bank']];
+        $picks = ($saved['picks'] ?? []) + ['po' => $po['id'] ?? null, 'currency' => $opts['currency'], 'bank' => $opts['bank']] + ($opts['buyer'] ? ['co' => $opts['buyer']] : []);
         if (! empty($saved['picks']['po']) && (! $po || $po['id'] !== (int) $saved['picks']['po']) && ($pp = DB::table('t_src_po')->where('fk_id_ent', $ent)->where('id', (int) $saved['picks']['po'])->first(['id', 'po_number', 'po_code', 'po_total'])))
             $po = ['id' => (int) $pp->id, 'no' => $pp->po_number ?: $pp->po_code, 'total' => (float) $pp->po_total, 'why' => 'chosen on the desk'];
         $ids = array_filter(array_column($lines, 'product')); $sk = $ids ? DB::table('t_product_vendors')->whereIn('id', $ids)->pluck('SKU_VENDOR', 'id')->all() : [];
@@ -246,6 +246,28 @@ class DocDesk
         return $p ? ['id' => (int) $p->id, 'no' => $p->po_number ?: $p->po_code, 'total' => (float) $p->po_total, 'why' => $facts['po_guess'] ?? (isset($facts['po_by_ref']) ? 'the supplier\'s order reference ' . $facts['po_by_ref'] . ' is on it' : 'the PO number is written on it')] : null;
     }
 
+    /** Our own companies (not a supplier's), as in the list at the top of the tool. */
+    public static function companies(int $ent): array
+    {
+        return DB::table('cat_company_house')->where('f_active', 1)->whereIn('fk_id_ent', [0, $ent])->where(fn ($w) => $w->whereNull('f_external')->orWhere('f_external', 0))->orderBy('company_name')->limit(300)->get(['id', 'company_name as name'])->all();
+    }
+
+    /** The company the paper is written to: its buyer is exactly one of ours (Ltd = Limited). Without a buyer on the paper: the only one of ours whose full name stands in it. */
+    public static function companyOf(array $companies, string $buyer, string $text): ?int
+    {
+        $k = fn (string $s) => ' ' . trim(preg_replace(['/[^\p{L}\p{N}]+/u', '/\bLIMITED\b/u'], [' ', 'LTD'], mb_strtoupper($s))) . ' ';
+        if (trim($buyer) !== '') { $b = $k($buyer); $hit = array_values(array_filter($companies, fn ($c) => $k((string) $c->name) === $b)) ?: array_values(array_filter($companies, fn ($c) => str_contains($b, $k((string) $c->name)))); return count($hit) === 1 ? (int) $hit[0]->id : null; }
+        $t = $k($text); $hit = array_values(array_filter($companies, fn ($c) => mb_strlen((string) $c->name) >= 6 && str_contains($t, $k((string) $c->name)))); return count($hit) === 1 ? (int) $hit[0]->id : null;
+    }
+
+    /** The paper was brought from an order's own page: it is that order's. */
+    private static function fromRecord(int $ent, object $r): ?array
+    {
+        if (empty($r->ctx_entity) || ! $r->ctx_id || (Registry::table((string) $r->ctx_entity) ?: $r->ctx_entity) !== 't_src_po') return null;
+        $p = DB::table('t_src_po')->where('fk_id_ent', $ent)->where('id', (int) $r->ctx_id)->where('f_active', 1)->first(['id', 'po_number', 'po_code', 'po_total']);
+        return $p ? ['id' => (int) $p->id, 'no' => $p->po_number ?: $p->po_code, 'total' => (float) $p->po_total, 'why' => 'you brought it from this order'] : null;
+    }
+
     /** What does not add up – shown before anything is sent. */
     public static function checks(int $ent, array $f, array $lines, ?array $po, ?object $sup, int $id): array
     {
@@ -296,10 +318,10 @@ class DocDesk
         foreach ($lines as &$ln) unset($ln['sku']); unset($ln);
         $kind = in_array($in['kind'] ?? '', $before['kinds'], true) ? $in['kind'] : $before['kind'];
         if ($supId && ($sn = DB::table('t_src_suppliers')->where('id', $supId)->value('supplier_name'))) { $facts['supplier'] = $sn; $fields['seller'] = ['value' => $sn, 'from' => $fields['seller']['from'] ?? null, 'level' => 'SURE', 'why' => 'checked']; }
-        $picks = array_map(fn ($x) => (int) $x ?: null, array_intersect_key((array) ($in['picks'] ?? []), array_flip(['po', 'buyer', 'currency', 'bank'])));
+        $picks = array_map(fn ($x) => (int) $x ?: null, array_intersect_key((array) ($in['picks'] ?? []), array_flip(['po', 'co', 'currency', 'bank'])));
         if (! empty($picks['currency'])) $fields['currency']['value'] = DB::table('cat_currency')->where('id', $picks['currency'])->value('currency_code') ?: $fields['currency']['value'];
         if (! empty($picks['bank'])) $fields['bank_name']['value'] = DB::table('cat_banks')->where('id', $picks['bank'])->value('bank_name') ?: $fields['bank_name']['value'];
-        if (! empty($picks['buyer'])) $fields['buyer']['value'] = DB::table('t_enterprise')->where('id', $picks['buyer'])->value('ent_name') ?: $fields['buyer']['value'];
+        if (! empty($picks['co'])) $fields['buyer']['value'] = DB::table('cat_company_house')->where('id', $picks['co'])->value('company_name') ?: $fields['buyer']['value'];
         $facts['desk'] = ['fields' => $fields, 'lines' => $lines, 'kind' => $kind, 'picks' => $picks + (array) ($facts['desk']['picks'] ?? []), 'by' => $u->id, 'at' => now()->toDateTimeString()];
         foreach (['total' => 'amount', 'currency' => 'currency', 'date' => 'date'] as $k => $fk) if ($fields[$k]['value'] ?? null) $facts[$fk] = $fields[$k]['value'];
         if ($fields['invoice_no']['value'] ?? null) $facts['refs'] = array_values(array_unique(array_merge([$fields['invoice_no']['value']], (array) ($facts['refs'] ?? []))));
@@ -331,9 +353,7 @@ class DocDesk
     public static function opts(int $ent, ?object $sup, array $f, string $text): array
     {
         $own = fn ($q) => $q->where(fn ($w) => $w->where('fk_id_ent', $ent)->orWhereNull('fk_id_ent')->orWhere('fk_id_ent', 0));
-        $companies = DB::table('t_enterprise')->orderBy('ent_name')->limit(200)->get(['id', 'ent_name as name'])->all();
-        $buyer = null; $hay = mb_strtoupper(($f['buyer']['value'] ?? '') . ' ' . $text);
-        foreach ($companies as $c) { $w = array_filter(preg_split('/[^A-Z0-9]+/', mb_strtoupper((string) $c->name)), fn ($x) => strlen($x) >= 4 && ! in_array($x, ['LIMITED', 'TRADING', 'COMPANY'], true)); if ($w && count(array_filter($w, fn ($x) => str_contains($hay, $x))) === count($w)) { $buyer = (int) $c->id; break; } }
+        $companies = self::companies($ent); $buyer = self::companyOf($companies, (string) ($f['buyer']['value'] ?? ''), $text);      /* owner 24-12: our own companies, not the workspaces */
         $cur = DB::table('cat_currency')->orderBy('currency_code')->get(['id', 'currency_code as name'])->unique('name')->values()->all();
         $curId = ($f['currency']['value'] ?? null) ? (collect($cur)->firstWhere('name', $f['currency']['value'])->id ?? null) : null;
         $banks = Registry::table('supplier_bank') ? $own(DB::table('cat_banks'))->where('f_active', 1)->orderBy('bank_name')->limit(2000)->get(['id', 'bank_name as name', 'bank_short_name as short'])->all() : [];
