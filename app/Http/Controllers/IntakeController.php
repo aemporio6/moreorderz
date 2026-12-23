@@ -42,6 +42,9 @@ class IntakeController extends Controller
     /** owner 11-12 12:50: the document desk – the paper and its form on one screen. */
     public function desk(Request $r, int $id) { $this->may($r); return \App\Services\DocDesk::open($this->ent(), $id); }
     public function grid(Request $r, int $id) { $this->may($r); return \App\Services\DocDesk::grid($this->ent(), $id); }
+    /** owner 24-12: one Save for the whole paper – first look, then all of it together (one Undo). */
+    public function all(Request $r, int $id) { $this->may($r); return $this->run(fn () => array_filter(\App\Services\PaperSave::plan($this->ent(), $id, $r->user(), $r->only(['other'])), fn ($k) => $k[0] !== '_', ARRAY_FILTER_USE_KEY)); }
+    public function allSave(Request $r, int $id) { $this->may($r); try { return $this->run(fn () => \App\Services\PaperSave::save($this->ent(), $id, $r->only(['sign', 'other', 'order', 'ship', 'cartons']), $r->user())); } catch (\RuntimeException $e) { if ($e instanceof \Symfony\Component\HttpKernel\Exception\HttpExceptionInterface || $e instanceof \Illuminate\Http\Exceptions\HttpResponseException || $e instanceof \PDOException) throw $e; return response()->json(['message' => $e->getMessage()], 422); } }
     public function deskSave(Request $r, int $id) { $this->may($r); return $this->run(fn () => \App\Services\DocDesk::save($this->ent(), $id, $r->only(['fields', 'lines', 'kind', 'supplier', 'picks']), $r->user())); }
     public function file(Request $r, int $id)
     {

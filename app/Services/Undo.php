@@ -74,7 +74,7 @@ class Undo
             if ($r->undone_at) throw new \InvalidArgumentException('This was already undone.');
             if ($r->expires_at < now()) throw new \InvalidArgumentException('Too late to undo (' . self::MINUTES . ' minutes have passed) – change it by hand on the record.');
             $p = json_decode((string) $r->payload_json, true) ?: [];
-            $msg = match ($r->kind) { 'record' => self::record($p, $u), 'attach' => self::attach($p), 'stock_move' => self::stockMove($p), default => throw new \InvalidArgumentException('This cannot be undone.') };
+            $msg = match ($r->kind) { 'record' => self::record($p, $u), 'attach' => self::attach($p), 'stock_move' => self::stockMove($p), 'paper' => PaperSave::undo($p, $u), default => throw new \InvalidArgumentException('This cannot be undone.') };
             DB::table('sys_undo')->where('id', $id)->update(['undone_at' => now(), 'result' => mb_substr($msg, 0, 255)]);
             return ['message' => $msg, 'label' => $r->label];
         });

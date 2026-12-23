@@ -14,7 +14,7 @@ use PhpOffice\PhpSpreadsheet\Shared\Date as XDate;
 class PaperRead
 {
     /** Goes up when the reading gets better: a paper still waiting is read again when it is opened. */
-    public const VERSION = 3;
+    public const VERSION = 4;
 
     /** Where the last value was found: [row, column] of the sheet, from 0. */
     private static ?array $hit = null;
@@ -129,7 +129,7 @@ class PaperRead
         $str = fn (array $rows) => implode(' ', array_map(fn ($r) => implode(' ', array_filter($r, 'is_string')), $rows)); $all = $str($g); $head = mb_strtolower($str(array_slice($g, 0, 14)));
         $kind = preg_match('/packing\s*list|装箱单/u', $head) ? 'Packing list' : (preg_match('/shipping\s*way|shipping\s*fee|billing\s*weight|freight/u', $head . ' ' . mb_strtolower(mb_substr($all, 0, 1500))) && ! preg_match('/unit price|pro\s*forma/iu', $head) ? 'Freight invoice'
             : (preg_match('/pro\s*-?\s*forma|quotation|形式发票|报价/u', $head) ? 'Proforma invoice (PI)' : (preg_match('/invoice|发票/u', $head) ? 'Commercial invoice' : (preg_match('/product\s*info|货物信息/u', mb_strtolower($title) . ' ' . $head) ? 'Product information' : null))));
-        $h = self::header($g); $L = []; $goods = null; $tr = []; $stop = count($g); $m = $h[1] ?? []; $last = -1;
+        $h = self::header($g); $L = []; $goods = null; $tr = []; $stop = count($g); $m = $h[1] ?? []; $last = -1; $cb = $h ? self::cartonCols($g, $h[0]) : [];
         if ($h) for ($i = $h[0] + 1; $i < count($g); $i++) {
             $r = $g[$i]; $txt = self::flat(implode(' ', array_filter($r, 'is_string'))); $first = ''; foreach ($r as $c) if ($c !== null) { $first = self::flat($c); break; }
             $v = fn ($k) => isset($m[$k]) ? ($r[$m[$k]] ?? null) : null;
@@ -146,7 +146,7 @@ class PaperRead
             $ok = $q !== null && $p !== null && $a !== null ? abs($q * $p - $a) <= max(0.02, abs($a) * 0.001) : null; $fee = false; $prev = array_sum(array_map(fn ($x) => (float) $x['amount'], $L));
             if (! $ok && $p !== null && $p > 0 && $p < 1 && $a) foreach (array_merge([0.0], array_map(fn ($x) => (float) $x['amount'], $L)) as $w) if (abs($p * ($prev - $w) - $a) < 0.05) { $ok = true; $fee = true; break; }      // "4 % cost" on the lines above it
             if (! $fee && in_array($q, [null, 1.0], true) && preg_match('/cost|fee|freight|shipping|费|charge/iu', $txt)) $fee = true;
-            $L[] = ['row' => $i, 'desc' => mb_substr($d, 0, 160), 'code' => trim(self::flat($v('sku') ?? '') . ' ' . self::flat($v('asin') ?? '')) ?: null, 'colour' => is_string($v('colour')) ? mb_substr(self::flat($v('colour')), 0, 60) : null, 'qty' => $q, 'rate' => $p, 'amount' => $a !== null ? round($a, 2) : null, 'raw' => $a, 'ctns' => $ct, 'per' => $per, 'ok' => $ok, 'fee' => $fee];
+            $L[] = ['row' => $i, 'desc' => mb_substr($d, 0, 160), 'code' => trim(self::flat($v('sku') ?? '') . ' ' . self::flat($v('asin') ?? '')) ?: null, 'colour' => is_string($v('colour')) ? mb_substr(self::flat($v('colour')), 0, 60) : null, 'qty' => $q, 'rate' => $p, 'amount' => $a !== null ? round($a, 2) : null, 'raw' => $a, 'ctns' => $ct, 'per' => $per, 'ok' => $ok, 'fee' => $fee] + self::carton($r, $cb);
             if (count($L) >= 1000) break;
         }
         // is the last column money at all? (qty × price holds on a line, or the cells carry a currency)
@@ -172,6 +172,28 @@ class PaperRead
         return ['kind' => $kind, 'at' => $at, 'head' => $h[0] ?? null, 'no' => $no, 'date' => $date, 'cur' => self::currency($g, $h[0] ?? 12, $all), 'total' => $total !== null ? round($total, 2) : null, 'level' => $level, 'why' => $why, 'proved' => $level === 'SURE', 'deposit' => $dep, 'balance' => $bal,
             'buyer' => $buyer, 'seller' => $seller, 'pack' => $pack,
             'lines' => array_map(function ($l) { unset($l['raw']); return $l; }, $L), 'sheet' => $title];
+    }
+
+    /** Where one carton's own size and weight stand: only under a heading that says "carton" (never the product's or the pack's size). */
+    private static function cartonCols(array $g, int $h): array
+    {
+        $o = []; $top = $h > 0 ? $g[$h - 1] : []; $w = max(count($top), count($g[$h])); $t = fn (array $r, int $j) => is_string($r[$j] ?? null) ? self::flat($r[$j]) : '';
+        for ($j = 0; $j < $w; $j++) { $a = $t($g[$h], $j); $b = $t($top, $j); $box = '/(master\s*)?(carton|ctn)\s*(size|dimension)|外箱|箱规/iu'; $kg = '/(?<![a-z.])(g\.?\s?w\.?|gross(\s*weight)?|weight)\s*(\/|per)\s*(carton|ctn)/iu'; $three = preg_match('/^L/i', $a) && preg_match('/^W/i', $t($g[$h], $j + 1)) && preg_match('/^H/i', $t($g[$h], $j + 2));
+            if (preg_match('/inch|"/iu', "$a $b")) continue;
+            if (! isset($o['box']) && (preg_match($box, $a) || (preg_match($box, $b) && ($a === '' || $three)))) { $o['box'] = $j; $o['three'] = $three; }
+            if (! isset($o['kg']) && (preg_match($kg, $a) || (preg_match($kg, $b) && preg_match('/^(kgs?)?$/iu', $a)))) $o['kg'] = $j; }
+        return $o;
+    }
+
+    /** One carton: its size in cm (mm are turned into cm) and its gross weight – or nothing. */
+    private static function carton(array $r, array $o): array
+    {
+        $box = $kg = null;
+        if (isset($o['box'])) { $j = $o['box']; if ($o['three']) $box = [self::num($r[$j] ?? null), self::num($r[$j + 1] ?? null), self::num($r[$j + 2] ?? null)];
+            elseif (is_string($r[$j] ?? null) && ! preg_match('/inch|"/iu', $r[$j]) && preg_match('/^\D{0,3}(\d+(?:\.\d+)?)\s*(?:cm|mm)?\s*[x×*]\s*(\d+(?:\.\d+)?)\s*(?:cm|mm)?\s*[x×*]\s*(\d+(?:\.\d+)?)\s*(cm|mm)?\s*$/iu', trim($r[$j]), $m)) $box = [(float) $m[1], (float) $m[2], (float) $m[3]];
+            if ($box && in_array(null, $box, true)) $box = null; if ($box && max($box) > 200) $box = array_map(fn ($x) => round($x / 10, 1), $box); if ($box && (min($box) < 3 || max($box) > 200)) $box = null; }
+        if (isset($o['kg'])) { $v = $r[$o['kg']] ?? null; if (is_string($v) && preg_match('/^\s*(\d+(?:\.\d+)?)\s*kgs?\s*$/iu', $v, $m)) $v = (float) $m[1]; $kg = self::num($v); if ($kg !== null && ($kg <= 0 || $kg > 100)) $kg = null; }
+        return ['box' => $box, 'gwc' => $kg];
     }
 
     /** "… Date(日期)： Jan/5th/2026" anywhere in a cell. */

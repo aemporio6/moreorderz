@@ -210,6 +210,7 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::get('intake/{id}/file', [\App\Http\Controllers\IntakeController::class, 'file'])->whereNumber('id');
         Route::get('intake/{id}/desk', [\App\Http\Controllers\IntakeController::class, 'desk'])->whereNumber('id');      // owner 11-12 12:50 the document desk
         Route::get('intake/{id}/grid', [\App\Http\Controllers\IntakeController::class, 'grid'])->whereNumber('id');      // owner 24-12 the Excel as a table beside its form
+        Route::get('intake/{id}/all', [\App\Http\Controllers\IntakeController::class, 'all'])->whereNumber('id'); Route::post('intake/{id}/all', [\App\Http\Controllers\IntakeController::class, 'allSave'])->whereNumber('id');      // owner 24-12 one Save
         Route::post('intake/{id}/desk', [\App\Http\Controllers\IntakeController::class, 'deskSave'])->whereNumber('id');
         Route::post('import/recommend', [\App\Http\Controllers\CoreExtrasController::class, 'importRecommend']);      // MR-1262
         Route::get('fee-check', [\App\Http\Controllers\CoreExtrasController::class, 'feeCheck']); Route::get('fee-check/proof', [\App\Http\Controllers\CoreExtrasController::class, 'feeProof']);      // MR-1536
