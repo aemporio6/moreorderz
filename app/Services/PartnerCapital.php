@@ -496,7 +496,7 @@ class PartnerCapital
     {
         $vs = DB::table('pc_ventures')->where('fk_id_ent', $ent)->orderBy('parent_id')->orderBy('id')->get(); if ($vs->isEmpty()) return [];
         $v = fn ($k) => $f[$k]['value'] ?? null; $text = mb_strtolower((string) $r->text . ' ' . $r->name . ' ' . $kind);
-        $amt = DocDesk::num((string) $v('total')) ?? (Intake::money((string) $r->text)['amount'] ?? null); $date = DocDesk::date((string) $v('date')) ?: (Intake::money((string) $r->text)['date'] ?: date('Y-m-d'));
+        $amt = DocDesk::num((string) $v('total')) ?? (str_contains((string) $r->facts_json, '"paper":{') ? null : (Intake::money((string) $r->text)['amount'] ?? null)); $date = DocDesk::date((string) $v('date')) ?: (Intake::money((string) $r->text)['date'] ?: date('Y-m-d'));
         if (! in_array(mb_strtoupper((string) $v('currency')), ['', 'GBP'], true)) $amt = null;      /* the pool is in pounds: an amount in dollars or yuan is never offered as pounds (24-12) */
         $isIn = (bool) preg_match('/payout|settlement|remittance|disbursement|transfer(red)? to you|deposit(ed)?|statement|credit/u', $text);
         $isOut = (bool) preg_match('/invoice|receipt|proforma|\bpi\b|bill|purchase|freight|order confirmation/u', $text);
