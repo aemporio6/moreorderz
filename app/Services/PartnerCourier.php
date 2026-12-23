@@ -32,24 +32,25 @@ class PartnerCourier
         return ['courier' => $c, 'kind' => $k, 'ref' => preg_match('/(?:invoice\s*(?:no\.?|number)?:?\s*#?|order\s+)((?=[A-Z0-9-]*\d{4})[A-Z0-9][A-Z0-9-]{5,40})/i', $subject . ' ' . $t, $m) ? $m[1] : null, 'parcels' => $n, 'listed' => $listed, 'amount_p' => $money, 'codes' => $codes];
     }
 
-    /** Whose parcels: postcode → our order of about that day → its marketplace. */
+    /** Whose parcels: postcode → our order of about that day → its marketplace: [account => parcels], [account => [month of the order => parcels]]. */
     private static function split(int $ent, array $codes, string $day): array
     {
-        $o = []; if (! array_filter($codes)) return $codes ? [self::OTHER => count($codes)] : [];
+        $o = []; $mon = []; if (! array_filter($codes)) return [$codes ? [self::OTHER => count($codes)] : [], []];
         $s = DB::table('t_sales as s')->leftJoin('t_branches as b', 'b.id', '=', 's.fk_id_branch')->leftJoin('cat_marketplaces as m', 'm.id', '=', 'b.fk_id_marketplace')->where('s.fk_id_ent', $ent)
             ->whereBetween('s.d_order', [date('Y-m-d', strtotime("$day -21 day")), date('Y-m-d', strtotime("$day +1 day"))])->whereIn(DB::raw("UPPER(REPLACE(s.ship_to_postcode,' ',''))"), array_values(array_unique(array_filter($codes))))
-            ->selectRaw("UPPER(REPLACE(s.ship_to_postcode,' ','')) p, m.marketplace_short m, m.marketplace_descr d")->get()->keyBy('p');
+            ->orderBy('s.d_order')->selectRaw("UPPER(REPLACE(s.ship_to_postcode,' ','')) p, LEFT(s.d_order, 7) mo, m.marketplace_short m, m.marketplace_descr d")->get()->keyBy('p');
         $mine = DB::table('pc_account_months')->where('fk_id_ent', $ent)->distinct()->pluck('account')->all();      // the account's own name on Partner capital, when it is the same marketplace
         $name = function ($r) use ($mine) { if (! $r) return null; foreach ($mine as $a) if (stripos($r->m . ' ' . $r->d, $a) !== false) return $a; return $r->m ?: $r->d; };
-        foreach ($codes as $c) { $k = $name($c ? $s[$c] ?? null : null) ?: self::OTHER; $o[$k] = ($o[$k] ?? 0) + 1; }
-        return $o;
+        foreach ($codes as $c) { $r = $c ? $s[$c] ?? null : null; $a = $name($r); $k = $a ?: self::OTHER; $o[$k] = ($o[$k] ?? 0) + 1; if ($a) $mon[$a][$r->mo] = ($mon[$a][$r->mo] ?? 0) + 1; }
+        return [$o, $mon];
     }
 
-    public static function keep(int $ent, string $pid, string $domain, string $subject, string $text, string $at): bool
+    public static function keep(int $ent, string $pid, string $domain, string $subject, string $text, string $at, ?string $box = null): bool
     {
         if (! ($x = self::parse($domain, $subject, $text)) || DB::table('pc_courier_mails')->where('fk_id_ent', $ent)->where('provider_id', $pid)->exists()) return false;
+        [$sp, $mon] = self::split($ent, $x['codes'], substr($at, 0, 10));
         DB::table('pc_courier_mails')->insert(['fk_id_ent' => $ent, 'provider_id' => $pid, 'courier' => $x['courier'], 'kind' => $x['kind'], 'mail_at' => $at, 'ref' => $x['ref'], 'parcels' => $x['parcels'], 'listed' => $x['listed'], 'amount_p' => $x['amount_p'],
-            'split_json' => json_encode(self::split($ent, $x['codes'], substr($at, 0, 10)), JSON_UNESCAPED_UNICODE), 'created_at' => now(), 'updated_at' => now()]);
+            'split_json' => json_encode($sp, JSON_UNESCAPED_UNICODE), 'months_json' => $mon ? json_encode($mon, JSON_UNESCAPED_UNICODE) : null, 'box' => $box, 'created_at' => now(), 'updated_at' => now()]);
         return true;
     }
 
@@ -57,7 +58,7 @@ class PartnerCourier
     public static function fromStored(int $ent): int
     {
         $n = 0; $q = DB::table('mail_messages')->where('fk_id_ent', $ent)->whereNotNull('body_text')->where(function ($w) { foreach (array_keys(self::COURIERS) as $d) $w->orWhere('from_domain', $d)->orWhere('from_domain', 'like', '%.' . $d); });
-        foreach ($q->orderBy('id')->get(['provider_id', 'from_domain', 'subject', 'body_text', 'received_at']) as $m) $n += (int) self::keep($ent, (string) $m->provider_id, (string) $m->from_domain, (string) $m->subject, (string) $m->body_text, (string) $m->received_at);
+        foreach ($q->orderBy('id')->get(['provider_id', 'from_domain', 'subject', 'body_text', 'received_at', 'to_addr']) as $m) $n += (int) self::keep($ent, (string) $m->provider_id, (string) $m->from_domain, (string) $m->subject, (string) $m->body_text, (string) $m->received_at, preg_match('/[\w.+-]+@[\w.-]+/', (string) $m->to_addr, $z) ? strtolower($z[0]) : null);
         return $n;
     }
 
@@ -71,7 +72,7 @@ class PartnerCourier
             $ad = $b ? Connections::adapter($b) : MailIntake::$adapter; $have = array_flip(DB::table('pc_courier_mails')->where('fk_id_ent', $ent)->pluck('provider_id')->all());
             foreach ($ad->ids($q, 3000) as $id) { if (isset($have[$id])) continue; if ($max-- <= 0) { $left++; continue; }
                 $m = $ad->message($id); $addr = preg_match('/<([^>]+)>/', (string) ($m['headers']['from'] ?? ''), $a) ? $a[1] : (string) ($m['headers']['from'] ?? '');
-                if (self::keep($ent, $id, strtolower(substr(strrchr($addr, '@') ?: '@', 1)), (string) ($m['headers']['subject'] ?? ''), (string) $m['text'], (string) $m['date'])) $new++; else self::mark($ent, $id, 'SKIP', (string) $m['date']);      // looked at, not a money or order e-mail: not read again
+                if (self::keep($ent, $id, strtolower(substr(strrchr($addr, '@') ?: '@', 1)), (string) ($m['headers']['subject'] ?? ''), (string) $m['text'], (string) $m['date'], preg_match('/[\w.+-]+@[\w.-]+/', (string) ($m['headers']['to'] ?? ''), $z) ? strtolower($z[0]) : null)) $new++; else self::mark($ent, $id, 'SKIP', (string) $m['date']);      // looked at, not a money or order e-mail: not read again
                 if ($b) usleep(350000); }
             if ($b) Connections::keepRenewed($b, $ad);
         }
@@ -79,11 +80,32 @@ class PartnerCourier
         return ['new' => $new, 'left' => $left, 'message' => $left ? "$new kept, $left more to read – going on…" : "$new new. The mailbox is read from $from to now."];
     }
 
+    /** The courier's own export (Parcel2Go › invoices export, one row a label): one line per invoice with its real price and VAT. An invoice already loaded is left as it is. No buyer's name or address is kept. */
+    public static function file(object $u, int $ent, string $path): array
+    {
+        PartnerCapital::canEdit($u); $fh = fopen($path, 'r'); $h = array_map(fn ($x) => strtolower(preg_replace('/[^A-Za-z]/', '', (string) $x)), fgetcsv($fh, 0, ',', '"', '') ?: []);
+        foreach (['invoicenumber', 'date', 'netamount', 'servicename', 'deliverypostcode'] as $n) if (! in_array($n, $h, true)) throw new \InvalidArgumentException('This is not a Parcel2Go export – the column "' . $n . '" is not in it.');
+        $inv = []; $rows = 0; $p = fn ($v) => (int) round((float) $v * 100);
+        while (($r = fgetcsv($fh, 0, ',', '"', '')) !== false) {
+            if (count($r) !== count($h)) { if (trim(implode('', $r)) === '') continue; throw new \InvalidArgumentException('Row ' . ($rows + 2) . ' has another number of columns – nothing was loaded.'); } $x = array_combine($h, $r); $rows++;
+            $d = \DateTime::createFromFormat('!j/n/Y', trim($x['date'])) ?: throw new \InvalidArgumentException('Row ' . ($rows + 1) . ': the date "' . $x['date'] . '" cannot be read – nothing was loaded.');
+            $top = stripos($x['servicename'], 'pre payment') !== false; $k = $x['invoicenumber'] . ($top ? ':T' : ''); $i = &$inv[$k]; $i ??= ['kind' => $top ? 'TOPUP' : 'ORDER', 'ref' => $x['invoicenumber'], 'at' => $d->format('Y-m-d'), 'net' => 0, 'vat' => 0, 'n' => 0, 'codes' => [], 'box' => strtolower(trim($x['email'] ?? '')) ?: null];
+            if ($d->format('Y-m-d') < $i['at']) $i['at'] = $d->format('Y-m-d'); $i['net'] += $p($x['netamount']); $i['vat'] += $p($x['vatamount'] ?? 0);
+            if (! $top && ($n = (int) ($x['parcels'] ?? 1))) { $i['n'] += $n; $c = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $x['deliverypostcode'])); for (; $n > 0; $n--) $i['codes'][] = $c ?: null; } unset($i);
+        } fclose($fh); if (! $inv) throw new \InvalidArgumentException('There is no row in this file.');
+        $new = 0; $net = 0; $vat = 0; $lab = 0; $have = array_flip(DB::table('pc_courier_mails')->where('fk_id_ent', $ent)->where('provider_id', 'like', 'file:%')->pluck('provider_id')->all());
+        DB::transaction(function () use ($ent, $inv, $have, &$new, &$net, &$vat, &$lab) { foreach ($inv as $k => $i) { $net += $i['kind'] === 'ORDER' ? $i['net'] : 0; $vat += $i['kind'] === 'ORDER' ? $i['vat'] : 0; $lab += $i['n']; if (isset($have['file:' . $k])) continue; [$sp, $mon] = self::split($ent, $i['codes'], $i['at']); $new++;
+            DB::table('pc_courier_mails')->insert(['fk_id_ent' => $ent, 'provider_id' => 'file:' . $k, 'courier' => 'Parcel2Go', 'kind' => $i['kind'], 'mail_at' => $i['at'], 'ref' => $i['ref'], 'parcels' => $i['n'], 'listed' => $i['n'], 'amount_p' => $i['net'], 'vat_p' => $i['vat'], 'box' => $i['box'],
+                'split_json' => json_encode((object) $sp, JSON_UNESCAPED_UNICODE), 'months_json' => $mon ? json_encode($mon, JSON_UNESCAPED_UNICODE) : null, 'created_at' => now(), 'updated_at' => now()]); } });
+        Audit::log('pc_courier_mails', 0, 'INSERT', ['file_rows' => $rows, 'invoices' => $new]); $m = fn ($v) => '£' . number_format($v / 100, 2);
+        return ['new' => $new, 'rows' => $rows, 'labels' => $lab, 'net' => $net, 'vat' => $vat, 'message' => "$rows rows read: $lab labels, " . $m($net) . ' + VAT ' . $m($vat) . ". $new new line(s)" . (count($inv) - $new ? ', ' . (count($inv) - $new) . ' were here already.' : '.')];
+    }
+
     /** One account for the ticked lines (every parcel of them). A line set by hand stays as set. */
     public static function setAccount(object $u, int $ent, array $ids, string $account): array
     {
         PartnerCapital::canEdit($u); $ids = array_map('intval', $ids); if (! $ids) throw new \InvalidArgumentException('Tick the lines first.'); $a = mb_substr(trim($account), 0, 80); if ($a === '') throw new \InvalidArgumentException('Choose the account.');
-        $rows = DB::table('pc_courier_mails')->where('fk_id_ent', $ent)->whereIn('id', $ids)->get(['id', 'parcels']); foreach ($rows as $r) DB::table('pc_courier_mails')->where('id', $r->id)->update(['split_json' => json_encode([$a => (int) $r->parcels], JSON_UNESCAPED_UNICODE), 'split_by' => 'HAND', 'updated_at' => now()]);
+        $rows = DB::table('pc_courier_mails')->where('fk_id_ent', $ent)->whereIn('id', $ids)->get(['id', 'parcels']); foreach ($rows as $r) DB::table('pc_courier_mails')->where('id', $r->id)->update(['split_json' => json_encode([$a => (int) $r->parcels], JSON_UNESCAPED_UNICODE), 'months_json' => null, 'split_by' => 'HAND', 'updated_at' => now()]);
         Audit::log('pc_courier_mails', (int) ($ids[0] ?? 0), 'UPDATE', ['account' => $a, 'lines' => $rows->pluck('id')->all()]); return ['message' => count($rows) . ' line(s) set to ' . $a . '.'];
     }
 
@@ -94,18 +116,19 @@ class PartnerCourier
     {
         PartnerCapital::canEdit($u);
         $m = DB::table('pc_courier_mails')->where('fk_id_ent', $ent)->whereIn('kind', array_keys(self::KINDS))->orderByDesc('mail_at')->get()->map(fn ($r) => ['id' => (int) $r->id, 'at' => substr((string) $r->mail_at, 0, 10), 'month' => substr((string) $r->mail_at, 0, 7), 'courier' => $r->courier, 'kind' => $r->kind, 'ref' => $r->ref,
-            'parcels' => (int) $r->parcels, 'listed' => (int) $r->listed, 'amount' => $r->amount_p !== null ? (int) $r->amount_p : null, 'split' => json_decode((string) $r->split_json, true) ?: (object) [], 'by' => $r->split_by])->values();
+            'parcels' => (int) $r->parcels, 'listed' => (int) $r->listed, 'amount' => $r->amount_p !== null ? (int) $r->amount_p : null, 'vat' => $r->vat_p !== null ? (int) $r->vat_p : null, 'box' => $r->box, 'file' => str_starts_with($r->provider_id, 'file:'), 'months' => json_decode((string) $r->months_json, true) ?: null, 'split' => json_decode((string) $r->split_json, true) ?: (object) [], 'by' => $r->split_by])->values();
         $need = DB::table('pc_costs')->where('fk_id_ent', $ent)->whereNull('out_at')->whereNotNull('units')->orderBy('from_month')->get(['id', 'from_month', 'to_month', 'account', 'courier', 'item', 'units', 'amount_p', 'state', 'source', 'note', 'paid_by', 'customer_p']);
         $ord = $m->where('kind', 'ORDER'); $out = [];
         foreach ($need->groupBy(fn ($n) => $n->from_month . '|' . ($n->account ?: '(no account)')) as $k => $ns) { [$mo, $acc] = explode('|', $k, 2);
-            $of = $ord->where('month', $mo); $seen = $of->sum(fn ($r) => (int) (((array) $r['split'])[$acc] ?? 0)); $unk = $seen ? $of->sum(fn ($r) => max(0, $r['parcels'] - array_sum((array) $r['split']))) : 0;
+            $of = $ord->where('month', $mo); $seen = $ord->sum(fn ($r) => isset($r['months'][$acc]) ? (int) ($r['months'][$acc][$mo] ?? 0) : ($r['month'] === $mo ? (int) (((array) $r['split'])[$acc] ?? 0) : 0));      // by the month of the order when it is known
+            $unk = $of->groupBy('box')->sum(fn ($g) => $g->sum(fn ($r) => (int) (((array) $r['split'])[$acc] ?? 0)) ? $g->sum(fn ($r) => max(0, $r['parcels'] - array_sum((array) $r['split']))) : 0);      // only in a courier account that posted for it that month
             $by = [];      // labels of one account can come from more than one courier: the reseller's mails (Parcel2Go) carry Evri parcels
-            foreach ($ns->sortBy(fn ($n) => $n->courier === 'Royal Mail' ? 1 : 0) as $n) { $u2 = (int) $n->units; $rep = $n->source === 'REPORT'; $can = $n->courier !== 'Royal Mail' || $of->contains('courier', 'Royal Mail'); $can = $can && ! $rep; $f = $can ? min($u2, $seen) : 0; $seen -= $f; if ($rep) $f = $u2; $l = $can ? min($u2 - $f, $unk) : 0; $unk -= $l;
+            foreach ($ns->sortBy(fn ($n) => ($n->courier === 'Royal Mail' ? 2 : 0) + ($n->source === 'INVOICE' ? 0 : 1)) as $n) { $u2 = (int) $n->units; $rep = $n->source === 'REPORT'; $can = $n->courier !== 'Royal Mail' || $of->contains('courier', 'Royal Mail'); $can = $can && ! $rep; $f = $can ? min($u2, $seen) : 0; $seen -= $f; if ($rep) $f = $u2; $l = $can ? min($u2 - $f, $unk) : 0; $unk -= $l;
                 $by[] = ['id' => (int) $n->id, 'month' => $mo, 'account' => $acc, 'courier' => $n->courier ?: '–', 'item' => $n->item, 'units' => $u2, 'found' => $f, 'likely' => $l, 'missing' => $u2 - $f - $l, 'amount' => (int) $n->amount_p, 'state' => $n->state, 'source' => $n->source, 'note' => $n->note, 'paid_by' => $n->paid_by, 'customer' => (int) $n->customer_p, 'net' => (int) $n->customer_p - (int) $n->amount_p]; }
             $out = array_merge($out, $by);
         }
         return ['mails' => $m, 'need' => $out, 'kinds' => self::KINDS, 'paid_by' => PartnerPay::PAID_BY, 'other' => self::OTHER, 'read_from' => ($rd = self::read($ent)) ? substr((string) $rd->mail_at, 0, 10) : null, 'read_at' => $rd ? substr((string) $rd->updated_at, 0, 16) : null, 'first' => $m->min('at'), 'last' => $m->max('at'),
             'accounts' => collect(DB::table('pc_account_months')->where('fk_id_ent', $ent)->distinct()->pluck('account'))->merge($need->pluck('account'))->merge($m->flatMap(fn ($r) => array_keys((array) $r['split'])))->filter()->unique()->sort()->values(),
-            'mailboxes' => MailIntake::conns()->map(fn ($b) => json_decode((string) $b->settings_json, true)['mailbox'] ?? null)->filter()->values()];
+            'boxes' => $m->pluck('box')->filter()->unique()->sort()->values(), 'mailboxes' => MailIntake::conns()->map(fn ($b) => json_decode((string) $b->settings_json, true)['mailbox'] ?? null)->filter()->values()];
     }
 }

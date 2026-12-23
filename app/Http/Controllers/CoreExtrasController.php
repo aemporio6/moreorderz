@@ -75,6 +75,7 @@ class CoreExtrasController extends Controller
     public function phPull(Request $r, int $id) { return $this->pd(fn () => \App\Services\PartnerHoldings::pull($r->user(), $this->ent(), $id)); }
     public function ppShow(Request $r) { return \App\Services\PartnerPay::show($r->user(), $this->ent()); }
     public function ppCourier(Request $r) { return \App\Services\PartnerCourier::show($r->user(), $this->ent()); }
+    public function ppCourierFile(Request $r) { $r->validate(['file' => 'required|file|max:20480']); return $this->pd(fn () => \App\Services\PartnerCourier::file($r->user(), $this->ent(), $r->file('file')->getRealPath())); }
     public function ppPeriods(Request $r) { return \App\Services\PartnerPeriods::show($r->user(), $this->ent()); }
     public function ppDo(Request $r, string $what, ?int $id = null)
     {

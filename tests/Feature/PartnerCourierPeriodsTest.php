@@ -43,6 +43,13 @@ class PartnerCourierPeriodsTest extends TestCase
         $this->go('courier-account', ['ids' => [], 'account' => $name])->assertStatus(422); $this->go('courier-account', ['ids' => [collect($r['mails'])->firstWhere('parcels', 12)['id']], 'account' => $name])->assertOk();
         $this->assertSame(10, collect($this->getJson('/api/partner-capital/courier')->json('need'))->where('month', '2026-03')->where('courier', 'Evri')->first()['found']);
         $this->assertSame([null, null], MailIntake::money('your parcels are confirmed and protected up to £175.00.')); $this->assertSame([12.5, 'GBP'], MailIntake::money('protected up to £175.00. Paid £12.50'));
+        // the courier's own export: real price, VAT, the month of the order; loaded twice = once; a broken file loads nothing
+        DB::table('t_sales')->insert(RecordService::fillNotNull('t_sales', ['fk_id_ent' => 1, 'fk_id_branch' => $shop, 'order_no' => 'T-2', 'd_order' => '2026-04-30', 'ship_to_postcode' => 'XX3 3XX', 'qty' => 1])); $this->go('cost', ['venture_id' => $v, 'item' => 'Postage', 'amount' => 2.3, 'from' => '2026-04', 'account' => $name, 'units' => 2, 'courier' => 'Evri'])->assertOk();
+        $csv = "Email,InvoiceNumber,DeliveryPostcode,Date,ServiceName,Parcels,NetAmount,VatAmount\nBox@Two.test,TX-1,XX3 3XX,1/5/2026,Evri ParcelShop,1,2.24,0.45\nBox@Two.test,TX-1,QQ1 1QQ,1/5/2026,Evri ParcelShop,1,2.3,0.46\nBox@Two.test,TX-2,QQ1 1QQ,2/5/2026,Pre Payment,0,100,0\n";
+        $up = fn ($t) => $this->post('/api/partner-capital/courier/file', ['file' => \Illuminate\Http\UploadedFile::fake()->createWithContent('e.csv', $t)], ['Accept' => 'application/json']);
+        $x = $up($csv)->assertOk()->json(); $this->assertSame([2, 3, 2, 454, 91], [$x['new'], $x['rows'], $x['labels'], $x['net'], $x['vat']]); $this->assertSame(0, $up($csv)->assertOk()->json('new')); $up("a,b\n1,2\n")->assertStatus(422); $up(str_replace('2/5/2026', 'soon', str_replace('TX-', 'TY-', $csv)))->assertStatus(422);
+        $r = $this->getJson('/api/partner-capital/courier')->json(); $this->assertSame([1, 0, 1], array_values(array_intersect_key(collect($r['need'])->firstWhere('month', '2026-04'), ['found' => 1, 'likely' => 1, 'missing' => 1])), 'a label of 1 May for an order of 30 April counts for April');
+        $this->assertSame(['box@two.test'], array_values(array_filter($r['boxes'], fn ($b) => $b === 'box@two.test'))); $this->assertStringNotContainsString('QQ1', json_encode(DB::table('pc_courier_mails')->get()));
         $this->actingAs($this->makeUser('VA')); $this->getJson('/api/partner-capital/courier')->assertStatus(403); $this->getJson('/api/partner-capital/periods')->assertStatus(403);
     }
 
