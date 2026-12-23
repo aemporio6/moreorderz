@@ -119,7 +119,7 @@ class WaRelayTest extends TestCase
         \Illuminate\Support\Facades\Http::fake(['graph.facebook.com/*' => \Illuminate\Support\Facades\Http::response(['messages' => [['id' => 'wamid.C1']]], 200)]);
         \App\Services\TmQueue::dispatch(50);
         $m = DB::table('tm_messages')->where('id', $id)->first();
-        $this->assertSame(['QUEUED', 1], [$m->status, (int) $m->held]); $this->assertStringContainsString('free WhatsApp messages are used', (string) $m->note);
+        $this->assertSame(['IGNORED', 0, null], [$m->status, (int) $m->held, $m->send_after], 'not kept for the 1st'); $this->assertStringContainsString('free WhatsApp messages are used', (string) $m->note);
         $this->assertSame('omer@demo.test', DB::table('tm_messages')->where('channel', 'EMAIL')->where('rule_code', 'WA_CAP_MAIL')->value('to_address'), 'the words still reach him – by e-mail');
         $s = \App\Services\MessageLog::summary(1); $this->assertSame([2, 2], [$s['free_month'], $s['free_cap']]);
     }
@@ -155,7 +155,7 @@ class WaRelayTest extends TestCase
         \App\Services\TmQueue::dispatch(50);
         $st = fn ($id) => DB::table('tm_messages')->where('id', $id)->value('status');
         $this->assertSame(['IGNORED', 'IGNORED'], [$st($late), $st($digest)], 'routine alerts: bell + e-mail, never WhatsApp');
-        $this->assertSame(['SENT', 'SENT', 'SENT'], [$st($approve), $st($watch), $st($login)], 'approvals, danger zone / sign-in watch keep WhatsApp');
-        $this->assertSame(2, DB::table('tm_messages')->where('channel', 'EMAIL')->where('rule_code', 'WA_CAP_MAIL')->count());
+        $this->assertSame(['IGNORED', 'SENT', 'SENT'], [$st($approve), $st($watch), $st($login)], 'sign-in approvals and the danger-zone watch keep WhatsApp; task approvals not for now (owner 23-12)');
+        $this->assertSame(3, DB::table('tm_messages')->where('channel', 'EMAIL')->where('rule_code', 'WA_CAP_MAIL')->count());
     }
 }

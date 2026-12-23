@@ -49,7 +49,8 @@ class TmQueue
     public static function freeCap(): int { return max(0, (int) (Settings::get('WA_FREE_MONTH_CAP', null, '950') ?: 950)); }
 
     /** What keeps WhatsApp when the free messages run short: the Owners' relay and answers, sign-in watch, approvals, greetings, sign-in links. */
-    public const WA_IMPORTANT = 'FREE_TEXT,OWNER_WATCH,LOGIN_APPROVAL,LOGIN_CODE,PASSWORD_RESET,N7,CAPITAL_CALL,PARTNER_NOTICE,STATEMENT,PAY_SLIP';
+    // Owner 23-12: no task messages on WhatsApp for now (N7 "done – waiting approval" too) – bell, phone and e-mail have them; put N7 into WA_IMPORTANT_CODES to bring it back
+    public const WA_IMPORTANT = 'FREE_TEXT,OWNER_WATCH,LOGIN_APPROVAL,LOGIN_CODE,PASSWORD_RESET,CAPITAL_CALL,PARTNER_NOTICE,STATEMENT,PAY_SLIP';
 
     /** Owner 19-12 20:57: WhatsApp is the Owner's only – the 1,000 free a month are gone in a day otherwise. Other people get the bell, the app and e-mail;
      *  only a sign-in code may go to anybody (else he cannot sign in). Settings WA_OWNER_ONLY (ON) and WA_DAILY_MAX (30 a day, sign-in codes and approvals not counted). */
@@ -173,6 +174,7 @@ class TmQueue
     {
         $now = \DateTimeImmutable::createFromInterface($now ?? new \DateTimeImmutable()); $ts = $now->format('Y-m-d H:i:s');
         $done = ['sent' => 0, 'waiting' => 0, 'retry' => 0, 'failed' => 0];
+        try { self::dropOld($now); } catch (\Throwable $e) { report($e); }
         try { self::collapse($ts); } catch (\Throwable $e) { report($e); }
         try { self::keepOpen($now); } catch (\Throwable $e) { report($e); }      // owner 16-12: WhatsApp's free 24 hours kept open with one tap a day      // owner 07-12: 400–500 approval messages in one go – many of one kind to one person become ONE message
         $rows = DB::table('tm_messages')->where('status', 'QUEUED')->whereIn('channel', ['WHATSAPP', 'EMAIL'])->where(fn ($w) => $w->whereNull('send_after')->orWhere('send_after', '<=', $ts))->orderBy('id')->limit($max)->get();
@@ -199,7 +201,7 @@ class TmQueue
                         $done['waiting']++; continue;
                     }
                     if ($free && ! self::paidAllowed($ent, $now) && self::freeUsed($now) >= self::freeCap()) {      // owner 16-12: Meta gives 1,000 free replies a month per number – the tool stops before, so the card is never charged
-                        DB::table('tm_messages')->where('id', $m->id)->update(['status' => 'QUEUED', 'held' => 1, 'note' => 'waits: this month\'s ' . self::freeCap() . ' free WhatsApp messages are used – goes on the 1st', 'send_after' => $now->modify('first day of next month')->format('Y-m-d 00:05:00')]);
+                        DB::table('tm_messages')->where('id', $m->id)->update(['status' => 'IGNORED', 'held' => 0, 'send_after' => null, 'note' => 'not sent on WhatsApp – this month\'s ' . self::freeCap() . ' free WhatsApp messages are used; went by e-mail, never sent late']);      // owner 23-12: nothing is kept for the 1st, so old messages never arrive all at once
                         if ($acc && ($mail = Messenger::emailOf($acc)) && $m->rule_code !== 'WA_KEEP_OPEN') Messenger::queueEmail($ent, $acc, $mail, (string) ($m->subject ?: 'MoreOrderz'), (string) $m->text, null, 'WA_CAP_MAIL', 'tm_messages', (int) $m->id, 'CAPMAIL:' . $m->id);
                         $done['waiting']++; continue;
                     }
@@ -280,6 +282,13 @@ class TmQueue
     {
         if (! $m->rule_code || (int) ($m->held ?? 0) || in_array($m->rule_code, ['PASSWORD_RESET', 'WA_SAY_HI', 'FREE_TEXT'], true)) return false;      // FREE_TEXT = typed by a person
         return strtotime((string) $m->created_at) < $now->getTimestamp() - self::staleHours($ent) * 3600;
+    }
+
+    /** Owner 23-12: an old WhatsApp never comes late – whatever still waits after STALE_ALERT_HOURS (24) is dropped, held ones too (the bell and e-mail had it). */
+    public static function dropOld(\DateTimeInterface $now): int
+    {
+        return DB::table('tm_messages')->where('channel', 'WHATSAPP')->where('status', 'QUEUED')->where('created_at', '<', \DateTimeImmutable::createFromInterface($now)->modify('-' . self::staleHours(0) . ' hours')->format('Y-m-d H:i:s'))
+            ->update(['status' => 'IGNORED', 'held' => 0, 'send_after' => null, 'note' => 'Too old to send – an old WhatsApp message is never sent late.']);
     }
 
     private static function wait(object $m, string $why): void

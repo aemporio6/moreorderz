@@ -44,6 +44,10 @@ class PartnerCapital
         $ev = DB::table('pc_events')->where('fk_id_ent', $ent)->whereIn('scenario_id', array_unique([0, $scenario]))
             ->whereNotIn('id', DB::table('pc_events')->where('fk_id_ent', $ent)->whereNotNull('reverses_id')->pluck('reverses_id')->all() ?: [0])->whereNull('reverses_id')
             ->when($until, fn ($q) => $q->where('event_date', '<=', $until))->orderBy('event_date')->orderByRaw("FIELD(kind,'OPEN','IN','JOIN','LEAVE','OUT','PROFIT')")->orderBy('id')->get();
+        // 23-12, the same as Partner Audit: money taken out still worked on the day it left, so it counts to the end of that day (as a membership's last day does)
+        $eff = fn ($e) => $e->kind === 'OUT' ? date('Y-m-d', strtotime($e->event_date . ' +1 day')) : substr((string) $e->event_date, 0, 10);
+        $rank = array_flip(['OPEN', 'IN', 'JOIN', 'LEAVE', 'OUT', 'PROFIT']);
+        $ev = $ev->sort(fn ($a, $b) => [substr($a->event_date, 0, 7), $eff($a), $rank[$a->kind] ?? 9, $a->id] <=> [substr($b->event_date, 0, 7), $eff($b), $rank[$b->kind] ?? 9, $b->id])->values();
         $cap = []; $acc = []; $last = null; $rows = []; $vprof = []; $vpct = []; $warn = []; $evp = []; $tot = ['in' => 0, 'out' => 0, 'profit' => 0, 'open' => 0];
         $row = function ($v, $p, $m) use (&$rows, &$cap) { $rows[$v][$p][$m] ??= ['opening' => $cap[$v][$p] ?? 0, 'in' => 0, 'out' => 0, 'join' => 0, 'profit' => 0, 'closing' => 0, 'pct' => null]; };
         // owner 20-12 (as Partner Audit: "Fahad stops on his exit date"): a partner whose membership of a venture ended earns there only up to that day
@@ -57,7 +61,7 @@ class PartnerCapital
             if ($curMonth !== null && $m !== $curMonth) { $advance(date('Y-m-01', strtotime($m . '-01'))); $acc = []; }      // a new month: capital-days start again
             if ($curMonth === null || $m !== $curMonth) { $curMonth = $m; if ($last === null || $last < $m . '-01') $last = $m . '-01'; }
             $v = (int) $e->venture_id; $p = $e->party_id ? (int) $e->party_id : null;
-            if ($e->kind !== 'PROFIT') $advance($e->event_date);
+            if ($e->kind !== 'PROFIT') $advance($eff($e));
             switch ($e->kind) {
                 case 'OPEN': case 'IN':
                     $row($v, $p, $m); $rows[$v][$p][$m]['in'] += (int) $e->amount_p; $cap[$v][$p] = ($cap[$v][$p] ?? 0) + (int) $e->amount_p; $tot[$e->kind === 'OPEN' ? 'open' : 'in'] += (int) $e->amount_p; break;

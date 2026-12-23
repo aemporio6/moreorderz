@@ -30,4 +30,17 @@ class WaOwnerOnlyTest extends TestCase
         AlertRules::send('N1', $va->id, ['task' => 'x', 'title' => 'x', 'by' => 'x', 'due' => '', 'priority' => 'NORMAL', 'link' => ''], null, 'n1-test-' . uniqid());
         $this->assertSame($before, DB::table('tm_messages')->where('channel', 'WHATSAPP')->count());
     }
+
+    public function test_old_whatsapp_never_comes_late_and_no_task_messages(): void
+    {
+        foreach (['WA_ONLY_IMPORTANT' => 'ON', 'WA_OWNER_ONLY' => 'ON', 'WA_DAILY_MAX' => '30'] as $k => $v) DB::table('sys_settings')->updateOrInsert(['setting_key' => $k, 'fk_id_ent' => 0], ['setting_value' => $v]);
+        Settings::flush();
+        $m = fn (string $code) => (object) ['rule_code' => $code, 'template_key' => $code, 'user_id' => $this->owner->id, 'link_table' => null];
+        $this->assertNotNull(TmQueue::waGate($m('N7'), null, now())); $this->assertNull(TmQueue::waGate($m('LOGIN_APPROVAL'), null, now()));
+        $row = fn (string $k, $at, array $x = []) => DB::table('tm_messages')->insertGetId($x + ['fk_id_ent' => 1, 'user_id' => $this->owner->id, 'channel' => 'WHATSAPP', 'direction' => 'OUT', 'rule_code' => 'N7', 'text' => 'x', 'event_key' => $k . uniqid(), 'status' => 'QUEUED', 'held' => 1, 'send_after' => now()->addDays(9), 'created_at' => $at]);
+        $old = $row('o', now()->subDays(3)); $typed = $row('t', now()->subDays(3), ['rule_code' => null, 'template_key' => 'FREE_TEXT']); $new = $row('n', now()->subHour());
+        TmQueue::dropOld(now());
+        $st = fn ($id) => DB::table('tm_messages')->where('id', $id)->value('status');
+        $this->assertSame(['IGNORED', 'IGNORED', 'QUEUED'], [$st($old), $st($typed), $st($new)]);
+    }
 }

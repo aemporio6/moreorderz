@@ -181,6 +181,21 @@ class PartnerCapitalTest extends TestCase
         $this->assertSame(10000, $may[$a]); $this->assertFalse(isset($may[$b]) && $may[$b] !== 0);
     }
 
+    public function test_money_taken_out_counts_to_the_end_of_its_day(): void
+    {
+        $this->actingAs($this->owner);
+        foreach (['2026-04-15' => [20000, 10000], '2026-04-30' => [15000, 15000]] as $day => $want) {      // 15 of 30 days · the whole month when he takes it on the last day
+            $a = $this->party('Alpha' . $day); $b = $this->party('Bravo' . $day);
+            $pool = $this->postJson('/api/partner-capital/venture', ['name' => 'Pool ' . $day, 'start' => '2025-12-31'])->assertOk()->json('id');
+            $ev = fn (array $d) => $this->postJson('/api/partner-capital/event', $d + ['venture_id' => $pool, 'source' => 'SNAPSHOT'])->assertOk();
+            $ev(['party_id' => $a, 'kind' => 'OPEN', 'date' => '2025-12-31', 'amount' => 1000]); $ev(['party_id' => $b, 'kind' => 'OPEN', 'date' => '2025-12-31', 'amount' => 1000]);
+            $ev(['party_id' => $b, 'kind' => 'OUT', 'date' => $day, 'amount' => 1000]); $ev(['kind' => 'PROFIT', 'date' => '2026-04-30', 'amount' => 300]);
+            $r = \App\Services\PartnerCapital::compute(1);
+            $this->assertSame($want, [$r['rows'][$pool][$a]['2026-04']['profit'], $r['rows'][$pool][$b]['2026-04']['profit']], $day);
+            $this->assertSame([], array_filter($r['proofs'], fn ($x) => ! $x['ok']));
+        }
+    }
+
     public function test_vat_by_quarter_and_platform_and_each_ventures_share(): void
     {
         $this->actingAs($this->owner);

@@ -53,14 +53,14 @@ class MessageLogFullTest extends TestCase
         $this->assertStringContainsString('went free', (string) $m->note);
     }
 
-    public function test_a_held_message_is_given_up_after_7_days_and_paid_needs_the_owners_choice(): void
+    public function test_an_old_message_is_never_sent_late_and_paid_needs_the_owners_choice(): void
     {
         Mail::fake(); $this->logProvider(); $u = $this->member(); $now = new \DateTimeImmutable();
         $id = \App\Services\Connect\Messenger::queueText(1, (int) $u->fk_id_account, '+923001112224', 'x');
         DB::table('tm_messages')->where('id', $id)->update(['created_at' => $now->modify('-8 days')->format('Y-m-d H:i:s')]);
         TmQueue::dispatch(50, $now);
-        $this->assertSame('FAILED', DB::table('tm_messages')->where('id', $id)->value('status'));
-        $this->assertStringContainsString('7 days', (string) DB::table('tm_messages')->where('id', $id)->value('error'));
+        $this->assertSame('IGNORED', DB::table('tm_messages')->where('id', $id)->value('status'));      // owner 23-12
+        $this->assertStringContainsString('never sent late', (string) DB::table('tm_messages')->where('id', $id)->value('note'));
         // the Owner allows paid with a cap: the cap counts this month's paid messages
         Settings::set('WA_PAID_MESSAGES', 'CAP_200', 1); Settings::flush();
         $this->assertTrue(TmQueue::paidAllowed(1, $now));
