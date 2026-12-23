@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\DB;
  */
 class PartnerPay
 {
-    public const BASES = ['PROFIT' => 'Profit of the account (before his own share)', 'GROSS' => 'Gross profit (before shared costs)', 'SALES' => 'Sales'];
+    public const BASES = ['NET' => 'Profit after the costs – postage and the rest come off first', 'PROFIT' => 'Profit of the account (before his own share)', 'GROSS' => 'Gross profit (before shared costs)', 'SALES' => 'Sales'];
     public const LOSS = ['MONTH' => 'Each month alone – a loss month pays nothing', 'CARRY' => 'Losses first – a loss is earned back before he is paid again'];
     public const STATES = ['COUNTED' => 'Already inside the profit', 'NOTE' => 'Only shown – profit not changed', 'ADD' => 'Take it off the partners\' profit (when you press Book)'];
     public const PAID_BY = ['CUSTOMER' => 'The customer paid it', 'US' => 'We paid it', 'MARKETPLACE' => 'The marketplace paid it'];      // postage (owner 23-12 18:40)
@@ -24,20 +24,29 @@ class PartnerPay
     private static function p($x): int { return (int) round(((float) $x) * 100); }
     private static function months(string $a, string $b): array { $o = []; for ($m = $a, $i = 0; $m <= $b && $i < 240; $i++) { $o[] = $m; $m = date('Y-m', strtotime($m . '-01 +1 month')); } return $o; }
 
-    /** One rule worked out month by month: [month => ['base' => ?int, 'amount' => int]]. A month without the account's figures has base null and only the salary. */
-    public static function work(object $r, string $until, array $fig): array
+    /**
+     * One rule worked out month by month: [month => ['figure' => the account's figure, 'costs' => what comes off first, 'base' => ?int, 'share' => int, 'salary' => int, 'amount' => share + salary]]. A month without the account's figures has base null and only the salary.
+     * NET (owner 23-12 21:19): the costs of his accounts that are taken off the partners' profit (state ADD) come off first – all types or the chosen ones, never his own lines; a cost that is only shown, or is inside the figure already, does not.
+     */
+    public static function work(object $r, string $until, array $fig, array $costs = []): array
     {
-        $acc = is_array($r->accounts_json) ? $r->accounts_json : (json_decode((string) $r->accounts_json, true) ?: []); $f = strtolower($r->basis) . '_p'; $out = []; $run = 0; $top = 0;
+        $net = $r->basis === 'NET'; $types = json_decode((string) ($r->first_types_json ?? ''), true) ?: null; $own = (int) ($r->person_id ?? 0);
+        $acc = is_array($r->accounts_json) ? $r->accounts_json : (json_decode((string) $r->accounts_json, true) ?: []); $f = ($net ? 'profit' : strtolower($r->basis)) . '_p'; $out = []; $run = 0; $top = 0;
         foreach (self::months($r->from_month, min($r->to_month ?: $until, $until)) as $m) {
             $base = null; foreach ($acc as $a) if (isset($fig[$a][$m])) $base = ($base ?? 0) + (int) $fig[$a][$m]->$f;
+            $figure = $base; $off = 0; if ($net && $base !== null) { foreach ($costs as $c) if ($c->from_month <= $m && (! $c->to_month || $c->to_month >= $m) && in_array($c->account, $acc, true) && (! $own || (int) $c->person_id !== $own) && (! $types || in_array($c->type, $types, true))) $off += (int) $c->amount_p; $base -= $off; }
+            if (! empty($r->salary_first) && $base !== null) { $off += (int) $r->fixed_p; $base -= (int) $r->fixed_p; }
             if ($r->loss_rule === 'CARRY') { $run += $base ?? 0; $pay = max(0, $run - $top); $top = max($top, $run); } else $pay = max(0, $base ?? 0);
-            $out[$m] = ['base' => $base, 'amount' => (int) round($pay * (float) $r->pct / 100) + (int) $r->fixed_p];
+            $sh = (int) round($pay * (float) $r->pct / 100); $out[$m] = ['figure' => $figure, 'costs' => $off, 'base' => $base, 'share' => $sh, 'salary' => (int) $r->fixed_p, 'amount' => $sh + (int) $r->fixed_p];
         }
         return $out;
     }
 
+    private static function firstCosts(int $ent): array { return DB::table('pc_costs')->where('fk_id_ent', $ent)->whereNull('out_at')->where('state', 'ADD')->whereNotNull('account')->get()->all(); }
     private static function figures(int $ent): array { $o = []; foreach (DB::table('pc_account_months')->where('fk_id_ent', $ent)->orderBy('month')->get() as $x) $o[$x->account][$x->month] = $x; return $o; }
     private static function live(string $t, int $ent) { return DB::table($t)->where('fk_id_ent', $ent)->whereNull('out_at')->orderBy('from_month')->orderBy('id')->get(); }
+
+    private static function live2(string $t, int $ent) { return DB::table($t)->where('fk_id_ent', $ent)->whereNull('out_at')->orderBy('month')->orderBy('id')->get(); }
 
     /** Everything on one list, a line per month: what, who, account, amount, state, and each partner's part (by the month's own shares). */
     public static function lines(int $ent, ?string $until = null): array
@@ -45,11 +54,14 @@ class PartnerPay
         $fig = self::figures($ent); $last = collect($fig)->flatMap(fn ($x) => array_keys($x))->max(); $until = $until ?: max($last ?: '0000-00', date('Y-m', strtotime('first day of last month')));
         $people = DB::table('pc_people')->where('fk_id_ent', $ent)->pluck('name', 'id'); $rows = PartnerCapital::compute($ent)['rows']; $out = [];
         $parts = function (int $v, string $m, int $a) use ($rows) { $w = []; foreach ($rows[$v] ?? [] as $p => $ms) if (($ms[$m]['pct'] ?? null) > 0) $w[$p] = (float) $ms[$m]['pct']; return $w ? PartnerCapital::split($a, $w) : []; };
-        foreach (self::live('pc_pay_rules', $ent) as $r) foreach (self::work($r, $until, $fig) as $m => $x) {
-            if (! $x['amount'] && $x['base'] === null) continue;
-            $out[] = ['key' => "pay:$r->id:$m", 'of' => 'PAY', 'id' => (int) $r->id, 'month' => $m, 'venture_id' => (int) $r->venture_id, 'person_id' => (int) $r->person_id, 'person' => $people[$r->person_id] ?? '?', 'accounts' => json_decode($r->accounts_json, true) ?: [], 'type' => 'Commission',
-                'item' => rtrim(rtrim(number_format((float) $r->pct, 2, '.', ''), '0'), '.') . '%' . ($r->fixed_p ? ' + salary' : ''), 'base' => $x['base'], 'amount' => $x['amount'], 'state' => $r->state, 'parts' => $parts((int) $r->venture_id, $m, $x['amount'])];
+        $costs = self::firstCosts($ent);
+        foreach (self::live('pc_pay_rules', $ent) as $r) foreach (self::work($r, $until, $fig, $costs) as $m => $x) foreach (['share' => '', 'salary' => ':s'] as $w => $tail) {      // the % and the salary are two lines, so each has its own column and filter
+            if ($w === 'salary' ? ! $x['salary'] : ($x['base'] === null || ! (float) $r->pct)) continue;
+            $out[] = ['key' => "pay:$r->id:$m$tail", 'of' => 'PAY', 'id' => (int) $r->id, 'month' => $m, 'venture_id' => (int) $r->venture_id, 'person_id' => (int) $r->person_id, 'person' => $people[$r->person_id] ?? '?', 'accounts' => json_decode($r->accounts_json, true) ?: [], 'type' => $w === 'salary' ? 'Salary' : 'Commission',
+                'item' => $w === 'salary' ? 'Salary' : rtrim(rtrim(number_format((float) $r->pct, 2, '.', ''), '0'), '.') . '%', 'pct' => (float) $r->pct, 'figure' => $x['figure'], 'costs' => $x['costs'], 'base' => $x['base'], 'amount' => $x[$w], 'state' => $r->state, 'parts' => $parts((int) $r->venture_id, $m, $x[$w])];
         }
+        foreach (self::live2('pc_pay_adjusts', $ent) as $a) $out[] = ['key' => "pay:a$a->id:$a->month", 'of' => 'ADJ', 'id' => (int) $a->id, 'month' => $a->month, 'venture_id' => (int) $a->venture_id, 'person_id' => (int) $a->person_id, 'person' => $people[$a->person_id] ?? '?', 'accounts' => $a->account ? [$a->account] : [], 'type' => 'More or less',
+            'item' => $a->note, 'base' => null, 'amount' => (int) $a->amount_p, 'state' => $a->state, 'parts' => $parts((int) $a->venture_id, $a->month, (int) $a->amount_p)];
         foreach (self::live('pc_costs', $ent) as $c) foreach (self::months($c->from_month, min($c->to_month ?: $until, max($until, $c->to_month ?: $until))) as $m)
             $out[] = ['key' => "cost:$c->id:$m", 'of' => 'COST', 'id' => (int) $c->id, 'month' => $m, 'venture_id' => (int) $c->venture_id, 'person_id' => $c->person_id ? (int) $c->person_id : null, 'person' => $c->person_id ? ($people[$c->person_id] ?? '?') : null, 'accounts' => $c->account ? [$c->account] : [], 'type' => $c->type,
                 'item' => $c->item, 'base' => null, 'amount' => (int) $c->amount_p, 'state' => $c->state, 'parts' => $parts((int) $c->venture_id, $m, (int) $c->amount_p)];
@@ -61,7 +73,7 @@ class PartnerPay
     {
         PartnerCapital::canEdit($u);      // salaries: the Owner and Finance only – a partner login does not see who is paid what
         $lines = self::lines($ent); $fig = self::figures($ent); $ids = []; foreach ($lines as $l) foreach ($l['parts'] as $p => $_) $ids[$p] = PartnerService::name((int) $p);
-        $dec = fn ($t) => self::live($t, $ent)->map(fn ($x) => array_merge((array) $x, isset($x->accounts_json) ? ['accounts' => json_decode($x->accounts_json, true) ?: []] : []))->values();
+        $dec = fn ($t) => self::live($t, $ent)->map(fn ($x) => array_merge((array) $x, isset($x->first_types_json) ? ['first_types' => json_decode($x->first_types_json, true) ?: []] : [], isset($x->accounts_json) ? ['accounts' => json_decode($x->accounts_json, true) ?: []] : []))->values();
         return ['lines' => $lines, 'people' => DB::table('pc_people')->where('fk_id_ent', $ent)->orderBy('name')->get(['id', 'name', 'work']), 'rules' => $dec('pc_pay_rules'), 'costs' => $dec('pc_costs'), 'partners' => $ids,
             'figures' => collect($fig)->flatMap(fn ($x) => array_values($x))->values(), 'accounts' => collect(array_keys($fig))->merge(DB::table('pc_costs')->where('fk_id_ent', $ent)->whereNotNull('account')->distinct()->pluck('account'))->unique()->sort()->values(),
             'types' => collect(self::TYPES)->merge(DB::table('pc_costs')->where('fk_id_ent', $ent)->distinct()->pluck('type'))->unique()->values(), 'bases' => self::BASES, 'loss' => self::LOSS, 'states' => self::STATES, 'to_book' => count(self::plan($ent)['do']),
@@ -84,15 +96,15 @@ class PartnerPay
         if ($pct <= 0 && $fx <= 0) throw new \InvalidArgumentException('Type his % or his salary.');
         $acc = array_values(array_unique(array_filter(array_map(fn ($x) => mb_substr(trim((string) $x), 0, 80), (array) ($d['accounts'] ?? []))))); if ($pct > 0 && ! $acc) throw new \InvalidArgumentException('Choose the account(s) his % is of.');
         $from = self::m($d['from'] ?? null, 'the month it starts'); $to = trim((string) ($d['to'] ?? '')) === '' ? null : self::m($d['to'], 'the last month'); if ($to && $to < $from) throw new \InvalidArgumentException('The last month is before the first.');
-        return ['fk_id_ent' => $ent, 'accounts_json' => json_encode($acc, JSON_UNESCAPED_UNICODE), 'basis' => isset(self::BASES[$d['basis'] ?? '']) ? $d['basis'] : 'PROFIT', 'pct' => $pct, 'fixed_p' => $fx, 'loss_rule' => isset(self::LOSS[$d['loss'] ?? '']) ? $d['loss'] : 'MONTH',
+        return ['fk_id_ent' => $ent, 'accounts_json' => json_encode($acc, JSON_UNESCAPED_UNICODE), 'basis' => isset(self::BASES[$d['basis'] ?? '']) ? $d['basis'] : 'PROFIT', 'pct' => $pct, 'fixed_p' => $fx, 'salary_first' => ! empty($d['salary_first']) && $fx > 0, 'first_types_json' => ($ft = array_values(array_filter(array_map(fn ($x) => mb_substr(trim((string) $x), 0, 60), (array) ($d['first_types'] ?? []))))) ? json_encode($ft, JSON_UNESCAPED_UNICODE) : null, 'loss_rule' => isset(self::LOSS[$d['loss'] ?? '']) ? $d['loss'] : 'MONTH',
             'from_month' => $from, 'to_month' => $to, 'state' => isset(self::STATES[$d['state'] ?? '']) ? $d['state'] : 'NOTE', 'note' => mb_substr((string) ($d['note'] ?? ''), 0, 255) ?: null];
     }
 
     /** What a % would give, month by month, before anything is saved. */
     public static function preview(object $u, int $ent, array $d): array
     {
-        PartnerCapital::canEdit($u); $r = (object) self::rule($ent, $d); $fig = self::figures($ent); $until = max(collect($fig)->flatMap(fn ($x) => array_keys($x))->max() ?: $r->from_month, $r->from_month);
-        $w = self::work($r, $until, $fig); return ['months' => $w, 'total' => array_sum(array_column($w, 'amount'))];
+        PartnerCapital::canEdit($u); $r = (object) (self::rule($ent, $d) + ['person_id' => (int) ($d['person_id'] ?? 0)]); $fig = self::figures($ent); $until = max(collect($fig)->flatMap(fn ($x) => array_keys($x))->max() ?: $r->from_month, $r->from_month);
+        $w = self::work($r, $until, $fig, self::firstCosts($ent)); return ['months' => $w, 'total' => array_sum(array_column($w, 'amount'))];
     }
 
     /** New, or a change of an old one: from a later month the old line ends the month before (its months stay as they were); from the same month it is replaced. */
@@ -134,10 +146,27 @@ class PartnerPay
         });
     }
 
+    /** A month of a person made more (+) or less (−), always with the reason. */
+    public static function saveAdjust(object $u, int $ent, array $d): array
+    {
+        PartnerCapital::canEdit($u); $m = self::m($d['month'] ?? null); PartnerPeriods::guard($ent, $m); $a = self::p($d['amount'] ?? 0); if (! $a) throw new \InvalidArgumentException('Type how much more, or less with a minus.'); $n = trim((string) ($d['note'] ?? '')); if ($n === '') throw new \InvalidArgumentException('Type the reason.');
+        $who = (int) ($d['person_id'] ?? 0); $v = (int) ($d['venture_id'] ?? 0); if (! DB::table('pc_people')->where('id', $who)->where('fk_id_ent', $ent)->exists()) throw new \InvalidArgumentException('Choose the person.'); if (! DB::table('pc_ventures')->where('id', $v)->where('fk_id_ent', $ent)->exists()) throw new \InvalidArgumentException('Choose whose profit it comes from.');
+        $id = (int) DB::table('pc_pay_adjusts')->insertGetId(['fk_id_ent' => $ent, 'person_id' => $who, 'venture_id' => $v, 'account' => mb_substr(trim((string) ($d['account'] ?? '')), 0, 80) ?: null, 'month' => $m, 'amount_p' => $a, 'state' => isset(self::STATES[$d['state'] ?? '']) ? $d['state'] : 'NOTE', 'note' => mb_substr($n, 0, 255), 'created_by' => $u->id, 'created_at' => now(), 'updated_at' => now()]);
+        Audit::log('pc_pay_adjusts', $id, 'INSERT', ['person' => $who, 'month' => $m, 'amount_p' => $a, 'why' => $n]); return ['id' => $id, 'message' => 'Saved.'];
+    }
+
+    /** Many expense lines at once: taken off the partners' profit, only shown, or inside it already. */
+    public static function costState(object $u, int $ent, array $ids, string $state): array
+    {
+        PartnerCapital::canEdit($u); if (! isset(self::STATES[$state])) throw new \InvalidArgumentException('Choose what they do to the profit.'); $ls = DB::table('pc_costs')->where('fk_id_ent', $ent)->whereIn('id', array_map('intval', $ids))->whereNull('out_at')->get(['id', 'from_month', 'state']); if ($ls->isEmpty()) throw new \InvalidArgumentException('Tick the lines first.');
+        foreach ($ls as $l) PartnerPeriods::guard($ent, $l->from_month); $ch = $ls->where('state', '<>', $state)->pluck('id')->all();
+        if ($ch) { DB::table('pc_costs')->whereIn('id', $ch)->update(['state' => $state, 'updated_at' => now()]); Audit::log('pc_costs', (int) $ch[0], 'UPDATE', ['state' => $state, 'lines' => $ch]); } return ['message' => count($ch) . ' line(s) changed: ' . self::STATES[$state] . '.'];
+    }
+
     public static function takeOut(object $u, int $ent, string $what, int $id, string $why): array
     {
-        PartnerCapital::canEdit($u); if (trim($why) === '') throw new \InvalidArgumentException('Why is it taken out?'); $t = ['rule' => 'pc_pay_rules', 'cost' => 'pc_costs'][$what] ?? throw new \InvalidArgumentException('Not found.');
-        PartnerPeriods::guard($ent, DB::table($t)->where('id', $id)->where('fk_id_ent', $ent)->value('from_month'));
+        PartnerCapital::canEdit($u); if (trim($why) === '') throw new \InvalidArgumentException('Why is it taken out?'); $t = ['rule' => 'pc_pay_rules', 'cost' => 'pc_costs', 'adjust' => 'pc_pay_adjusts'][$what] ?? throw new \InvalidArgumentException('Not found.');
+        PartnerPeriods::guard($ent, DB::table($t)->where('id', $id)->where('fk_id_ent', $ent)->value($what === 'adjust' ? 'month' : 'from_month'));
         if (! DB::table($t)->where('id', $id)->where('fk_id_ent', $ent)->whereNull('out_at')->update(['out_at' => now(), 'out_why' => mb_substr($why, 0, 255), 'updated_at' => now()])) throw new \InvalidArgumentException('Not found.');
         Audit::log($t, $id, 'UPDATE', ['taken_out' => $why]); return ['message' => 'Taken out. It stays in the history.'];
     }
