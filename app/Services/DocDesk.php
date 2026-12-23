@@ -207,7 +207,7 @@ class DocDesk
     private static function paperLines(int $ent, array $p, int $sup = 0): array
     {
         return array_map(function ($l) use ($ent, $sup) { $txt = trim(($l['code'] ?? '') . ' ' . $l['desc'] . ' ' . ($l['colour'] ?? '')); $d = mb_substr(trim($l['desc'] . (! empty($l['colour']) && ! str_contains(mb_strtolower($l['desc']), mb_strtolower($l['colour'])) ? ' · ' . $l['colour'] : '')), 0, 160); [$pid, $how, $sure, $maybe] = $l['fee'] ? [null, null, true, []] : self::productFor($ent, $txt, $d, $sup, true);
-            return ['desc' => $d, 'fee' => $l['fee'], 'sure' => $sure, 'maybe' => $maybe, 'qty' => (float) $l['qty'], 'rate' => (float) $l['rate'], 'amount' => (float) $l['amount'], 'product' => $pid, 'how' => $how, 'from' => $l['code'] ?? null, 'ctns' => $l['ctns'], 'per' => $l['per'], 'row' => $l['row'] ?? null, 'state' => $l['ok'] === false ? 'BAD' : ($l['ok'] ? 'OK' : null)]; }, $p['lines']);
+            return ['desc' => $d, 'fee' => $l['fee'], 'sure' => $sure, 'maybe' => $maybe, 'qty' => (float) ($l['qty'] ?? (float) $l['ctns'] * (float) $l['per']), 'rate' => (float) $l['rate'], 'amount' => (float) $l['amount'], 'product' => $pid, 'how' => $how, 'from' => $l['code'] ?? null, 'ctns' => $l['ctns'], 'per' => $l['per'], 'row' => $l['row'] ?? null, 'state' => $l['ok'] === false ? 'BAD' : ($l['ok'] ? 'OK' : null)]; }, $p['lines']);
     }
 
     /** The boxes as the paper reader filled them. What it could not prove or find behind its label stays empty. */
