@@ -17,6 +17,7 @@ class PartnerPay
     public const BASES = ['PROFIT' => 'Profit of the account (before his own share)', 'GROSS' => 'Gross profit (before shared costs)', 'SALES' => 'Sales'];
     public const LOSS = ['MONTH' => 'Each month alone – a loss month pays nothing', 'CARRY' => 'Losses first – a loss is earned back before he is paid again'];
     public const STATES = ['COUNTED' => 'Already inside the profit', 'NOTE' => 'Only shown – profit not changed', 'ADD' => 'Take it off the partners\' profit (when you press Book)'];
+    public const PAID_BY = ['CUSTOMER' => 'The customer paid it', 'US' => 'We paid it', 'MARKETPLACE' => 'The marketplace paid it'];      // postage (owner 23-12 18:40)
     public const TYPES = ['Salary', 'Commission', 'Storage', 'Software', 'Bank fees', 'Office address', 'Company fees', 'Ads', 'Samples & videos', 'Inspection', 'Shipping & 3PL', 'Other'];
 
     private static function m(?string $x, string $what = 'the month'): string { $x = substr(trim((string) $x), 0, 7); if (! preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $x)) throw new \InvalidArgumentException("Choose $what."); return $x; }
@@ -64,7 +65,7 @@ class PartnerPay
         return ['lines' => $lines, 'people' => DB::table('pc_people')->where('fk_id_ent', $ent)->orderBy('name')->get(['id', 'name', 'work']), 'rules' => $dec('pc_pay_rules'), 'costs' => $dec('pc_costs'), 'partners' => $ids,
             'figures' => collect($fig)->flatMap(fn ($x) => array_values($x))->values(), 'accounts' => collect(array_keys($fig))->merge(DB::table('pc_costs')->where('fk_id_ent', $ent)->whereNotNull('account')->distinct()->pluck('account'))->unique()->sort()->values(),
             'types' => collect(self::TYPES)->merge(DB::table('pc_costs')->where('fk_id_ent', $ent)->distinct()->pluck('type'))->unique()->values(), 'bases' => self::BASES, 'loss' => self::LOSS, 'states' => self::STATES, 'to_book' => count(self::plan($ent)['do']),
-            'closed' => PartnerPeriods::closed($ent), 'couriers' => array_values(PartnerCourier::COURIERS), 'checks' => DB::table('pc_account_checks')->where('fk_id_ent', $ent)->orderByDesc('as_of')->orderByDesc('id')->get(['id', 'account', 'as_of', 'money_p', 'goods_p', 'note'])];
+            'closed' => PartnerPeriods::closed($ent), 'couriers' => array_values(PartnerCourier::COURIERS), 'paid_by' => self::PAID_BY, 'checks' => DB::table('pc_account_checks')->where('fk_id_ent', $ent)->orderByDesc('as_of')->orderByDesc('id')->get(['id', 'account', 'as_of', 'money_p', 'goods_p', 'note'])];
     }
 
     public static function savePerson(object $u, int $ent, array $d, ?int $id = null): array
@@ -126,6 +127,7 @@ class PartnerPay
             if ($id && ! DB::table('pc_costs')->where('id', $id)->where('fk_id_ent', $ent)->whereNull('out_at')->update(['out_at' => now(), 'out_why' => 'Replaced', 'updated_at' => now()])) throw new \InvalidArgumentException('Not found.');
             $new = (int) DB::table('pc_costs')->insertGetId(['fk_id_ent' => $ent, 'venture_id' => $v, 'person_id' => $who, 'account' => mb_substr(trim((string) ($d['account'] ?? '')), 0, 80) ?: null, 'type' => mb_substr(trim((string) ($d['type'] ?? '')) ?: 'Other', 0, 60), 'item' => mb_substr($item, 0, 160), 'amount_p' => $a,
                 'units' => (int) ($d['units'] ?? 0) > 0 ? (int) $d['units'] : null, 'courier' => mb_substr(trim((string) ($d['courier'] ?? '')), 0, 40) ?: null,
+                'paid_by' => isset(self::PAID_BY[$d['paid_by'] ?? '']) ? $d['paid_by'] : null, 'customer_p' => is_numeric($d['customer'] ?? null) ? self::p($d['customer']) : null,
                 'from_month' => $from, 'to_month' => $to, 'state' => isset(self::STATES[$d['state'] ?? '']) ? $d['state'] : 'NOTE', 'source' => isset(PartnerCapital::SOURCES[$d['source'] ?? '']) ? $d['source'] : 'MANUAL', 'note' => mb_substr((string) ($d['note'] ?? ''), 0, 255) ?: null, 'created_by' => $u->id, 'created_at' => now(), 'updated_at' => now()]);
             Audit::log('pc_costs', $new, $id ? 'UPDATE' : 'INSERT', ['amount' => $a, 'from' => $from, 'to' => $to, 'replaces' => $id]);
             return ['id' => $new, 'message' => 'Saved.'];

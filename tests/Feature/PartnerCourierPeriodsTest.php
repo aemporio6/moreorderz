@@ -37,6 +37,9 @@ class PartnerCourierPeriodsTest extends TestCase
         $this->assertStringNotContainsString('ZZ1', json_encode(DB::table('pc_courier_mails')->get()), 'no buyer address is kept');
         $by = collect($r['need'])->mapWithKeys(fn ($n) => [$n['month'] . $n['courier'] => [$n['found'], $n['likely'], $n['missing']]])->all();
         $this->assertSame(['2026-02Evri' => [0, 0, 5], '2026-03Evri' => [1, 9, 0], '2026-03Royal Mail' => [0, 0, 3]], $by);
+        $this->go('cost', ['venture_id' => $v, 'item' => 'Marketplace label', 'amount' => 25.2, 'from' => '2026-03', 'account' => $name, 'units' => 10, 'courier' => 'TestMart label', 'source' => 'REPORT', 'state' => 'COUNTED', 'paid_by' => 'CUSTOMER', 'customer' => 39.9])->assertOk();
+        $n = collect($this->getJson('/api/partner-capital/courier')->json('need')); $x = $n->firstWhere('source', 'REPORT'); $this->assertSame([10, 0, 'CUSTOMER', 1470], [$x['found'], $x['missing'], $x['paid_by'], $x['net']], 'the payout report is its proof');
+        $this->assertSame([1, 9], [$n->where('month', '2026-03')->firstWhere('courier', 'Evri')['found'], $n->where('month', '2026-03')->firstWhere('courier', 'Evri')['likely']], 'and it takes nothing from the e-mails');
         $this->go('courier-account', ['ids' => [], 'account' => $name])->assertStatus(422); $this->go('courier-account', ['ids' => [collect($r['mails'])->firstWhere('parcels', 12)['id']], 'account' => $name])->assertOk();
         $this->assertSame(10, collect($this->getJson('/api/partner-capital/courier')->json('need'))->where('month', '2026-03')->where('courier', 'Evri')->first()['found']);
         $this->assertSame([null, null], MailIntake::money('your parcels are confirmed and protected up to £175.00.')); $this->assertSame([12.5, 'GBP'], MailIntake::money('protected up to £175.00. Paid £12.50'));

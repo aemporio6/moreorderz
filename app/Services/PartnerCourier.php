@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\DB;
  * Owner 23-12 18:06: the courier account, kept from the mailbox (read only): every order, top-up and refund e-mail of a courier is one line – no buyer's name or address is kept.
  * An order e-mail lists its parcels only up to ten; a longer one gives just the number. A listed parcel whose postcode is an order of ours in those days goes to that marketplace by itself;
  * the person can set the account of any line by hand (then nothing changes it).
- * Against it stand the parcels an account needed (expense lines with a number of parcels). Found = on an e-mail's list; likely = the unlisted parcels of a month in which that account was seen on the lists; the rest = missing.
+ * Against it stand the parcels an account needed (expense lines with a number of parcels). A line whose source is the marketplace's own report (its own label or warehouse, taken off in the payout) is found by that report. Found = on an e-mail's list; likely = the unlisted parcels of a month in which that account was seen on the lists; the rest = missing.
  */
 class PartnerCourier
 {
@@ -95,16 +95,16 @@ class PartnerCourier
         PartnerCapital::canEdit($u);
         $m = DB::table('pc_courier_mails')->where('fk_id_ent', $ent)->whereIn('kind', array_keys(self::KINDS))->orderByDesc('mail_at')->get()->map(fn ($r) => ['id' => (int) $r->id, 'at' => substr((string) $r->mail_at, 0, 10), 'month' => substr((string) $r->mail_at, 0, 7), 'courier' => $r->courier, 'kind' => $r->kind, 'ref' => $r->ref,
             'parcels' => (int) $r->parcels, 'listed' => (int) $r->listed, 'amount' => $r->amount_p !== null ? (int) $r->amount_p : null, 'split' => json_decode((string) $r->split_json, true) ?: (object) [], 'by' => $r->split_by])->values();
-        $need = DB::table('pc_costs')->where('fk_id_ent', $ent)->whereNull('out_at')->whereNotNull('units')->orderBy('from_month')->get(['id', 'from_month', 'to_month', 'account', 'courier', 'item', 'units', 'amount_p', 'state', 'source', 'note']);
+        $need = DB::table('pc_costs')->where('fk_id_ent', $ent)->whereNull('out_at')->whereNotNull('units')->orderBy('from_month')->get(['id', 'from_month', 'to_month', 'account', 'courier', 'item', 'units', 'amount_p', 'state', 'source', 'note', 'paid_by', 'customer_p']);
         $ord = $m->where('kind', 'ORDER'); $out = [];
         foreach ($need->groupBy(fn ($n) => $n->from_month . '|' . ($n->account ?: '(no account)')) as $k => $ns) { [$mo, $acc] = explode('|', $k, 2);
             $of = $ord->where('month', $mo); $seen = $of->sum(fn ($r) => (int) (((array) $r['split'])[$acc] ?? 0)); $unk = $seen ? $of->sum(fn ($r) => max(0, $r['parcels'] - array_sum((array) $r['split']))) : 0;
             $by = [];      // labels of one account can come from more than one courier: the reseller's mails (Parcel2Go) carry Evri parcels
-            foreach ($ns->sortBy(fn ($n) => $n->courier === 'Royal Mail' ? 1 : 0) as $n) { $u2 = (int) $n->units; $can = $n->courier !== 'Royal Mail' || $of->contains('courier', 'Royal Mail'); $f = $can ? min($u2, $seen) : 0; $seen -= $f; $l = $can ? min($u2 - $f, $unk) : 0; $unk -= $l;
-                $by[] = ['id' => (int) $n->id, 'month' => $mo, 'account' => $acc, 'courier' => $n->courier ?: '–', 'item' => $n->item, 'units' => $u2, 'found' => $f, 'likely' => $l, 'missing' => $u2 - $f - $l, 'amount' => (int) $n->amount_p, 'state' => $n->state, 'source' => $n->source, 'note' => $n->note]; }
+            foreach ($ns->sortBy(fn ($n) => $n->courier === 'Royal Mail' ? 1 : 0) as $n) { $u2 = (int) $n->units; $rep = $n->source === 'REPORT'; $can = $n->courier !== 'Royal Mail' || $of->contains('courier', 'Royal Mail'); $can = $can && ! $rep; $f = $can ? min($u2, $seen) : 0; $seen -= $f; if ($rep) $f = $u2; $l = $can ? min($u2 - $f, $unk) : 0; $unk -= $l;
+                $by[] = ['id' => (int) $n->id, 'month' => $mo, 'account' => $acc, 'courier' => $n->courier ?: '–', 'item' => $n->item, 'units' => $u2, 'found' => $f, 'likely' => $l, 'missing' => $u2 - $f - $l, 'amount' => (int) $n->amount_p, 'state' => $n->state, 'source' => $n->source, 'note' => $n->note, 'paid_by' => $n->paid_by, 'customer' => (int) $n->customer_p, 'net' => (int) $n->customer_p - (int) $n->amount_p]; }
             $out = array_merge($out, $by);
         }
-        return ['mails' => $m, 'need' => $out, 'kinds' => self::KINDS, 'other' => self::OTHER, 'read_from' => ($rd = self::read($ent)) ? substr((string) $rd->mail_at, 0, 10) : null, 'read_at' => $rd ? substr((string) $rd->updated_at, 0, 16) : null, 'first' => $m->min('at'), 'last' => $m->max('at'),
+        return ['mails' => $m, 'need' => $out, 'kinds' => self::KINDS, 'paid_by' => PartnerPay::PAID_BY, 'other' => self::OTHER, 'read_from' => ($rd = self::read($ent)) ? substr((string) $rd->mail_at, 0, 10) : null, 'read_at' => $rd ? substr((string) $rd->updated_at, 0, 16) : null, 'first' => $m->min('at'), 'last' => $m->max('at'),
             'accounts' => collect(DB::table('pc_account_months')->where('fk_id_ent', $ent)->distinct()->pluck('account'))->merge($need->pluck('account'))->merge($m->flatMap(fn ($r) => array_keys((array) $r['split'])))->filter()->unique()->sort()->values(),
             'mailboxes' => MailIntake::conns()->map(fn ($b) => json_decode((string) $b->settings_json, true)['mailbox'] ?? null)->filter()->values()];
     }
