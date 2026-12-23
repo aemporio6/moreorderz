@@ -128,12 +128,13 @@ class Intake
         $r = DB::table('mo_intake')->where('id', $id)->first() ?? throw new \InvalidArgumentException('Not found.');
         $ent = (int) $r->fk_id_ent; $text = (string) $r->text; $ext = (string) $r->ext; $path = Storage::disk('local')->path((string) $r->path);
         $props = []; $facts = ['read' => $text !== '' ? (mb_strlen($text) . ' characters read' . ($r->read_by ? " ({$r->read_by})" : '')) : 'nothing could be read from it'];
-        $kind = null;
+        $kind = null; $paper = PaperRead::of($path, $ext, $text); $facts['reader'] = PaperRead::VERSION; if ($paper) $facts['paper'] = $paper;      /* owner 24-12: a supplier's paper is read by its cells and proves its own total; the amount is right or empty */
+        $isTable = in_array($ext, self::TABLE, true) && ! $paper;
         // 0. a Seller Central report (owner 03-12) → the Amazon reports screen
         if (in_array($ext, ['txt', 'tsv', 'csv', 'xlsx', 'xlsm'], true)) { try { if ($ar = AmazonReports::read($path, (string) $r->name)) { $kind = 'Amazon: ' . AmazonReports::KINDS[$ar['kind']];
             $props[] = ['action' => 'open', 'screen' => '#/amazon-reports', 'title' => 'Load it in Amazon reports (' . count($ar['rows']) . ' SKUs)', 'why' => 'the headings of Amazon\'s ' . AmazonReports::KINDS[$ar['kind']], 'score' => 99]; } } catch (\Throwable $e) { } }
         // 1. a table → the screen whose importer takes it
-        if (in_array($ext, self::TABLE, true) && ! $props) {
+        if ($isTable && ! $props) {
             try { $rec = Importer::recommend($path, (string) $r->name); $kind = $rec['best']['title'];
                 foreach (array_merge([$rec['best']], $rec['others']) as $i => $o) $props[] = ['action' => 'open', 'screen' => $o['screen'], 'title' => 'Load it in ' . $o['title'], 'why' => $o['why'], 'score' => (int) $o['score']];
             } catch (\Throwable $e) { $facts['table'] = $e->getMessage(); }
@@ -142,8 +143,8 @@ class Intake
         if ($ext === 'pdf' && $text !== '') foreach (CarrierLabels::KNOWN_TRACKING as $re) if (preg_match_all($re, $text, $m) && count($m[0]) >= 1) {
             $kind = 'Carrier labels'; $props[] = ['action' => 'open', 'screen' => '#/labels', 'title' => 'Load the labels (' . count(array_unique($m[0])) . ' tracking numbers found)', 'why' => 'tracking numbers of a carrier in the text', 'score' => 96]; break; }
         // 3. a document: kind, supplier, PO, products, amounts
-        if (! $kind || ! in_array($ext, self::TABLE, true)) {
-            $dk = DocDesk::bankOnly($text) ? 'Bank account details' : SupplierUploads::kind((string) $r->name, $text, $ext); $kind ??= $dk;      /* owner 11-12: a bank account letter is not an invoice */
+        if (! $kind || ! $isTable) {
+            $dk = $paper ? $paper['kind'] : (DocDesk::bankOnly($text) ? 'Bank account details' : SupplierUploads::kind((string) $r->name, $text, $ext)); $kind ??= $dk;      /* owner 11-12: a bank account letter is not an invoice */
             $hay = mb_strtoupper($text . ' ' . $r->name);
             $sup = null; if ($text !== '') foreach (DB::table('t_src_suppliers')->where(fn ($q) => $q->where('fk_id_ent', $ent)->orWhereNull('fk_id_ent')->orWhere('fk_id_ent', 0))->where('f_active', 1)->get(['id', 'supplier_name']) as $s)
                 if (mb_strlen(trim((string) $s->supplier_name)) >= 4 && str_contains($hay, mb_strtoupper(trim((string) $s->supplier_name))) && (! $sup || mb_strlen($s->supplier_name) > mb_strlen($sup->supplier_name))) $sup = $s;
@@ -165,7 +166,8 @@ class Intake
             if (! $pos && $sup && ($g = SupplierUploads::guessPo($ent, (int) $sup->id, $text))) { $p = DB::table('t_src_po')->where('id', $g[0])->first(); if ($p) { $pos[$p->id] = $p; $facts['po_guess'] = $g[1]; } }
             $skus = []; if ($text !== '') foreach (DB::table('t_product_vendors')->where('fk_id_ent', $ent)->where('f_active', 1)->whereRaw('CHAR_LENGTH(SKU_VENDOR) >= 4')->limit(8000)->pluck('SKU_VENDOR', 'id') as $pid => $sku)
                 if (preg_match('~(?<![A-Z0-9-])' . preg_quote(mb_strtoupper((string) $sku), '~') . '(?![A-Z0-9-])~u', $hay)) { $skus[$pid] = $sku; if (count($skus) >= 30) break; }
-            $money = self::money($text);
+            $money = $paper ? ['amount' => $paper['total'], 'cur' => (string) $paper['cur'], 'date' => (string) $paper['date'], 'refs' => $paper['no'] ? [$paper['no']] : []] : self::money($text);
+            if (count($pos) > 1 && $money['amount']) uasort($pos, fn ($a, $b) => abs((float) $a->po_total - $money['amount']) <=> abs((float) $b->po_total - $money['amount']));      /* the same invoice number stands on several orders: the one with this total comes first */
             $facts += array_filter(['kind' => $dk, 'supplier' => $sup->supplier_name ?? null, 'pos' => array_values(array_map(fn ($p) => $p->po_number ?: $p->po_code, $pos)) ?: null,
                 'products' => array_values($skus) ?: null, 'amount' => $money['amount'], 'currency' => $money['cur'] ?: null, 'date' => $money['date'] ?: null, 'refs' => $money['refs'] ?: null]);
             // owner 04-12 21:28: a tracking number or an order number in it (a chat, a screenshot, a label) → that sale order is proposed first
@@ -181,8 +183,9 @@ class Intake
             $props = array_merge($props, $saleProps);
             if ($text !== '') { [$shp, $shf] = ShipmentMatch::propose($ent, $text, $money, $sup, $dk); $props = array_merge($props, $shp); $facts += $shf; }      /* owner 10-12: a shipping / freight paper is recognised by its cartons, weight, CBM, container, amount */
             $poForm = RecordService::formOfTable('t_src_po') ?: 't_src_po'; $supForm = RecordService::formOfTable('t_src_suppliers') ?: 't_src_suppliers';
+            $far = fn ($p) => $paper && $paper['total'] && (float) $p->po_total > 0 && abs((float) $p->po_total - $paper['total']) > $paper['total'] * 0.005;      /* the number alone is not enough: suppliers use one number twice */
             foreach (array_slice($pos, 0, 3, true) as $p) $props[] = ['action' => 'attach', 'entity' => $poForm, 'entity_id' => (int) $p->id, 'category' => $dk, 'title' => 'Put it on ' . (RecordFace::of('t_src_po', (int) $p->id) ?? ($p->po_number ?: $p->po_code)) . ' as ' . $dk,
-                'why' => isset($facts['po_guess']) ? $facts['po_guess'] : 'the PO number is written in it', 'score' => isset($facts['po_guess']) ? 80 : 92];
+                'why' => (isset($facts['po_guess']) ? $facts['po_guess'] : 'the PO number is written in it') . ($far($p) ? ' – but this paper says ' . number_format($paper['total'], 2) . ' and the order ' . number_format((float) $p->po_total, 2) : ''), 'score' => $far($p) ? 72 : (isset($facts['po_guess']) ? 80 : 92)];
             if ($sup) $props[] = ['action' => 'attach', 'entity' => $supForm, 'entity_id' => (int) $sup->id, 'category' => $dk, 'title' => "Put it on the supplier {$sup->supplier_name}", 'why' => 'the supplier\'s name is in it', 'score' => $pos ? 60 : 85];
             // owner 05-12 (better than MY TOOL): no number written in it – the AMOUNT and the GOODS WORDS still point to the order
             if (! $pos && $money['amount']) { $amt = (float) $money['amount'];
@@ -201,7 +204,7 @@ class Intake
                     foreach (array_slice($best, 0, 2) as [$sc, $pv, $hit]) $props[] = ['action' => 'attach', 'entity' => RecordService::formOfTable('t_product_vendors') ?: 't_product_vendor', 'entity_id' => (int) $pv->id, 'category' => $dk, 'title' => 'Put it on ' . $pv->SKU_VENDOR . ' · ' . $pv->product_name_vendor, 'why' => 'the goods named in it: ' . implode(', ', $hit), 'score' => (int) round(55 + 25 * min(1, $sc))]; } }
             if (count($skus) === 1 && ! $pos) { $pid = array_key_first($skus); $props[] = ['action' => 'attach', 'entity' => RecordService::formOfTable('t_product_vendors') ?: 't_product_vendor', 'entity_id' => (int) $pid, 'category' => $dk, 'title' => 'Put it on the product ' . $skus[$pid], 'why' => 'its SKU is in it', 'score' => 70]; }
             $paidWords = preg_match('/\b(paid|payment|transfer(red)?|remittance|receipt|debited|successful)\b|付款|转账|汇款|成功/iu', $text);
-            if ($money['amount'] && $paidWords) $props[] = ['action' => 'form', 'form' => 'src_payment', 'title' => 'Record a supplier payment of ' . number_format($money['amount'], 2) . ' ' . ($money['cur'] ?: ''),
+            if ($money['amount'] && $paidWords && (! $paper || ($paper['kind'] === 'Payment receipt' && empty($paper['unpaid'])))) $props[] = ['action' => 'form', 'form' => 'src_payment', 'title' => 'Record a supplier payment of ' . number_format($money['amount'], 2) . ' ' . ($money['cur'] ?: ''),
                 'preset' => array_filter(['payment_amount' => $money['amount'], 'payment_date' => $money['date'] ?: null, 'fk_id_supplier' => $sup ? (int) $sup->id : ($pos ? (int) reset($pos)->fk_id_supplier : null), 'fk_id_cycle' => $pos ? (int) reset($pos)->fk_id_cycle : null,
                     'fk_id_currency' => $money['cur'] ? DB::table('cat_currency')->where('currency_code', $money['cur'] === 'CNY' ? 'CNY' : $money['cur'])->value('id') : null]), 'entity_after' => RecordService::formOfTable('t_src_payments') ?: 'src_payment', 'why' => 'it reads like a payment receipt (amount' . ($money['date'] ? ', date' : '') . ')', 'score' => $pos ? 88 : 75];
             if (! $sup && in_array($dk, ['Proforma invoice (PI)', 'Commercial invoice', 'Packing list', 'Contract'], true) && ($nm = self::sellerName($text)))
@@ -245,10 +248,11 @@ class Intake
         $flat = preg_replace('/\s+/u', ' ', $text);
         $curOf = fn (string $s) => preg_match('/¥|￥|RMB|CNY|元|人民币/u', $s) ? 'CNY' : (preg_match('/£|GBP/u', $s) ? 'GBP' : (preg_match('/€|EUR/u', $s) ? 'EUR' : (preg_match('/\$|USD/u', $s) ? 'USD' : '')));
         $num = function (string $v): float { $v = str_replace(' ', '', $v); if (preg_match('/^\d{1,3}(\.\d{3})+,\d{2}$/', $v)) $v = str_replace(['.', ','], ['', '.'], $v); elseif (preg_match('/^\d+,\d{1,2}$/', $v)) $v = str_replace(',', '.', $v); else $v = str_replace(',', '', $v); return (float) $v; };      // 1,250 = 1250 · 1.250,00 = 1250 · 12,50 = 12.5
-        $N = '(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d{1,3}(?:\.\d{3})+,\d{2}|\d+(?:[.,]\d{1,2})?)(?![\d,.]*\d)';      // 04-12: "1,250 USD" was read as 1,25 → 125
+        $N = '(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d{1,3}(?:\.\d{3})+,\d{2}|\d+(?:[.,]\d{1,2})?)(?![\d,.]*\d)(?![,.] \d)';      // 04-12: "1,250 USD" was read as 1,25 → 125
         $best = null;
         if (preg_match_all('/(total|amount|grand total|sum|paid|payment|合计|总计|金额|实付)[^0-9£$€¥￥]{0,25}([£$€¥￥]|RMB|CNY|USD|GBP|EUR)?\s?' . $N . '/iu', $flat, $m, PREG_SET_ORDER))
-            foreach ($m as $x) { $v = $num($x[3]); if ($v > 0 && (! $best || preg_match('/total|合计|总计/iu', $x[1]))) { $best = $v; $out['cur'] = $curOf($x[2] . ' ' . $x[0]) ?: $out['cur']; } }
+            foreach ($m as $x) { $v = $num($x[3]); if ($x[2] === '' && ! preg_match('/[.,]\d/', $x[3]) && $v < 1000) continue;      /* owner 24-12: "in a few seconds (4)", "total 3 boxes" is not an amount */
+                if ($v > 0 && (! $best || preg_match('/total|合计|总计/iu', $x[1]))) { $best = $v; $out['cur'] = $curOf($x[2] . ' ' . $x[0]) ?: $out['cur']; } }
         if (! $best && preg_match_all('/([£$€¥￥]|RMB|CNY|USD|GBP|EUR)\s?' . $N . '/u', $flat, $m, PREG_SET_ORDER)) { $vals = []; foreach ($m as $x) $vals[] = [$num($x[2]), $curOf($x[1])]; usort($vals, fn ($a, $b) => $b[0] <=> $a[0]); $best = $vals[0][0]; $out['cur'] = $vals[0][1]; }
         $out['amount'] = $best ? round($best, 2) : null; if (! $out['cur']) $out['cur'] = $curOf($flat);
         if (preg_match('/\b(20\d{2})[-\/.年](\d{1,2})[-\/.月](\d{1,2})/u', $flat, $d)) $out['date'] = sprintf('%04d-%02d-%02d', $d[1], $d[2], $d[3]);
@@ -270,7 +274,7 @@ class Intake
     public static function row(object $r): array
     {
         return ['id' => (int) $r->id, 'name' => $r->name, 'ext' => $r->ext, 'size' => (int) $r->size_bytes, 'source' => $r->source, 'kind' => $r->kind, 'status' => $r->status, 'at' => $r->created_at,
-            'facts' => json_decode((string) $r->facts_json, true) ?: [], 'proposals' => json_decode((string) $r->proposals_json, true) ?: [], 'done' => json_decode((string) $r->done_json, true) ?: null,
+            'facts' => array_diff_key(json_decode((string) $r->facts_json, true) ?: [], ['paper' => 1]), 'proposals' => json_decode((string) $r->proposals_json, true) ?: [], 'done' => json_decode((string) $r->done_json, true) ?: null,
             'read_by' => $r->read_by, 'ctx' => ! empty($r->ctx_entity) ? ['entity' => $r->ctx_entity, 'id' => (int) $r->ctx_id] : null, 'preview' => mb_substr((string) $r->text, 0, 600), 'document' => $r->fk_id_document ? (int) $r->fk_id_document : null];
     }
 

@@ -1,0 +1,97 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Services\Context;
+use App\Services\PaperRead;
+use App\Services\RecordService;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use Tests\TestCase;
+
+/** Owner 24-12: a supplier's paper is read right or left empty – never a wrong amount. All names and figures are made up. */
+class PaperReadTest extends TestCase
+{
+    private function book(array $rows, string $title = 'Sheet1', array $dates = [], array $more = []): string
+    {
+        $b = new Spreadsheet(); $s = $b->getActiveSheet(); $s->setTitle($title); $s->fromArray($rows, null, 'A1', true);
+        foreach ($dates as $c => $d) { $s->setCellValue($c, \PhpOffice\PhpSpreadsheet\Shared\Date::PHPToExcel(new \DateTime($d))); $s->getStyle($c)->getNumberFormat()->setFormatCode('m/d/yyyy'); }
+        foreach ($more as $t => $r) { $x = $b->createSheet(); $x->setTitle($t); $x->fromArray($r, null, 'A1', true); }
+        $f = tempnam(sys_get_temp_dir(), 'pr') . '.xlsx'; (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($b))->save($f); return $f;
+    }
+
+    private function invoice(string $no = 'TST-20260101001', float $q = 120): array
+    {
+        return [['COMMERCIAL INVOICE'], ['SUPPLIER (Seller)', null, null, null, null, 'INVOICE DETAILS'], ['Company', 'Sample Kettle Factory', null, null, null, 'Invoice No.', $no], ['Address', 'Road 1', null, null, null, 'Invoice Date', null], ['BUYER (Bill To) — must match'], ['Company', 'Test Buyer Limited', null, null, null, 'Currency', 'RMB'],
+            ['Carton No.', 'ASIN', 'Product Title', 'Colour', 'Cartons', 'Units / Carton', 'Total Units', 'Unit Price', 'Amount'],
+            [1, 'B0TEST0001', 'Enamel camping mug - pack of 1', 'White', 2, 60, $q, 8, $q * 8], [2, 'B0TEST0002', 'Enamel camping mug - pack of 2', 'Blue', 1, 36, 36, 15, 540],
+            ['GOODS SUBTOTAL', null, null, null, 3, null, $q + 36, null, $q * 8 + 540], ['Stage', 'Date', 'Amount', null, null, 'Goods Subtotal', null, null, $q * 8 + 540],
+            ['Deposit (30%)', null, 450, null, null, 'Service Fee %', null, 0.04, round(($q * 8 + 540) * 0.04, 3)], ['Balance (20%)', null, 300, null, null, 'TOTAL INVOICE VALUE (RMB)', null, null, round(($q * 8 + 540) * 1.04, 3)]];
+    }
+
+    public function test_an_excel_invoice_proves_its_total_and_the_empty_template_is_not_taken(): void
+    {
+        $p = PaperRead::of($this->book($this->invoice(), 'x', ['G4' => '2026-05-12'], ['Blank Template' => [['COMMERCIAL INVOICE'], ['No.', 'Product Title', 'Cartons', 'Unit Price', 'Amount'], ['TOTAL', null, 0, null, 0]]]), 'xlsx', '');
+        $this->assertSame(['Commercial invoice', 'TST-20260101001', '2026-05-12', 'CNY', 1560.0, 'SURE'], [$p['kind'], $p['no'], $p['date'], $p['cur'], $p['total'], $p['level']], '12 May stays 12 May; goods + fee');
+        $this->assertSame([450.0, 300.0, 'Test Buyer Limited', 'Sample Kettle Factory'], [$p['deposit'], $p['balance'], $p['buyer'], $p['seller']]);
+        $this->assertCount(2, $p['lines']); $this->assertTrue($p['pack']['ok']); $this->assertEquals([3, 156], [$p['pack']['ctns'], $p['pack']['pcs']]);
+    }
+
+    public function test_pieces_weights_and_papers_that_do_not_add_up_are_never_money(): void
+    {
+        $pi = [['PROFORMA INVOICE'], ['Date:', '2026-03-02', null, null, 'PI No.', "TST-20260302\n001"], ['Item', 'Product Name', 'Quantity (pcs)', 'Unit Price (RMB)', 'Amount (RMB)'], [1, 'Steel kettle', 300, 20, 6000], [2, 'AGENT 4% COST', '/', 0.04, 240], ['Total in amount', null, 300, '/', 6240]];
+        $p = PaperRead::of($this->book($pi), 'xlsx', ''); $this->assertSame([6240.0, 'SURE', 'TST-20260302001'], [$p['total'], $p['level'], $p['no']]); $this->assertTrue($p['lines'][1]['fee']);
+        $kg = [['COMMERCIAL INVOICE (Freight)'], ['Invoice No.', 'SQ-1'], ['Product Title', 'Cartons', 'Units / Carton', 'Total Units', 'Billing Weight (kg)', 'Amount'], ['Mug', 3, 60, 180, 18.5, 55.5], ['Jug', 2, 60, 120, 18.5, 37], ['TOTAL', 5, null, 300, null, 92.5]];
+        $this->assertNull(PaperRead::of($this->book($kg), 'xlsx', '')['total'], 'cartons × kg is a weight');
+        $kg[] = ['Freight charges', null, null, null, null, 74]; $kg[] = ['TOTAL AMOUNT DUE (USD)', null, null, null, null, 74];
+        $p = PaperRead::of($this->book($kg), 'xlsx', ''); $this->assertSame([74.0, 'LIKELY'], [$p['total'], $p['level']], 'behind the final label and once more');
+        $odd = [['ACME LOGISTICS'], ['Destination', 'Shipping Way', 'Goods Details', 'Total Price'], ['UK', 'air', 'sample goods', '$500'], [null, null, 'Other goods 20kgs', '$120.50'], ['Total', null, '$500', null], ['Date:14th ,Sept.2025']];
+        $p = PaperRead::of($this->book($odd), 'xlsx', ''); $this->assertNull($p['total'], 'the lines are not the total'); $this->assertSame('2025-09-14', $p['date']);
+        unset($odd[3]); $this->assertSame(500.0, PaperRead::of($this->book(array_values($odd)), 'xlsx', '')['total']);
+        $pl = [['PACKING LIST'], ['Dimension', 'carton size', 'G.W/CTN', 'CTNS', 'PCS/CTN', '箱号', 'COLOR'], ['S', '40*40*40cm', 12.5, 1, 40, '1-3', 'RED'], ['L', '40*40*40cm', 12.7, 2, 30, '2-3', 'BLUE'], ['TOTAL', null, 37.9, 3, 100]];
+        $p = PaperRead::of($this->book($pl), 'xlsx', ''); $this->assertNull($p['total']); $this->assertTrue($p['pack']['ok']); $pl[4][4] = 123; $this->assertFalse(PaperRead::of($this->book($pl), 'xlsx', '')['pack']['ok'], 'the paper does not add up');
+        $this->assertNull(PaperRead::of($this->book([['Order', 'SKU', 'Qty', 'Total'], ['1', 'A', 2, 5], ['2', 'B', 1, 3]]), 'xlsx', ''), 'a sales file is not a paper – its own importer takes it');
+    }
+
+    public function test_a_pdf_laid_out_in_columns_is_read_as_a_table(): void
+    {
+        $t = "              Hand Tool Packing List\n                  Total CTN: 12\n Buying: USD  900.00\n PRODUCT       Unit Value     HS CODE      每箱数量     箱数      总数量\n PICTURE                                   QTY/CTN   CARTONS   T.QTY\n  desk lamp    USD 0.500     1234567890        50        6       300\n  desk lamp    USD 0.500     1234567890        40        5       200\n  desk lamp    USD 0.500     1234567890        30        1        30\n                                                        12       530\n";
+        $p = PaperRead::of('', 'pdf', $t); $this->assertSame('Packing list', $p['kind']); $this->assertCount(3, $p['lines']); $this->assertEquals([12, 530, true], [$p['pack']['ctns'], $p['pack']['pcs'], $p['pack']['ok']]); $this->assertNull($p['total']);
+        $t = "        commercial invoice\n  name      type      BOX     Billing weight    Price/KG    total prices\n  Kettle    Air DDP    5          50.00            6.00         300.00\n                                                  Total:        300.00\n From Shenzhen freight to the door";
+        $this->assertSame([300.00, 'SURE'], array_values(array_intersect_key(PaperRead::of('', 'pdf', $t), ['total' => 1, 'level' => 1])));
+    }
+
+    public function test_receipts_are_read_by_their_label(): void
+    {
+        $r = fn (string $t) => PaperRead::of('', 'jpg', $t);
+        $p = $r("Payment booked\nYou'll receive confirmation of your payment in a few seconds (4).\nYou send 5,250.40 CNH\nPayee receives 5,250.40 CNH\nTransaction number 2026061000000000000000000000001"); $this->assertSame([5250.4, 'CNY', 'SURE', '2026-06-10'], [$p['total'], $p['cur'], $p['level'], $p['date']]);
+        $p = $r("Payment successful\nwithin 15 minutes\nOrder no. #300000000001000000\nPay time (PST) 11/08/2025 18:00\nAmount GBP 1,200.30\nSave US$10 on every US$100 spent"); $this->assertSame([1200.3, 'GBP', '2025-11-08'], [$p['total'], $p['cur'], $p['date']]);
+        $p = $r("Payment summary\nOrder amount USD 300.00\nPayment processing fee USD 9.00\nPay in USD USD 309.00\nBy clicking [Pay now] you confirm"); $this->assertTrue($p['unpaid']); $this->assertSame(309.00, $p['total']);
+        $p = $r("Payment details\n£4,105\"\nTotal amount\nBill reference Due date Amount\nTST-UK-20260101001 5 Jan 2026\nHK\$41,000.00\nSubtotal\n£4,102.75\nInternational payment fees £3.00"); $this->assertSame([4105.75, 'GBP', 'TST-UK-20260101001'], [$p['total'], $p['cur'], $p['no']]);
+        $p = $r("付款 人 开户 行 : 某 银行\n金额 : CNY3, 150. 20\n可 单 编号 贷 记 业务"); $this->assertSame([3150.2, 'CNY'], [$p['total'], $p['cur']]);
+        $p = $r("深圳 市 某某 有 限 公司\n\n-2,048.15\n\n交易 成 功\n订单 金额 2050.00\n支付 时 间 2025-03-05 10:00:00"); $this->assertSame([2048.15, 'CNY', '2025-03-05'], [$p['total'], $p['cur'], $p['date']], 'what was paid, not the order amount');
+        $this->assertNull($r("Payment booked\nin a few seconds (4)")['total']);
+    }
+
+    public function test_the_desk_opens_with_the_true_figures_and_offers_no_false_payment(): void
+    {
+        Storage::fake('local'); $this->actingAs($this->owner); Context::set(1, $this->owner->id); $f = fn (string $t, array $d) => (int) DB::table($t)->insertGetId(RecordService::fillNotNull($t, $d));
+        $sup = $f('t_src_suppliers', ['fk_id_ent' => 1, 'supplier_code' => 'S-PR', 'supplier_name' => 'Sample Kettle Factory', 'f_active' => 1]); $cy = $f('t_src_cycles', ['fk_id_ent' => 1, 'cycle_code' => 'CYC-PR', 'product_name' => 'Mug', 'status' => 'OPEN', 'f_active' => 1]);
+        $po = fn (string $c, float $t) => $f('t_src_po', ['fk_id_ent' => 1, 'po_code' => $c, 'po_number' => $c, 'po_date' => '2026-05-01', 'fk_id_cycle' => $cy, 'fk_id_supplier' => $sup, 'po_total' => $t, 'status' => 'CONFIRMED', 'f_active' => 1, 'notes' => 'Order ref: TST-20260101001']);
+        $right = $po('PO-PR-1', 1560); $po('PO-PR-2', 9999);
+        $x = $this->post('/api/intake', ['files' => [UploadedFile::fake()->createWithContent('ci.xlsx', file_get_contents($this->book($this->invoice(), 'x', ['G4' => '2026-05-12'])))]])->assertOk()->json('items.0');
+        $this->assertArrayNotHasKey('paper', $x['facts']); $this->assertEmpty(array_filter($x['proposals'], fn ($p) => ($p['form'] ?? '') === 'src_payment'), 'an invoice is not a payment');
+        $at = array_values(array_filter($x['proposals'], fn ($p) => $p['action'] === 'attach' && str_contains($p['title'], 'PO-PR-'))); $this->assertSame([92, 72], array_column($at, 'score')); $this->assertStringContainsString('9,999.00', $at[1]['why']);
+        $d = $this->getJson('/api/intake/' . $x['id'] . '/desk')->assertOk()->json();
+        $this->assertSame(['Commercial invoice', '1560', '2026-05-12', 'TST-20260101001', 'CNY'], [$d['kind'], $d['fields']['total']['value'], $d['fields']['date']['value'], $d['fields']['invoice_no']['value'], $d['fields']['currency']['value']]);
+        $this->assertSame($right, $d['po']['id'], 'the same number on two orders: the one with this total'); $this->assertSame([2.0, 60.0], [(float) $d['lines'][0]['ctns'], (float) $d['lines'][0]['per']]);
+        $txt = implode(' | ', array_column($d['checks'], 'text')); $this->assertStringContainsString('is proved', $txt); $this->assertStringContainsString('3 cartons · 156 pieces, the same as the TOTAL row', $txt); $this->assertNotContains(false, array_column($d['checks'], 'ok'));
+        $s = $this->postJson('/api/intake/' . $x['id'] . '/desk', ['lines' => $d['lines']])->assertOk()->json(); $this->assertEquals(2, $s['lines'][0]['ctns'], 'cartons stay on the line');
+        // a paper that waited since before is read again when it is opened
+        DB::table('mo_intake')->where('id', $x['id'])->update(['status' => 'NEW', 'facts_json' => json_encode(['amount' => 1, 'kind' => 'Proforma invoice (PI)'])]); $this->assertSame('1560', $this->getJson('/api/intake/' . $x['id'] . '/desk')->json('fields.total.value'));
+        $y = $this->post('/api/intake', ['files' => [UploadedFile::fake()->createWithContent('r.pdf', "%PDF-1.4\nr")], 'texts' => ["Payment summary\nPay in USD USD 309.00\n[Pay now]"], 'readers' => ['PDF text']])->json('items.0');
+        $this->assertEmpty(array_filter($y['proposals'], fn ($p) => ($p['form'] ?? '') === 'src_payment'));
+    }
+}

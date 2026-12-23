@@ -601,6 +601,7 @@ tr.mpf-off { display: none; }
 .dk-dot.ok{background:#2e9b6f}.dk-dot.warn{background:#d9a21b}.dk-dot.err{background:#c8553d}
 .dk-h{font-size:14px;margin:14px 0 6px}
 .dk-lines input{width:100%;box-sizing:border-box;min-width:60px}
+.dk-lines .dk-bad input{background:#fbe9e5}
 .dk-chk{font-size:13px;padding:5px 8px;border-radius:8px;margin-bottom:4px}
 .dk-chk.ok{background:#e6f4ee;color:#1d6b4b}.dk-chk.err{background:#fbe9e5;color:#8c2f1d}.dk-chk.warn{background:#fff6dc;color:#7a5a00}
 #dkTo{width:100%}
