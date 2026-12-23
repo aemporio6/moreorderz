@@ -76,6 +76,12 @@ class CoreExtrasController extends Controller
     public function ppShow(Request $r) { return \App\Services\PartnerPay::show($r->user(), $this->ent()); }
     public function ppCourier(Request $r) { return \App\Services\PartnerCourier::show($r->user(), $this->ent()); }
     public function ppCourierFile(Request $r) { $r->validate(['file' => 'required|file|max:20480']); return $this->pd(fn () => \App\Services\PartnerCourier::file($r->user(), $this->ent(), $r->file('file')->getRealPath())); }
+    public function pbShow(Request $r) { return $this->pd(fn () => \App\Services\PartnerBleed::show($r->user(), $this->ent(), $r->query())); }
+    public function pbDo(Request $r, string $what)
+    {
+        $u = $r->user(); $e = $this->ent(); $B = \App\Services\PartnerBleed::class; $rows = $r->has('rows') ? (array) $r->input('rows', []) : [$r->all()];
+        return $this->pd(fn () => match ($what) { 'item', 'loss' => $B::save($u, $e, $what, $rows), 'out-item', 'out-loss' => $B::takeOut($u, $e, substr($what, 4), (array) $r->input('ids', []), (string) $r->input('why', '')), 'pull' => $B::pull($u, $e, (string) $r->input('from', ''), (string) $r->input('to', '')) });
+    }
     public function ppPeriods(Request $r) { return \App\Services\PartnerPeriods::show($r->user(), $this->ent()); }
     public function ppDo(Request $r, string $what, ?int $id = null)
     {

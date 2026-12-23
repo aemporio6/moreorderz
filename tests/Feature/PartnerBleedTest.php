@@ -1,0 +1,54 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Services\PartnerCapital;
+use Illuminate\Support\Facades\DB;
+use Tests\TestCase;
+
+/** Owner 23-12 23:00: profit, bleeding and expenses by month, account, product and stock – nothing twice, to the penny, and never in a partner's capital. */
+class PartnerBleedTest extends TestCase
+{
+    private int $v;
+
+    private function world(): void
+    {
+        $this->actingAs($this->owner); $a = (int) DB::table('t_account')->insertGetId(\App\Services\RecordService::fillNotNull('t_account', ['fk_id_ent' => 1, 'first_name' => 'Alpha', 'sur_name' => 'Test', 'f_active' => 1]));
+        $this->v = $this->postJson('/api/partner-capital/venture', ['name' => 'Shops', 'start' => '2025-12-31'])->assertOk()->json('id');
+        $this->postJson('/api/partner-capital/event', ['venture_id' => $this->v, 'party_id' => $a, 'kind' => 'OPEN', 'date' => '2025-12-31', 'amount' => 300, 'source' => 'SNAPSHOT'])->assertOk();
+        foreach (['Shop T' => ['2026-01' => -40, '2026-02' => 100.10], 'Shop A' => ['2026-02' => 50]] as $n => $ms) foreach ($ms as $m => $x) $this->postJson('/api/partner-capital/people/do/figure', ['account' => $n, 'month' => $m, 'profit' => $x])->assertOk();
+        foreach ([['Rent', 10, 'COUNTED'], ['Labels', 5.05, 'ADD'], ['Seen', 7, 'NOTE']] as [$i, $x, $s]) $this->postJson('/api/partner-capital/people/do/cost', ['venture_id' => $this->v, 'item' => $i, 'type' => 'Other', 'amount' => $x, 'account' => 'Shop T', 'from' => '2026-02', 'to' => '2026-02', 'state' => $s])->assertOk();
+        $this->go('loss', ['rows' => [['kind' => 'Refunds & returns', 'account' => 'Shop T', 'month' => '2026-02', 'amount' => 20.01, 'state' => 'COUNTED', 'ref' => 'r1'], ['kind' => 'Money got back', 'account' => 'Shop T', 'month' => '2026-02', 'amount' => -4, 'state' => 'COUNTED'],
+            ['side' => 'EXPENSE', 'kind' => 'Ads', 'account' => 'Shop A', 'month' => '2026-02', 'amount' => 30, 'state' => 'COUNTED'], ['kind' => 'Written off', 'month' => '2026-02', 'from' => '2026-01', 'product' => 'Brush', 'group' => 'Home', 'units' => 6, 'amount' => 9, 'state' => 'NOTE']]])->assertOk();
+    }
+    private function go(string $w, array $d) { return $this->postJson("/api/partner-capital/bleeding/$w", $d); }
+    private function see(array $f = []): array { return $this->getJson('/api/partner-capital/bleeding?' . http_build_query($f))->assertOk()->json(); }
+
+    public function test_earned_minus_expenses_minus_bleeding_is_the_profit_left(): void
+    {
+        $this->world(); $x = $this->see(['by' => 'account']); $t = collect($x['rows'])->keyBy('key')['Shop T'];
+        $this->assertSame([6010, 1000, 1601, 400, 505, 700], [$t['figure'], $t['exp_in'], $t['loss_in'], $t['back'], $t['after'], $t['note']]);
+        $this->assertSame([6010 + 1000 + 1601, 6010 - 505], [$t['before'], $t['left']]); $this->assertSame($t['left'], $t['before'] - $t['exp_in'] - $t['after'] - $t['loss_in']);
+        foreach (['month', 'account', 'month_account'] as $by) { $y = $this->see(['by' => $by]); foreach (['before', 'left', 'loss_in', 'note'] as $k) $this->assertSame($y['total'][$k], array_sum(array_column($y['rows'], $k)), "$by $k"); }
+        $feb = $this->see(['from' => '2026-02', 'to' => '2026-02']); $this->assertSame(1, $feb['left_out'], 'the line of Jan – Feb is not put into February'); $this->assertSame([], $feb['stock']);
+        $this->assertSame([['Brush', 6, 900]], array_map(fn ($s) => [$s['product'], $s['units'], $s['amount']], $x['stock'])); $this->assertSame(['Shop A'], array_column($this->see(['by' => 'account', 'accounts' => 'Shop A'])['rows'], 'key'));
+        $this->assertSame(30000, PartnerCapital::compute(1)['total'], 'nobody\'s capital moved');
+    }
+
+    public function test_products_and_the_rest_add_up_to_the_accounts(): void
+    {
+        $this->world(); $row = ['account' => 'Shop T', 'month' => '2026-02', 'product' => 'Brush', 'group' => 'Home', 'units' => 3, 'sales' => 60, 'fees' => 10, 'goods' => 12.5, 'ads' => 5, 'post' => 3.3, 'lost' => 1.1, 'ref' => 'p1'];
+        $this->go('item', $row)->assertOk(); $this->go('item', $row)->assertOk(); $this->go('item', ['product' => 'Soap', 'sales' => 1, 'goods' => 9, 'ref' => 'p2'] + $row)->assertOk();
+        $x = $this->see(['by' => 'product']); $this->assertSame(['Soap', 'Brush'], array_column($x['products'], 'product'), 'the loss first'); $this->assertSame(2810, $x['products'][1]['profit']); $this->assertSame(1, $x['product_total']['losing_n']);
+        $this->assertSame($x['total']['left'], $x['product_total']['profit'] + $x['not_split']); $this->assertCount(1, $this->see(['by' => 'group'])['products']); $this->assertSame(['Soap'], array_column($this->see(['q' => 'soap'])['products'], 'product'));
+        $this->go('item', ['sales' => 70] + $row)->assertOk(); $this->assertSame(3810, collect($this->see()['products'])->firstWhere('product', 'Brush')['profit'], 'a newer figure replaces the old line');
+        $id = collect($this->see()['lines'])->firstWhere('kind', 'Written off')['id']; $this->go('out-loss', ['ids' => [$id], 'why' => ''])->assertStatus(422); $this->go('out-loss', ['ids' => [$id], 'why' => 'wrong'])->assertOk(); $this->assertSame([], $this->see()['stock']);
+        $this->assertNotNull(DB::table('pc_losses')->where('id', $id)->value('out_at'), 'kept in the history');
+    }
+
+    public function test_the_tool_brings_its_own_products_and_only_owner_and_finance_see_it(): void
+    {
+        $this->world(); $this->go('pull', ['from' => '2026-01', 'to' => '2026-02'])->assertOk(); $this->go('loss', ['kind' => '', 'month' => '2026-02', 'amount' => 1])->assertStatus(422); $this->go('loss', ['kind' => 'Other loss', 'month' => 'x', 'amount' => 1])->assertStatus(422);
+        foreach (['VA' => 403, 'MANAGER' => 403, 'FINANCE' => 200] as $role => $st) { $this->actingAs($this->makeUser($role)); $this->getJson('/api/partner-capital/bleeding')->assertStatus($st); $this->go('loss', ['kind' => 'Other loss', 'month' => '2026-02', 'amount' => 1])->assertStatus($st); }
+    }
+}
