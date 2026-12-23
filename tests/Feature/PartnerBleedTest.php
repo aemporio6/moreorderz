@@ -62,6 +62,19 @@ class PartnerBleedTest extends TestCase
         foreach (['VA' => 403, 'MANAGER' => 403, 'FINANCE' => 200] as $role => $st) { $this->actingAs($this->makeUser($role)); $this->getJson('/api/partner-capital/bleeding')->assertStatus($st); $this->go('loss', ['kind' => 'Other loss', 'month' => '2026-02', 'amount' => 1])->assertStatus($st); }
     }
 
+    /** Owner 24-12 03:16: dollars were taken for pounds – a line in another currency is turned into pounds by the rate of its month, and shows how. */
+    public function test_dollars_are_never_taken_for_pounds(): void
+    {
+        $this->world(); $L = fn (array $x) => $x + ['side' => 'EXPENSE', 'kind' => 'Ads', 'account' => 'Shop T', 'month' => '2026-02', 'state' => 'COUNTED'];
+        $this->go('loss', $L(['cur' => 'USD', 'amount' => 100]))->assertStatus(422); $this->go('loss', $L(['cur' => 'XXX', 'amount' => 100, 'per_gbp' => 2]))->assertStatus(422); $this->go('loss', $L(['cur' => 'USD', 'amount' => 100, 'per_gbp' => -1]))->assertStatus(422);
+        $this->go('rate', ['cur' => 'USD', 'month' => '2026-02', 'per_gbp' => 1.25, 'source' => 'made up'])->assertOk(); $this->go('rate', ['cur' => 'CAD', 'month' => '2026-02', 'per_gbp' => 2])->assertOk(); $b = $this->see()['total'];
+        $this->go('loss', $L(['cur' => 'USD', 'amount' => 100, 'ref' => 'u']))->assertOk(); $this->go('loss', $L(['cur' => 'USD', 'amount' => 100, 'ref' => 'u']))->assertOk(); $this->go('loss', $L(['cur' => 'CAD', 'amount' => 50, 'ref' => 'c']))->assertOk(); $this->go('loss', $L(['cur' => 'USD', 'amount' => 30, 'per_gbp' => 1.5, 'ref' => 'own']))->assertOk(); $this->go('loss', $L(['amount' => 7, 'ref' => 'g']))->assertOk();
+        $x = $this->see(); $this->assertSame(8000 + 2500 + 2000 + 700, $x['total']['exp_in'] - $b['exp_in']); $this->assertSame($b['left'], $x['total']['left'], 'the profit itself is not changed'); $u = collect($x['lines'])->where('cur', 'USD')->firstWhere('foreign', 10000); $this->assertSame([8000, 1.25], [$u['amount'], (float) $u['per']]);
+        $fx = collect($x['fx'])->keyBy('cur'); $this->assertSame([13000, 10000, 2], [$fx['USD']['foreign'], $fx['USD']['gbp'], $fx['USD']['n']]); $this->assertSame([5000, 2500], [$fx['CAD']['foreign'], $fx['CAD']['gbp']]);
+        $this->go('rate', ['cur' => 'USD', 'month' => '2026-02', 'per_gbp' => 2])->assertOk()->assertJsonFragment(['message' => '1 rate(s) saved, 1 line(s) worked out again.']); $this->assertSame(5000 + 2500 + 2000 + 700, $this->see()['total']['exp_in'] - $b['exp_in'], 'the line with its own rate stays');
+        $this->go('item', ['account' => 'Shop T', 'month' => '2026-02', 'product' => 'Dollar mug', 'units' => 1, 'cur' => 'USD', 'sales' => 20, 'fees' => 4])->assertOk(); $this->assertSame(800, collect($this->see()['products'])->firstWhere('product', 'Dollar mug')['profit']); $this->assertSame(1, DB::table('pc_losses')->whereNotNull('out_at')->where('out_why', 'like', '%rate%')->count(), 'the old line is in the history');
+    }
+
     /** Owner 23-12 23:45: one file with every line and total, so another tool can be given exactly the same. */
     public function test_everything_goes_into_one_file_and_every_total_adds_up(): void
     {

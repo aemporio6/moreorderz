@@ -20,6 +20,36 @@ class PartnerBleed
     public const BY = ['month' => 'month', 'account' => 'account', 'month_account' => 'month and account', 'product' => 'product', 'group' => 'product group', 'kind' => 'kind of loss or expense', 'stock' => 'stock lost'];
     private const NOA = '(no account)', NOP = '(no product)';
 
+    /** The currencies a line may be in. The books are in pounds; every other one needs the rate of its month. */
+    public const CUR = ['GBP' => ['£', 'Pound'], 'USD' => ['US$', 'US dollar'], 'CAD' => ['C$', 'Canadian dollar'], 'EUR' => ['€', 'Euro'], 'CNY' => ['¥', 'Chinese yuan']];
+
+    /** [currency or null, units of it for £1]: the rate typed on the line, else the one kept for the month, else the tool's own rate at the end of that month. */
+    private static function rate(int $ent, array $d, string $from, string $month): array
+    {
+        $c = strtoupper(trim((string) ($d['cur'] ?? ''))) ?: 'GBP'; if ($c === 'GBP') return [null, 1.0]; if (! isset(self::CUR[$c])) throw new \InvalidArgumentException("The currency $c is not known here.");
+        if (($d['per_gbp'] ?? '') !== '' && $d['per_gbp'] !== null) { $r = (float) $d['per_gbp']; if ($r <= 0 || $r > 1000) throw new \InvalidArgumentException('The rate is not right: type how many ' . $c . ' are £1.'); return [$c, round($r, 6)]; }
+        if ($from !== $month) throw new \InvalidArgumentException("A $c line of several months needs its own rate (how many $c are £1).");
+        if ($r = (float) DB::table('pc_fx_months')->where('fk_id_ent', $ent)->where('cur', $c)->where('month', $month)->value('per_gbp')) return [$c, $r];
+        if ($r = (float) DB::table('fin_fx_rates')->where('currency', $c)->where('rate_date', '<=', date('Y-m-t', strtotime($month . '-01')))->where('rate_date', '>=', $month . '-01')->orderByDesc('rate_date')->value('rate_to_gbp')) return [$c, round(1 / $r, 6)];
+        throw new \InvalidArgumentException("No $c rate for $month. Type how many $c are £1.");
+    }
+
+    /** The rate of a month: every line of that month and currency that used the old one is worked out again (the line before stays in the history). */
+    public static function setRates(object $u, int $ent, array $rows): array
+    {
+        PartnerCapital::canEdit($u); $n = 0; $k = 0; if (! $rows) throw new \InvalidArgumentException('Nothing to save.');
+        DB::transaction(function () use ($u, $ent, $rows, &$n, &$k) {
+            foreach ($rows as $d) { $m = self::m($d['month'] ?? null); [$c, $r] = self::rate($ent, ['cur' => $d['cur'] ?? '', 'per_gbp' => $d['per_gbp'] ?? 0], $m, $m); if (! $c) throw new \InvalidArgumentException('Choose the currency.'); PartnerPeriods::guard($ent, $m);
+                $w = ['fk_id_ent' => $ent, 'cur' => $c, 'month' => $m]; $old = DB::table('pc_fx_months')->where($w)->first(); if ($old && abs($old->per_gbp - $r) < 0.0000005) continue; $n++;
+                DB::table('pc_fx_months')->updateOrInsert($w, ['per_gbp' => $r, 'source' => mb_substr(trim((string) ($d['source'] ?? '')), 0, 120) ?: null, 'created_by' => $u->id, 'created_at' => $old->created_at ?? now(), 'updated_at' => now()]);
+                if (! $old) continue; foreach (['pc_losses' => ['amount_p'], 'pc_item_months' => ['sales_p', 'fees_p', 'goods_p', 'ads_p', 'post_p', 'lost_p']] as $t => $cols) foreach (DB::table($t)->where('fk_id_ent', $ent)->whereNull('out_at')->where('cur', $c)->where('month', $m)->where('from_month', $m)->where('per_gbp', $old->per_gbp)->get() as $x) {
+                    $y = (array) $x; unset($y['id']); $y['per_gbp'] = $r; if ($t === 'pc_losses') $y['amount_p'] = (int) round($x->foreign_p / $r); else { foreach ($cols as $q) $y[$q] = (int) round($x->$q * $old->per_gbp / $r); $y['profit_p'] = $y['sales_p'] - $y['fees_p'] - $y['goods_p'] - $y['ads_p'] - $y['post_p'] - $y['lost_p']; }
+                    DB::table($t)->where('id', $x->id)->update(['out_at' => now(), 'out_why' => 'The rate of the month was changed', 'updated_at' => now()]); DB::table($t)->insert(['created_by' => $u->id, 'created_at' => now(), 'updated_at' => now()] + $y); $k++; } }
+            Audit::log('pc_fx_months', 0, 'UPDATE', ['rates' => $n, 'lines worked out again' => $k]);
+        });
+        return ['message' => $n . ' rate(s) saved' . ($k ? ", $k line(s) worked out again." : '.')];
+    }
+
     private static function p($x): int { return (int) round(((float) $x) * 100); }
     private static function m($x, string $what = 'the month'): string { $x = substr(trim((string) $x), 0, 7); if (! preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $x)) throw new \InvalidArgumentException("Choose $what."); return $x; }
     private static function live(string $t, int $ent) { return DB::table($t)->where('fk_id_ent', $ent)->whereNull('out_at')->orderBy('month')->orderBy('id')->get(); }
@@ -41,7 +71,7 @@ class PartnerBleed
         $L = []; $has = []; foreach ($pay as $l) if ($l['of'] === 'COST' && $l['state'] === 'COUNTED') $has[($l['accounts'][0] ?? '') . '|' . $l['month']] = 1;
         foreach ($pay as $l) if (! ($l['of'] !== 'COST' && $l['state'] === 'COUNTED' && isset($has[($l['accounts'][0] ?? '') . '|' . $l['month']])) && ($inA($l['accounts'][0] ?? null) && $in($l['month'], $l['month']))) $L[] = ['side' => 'EXPENSE', 'kind' => $l['type'], 'month' => $l['month'], 'from' => $l['month'], 'account' => $l['accounts'][0] ?? null, 'grp' => null, 'product' => null, 'units' => null, 'amount' => $l['amount'], 'state' => $l['state'], 'what' => trim(($l['person'] ? $l['person'] . ' – ' : '') . $l['item']), 'id' => null, 'source' => null];
         foreach ($losses as $l) { if (! $inA($l->account)) continue; if (! $in($l->from_month, $l->month)) { if (! ($to && $l->from_month > $to) && ! ($from && $l->month < $from)) $out++; continue; }
-            $L[] = ['side' => $l->side, 'kind' => $l->kind, 'month' => $l->month, 'from' => $l->from_month, 'account' => $l->account, 'grp' => $l->grp, 'product' => $l->product, 'units' => $l->units === null ? null : (int) $l->units, 'amount' => (int) $l->amount_p, 'state' => $l->state, 'what' => (string) $l->note, 'id' => (int) $l->id, 'source' => $l->source]; }
+            $L[] = ['side' => $l->side, 'kind' => $l->kind, 'month' => $l->month, 'from' => $l->from_month, 'account' => $l->account, 'grp' => $l->grp, 'product' => $l->product, 'units' => $l->units === null ? null : (int) $l->units, 'amount' => (int) $l->amount_p, 'cur' => $l->cur, 'foreign' => (int) $l->foreign_p, 'per' => (float) $l->per_gbp, 'state' => $l->state, 'what' => (string) $l->note, 'id' => (int) $l->id, 'source' => $l->source]; }
         $F = $figs->filter(fn ($x) => $inA($x->account) && $in($x->month, $x->month)); $I = [];
         foreach ($items as $x) { if (! $inA($x->account)) continue; if (! $in($x->from_month, $x->month)) { if (! ($to && $x->from_month > $to) && ! ($from && $x->month < $from)) $out++; continue; } $I[] = $x; }
 
@@ -82,23 +112,32 @@ class PartnerBleed
         $goods = (int) DB::table('pc_holdings')->where('fk_id_ent', $ent)->where('kind', 'GOODS')->whereNull('reverses_id')->whereNotIn('id', DB::table('pc_holdings')->where('fk_id_ent', $ent)->whereNotNull('reverses_id')->pluck('reverses_id')->all() ?: [0])->where('as_of', PartnerHoldings::dates($ent)[0] ?? '1970-01-01')->sum('amount_p');
         return ['by' => $by, 'rows' => $rows, 'months' => $by === 'month' ? $rows : $sumUp(fn ($m) => $m, $span), 'total' => $total, 'products' => $P, 'product_total' => $pt, 'not_split' => $grp || $q !== '' || ! $I ? null : $total['left'] - $pt['profit'],
             'kinds' => $kinds, 'cols' => array_keys($cols), 'stock' => $stock, 'goods' => $goods, 'left_out' => $out, 'all_months' => $months, 'accounts' => $accounts, 'groups' => $groups, 'closed' => PartnerPeriods::closed($ent),
-            'loss_kinds' => array_keys(self::LOSS), 'expense_kinds' => self::EXPENSE, 'states' => self::STATES, 'bys' => self::BY, 'lines' => array_values(array_map(fn ($l) => $l, array_filter($L, fn ($l) => $l['id'] && $hit($l['grp'], $l['product'] ?? ''))))];
+            'fx' => self::fxTable($ent, $L), 'curs' => self::CUR, 'loss_kinds' => array_keys(self::LOSS), 'expense_kinds' => self::EXPENSE, 'states' => self::STATES, 'bys' => self::BY, 'lines' => array_values(array_map(fn ($l) => $l, array_filter($L, fn ($l) => $l['id'] && $hit($l['grp'], $l['product'] ?? ''))))];
+    }
+
+    /** Foreign money of the chosen lines, month by month: the amount in its own currency, the rate, the pounds. */
+    private static function fxTable(int $ent, array $L): array
+    {
+        $o = []; $rates = DB::table('pc_fx_months')->where('fk_id_ent', $ent)->orderBy('month')->get();
+        foreach ($rates as $r) $o[$r->cur . '|' . $r->month] = ['cur' => $r->cur, 'month' => $r->month, 'per_gbp' => (float) $r->per_gbp, 'source' => $r->source, 'kept' => true, 'foreign' => 0, 'gbp' => 0, 'n' => 0];
+        foreach ($L as $l) if (! empty($l['cur'])) { $k = $l['cur'] . '|' . $l['month']; $o[$k] ??= ['cur' => $l['cur'], 'month' => $l['month'], 'per_gbp' => (float) $l['per'], 'source' => 'on the line', 'kept' => false, 'foreign' => 0, 'gbp' => 0, 'n' => 0]; $o[$k]['foreign'] += $l['foreign']; $o[$k]['gbp'] += $l['amount']; $o[$k]['n']++; }
+        ksort($o); return array_values($o);
     }
 
     private static function lossRow(int $ent, array $d): array
     {
         $side = ($d['side'] ?? 'LOSS') === 'EXPENSE' ? 'EXPENSE' : 'LOSS'; $kind = mb_substr(trim((string) ($d['kind'] ?? '')), 0, 60); if ($kind === '') throw new \InvalidArgumentException('What kind is it?');
         $m = self::m($d['month'] ?? null); $a = self::m($d['from'] ?? $m ?: $m); if ($a > $m) [$a, $m] = [$m, $a]; PartnerPeriods::guard($ent, $a);
-        $units = is_numeric($d['units'] ?? null) ? (int) $d['units'] : null; $amt = self::p($d['amount'] ?? 0); if (! $amt && ! $units) throw new \InvalidArgumentException('Type the amount or the units.');
+        $units = is_numeric($d['units'] ?? null) ? (int) $d['units'] : null; $for = self::p($d['amount'] ?? 0); [$cur, $per] = self::rate($ent, $d, $a, $m); $amt = $cur ? (int) round($for / $per) : $for; if (! $for && ! $units) throw new \InvalidArgumentException('Type the amount or the units.');
         return ['fk_id_ent' => $ent, 'account' => mb_substr(trim((string) ($d['account'] ?? '')), 0, 80) ?: null, 'from_month' => $a, 'month' => $m, 'side' => $side, 'kind' => $kind, 'grp' => mb_substr(trim((string) ($d['group'] ?? '')), 0, 80) ?: null, 'product' => mb_substr(trim((string) ($d['product'] ?? '')), 0, 160) ?: null,
-            'units' => $units, 'amount_p' => $amt, 'state' => isset(self::STATES[$d['state'] ?? '']) ? $d['state'] : 'NOTE', 'source' => isset(PartnerCapital::SOURCES[$d['source'] ?? '']) ? $d['source'] : 'MANUAL', 'ref' => mb_substr((string) ($d['ref'] ?? ''), 0, 120) ?: null, 'note' => mb_substr(trim((string) ($d['note'] ?? '')), 0, 255) ?: null];
+            'units' => $units, 'amount_p' => $amt, 'cur' => $cur, 'foreign_p' => $cur ? $for : null, 'per_gbp' => $cur ? $per : null, 'state' => isset(self::STATES[$d['state'] ?? '']) ? $d['state'] : 'NOTE', 'source' => isset(PartnerCapital::SOURCES[$d['source'] ?? '']) ? $d['source'] : 'MANUAL', 'ref' => mb_substr((string) ($d['ref'] ?? ''), 0, 120) ?: null, 'note' => mb_substr(trim((string) ($d['note'] ?? '')), 0, 255) ?: null];
     }
 
     private static function itemRow(int $ent, array $d): array
     {
         $acc = mb_substr(trim((string) ($d['account'] ?? '')), 0, 80); $pr = mb_substr(trim((string) ($d['product'] ?? '')), 0, 160); if ($acc === '') throw new \InvalidArgumentException('Which account?'); if ($pr === '') throw new \InvalidArgumentException('Which product?');
         $m = self::m($d['month'] ?? null); $a = self::m($d['from'] ?? $m ?: $m); if ($a > $m) [$a, $m] = [$m, $a]; PartnerPeriods::guard($ent, $a);
-        $r = ['fk_id_ent' => $ent, 'account' => $acc, 'from_month' => $a, 'month' => $m, 'grp' => mb_substr(trim((string) ($d['group'] ?? '')), 0, 80) ?: null, 'product' => $pr, 'units' => (int) ($d['units'] ?? 0)]; foreach (['sales', 'fees', 'goods', 'ads', 'post', 'lost'] as $c) $r[$c . '_p'] = self::p($d[$c] ?? 0);
+        $r = ['fk_id_ent' => $ent, 'account' => $acc, 'from_month' => $a, 'month' => $m, 'grp' => mb_substr(trim((string) ($d['group'] ?? '')), 0, 80) ?: null, 'product' => $pr, 'units' => (int) ($d['units'] ?? 0)]; [$cur, $per] = self::rate($ent, $d, $a, $m); foreach (['sales', 'fees', 'goods', 'ads', 'post', 'lost'] as $c) $r[$c . '_p'] = $cur ? (int) round(self::p($d[$c] ?? 0) / $per) : self::p($d[$c] ?? 0); $r += ['cur' => $cur, 'foreign_p' => $cur ? self::p($d['sales'] ?? 0) : null, 'per_gbp' => $cur ? $per : null];
         return $r + ['profit_p' => $r['sales_p'] - $r['fees_p'] - $r['goods_p'] - $r['ads_p'] - $r['post_p'] - $r['lost_p'], 'source' => isset(PartnerCapital::SOURCES[$d['source'] ?? '']) ? $d['source'] : 'MANUAL', 'ref' => mb_substr((string) ($d['ref'] ?? ''), 0, 120) ?: null, 'note' => mb_substr(trim((string) ($d['note'] ?? '')), 0, 255) ?: null];
     }
 
@@ -110,7 +149,7 @@ class PartnerBleed
             $n = 0; $same = 0; $id = 0;
             foreach ($new as $r) {
                 if ($r['ref'] && ($old = DB::table($t)->where('fk_id_ent', $ent)->where('ref', $r['ref'])->whereNull('out_at')->first())) {
-                    if (! array_filter($r, fn ($v, $k) => (string) $v !== (string) $old->$k, ARRAY_FILTER_USE_BOTH)) { $same++; $id = (int) $old->id; continue; }
+                    if (! array_filter($r, fn ($v, $k) => $k === 'per_gbp' ? abs((float) $v - (float) $old->$k) > 0.0000005 : (string) $v !== (string) $old->$k, ARRAY_FILTER_USE_BOTH)) { $same++; $id = (int) $old->id; continue; }
                     DB::table($t)->where('id', $old->id)->update(['out_at' => now(), 'out_why' => 'A newer figure of the same line', 'updated_at' => now()]);
                 }
                 $id = (int) DB::table($t)->insertGetId($r + ['created_by' => $u->id, 'created_at' => now(), 'updated_at' => now()]); $n++;
