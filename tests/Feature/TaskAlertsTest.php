@@ -128,4 +128,21 @@ class TaskAlertsTest extends TestCase
         try { TaskActions::addItem($t, $va, 'late'); $this->fail(); } catch (\InvalidArgumentException $e) { $this->assertSame('Refused: the checklist is locked once the task is done.', $e->getMessage()); }
         TaskAlerts::stale($this->at('2027-01-01 10:00:00')); $this->assertNotContains('STALE', explode(',', (string) DB::table('tasks')->where('id', $t)->value('flags')), 'DONE is never stale');
     }
+
+    public function test_not_acknowledged_goes_by_mail_once_a_day_as_one_list(): void
+    {
+        DB::table('tm_alert_rules')->where('code', 'N2')->update(['channels_json' => json_encode(['INAPP', 'EMAIL']), 'is_active' => 1]);
+        $mgr = $this->person('MANAGER'); $va = $this->person('VA'); $va2 = $this->person('VA');
+        $cat = DB::table('task_categories')->insertGetId(RecordService::fillNotNull('task_categories', ['name' => 'Ack ' . uniqid(), 'ack_hours' => 4, 'escalate_to_role' => 'MANAGER', 'is_active' => 1]));
+        $t1 = $this->task(['owner_user_id' => $va->id, 'assigned_by_user_id' => $mgr->id, 'category_id' => $cat, 'title' => 'Book courier']);
+        $t2 = $this->task(['owner_user_id' => $va2->id, 'assigned_by_user_id' => $mgr->id, 'category_id' => $cat, 'title' => 'Print labels']);
+        TaskAlerts::notAck($this->at('2026-11-06 15:00:00'));
+        $this->assertCount(1, $this->bell($t1, 'N2')); $this->assertCount(1, $this->bell($t2, 'N2'));      // the bell: one per task
+        $mail = DB::table('tm_messages')->where('user_id', $mgr->id)->where('rule_code', 'N2')->where('channel', 'EMAIL')->get();
+        $this->assertCount(1, $mail, 'one e-mail with both tasks, not one per task');
+        $this->assertSame('2 tasks not acknowledged yet', $mail[0]->subject);
+        $this->assertStringContainsString(TaskFlow::ref($t1) . ' Book courier', $mail[0]->text); $this->assertStringContainsString(TaskFlow::ref($t2) . ' Print labels', $mail[0]->text);
+        TaskAlerts::notAck($this->at('2026-11-06 16:00:00'));      // same Pakistan day → no second e-mail
+        $this->assertSame(1, DB::table('tm_messages')->where('user_id', $mgr->id)->where('rule_code', 'N2')->where('channel', 'EMAIL')->count());
+    }
 }

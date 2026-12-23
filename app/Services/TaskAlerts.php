@@ -54,7 +54,7 @@ class TaskAlerts
     /** N2: counted from reassigned_at when the task was reassigned (new), else from created_at; the category ack_hours (24 without a category). */
     public static function notAck(CarbonImmutable $now): int
     {
-        $sent = 0; $mult = max(1, (float) AlertRules::threshold('ack_escalate_multiplier'));
+        $sent = 0; $mult = max(1, (float) AlertRules::threshold('ack_escalate_multiplier')); $daily = [];
         $cats = DB::table('task_categories')->get()->keyBy('id');
         foreach (DB::table('tasks')->whereIn('status', self::ACTIVE)->whereNull('acknowledged_at')->whereNotNull('owner_user_id')->get() as $t) {
             $from = CarbonImmutable::parse((string) ($t->reassigned_at ?? $t->created_at), 'UTC');
@@ -62,14 +62,25 @@ class TaskAlerts
             $hours = $from->diffInMinutes($now, false) / 60; if ($hours < $ack) continue;
             $since = $from->format('YmdHi');
             $to = array_merge(DB::table('task_helpers')->where('task_id', $t->id)->pluck('user_id')->map(fn ($x) => (int) $x)->all(), self::assigners($t));
-            foreach (array_diff(array_unique($to), [(int) $t->owner_user_id]) as $uid)
-                $sent += count(AlertRules::send('N2', $uid, self::vars($t, $uid, ['hours' => self::num($ack)]), (int) $t->id, "N2:$t->id:$since:1"));
+            foreach (array_diff(array_unique($to), [(int) $t->owner_user_id]) as $uid) {      // owner 23-12: the bell per task; e-mail / WhatsApp once a day as one list
+                $sent += count(AlertRules::send('N2', $uid, self::vars($t, $uid, ['hours' => self::num($ack)]), (int) $t->id, "N2:$t->id:$since:1", null, 'en', '', '', ['INAPP']));
+                $daily[$uid][(int) $t->id] = $t;
+            }
             if ($hours >= $ack * $mult) {      // escalation once
                 $role = $c->escalate_to_role ?? 'MANAGER';
                 $up = $role === 'PARTNER' ? self::partners((int) $t->fk_id_ent) : (self::managers((int) $t->fk_id_ent) ?: self::partners((int) $t->fk_id_ent));
-                foreach (array_diff($up, [(int) $t->owner_user_id]) as $uid)
-                    $sent += count(AlertRules::send('N2', $uid, self::vars($t, $uid, ['hours' => self::num($ack * $mult)]), (int) $t->id, "N2:$t->id:$since:2", null, 'en', 'ESCALATED: '));
+                foreach (array_diff($up, [(int) $t->owner_user_id]) as $uid) {
+                    $sent += count(AlertRules::send('N2', $uid, self::vars($t, $uid, ['hours' => self::num($ack * $mult)]), (int) $t->id, "N2:$t->id:$since:2", null, 'en', 'ESCALATED: ', '', ['INAPP']));
+                    $daily[$uid][(int) $t->id] = $t;
+                }
             }
+        }
+        $day = $now->setTimezone('Asia/Karachi')->format('Ymd');
+        foreach ($daily as $uid => $ts) {      // one summary per person per day (Pakistan date), never twice
+            $names = []; foreach ($ts as $t) $names[] = '• ' . TaskFlow::ref((int) $t->id) . ' ' . mb_strimwidth((string) $t->title, 0, 60, '…') . ' – ' . self::name((int) $t->owner_user_id);
+            $n = count($ts); $link = rtrim((string) config('app.url'), '/') . '/#/tasks';
+            $sent += count(AlertRules::send('N2', $uid, self::vars(reset($ts), $uid, ['hours' => '']), null, "N2D:$uid:$day", null, 'en', '', '', ['EMAIL', 'WHATSAPP'],
+                ['subject' => "$n task" . ($n > 1 ? 's' : '') . ' not acknowledged yet', 'text' => "$n task" . ($n > 1 ? 's were' : ' was') . " given but the person has not pressed \"Seen\" yet:\n" . implode("\n", array_slice($names, 0, 25)) . ($n > 25 ? "\n… and " . ($n - 25) . ' more' : '') . "\nOpen: $link"]));
         }
         return $sent;
     }

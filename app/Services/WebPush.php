@@ -100,7 +100,8 @@ class WebPush
             if ($new->isEmpty()) continue;
             DB::table('tm_notifications')->whereIn('id', $new->pluck('id'))->update(['pushed_at' => now()]);
             $f = $new->last(); $n = $new->count();
-            $msg = ['title' => $n > 1 ? "$n new in " . config('app.name') : (Notify::TYPES[$f->type] ?? config('app.name')), 'body' => mb_strimwidth((string) $f->text, 0, 180, '…'), 'url' => '/' . ltrim((string) ($n > 1 ? '#/home' : ($f->url ?: '#/home')), '/'), 'tag' => 'mo-bell'];
+            // owner 23-12: each push is its own notification (own tag) so it pops on the screen with sound, never quietly replacing the last one
+            $msg = ['title' => $n > 1 ? "$n new in " . config('app.name') : (Notify::TYPES[$f->type] ?? config('app.name')), 'body' => mb_strimwidth((string) $f->text, 0, 180, '…'), 'url' => '/' . ltrim((string) ($n > 1 ? '#/home' : ($f->url ?: '#/home')), '/'), 'tag' => 'mo-' . $f->id];
             if ($n === 1 && \Illuminate\Support\Facades\Schema::hasTable('push_actions') && ($acts = PushActions::for($f))) { $msg['actions'] = $acts; $msg['tag'] = 'mo-' . $f->id; }      // owner 19-12 22:12: answer from the notification itself
             foreach (DB::table('push_subscriptions')->where('user_id', $uid)->get() as $s) {
                 try { $st = self::sendTo($s, $msg); } catch (\Throwable $e) { $st = 0; report($e); }

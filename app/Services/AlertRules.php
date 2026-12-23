@@ -210,7 +210,7 @@ class AlertRules
      * Returns the tm_messages ids written (empty when the rule is off, or the task is blocked for N2/N3/N5/N12).
      * $template overrides the rule's template (N13 team digest). Never twice: UNIQUE (event_key, channel).
      */
-    public static function send(string $code, int $userId, array $vars, ?int $taskId, string $eventKey, ?string $template = null, string $lang = 'en', string $prefix = '', string $suffix = ''): array
+    public static function send(string $code, int $userId, array $vars, ?int $taskId, string $eventKey, ?string $template = null, string $lang = 'en', string $prefix = '', string $suffix = '', ?array $only = null, ?array $text = null): array
     {
         $r = self::rule($code);
         if (! $r || ! $r->is_active) return [];
@@ -218,12 +218,14 @@ class AlertRules
         $user = DB::table('t_users')->where('id', $userId)->first(); if (! $user) return [];
         // owner 06-12: a view-only login (a developer, a viewer) is never told about other people's work – only about a task of his own
         if ((int) ($user->view_only ?? 0) && (! $taskId || (int) DB::table('tasks')->where('id', $taskId)->value('owner_user_id') !== (int) $userId)) return [];
-        $m = self::render($template ?? $r->template_key, $vars, $lang); $m['text'] = $prefix . $m['text'] . $suffix;      // N2 "ESCALATED: ", N7 Managers "You may approve it."
+        $m = self::render($template ?? $r->template_key, $vars, $lang); $m['text'] = $prefix . $m['text'] . $suffix;
+        if ($text) { $m['subject'] = $text['subject'] ?? $m['subject']; $m['text'] = $text['text'] ?? $m['text']; }      // owner 23-12: one daily summary instead of a message per task      // N2 "ESCALATED: ", N7 Managers "You may approve it."
         $ids = []; $key = mb_substr($eventKey . '|u' . $userId, 0, 120);
         // R-G_CORE-47 quiet hours / R-G_CORE-3: only N1 of an URGENT task goes through at once; the bell (INAPP) is never delayed
         $acc = PersonChannels::account($userId); $urgent = $code === 'N1' && $taskId && DB::table('tasks')->where('id', $taskId)->value('priority') === 'URGENT';
         $later = $urgent ? null : (PersonChannels::quietUntil($acc) ?? (! empty($r->wait_workday) ? PersonChannels::workdayFrom($acc) : null));
         foreach (json_decode($r->channels_json, true) ?: [] as $ch) {
+            if ($only !== null && ! in_array($ch, $only, true)) continue;
             $to = null; $error = null;
             if ($ch === 'WHATSAPP' && TmQueue::waGate((object) ['rule_code' => $code, 'template_key' => $template ?? $r->template_key, 'user_id' => $userId, 'link_table' => null], null, now())) continue;      // owner 19-12 20:57: no WhatsApp row at all when it would not go (9,068 rows "no number" were made) – the bell below carries it
             $off = in_array($ch, ['WHATSAPP', 'EMAIL'], true) && ! $r->is_locked && $acc && ! (int) ($acc->{$ch === 'WHATSAPP' ? 'wa_enabled' : 'email_enabled'} ?? 1);      // R-G_CORE-48 / 46: switched off → FAILED at once with the reason

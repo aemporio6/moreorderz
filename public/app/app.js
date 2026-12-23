@@ -3707,8 +3707,26 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
   // ---------- the bell: latest messages, grouped; click opens and marks read; refreshed every minute while the tab is visible ----------
   let BELL = null;
   const paintBell = () => { const dot = $('#bellDot'); if (!dot || !BELL) return; dot.style.display = BELL.count ? 'flex' : 'none'; dot.textContent = BELL.badge; };
-  async function loadBell() { if (document.hidden || !S.boot) return; try { BELL = await api('bell'); paintBell(); } catch (e) {} }
+  // owner 23-12: a new message shows at the top of the screen (not only the number on the bell); tap opens it, × closes it
+  let BELL_SEEN = null;
+  function bellBanner(items) {
+    let box = $('#bellBanner'); if (!box) { box = document.createElement('div'); box.id = 'bellBanner'; box.setAttribute('role', 'status'); box.setAttribute('aria-live', 'polite');
+      box.style.cssText = 'position:fixed;top:calc(8px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);z-index:9999;width:min(560px,calc(100% - 24px));display:flex;flex-direction:column;gap:6px'; document.body.appendChild(box); }
+    items.slice(0, 3).forEach(i => { const d = document.createElement('div');
+      d.style.cssText = 'background:var(--card,#fff);color:var(--fg,#111);border:1px solid var(--line,#ddd);border-left:4px solid var(--accent,#2563eb);border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.18);padding:10px 12px;display:flex;gap:10px;align-items:flex-start;cursor:pointer';
+      d.innerHTML = `<span style="font-size:18px">🔔</span><span style="flex:1;min-width:0"><b style="display:block;font-size:12px;opacity:.75">${esc(i.group || 'New')}</b><span style="display:block;overflow-wrap:anywhere">${esc(i.text)}</span></span><button type="button" aria-label="Close" style="border:0;background:none;font-size:18px;cursor:pointer;color:inherit">×</button>`;
+      d.querySelector('button').onclick = e => { e.stopPropagation(); d.remove(); };
+      d.onclick = () => { api('bell/read', { method: 'POST', body: { id: +i.id } }).then(x => { BELL = x; paintBell(); }).catch(() => {}); d.remove(); if (i.url) location.href = i.url.startsWith('#') ? i.url : '/' + String(i.url).replace(/^\//, ''); };
+      box.appendChild(d); setTimeout(() => d.remove(), 20000); });
+    if (items.length > 3) toast(`${items.length - 3} more new – see the bell`, 'ok');
+    try { if (navigator.vibrate) navigator.vibrate([200, 100, 200]); } catch (e) {}
+  }
+  async function loadBell() { if (document.hidden || !S.boot) return; try { BELL = await api('bell'); paintBell();
+    const unread = (BELL.items || []).filter(i => i.unread);
+    if (BELL_SEEN) { const fresh = unread.filter(i => !BELL_SEEN.has(i.id)); if (fresh.length) bellBanner(fresh); }
+    BELL_SEEN = new Set([...(BELL_SEEN || []), ...(BELL.items || []).map(i => i.id)]); } catch (e) {} }
   setInterval(loadBell, 60000); document.addEventListener('visibilitychange', () => { if (!document.hidden) loadBell(); });
+  try { navigator.serviceWorker && navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.type === 'mo-bell') loadBell(); }); } catch (e) {}
   async function openBell() { await loadBell(); const b = BELL || { items: [], open_tasks: 0, unread: 0 }; const groups = [...new Set(b.items.map(i => i.group))];
     const { ov, close } = modal('Notifications', `${b.unread} unread · ${b.open_tasks} open task(s) of yours`, b.items.length ? groups.map(g => `<div class="small muted" style="font-weight:650;text-transform:uppercase;letter-spacing:.04em;margin:10px 0 2px">${esc(g)}</div>` + b.items.filter(i => i.group === g).map(i => `<a href="${esc(i.url)}" data-bn="${i.id}" style="display:block;padding:8px 10px;border-radius:8px;text-decoration:none;color:inherit;${i.unread ? 'font-weight:650;background:rgba(15,118,110,.06)' : 'opacity:.65'}">${esc(i.text)}<div class="small muted" style="font-weight:400">${esc(i.at.slice(0, 16))}</div></a>`).join('')).join('') : '<div class="empty">No messages yet.</div>',
       `<button class="btn left" id="bnAll" ${b.unread ? '' : 'disabled'}>Mark all read</button><a class="btn primary" href="#/tasks" id="bnTasks">Open My tasks</a>`, false);

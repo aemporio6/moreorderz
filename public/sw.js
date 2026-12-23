@@ -25,7 +25,9 @@ self.addEventListener('fetch', e => {
 self.addEventListener('push', e => {
   let d = {}; try { d = e.data ? e.data.json() : {}; } catch (x) { d = { title: 'MoreOrderz', body: e.data ? e.data.text() : '' }; }
   const acts = Array.isArray(d.actions) ? d.actions : [];
-  e.waitUntil(self.registration.showNotification(d.title || 'MoreOrderz', { body: d.body || '', icon: '/app/icons/icon-192.png', badge: '/app/icons/icon-192.png', tag: d.tag || 'mo-bell', renotify: true,
+  self.clients.matchAll({ type: 'window' }).then(cs => cs.forEach(c => c.postMessage({ type: 'mo-bell' }))).catch(() => {});      // an open app shows it at once at the top
+  // owner 23-12: seen and heard – its own tag, vibration and sound, stays on the screen until touched
+  e.waitUntil(self.registration.showNotification(d.title || 'MoreOrderz', { body: d.body || '', icon: '/app/icons/icon-192.png', badge: '/app/icons/icon-192.png', tag: d.tag || ('mo-' + Date.now()), renotify: true, silent: false, vibrate: [300, 120, 300, 120, 300], requireInteraction: true, timestamp: Date.now(),
     actions: acts.map(a => ({ action: a.action, title: a.title })), data: { url: d.url || '/', acts: Object.fromEntries(acts.map(a => [a.action, a.url])) } }));
 });
 self.addEventListener('notificationclick', e => {
