@@ -130,6 +130,14 @@ class PaperSaveTest extends TestCase
         $this->postJson('/api/undo/' . $r['undo']['id'])->assertOk(); $this->assertSame($before, $this->alive()); $this->assertCount(4, $this->getJson("$u/desk")->json('lines'), 'after the Undo the typed work is still on the paper');
     }
 
+    public function test_a_paper_brought_from_an_order_waits_for_its_window_with_that_order_chosen(): void
+    {
+        $this->begin(); $po = $this->f('t_src_po', ['fk_id_ent' => 1, 'po_code' => 'PO-CTX', 'po_number' => 'PO-CTX', 'po_date' => '2026-05-01', 'fk_id_supplier' => $this->sup, 'po_total' => 9, 'status' => 'CONFIRMED', 'f_active' => 1]);
+        $b = new Spreadsheet(); $b->getActiveSheet()->fromArray($this->invoice('TST-CTX'), null, 'A1', true); $f = tempnam(sys_get_temp_dir(), 'ps') . '.xlsx'; (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($b))->save($f);
+        $x = $this->post('/api/intake', ['files' => [UploadedFile::fake()->createWithContent('ci.xlsx', file_get_contents($f))], 'ctx_entity' => 't_src_po', 'ctx_id' => $po])->assertOk()->json('items.0');
+        $this->assertSame(['NEW', 'Commercial invoice'], [$x['status'], $x['facts']['kind']]); $this->assertArrayNotHasKey('auto', $x); $d = $this->getJson('/api/intake/' . $x['id'] . '/desk')->json(); $this->assertSame([$po, 'you brought it from this order'], [$d['po']['id'], $d['po']['why']]);
+    }
+
     public function test_the_carton_size_is_taken_only_from_a_carton_heading(): void
     {
         $g = [['Product Info', null, null, null, null, null, null, null, null, null, null], [null, null, 'Product Dimensions', 'Packing Dimensions', null, null, 'Total Carton', 'Units Per Master Carton:', 'Master Carton Dimensions:', null, null, 'GW/ Carton'], ['Product Name', 'Required QTY', 'Dimension/Size', 'L', 'W', 'H', null, null, 'L', 'W', 'H', 'KGS'], ['Mug', 120, '9*9*9', 10, 11, 12, 2, 60, 48, 44, 36, 18.5]];

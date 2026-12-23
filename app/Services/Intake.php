@@ -35,6 +35,8 @@ class Intake
         $sc = (int) ($top['score'] ?? 0); $title = 'File ' . mb_substr((string) $a['name'], 0, 60) . ' → ' . mb_substr((string) $top['title'], 0, 120);
         $sug = ['action' => $top['action'], 'entity' => $top['entity'] ?? '', 'entity_id' => (int) ($top['entity_id'] ?? 0), 'category' => $top['category'] ?? null, 'kind' => $top['kind'] ?? null];
         $lv = Confidence::level($sc, $ent);
+        // owner 24-12: a supplier's paper with goods on it waits for its window – put away by itself, its order, shipment and cartons would never be asked for
+        $pp = (json_decode((string) DB::table('mo_intake')->where('id', $id)->value('facts_json'), true) ?: [])['paper'] ?? null; if (! $again && $lv === 'SURE' && $pp && ! empty($pp['lines']) && in_array($pp['kind'], ['Proforma invoice (PI)', 'Commercial invoice', 'Packing list', 'Product information', 'Freight invoice'], true)) { Confidence::note($ent, 'file', 'intake:' . $id, Confidence::likely($ent), $title, (string) ($top['why'] ?? '') . ' · its figures wait on the document desk', 'mo_intake', $id, $sug); return $a; }
         if ($lv !== 'SURE' || $again) { Confidence::note($ent, 'file', 'intake:' . $id, $again && $lv === 'SURE' ? Confidence::likely($ent) : $sc, $title, (string) ($top['why'] ?? '') . ($again ? ' · the same file came before – not placed by itself' : ''), 'mo_intake', $id, $sug); return $a; }
         try { $res = self::decide($ent, $id, $sug, $u, true); }
         catch (\Throwable $e) { Confidence::note($ent, 'file', 'intake:' . $id, Confidence::likely($ent), $title, (string) ($top['why'] ?? '') . ' · could not be done by itself: ' . mb_substr($e->getMessage(), 0, 80), 'mo_intake', $id, $sug); return $a; }
