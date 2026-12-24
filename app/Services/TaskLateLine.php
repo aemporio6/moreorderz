@@ -47,7 +47,8 @@ class TaskLateLine
         foreach (DB::table('tasks')->where('rule_code', self::RULE)->whereNotIn('status', ['APPROVED', 'CANCELLED'])->get(['id', 'dedupe_key', 'status', 'due_at']) as $l) {
             $n = self::count((int) $l->id); if (! $n) { TaskEngine::close(self::RULE, array_slice(explode(':', (string) $l->dedupe_key), 1), 'Nothing more is waiting'); continue; }
             $lines++; $code = explode(':', (string) $l->dedupe_key)[1] ?? ''; $name = trim((string) DB::table('sys_rules')->where('rule_code', $code)->value('name')) ?: $code;
-            DB::table('tasks')->where('id', $l->id)->update(['title' => mb_substr("$n old tasks in one line · $name", 0, 255), 'evidence_required' => 0, 'description' => 'Old tasks of one kind that nobody started. Open this line to see each one; press "Take out" to work on one alone. The tool closes each by itself when its problem is gone.']
+            // a tax or company filing has its own date by law: its line stays HIGH
+            DB::table('tasks')->where('id', $l->id)->update(['title' => mb_substr("$n old tasks in one line · $name", 0, 255), 'evidence_required' => 0, 'priority' => preg_match('/^(ACC|TAX)_/', $code) ? 'HIGH' : 'LOW', 'description' => 'Old tasks of one kind that nobody started. Open this line to see each one; press "Take out" to work on one alone. The tool closes each by itself when its problem is gone.']
                 + ($l->status === 'DONE' ? ['status' => 'TODO', 'done_at' => null] : []));      // ticked as done while problems are still there: it stays open
         }
         return ['in' => $in, 'lines' => $lines];
