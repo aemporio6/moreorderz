@@ -65,6 +65,12 @@ class InventoryController extends Controller
     public function packaging(Request $r, int $id) { Perm::need($r->user(), 'stock.SEE'); return $this->run(fn () => \App\Services\Packaging::product($id, $r->query('qty') !== null ? (float) $r->query('qty') : null)); }
     public function packagingPo(Request $r, int $id) { abort_unless(Perm::has($r->user(), 'buying.SEE') || Perm::has($r->user(), 'stock.SEE'), 403); return $this->run(fn () => \App\Services\Packaging::po((int) Context::ent(), $id)); }
 
+    /** Owner 24-12 18:17: the stock goes to the marketplaces by itself. */
+    public function stockSend(Request $r) { return $this->run(fn () => \App\Services\StockSend::overview((int) Context::ent(), $r->user())); }
+    public function stockSendShop(Request $r, int $shop) { return $this->run(fn () => \App\Services\StockSend::one((int) Context::ent(), $shop, $r->user())); }
+    public function stockSendStop(Request $r) { return $this->run(fn () => \App\Services\StockSend::stop($r->boolean('on'), (int) Context::ent(), $r->user())); }
+    public function stockSendAct(Request $r, int $shop) { return $this->run(fn () => \App\Services\StockSend::act((int) Context::ent(), $shop, strtoupper((string) $r->input('do')), $r->only(['stage', 'listings']), $r->user())); }
+
     /** Inventory (d) rest: each shop's quantity against what we can sell. */
     public function shopCheck(Request $r) { Perm::need($r->user(), 'stock.SEE'); return \App\Services\ShopStockCheck::rows((int) Context::ent(), $r->user(), $r->query('shop') ? (int) $r->query('shop') : null, strtoupper((string) $r->query('state', ''))); }
     public function fbaLink(Request $r) { $d = $r->validate(['shop' => 'required|integer', 'sku' => 'required|string|max:100', 'product' => 'required|integer']); return $this->run(fn () => \App\Services\FbaLedger::link((int) Context::ent(), $r->user(), (int) $d['shop'], $d['sku'], (int) $d['product'])); }

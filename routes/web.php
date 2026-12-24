@@ -234,6 +234,10 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::post('vault/asset/{id}', [\App\Http\Controllers\InventoryController::class, 'vaultAsset'])->whereNumber('id');
         Route::get('packaging/product/{id}', [\App\Http\Controllers\InventoryController::class, 'packaging'])->whereNumber('id');      // owner 27-11 02:31
         Route::get('packaging/po/{id}', [\App\Http\Controllers\InventoryController::class, 'packagingPo'])->whereNumber('id');
+        Route::get('stock-send', [\App\Http\Controllers\InventoryController::class, 'stockSend']);      // owner 24-12: stock to the marketplaces
+        Route::get('stock-send/{shop}', [\App\Http\Controllers\InventoryController::class, 'stockSendShop'])->whereNumber('shop');
+        Route::post('stock-send/stop', [\App\Http\Controllers\InventoryController::class, 'stockSendStop']);
+        Route::post('stock-send/{shop}', [\App\Http\Controllers\InventoryController::class, 'stockSendAct'])->whereNumber('shop');
         Route::get('inventory/shop-check', [\App\Http\Controllers\InventoryController::class, 'shopCheck']);      // inventory (d) each shop's quantity vs available
         Route::get('inventory/families', [\App\Http\Controllers\InventoryController::class, 'families']);      // owner 03-12 one family, one parent
         Route::post('inventory/families/group', [\App\Http\Controllers\InventoryController::class, 'familyGroup']);

@@ -1031,6 +1031,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
       if (r === '#/roadmap') return await pageRoadmap();      // owner 26-11 23:23
       if (r.startsWith('#/fba-check')) return await pageFbaCheck();      // inventory (d)
       if (r.startsWith('#/shop-stock-check')) return await pageShopCheck();
+      if (r.startsWith('#/stock-send')) return await (await loadMod('stocksend')).page();      // owner 24-12
       if (r.startsWith('#/customer/')) return await pageCustomer(+r.split('/')[2]);      // MR-0072
       if (r === '#/customers' || r.startsWith('#/customers?') || r === '#/list/customers') return await pageCustomers(Object.fromEntries(new URLSearchParams(r.split('?')[1] || '')));
       if (r.startsWith('#/product-families')) return await pageFamilies();      // owner 03-12

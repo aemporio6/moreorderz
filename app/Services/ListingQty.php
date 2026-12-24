@@ -46,7 +46,7 @@ class ListingQty
         $ent = (int) DB::table('t_product_vendors')->where('id', $productId)->value('fk_id_ent'); $n = 0;
         $bundles = DB::table('t_listing_components')->where('fk_id_product', $productId)->where('f_active', 1)->pluck('fk_id_listing')->all();
         foreach (DB::table('t_product_listings')->where('f_active', 1)->where('status', 'ACTIVE')->where(fn ($w) => $w->where('fk_id_product', $productId)->orWhereIn('id', $bundles ?: [0]))->get() as $l) {
-            $p = self::profile((int) $l->fk_id_branch); $mode = $p->stock_sync_mode ?? 'OFF'; if ($mode === 'OFF') continue;
+            $p = self::profile((int) $l->fk_id_branch); $mode = $p->stock_sync_mode ?? 'OFF'; if ($mode === 'OFF' || StockSend::covers((int) $l->fk_id_branch, (int) $l->id)) continue;      // StockSend sends it by itself within 2 minutes
             if (self::qty($l, $p) > 0) continue;      /* a bundle may still be sellable from other stock rules – only a real 0 is pushed */
             if (DB::table('stock_push_queue')->where('fk_id_listing', $l->id)->where('status', 'PENDING')->where('qty', 0)->exists()) continue;
             DB::table('stock_push_queue')->insert(['fk_id_ent' => $ent ?: (int) $l->fk_id_ent, 'fk_id_branch' => $l->fk_id_branch, 'fk_id_listing' => $l->id, 'qty' => 0, 'action' => ($p->oos_action ?? 'ZERO') === 'END' ? 'END' : 'ZERO', 'via' => $mode, 'status' => 'PENDING', 'reason' => 'PRODUCT_OOS',
