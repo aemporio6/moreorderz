@@ -74,8 +74,10 @@ class FinanceExtras
         if (! in_array(Context::role(), ['OWNER', 'FINANCE', 'ACCOUNTANT'], true)) throw new \InvalidArgumentException('Only the Owner, Finance or the Accountant books a VAT return.');
         if ($to >= date('Y-m-d')) throw new \InvalidArgumentException('The VAT period has not ended yet.');
         if (DB::table('mo_vat_returns')->where(['fk_id_ent' => $ent, 'period_from' => $from, 'period_to' => $to])->whereIn('status', ['BOOKED', 'PAID'])->exists()) throw new \InvalidArgumentException('This VAT return is booked already.');
-        $c = self::vatCalc($ent, $from, $to);
-        return DB::transaction(function () use ($ent, $from, $to, $reference, $c) {
+        return DB::transaction(function () use ($ent, $from, $to, $reference) {
+            DB::table('t_enterprise')->where('id', $ent)->lockForUpdate()->value('id');      // audit 24-12: one return at a time per company – two presses in the same moment book it once
+            if (DB::table('mo_vat_returns')->where(['fk_id_ent' => $ent, 'period_from' => $from, 'period_to' => $to])->whereIn('status', ['BOOKED', 'PAID'])->lockForUpdate()->exists()) throw new \InvalidArgumentException('This VAT return is booked already.');
+            $c = self::vatCalc($ent, $from, $to);
             $date = self::openDate($ent, $to); $lines = [];
             $shopIds = DB::table('t_branches')->where('fk_id_ent', $ent)->pluck('id', 'shop_name');
             foreach ($c['shops'] as $s) if ($s['output_vat'] > 0) $lines[] = ['account' => '4000', 'debit' => $s['output_vat'], 'ref_id' => (int) $shopIds[$s['shop']], 'memo' => 'Output VAT ' . $s['shop']];
@@ -95,7 +97,8 @@ class FinanceExtras
     public static function vatPay(int $ent, int $id, int $bankId, string $date): array
     {
         if (! in_array(Context::role(), ['OWNER', 'FINANCE'], true)) throw new \InvalidArgumentException('Only the Owner or Finance pays the VAT.');
-        $r = DB::table('mo_vat_returns')->where('id', $id)->where('fk_id_ent', $ent)->first() ?? throw new \InvalidArgumentException('VAT return not found.');
+        return DB::transaction(function () use ($ent, $id, $bankId, $date) {      // audit 24-12: the row is held, so it is paid once
+        $r = DB::table('mo_vat_returns')->where('id', $id)->where('fk_id_ent', $ent)->lockForUpdate()->first() ?? throw new \InvalidArgumentException('VAT return not found.');
         if ($r->status !== 'BOOKED') throw new \InvalidArgumentException($r->status === 'PAID' ? 'This VAT return is paid already.' : 'Book the VAT return first.');
         $bank = self::bank($ent, $bankId); $amt = (float) $r->box5; if ($amt == 0.0) throw new \InvalidArgumentException('Nothing to pay or receive.');
         $date = self::openDate($ent, $date);
@@ -104,6 +107,7 @@ class FinanceExtras
         DB::table('mo_vat_returns')->where('id', $id)->update(['status' => 'PAID', 'pay_journal_id' => $jid, 'paid_at' => now()]);
         Audit::log('mo_vat_returns', $id, 'UPDATE', ['status' => ['BOOKED', 'PAID'], 'amount' => $amt], null, $ent);
         return ['journal' => $jid];
+        });
     }
 
     // ===================== loans =====================
@@ -133,12 +137,12 @@ class FinanceExtras
     public static function loanPay(int $ent, int $loanId, array $d): array
     {
         if (! in_array(Context::role(), ['OWNER', 'FINANCE'], true)) throw new \InvalidArgumentException('Only the Owner or Finance records a loan payment.');
-        $l = DB::table('fin_loans')->where('id', $loanId)->where('company_id', $ent)->first() ?? throw new \InvalidArgumentException('Loan not found.');
+        return DB::transaction(function () use ($ent, $loanId, $d) {      // audit 24-12: the loan is held while it is paid – the balance is always the last one
+        $l = DB::table('fin_loans')->where('id', $loanId)->where('company_id', $ent)->lockForUpdate()->first() ?? throw new \InvalidArgumentException('Loan not found.');
         $p = round((float) ($d['principal'] ?? 0), 2); $i = round((float) ($d['interest'] ?? 0), 2); $date = (string) ($d['date'] ?? date('Y-m-d'));
         if ($p < 0 || $i < 0 || $p + $i <= 0) throw new \InvalidArgumentException('Enter the principal and / or the interest.');
         if ($p > (float) $l->balance + 0.005) throw new \InvalidArgumentException('The principal is more than what is left of the loan (' . number_format((float) $l->balance, 2) . ').');
         $bank = self::bank($ent, (int) ($d['bank'] ?? $l->fk_id_bank_account)); $ref = $l->fk_id_account ?: $l->id;
-        return DB::transaction(function () use ($ent, $l, $p, $i, $date, $bank, $ref, $d) {
             $lines = $l->direction === 'TAKEN'
                 ? array_merge($p > 0 ? [['account' => '2400', 'debit' => $p, 'ref_id' => $ref]] : [], $i > 0 ? [['account' => '6200', 'debit' => $i, 'memo' => 'Loan interest']] : [], [['account' => '1000', 'credit' => $p + $i, 'ref_id' => (int) $bank->id]])
                 : array_merge([['account' => '1000', 'debit' => $p + $i, 'ref_id' => (int) $bank->id]], $p > 0 ? [['account' => '1150', 'credit' => $p, 'ref_id' => $ref]] : [], $i > 0 ? [['account' => '4100', 'credit' => $i, 'memo' => 'Loan interest received']] : []);
@@ -232,12 +236,14 @@ class FinanceExtras
     /** A partner's answer: ACCEPTED / DECLINED; RECEIVED books the money as capital in (Dr bank / Cr 2150) for that partner. */
     public static function callAnswer(int $ent, int $responseId, string $status, ?float $amount = null, ?int $bank = null, ?string $date = null): void
     {
-        $r = DB::table('fin_capital_call_responses as r')->join('fin_capital_calls as c', 'c.id', '=', 'r.call_id')->where('r.id', $responseId)->where('c.company_id', $ent)->first(['r.*', 'c.reason', 'c.status as call_status']) ?? throw new \InvalidArgumentException('Answer not found.');
+        DB::transaction(function () use ($ent, $responseId, $status, $amount, $bank, $date) {      // audit 24-12: the answer is held; money that is in is not booked a second time, and money and answer are saved together
+        $r = DB::table('fin_capital_call_responses as r')->join('fin_capital_calls as c', 'c.id', '=', 'r.call_id')->lockForUpdate()->where('r.id', $responseId)->where('c.company_id', $ent)->first(['r.*', 'c.reason', 'c.status as call_status']) ?? throw new \InvalidArgumentException('Answer not found.');
         if ($r->call_status !== 'OPEN') throw new \InvalidArgumentException('This capital call is closed.');
         $partnerSelf = Context::role() === 'PARTNER' && DB::table('fin_partner_users')->where('user_id', Context::userId())->value('investor_id') == $r->investor_id;
         if (! $partnerSelf && ! in_array(Context::role(), ['OWNER', 'FINANCE'], true)) throw new \InvalidArgumentException('Only the partner himself, the Owner or Finance answers a capital call.');
         if ($status === 'RECEIVED') {
             if ($partnerSelf) throw new \InvalidArgumentException('Finance books the money when it is on the bank.');
+            if ($r->status === 'RECEIVED' && (float) $r->amount_received >= (float) $r->amount_asked - 0.005) throw new \InvalidArgumentException('This money is booked already (' . number_format((float) $r->amount_received, 2) . ').');
             $amt = round((float) ($amount ?: $r->amount_asked), 2);
             PartnerService::capitalIn($ent, (int) $r->investor_id, $amt, (int) $bank, $date ?: date('Y-m-d'), 'Capital call: ' . $r->reason);
             DB::table('fin_capital_call_responses')->where('id', $responseId)->update(['status' => 'RECEIVED', 'amount_received' => DB::raw('amount_received + ' . $amt), 'responded_at' => now()]);
@@ -246,6 +252,7 @@ class FinanceExtras
         } else throw new \InvalidArgumentException('Unknown answer.');
         if (! DB::table('fin_capital_call_responses')->where('call_id', $r->call_id)->whereIn('status', ['SENT', 'ACCEPTED'])->exists()) DB::table('fin_capital_calls')->where('id', $r->call_id)->update(['status' => 'CLOSED']);
         Audit::log('fin_capital_call_responses', $responseId, 'UPDATE', ['status' => $status], null, $ent);
+        });
     }
 
     public static function callsPage(int $ent): array

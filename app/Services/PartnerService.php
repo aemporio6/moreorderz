@@ -277,6 +277,7 @@ class PartnerService
     {
         return DB::transaction(function () use ($ent, $partner, $amount, $bankId, $note) {
             if ($amount <= 0) throw new \InvalidArgumentException('The amount must be more than zero.');
+            DB::table('t_account')->where('id', $partner)->lockForUpdate()->value('id');      // audit 24-12: one request of a partner at a time – his balance is never taken out twice
             DB::table('fin_bank_accounts')->where('id', $bankId)->where('company_id', $ent)->first() ?? throw new \InvalidArgumentException('Choose the bank account to pay from.');
             $waiting = (float) DB::table('fin_withdrawals')->where('company_id', $ent)->where('investor_id', $partner)->where('status', 'REQUESTED')->sum('amount'); $bal = self::account($ent, $partner)['balance'];
             if ($amount > $bal - $waiting + 0.005) throw new \InvalidArgumentException('This is more than the ' . number_format(max(0, $bal - $waiting), 2) . ' that can be taken out now' . ($waiting > 0 ? ' (' . number_format($waiting, 2) . ' is already waiting)' : '') . '.');

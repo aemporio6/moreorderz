@@ -42,13 +42,18 @@ class MoneyService
         return DB::transaction(function () use ($ent, $d) {
             $open = round((float) ($d['opening_balance'] ?? 0), 2); $date = $d['opening_date'] ?? date('Y-m-d'); $cur = strtoupper($d['currency'] ?? Fx::base($ent));
             $id = DB::table('fin_bank_accounts')->insertGetId(['company_id' => $ent, 'bank_name' => $d['bank_name'], 'account_label' => $d['account_label'], 'currency' => $cur, 'opening_balance' => $open, 'opening_date' => $date, 'is_active' => 1, 'account_kind' => ($d['account_kind'] ?? 'BANK') === 'PROVIDER' ? 'PROVIDER' : 'BANK']);
-            if ($open != 0.0) {
-                $base = round(abs($open) * Fx::rate($cur, $date, $ent), 2); $side = $open > 0 ? ['debit', 'credit'] : ['credit', 'debit'];
-                Ledger::post($ent, $date, 'OPENING_BANK', $id, [['account' => '1000', $side[0] => $base, 'ref_id' => $id, 'amount_cur' => $open], ['account' => '3000', $side[1] => $base]], ['memo' => "Opening balance {$d['account_label']}", 'currency' => $cur]);
-            }
+            self::postOpening((object) ['id' => $id, 'company_id' => $ent, 'opening_balance' => $open, 'opening_date' => $date, 'currency' => $cur, 'account_label' => $d['account_label']]);
             Audit::log('fin_bank_accounts', $id, 'INSERT', ['label' => $d['account_label'], 'opening' => $open], null, $ent);
             return $id;
         });
+    }
+
+    /** The opening balance of an account in the books (nothing for zero). */
+    public static function postOpening(object $b): void
+    {
+        $ent = (int) $b->company_id; $open = round((float) $b->opening_balance, 2); if ($open == 0.0) return; $date = (string) ($b->opening_date ?: date('Y-m-d')); $cur = $b->currency ?: Fx::base($ent);
+        $base = round(abs($open) * Fx::rate($cur, $date, $ent), 2); $side = $open > 0 ? ['debit', 'credit'] : ['credit', 'debit'];
+        Ledger::post($ent, $date, 'OPENING_BANK', (int) $b->id, [['account' => '1000', $side[0] => $base, 'ref_id' => (int) $b->id, 'amount_cur' => $open], ['account' => '3000', $side[1] => $base]], ['memo' => "Opening balance {$b->account_label}", 'currency' => $cur]);
     }
 
     /** One row per account: balance by the books, balance by the statement lines, and what is still unmatched. */

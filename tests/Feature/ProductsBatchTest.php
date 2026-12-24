@@ -100,6 +100,7 @@ class ProductsBatchTest extends TestCase
         $own = $this->f('t_src_suppliers', ['fk_id_ent' => 1, 'supplier_code' => 'OWN-' . random_int(100, 999), 'supplier_name' => 'Our own stock', 'f_active' => 1]);
         Settings::set('PRODUCT_DEFAULT_VENDOR', $own, 1);
         $p = $this->prod('CEN-1', ['fk_id_vendor_inventory' => $own]); $q = $this->prod('SHOP-1');
+        DB::table('t_product_visibility')->insert(RecordService::fillNotNull('t_product_visibility', ['fk_id_product' => $q, 'fk_id_marketplace' => $this->f('cat_marketplaces', ['fk_id_ent' => 1, 'marketplace_short' => 'VisMp', 'f_active' => 1]), 'visibility_mode' => 'POOL']));      // audit 24-12: he changes what he can see
         $va = $this->makeUser('VA');
         // the rule's test: VA without products.edit_central edits the name of a central product → refused
         $this->actingAs($va)->postJson("/api/record/t_product_vendor/$p", ['values' => ['product_name_vendor' => 'New name']])->assertStatus(422)->assertJsonPath('errors._form.0', 'Cannot edit item of Local Inventory');

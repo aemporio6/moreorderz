@@ -196,7 +196,7 @@ class WorkflowContext
     /** "Save & Next": the next step, its preset (locked parents) and what already exists. */
     public static function saveNext(string $form, int $recordId, int $userId): array
     {
-        $table = Registry::table($form) ?? $form;
+        $table = Registry::table($form) ?? throw new \InvalidArgumentException('The saved record was not found.');
         $row = DB::table($table)->where('id', $recordId)->first() ?? throw new \InvalidArgumentException('The saved record was not found.');
         $cycle = (int) ($table === 't_src_cycles' ? $recordId : ($row->fk_id_cycle ?? 0)); if (! $cycle) throw new \InvalidArgumentException('This record is not part of a cycle.');
         $ctx = $table === 't_src_cycles' ? self::get($cycle, $userId) : self::remember($table, $recordId, $userId);

@@ -125,7 +125,9 @@ class PasswordReset
         if (mb_strlen($new) < 10) throw new \InvalidArgumentException('The new password needs at least 10 characters.');
         if ($new !== $again) throw new \InvalidArgumentException('The two passwords are not the same.');
         $u = DB::table('t_users')->where('id', $row->user_id)->where('f_active', 1)->first() ?? throw new \InvalidArgumentException('This link has expired or was used already. Ask for a new one.');
+        if ($why = SelfSignup::weak($new, array_merge(preg_split('/\s+/', (string) $u->display_name) ?: [], [strtok((string) $u->login_id, '@')]))) throw new \InvalidArgumentException($why);      // audit 24-12: the same rule as a new login
         DB::transaction(function () use ($row, $u, $new) {
+            DB::table('sys_signin_links')->where('user_id', $u->id)->whereNull('used_at')->update(['used_at' => now()]);      // a sign-in link sent before the new password stops working
             DB::table('sys_password_resets')->where('id', $row->id)->update(['used_at' => now()]);
             DB::table('t_users')->where('id', $u->id)->update(['password_hash' => Hash::make($new), 'remember_token' => null]);
             DB::table('sys_user_sessions')->where('user_id', $u->id)->whereNull('ended_at')->update(['ended_at' => now(), 'end_reason' => 'PWD_RESET']);      // every other session ends (the reset is no sign-in)

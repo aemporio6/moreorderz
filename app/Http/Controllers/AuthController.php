@@ -24,10 +24,13 @@ class AuthController extends Controller
         if (RateLimiter::tooManyAttempts($key, 5)) {
             return back()->withErrors(['login' => 'Too many tries. Wait ' . ceil(RateLimiter::availableIn($key) / 60) . ' minute(s) and try again.'])->onlyInput('login');
         }
+        $ipKey = 'login-ip:' . $r->ip(); $allKey = 'login-all:' . strtolower($data['login']);      // audit 24-12: also one network trying many logins, and one login tried from many networks (a trusted device of that login is never held up)
+        if (RateLimiter::tooManyAttempts($ipKey, 40) || (RateLimiter::tooManyAttempts($allKey, 25) && ! \App\Services\TrustedDevices::current($r))) return back()->withErrors(['login' => 'Too many tries. Wait 15 minutes, or use the sign-in link / fingerprint.'])->onlyInput('login');
         $u = User::where('login_id', $data['login'])->where('f_active', 1)->first();
         if (! $u && str_contains($data['login'], '@') && ($m = \App\Services\SelfSignup::userByEmail($data['login'])) && (int) $m->f_active === 1) $u = User::find($m->id);      // owner 19-12: sign in with the login name or the e-mail
         if (! $u || ! $u->password_hash || ! Hash::check($data['password'], $u->password_hash)) {
-            RateLimiter::hit($key, 900); \App\Services\Access::attempt($data['login'], $r->ip(), false); \App\Services\OwnerWatch::failed($data['login'], $u, 'wrong password');      // owner 16-12: the Owners know who is stuck
+            if (! $u || ! $u->password_hash) Hash::check($data['password'], '$2y$12$' . str_repeat('a', 21) . 'e' . str_repeat('b', 31));      // the answer takes as long as for a real login
+            RateLimiter::hit($key, 900); RateLimiter::hit($ipKey, 900); RateLimiter::hit($allKey, 900); \App\Services\Access::attempt($data['login'], $r->ip(), false); \App\Services\OwnerWatch::failed($data['login'], $u, 'wrong password');      // owner 16-12: the Owners know who is stuck
             Audit::log('t_users', $u?->id, 'LOGIN_FAIL', ['login' => $data['login']], null, $u?->fk_id_ent ?? 0);
             return back()->withErrors(['login' => 'Login or password is not right.'])->onlyInput('login');
         }

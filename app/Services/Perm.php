@@ -156,8 +156,9 @@ class Perm
     /** "View as": the Owner looks at the tool as another role (read-only). [base role, role key] or null. */
     private static ?array $viewAs = null;
     private static ?array $fieldRules = null;
+    private static ?array $menuRoles = null;      // audit 24-12: the menu lines' roles read once per request (was one question to the database per line, 1,084 for a VA's first page)
 
-    public static function flush(): void { AccessGrants::flush(); ExportLog::flush(); self::$cat = self::$rolePerms = self::$userPerms = self::$roles = self::$extraRoles = []; self::$viewAs = null; self::$fieldRules = null; Rights::flush(); }
+    public static function flush(): void { AccessGrants::flush(); ExportLog::flush(); self::$cat = self::$rolePerms = self::$userPerms = self::$roles = self::$extraRoles = []; self::$viewAs = null; self::$fieldRules = self::$menuRoles = null; Rights::flush(); }
 
     public static function viewAs(?string $base, ?string $key = null): void { self::$viewAs = $base ? [$base, $key ?: $base] : null; }
     public static function viewing(): ?array { return self::$viewAs; }
@@ -274,7 +275,7 @@ class Perm
         $c = self::catalogue();
         if (isset($c[$code])) return in_array($base, $c[$code][2], true);
         if (preg_match('/^form:([^:]+):(\w+)$/', $code, $m)) return Rights::defaultCan($base, $m[2], $m[1]);
-        if (str_starts_with($code, 'menu:')) return Rights::sees(DB::table('sidebar_modules')->where('module_key', substr($code, 5))->value('roles'), $base);
+        if (str_starts_with($code, 'menu:')) return Rights::sees((self::$menuRoles ??= DB::table('sidebar_modules')->pluck('roles', 'module_key')->all())[substr($code, 5)] ?? null, $base);
         return false;
     }
 

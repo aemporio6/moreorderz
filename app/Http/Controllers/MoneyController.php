@@ -250,6 +250,7 @@ class MoneyController extends Controller
             'amt' => ['Amount', fn ($x) => $x->remaining > 0 ? $x->remaining : $x->amount, null, 'amount'],
         ], ['supplier', 'po_number', 'milestone', 'currency', 'amount']);
         $d['rows'] = $rows->map(fn ($x) => (array) $x)->all();
+        $d['banks'] = \App\Services\Perm::has($r->user(), 'buying.PAY') ? DB::table('fin_bank_accounts')->where('company_id', (int) Context::ent())->where('is_active', 1)->get(['id', DB::raw("CONCAT(bank_name, ' · ', account_label) as name"), 'currency']) : [];      // audit 24-12: Record payment books it from a bank account
         return $d;
     }
 

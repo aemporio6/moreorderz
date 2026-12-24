@@ -104,7 +104,8 @@ class ProductsList
 
     public static function saveView(object $u, array $d): array
     {
-        $v = ['per' => in_array((int) ($d['per'] ?? 20), self::SIZES, true) ? (int) $d['per'] : 20, 'set' => ($d['set'] ?? '') === 'pricing' ? 'pricing' : 'default',
+        $d += ['per' => 20, 'status' => 'active', 'type' => ''];
+        $v = ['per' => in_array((int) ($d['per'] ?? 20), self::SIZES, true) ? (int) ($d['per'] ?? 20) : 20, 'set' => ($d['set'] ?? '') === 'pricing' ? 'pricing' : 'default',
             'status' => in_array($d['status'] ?? 'active', ['active', 'inactive', 'all', 'hidden', 'deleted'], true) ? $d['status'] : 'active', 'mp' => isset($d['mp']) && ctype_digit((string) $d['mp']) ? (int) $d['mp'] : null,
             'q' => mb_substr(trim((string) ($d['q'] ?? '')), 0, 100), 'type' => in_array(strtoupper((string) ($d['type'] ?? '')), self::OWNER_TYPES, true) ? strtoupper($d['type']) : '', 'hidden' => array_values(array_intersect((array) ($d['hidden'] ?? []), array_keys(self::DEFAULT_COLS + self::PRICING_COLS)))];
         DB::table('t_user_column_prefs')->updateOrInsert(['fk_id_user' => $u->id, 'page_key' => self::PAGE], ['prefs_json' => json_encode($v), 'hidden_columns' => '', 'updated_at' => now()]);

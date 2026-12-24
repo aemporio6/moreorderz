@@ -352,6 +352,13 @@ class Intake
         return (int) ($id ?: DB::table('cat_doc_types')->insertGetId(RecordService::fillNotNull('cat_doc_types', ['fk_id_ent' => 0, 'doc_type_name' => mb_substr($name, 0, 60), 'f_active' => 1, 'iso_doc_type' => strtoupper(substr(md5(mb_strtolower($name)), 0, 6))]))      /* 04-12 (THE BIG PLAN 2.4): its own code – with an empty one only ONE new kind could ever be made (unique company + code) */);
     }
 
+    /** A link never reaches inside the server – asked again at every turn the link takes (audit 24-12). */
+    private static function outsideOnly(string $link): void
+    {
+        $host = strtolower(trim((string) parse_url($link, PHP_URL_HOST), '[]')); $ip = filter_var($host, FILTER_VALIDATE_IP) ? $host : (string) gethostbyname($host);
+        if ($host === '' || $host === 'localhost' || (filter_var($ip, FILTER_VALIDATE_IP) && ! filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE))) throw new \InvalidArgumentException('That link points inside the server – not allowed.');
+    }
+
     /**
      * A link: a Google Drive file (shared "anyone with the link") is fetched; a Drive folder is walked with the Google Drive connection
      * (every file comes in, sub-folders too, up to 60 files); any other https link to a file is fetched. The link itself is kept with each file.
@@ -359,8 +366,7 @@ class Intake
     public static function fromLink(int $ent, object $u, string $link): array
     {
         $link = trim($link); if (! preg_match('~^https://~i', $link)) throw new \InvalidArgumentException('Paste a link that starts with https://');
-        $host = strtolower((string) parse_url($link, PHP_URL_HOST));
-        if (in_array($host, ['localhost', '127.0.0.1'], true) || preg_match('/^(10|127|169\.254|192\.168|172\.(1[6-9]|2\d|3[01]))\./', (string) gethostbyname($host))) throw new \InvalidArgumentException('That link points inside the server – not allowed.');
+        self::outsideOnly($link);
         if (preg_match('~drive\.google\.com/(?:drive/(?:u/\d+/)?folders/|open\?id=)([A-Za-z0-9_-]{15,})~', $link, $m) && str_contains($link, 'folders')) {
             $c = Connect\DriveFolders::connection() ?? throw new \InvalidArgumentException('A Drive folder is read with the Google Drive connection (Data & Reports › API connections). Until then, open the folder and drop its files here.');
             $ad = Connect\Connections::adapter($c); $out = []; $todo = [[$m[1], '']]; $seen = 0;
@@ -374,7 +380,7 @@ class Intake
         $get = $link; $name = basename((string) parse_url($link, PHP_URL_PATH)) ?: 'linked file';
         if (preg_match('~drive\.google\.com/(?:file/d/|open\?id=|uc\?(?:.*&)?id=)([A-Za-z0-9_-]{15,})~', $link, $m)) $get = 'https://drive.google.com/uc?export=download&id=' . $m[1];
         elseif (preg_match('~docs\.google\.com/spreadsheets/d/([A-Za-z0-9_-]{15,})~', $link, $m)) { $get = 'https://docs.google.com/spreadsheets/d/' . $m[1] . '/export?format=xlsx'; $name = 'Google sheet.xlsx'; }
-        $resp = Http::timeout(60)->withOptions(['allow_redirects' => ['max' => 5]])->get($get);
+        $resp = Http::timeout(60)->withOptions(['allow_redirects' => ['max' => 5, 'protocols' => ['https'], 'on_redirect' => fn ($q, $a, $to) => self::outsideOnly((string) $to)]])->get($get);
         if ($resp->failed()) throw new \InvalidArgumentException('The link could not be fetched (' . $resp->status() . '). Is it shared as "anyone with the link"?');
         $body = $resp->body(); $ct = (string) $resp->header('Content-Type');
         if (str_contains($ct, 'text/html') && preg_match('/<title>/i', substr($body, 0, 3000))) throw new \InvalidArgumentException('The link opened a web page, not a file – in Drive choose Share › "Anyone with the link", or download the file and drop it here.');

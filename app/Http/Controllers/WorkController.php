@@ -54,7 +54,7 @@ class WorkController extends Controller
     /** Export what the user sees (columns, order, filters) as CSV, Excel or PDF; "json" gives the rows for Copy. */
     public function export(Request $r, string $key)
     {
-        \App\Services\Perm::need($r->user(), "form:$key:EXPORT");
+        \App\Services\Perm::need($r->user(), "form:$key:EXPORT"); abort_unless(\App\Services\Registry::exists($key), 404, 'Unknown form.');
         $fmt = strtoupper((string) $r->query('format', 'CSV'));
         if ($fmt === 'JSON') { [$head, $rows] = RecordService::export($key, $r->query()); return ['head' => $head, 'rows' => array_slice($rows, 0, 5000)]; }
         if ($fmt === 'GSHEET') {      // owner 06-12: the list as a Google Sheet in the connected Google Drive
@@ -184,7 +184,7 @@ class WorkController extends Controller
     public function messageLogCsv(Request $r) { try { $csv = \App\Services\MessageLog::csv($r->user(), $r->only(['person', 'channel', 'task', 'status', 'direction', 'q'])); } catch (\InvalidArgumentException $e) { abort(403, $e->getMessage()); }
         return response($csv, 200, ['Content-Type' => 'text/csv', 'Content-Disposition' => 'attachment; filename="message_log_' . date('Ymd_Hi') . '.csv"']); }
     public function taskMessages(Request $r, int $id) { return \App\Services\MessageLog::forTask($id, $r->user(), $r->integer('page') ?: 1); }
-    public function recordMessages(Request $r, string $key, int $id) { Rights::check('VIEW', $key); return \App\Services\MessageLog::forRecord((string) \App\Services\Registry::table($key), $id, $r->user(), $r->integer('page') ?: 1); }
+    public function recordMessages(Request $r, string $key, int $id) { Rights::check('VIEW', $key); RecordService::mayOpen($key, $id); return \App\Services\MessageLog::forRecord((string) \App\Services\Registry::table($key), $id, $r->user(), $r->integer('page') ?: 1); }
     /** R-G_CORE-41 task page, R-G_CORE-6 proof switch, checklist / proof / comments on the web, R-G_CORE-34 task CSV import. */
     public function taskPage(Request $r, int $id) { return \App\Services\TaskActions::page($id, $r->user()); }
     public function taskProofOff(Request $r, int $id) { return $this->act(fn () => \App\Services\TaskActions::proofOff($id, $r->user(), (string) $r->input('reason'))); }

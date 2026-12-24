@@ -206,6 +206,32 @@ class RecordService
         return $row;
     }
 
+    /** Audit 24-12 (A08): what hangs on a record (documents, messages, where it came from) opens only for who may open the record. */
+    public static function mayOpen(string $formKey, int $id): void
+    {
+        $table = Registry::table($formKey) ?? abort(404); $q = DB::table($table)->where(Registry::pk($table), $id); self::scope($q, $table); if (! $q->exists()) abort(404, 'Record not found.');
+    }
+
+    /**
+     * The door of a save (audit 24-12, A07): what a person may not open he may not change either – the same company and shop filter as get().
+     * And a record is never put into a shop or a company that is not his.
+     */
+    public static function maySave(string $formKey, ?int $id, array $input): void
+    {
+        $table = Registry::table($formKey) ?? abort(404); $u = \Illuminate\Support\Facades\Auth::user();
+        if ($id) { $q = DB::table($table)->where(Registry::pk($table), $id); self::scope($q, $table); if (! $q->exists()) {
+            if ($table === 't_product_vendors' && ($o = (array) DB::table($table)->where('id', $id)->where('fk_id_ent', Context::ent())->first()) && ($why = CentralInventory::check([], $o, $id))) throw ValidationException::withMessages($why);      // a product of the central stock says so in its own words
+            $new = (array) DB::table($table)->where(Registry::pk($table), $id)->first();      // the record he has just made himself, before it is given to a shop: he may finish it
+            if (! ($table === 't_product_vendors' && $new && $u && (int) ($new['created_by'] ?? 0) === (int) $u->id && in_array((int) ($new['fk_id_ent'] ?? 0), Context::ents() ?: [], true))) abort(404, 'Record not found.'); } }
+        foreach (Registry::fields($formKey) as $f) {
+            $col = (string) $f['column_name']; $v = $input[$f['field_name']] ?? $input[$col] ?? null;
+            if (! is_scalar($v) || ! ctype_digit((string) $v) || (int) $v < 1) continue;
+            if ($table !== 't_branches' && in_array($col, ['fk_id_branch', 'fk_id_shop', 'branch_id'], true) && ! Perm::shopAllowed($u, (int) $v)) abort(403, 'This shop is not one of your shops. Ask the Owner if you need it.');
+            if ($table !== 't_enterprise' && ($col === 'fk_id_ent' || ($col === 'company_id' && str_starts_with($table, 'fin_'))) && ($mine = Perm::companies($u)) !== null && ! in_array((int) $v, $mine, true)
+                && DB::table('t_enterprise')->where('id', (int) $v)->exists()) abort(403, 'You cannot work in that company.');
+        }
+    }
+
     /** Values of a new record: registry defaults + anything passed in the context (e.g. the parent record). */
     public static function blank(string $formKey, array $ctx = []): array
     {
@@ -236,6 +262,7 @@ class RecordService
         $pk = Registry::pk($table);
         $quick = ! empty($opt['quick']);
         $data = []; $errors = []; $typed = 0; $cand = 0;
+        if (! $id && ($why = BookedRecords::check($table, [], [], null))) throw ValidationException::withMessages($why);      // audit 24-12: made on its own screen, which books it too
         $old = $id ? (array) (DB::table($table)->where($pk, $id)->first() ?? abort(404)) : [];
         if ($id) AddLock::check($table, $old, \Illuminate\Support\Facades\Auth::user());      /* owner 10-12: an added value is fixed in Setup after its grace time */
         if (! $id && ($table === 't_account' || str_starts_with($table, 't_account_'))) $input = PartyDefaults::input($formKey, $table, $input);      /* R-C-12 derived defaults of a person's rows */
@@ -291,6 +318,7 @@ class RecordService
         if ($roleSet !== null && ! $errors && ($why = PersonRoles::check($id, $roleSet))) $errors['account_role[]'] = $why;
         PersonRules::$reason = (string) ($opt['reason'] ?? $opt['dup_reason'] ?? '');
         $errors = FormRules::check($formKey, $data, $old, $id, $errors) + $errors;      // a form's own message (old texts) wins over the general one      // typed codes, shares, uniqueness of this form (R-F_SETUP-35)
+        if (! $errors) $errors = BookedRecords::check($table, $data, $old, $id);      // audit 24-12: a figure in the books or in the stock changes on its own screen only
         if ($errors) throw ValidationException::withMessages($errors);
 
         $data = StepFormulas::apply($table, $data, $old);      /* R-B_SOURCING-33 the live formulas, recomputed on the server */
@@ -372,6 +400,7 @@ class RecordService
             FormAssist::remember($formKey, $data);   // for the "you used this last time" chips
             Learn::notePicks($formKey, $data);      // owner 03-12 19:23: a dropdown always filled the same way fills itself
             if ($table === 't_src_po_lines') PoLines::sync((int) $id);
+            BookedRecords::after($table, (int) $id, $data, $old, $created);      // audit 24-12: an expense / an opening balance typed on the form is in the books too
             if ($table === 't_account_banks') SupplierBanks::afterSave((int) $id);
             Payroll::inputChanged($table, (int) ($data['fk_id_ent'] ?? $ent ?? 0) ?: null);      // owner 17-12: an Off / On or a new entry works the open pay month out again
             if (str_starts_with($table, 't_src_') && $table !== 't_src_cycles' && ($cyc = (int) ($data['fk_id_cycle'] ?? $old['fk_id_cycle'] ?? 0))) CycleAlerts::repair($cyc);      // the un-skipping of a step happens here, when its record is saved – not when a screen is read
@@ -583,6 +612,7 @@ class RecordService
         if (! $ents) return;
         if (Registry::hasColumn($table, 'fk_id_ent')) $q->where(fn ($w) => $w->whereIn("$table.fk_id_ent", $ents)->orWhere("$table.fk_id_ent", 0)->orWhereNull("$table.fk_id_ent"));
         elseif (Registry::hasColumn($table, 'company_id')) $q->where(fn ($w) => $w->whereIn("$table.company_id", $ents)->orWhereNull("$table.company_id"));
+        elseif (str_starts_with($table, 't_account_') && Registry::hasColumn($table, 'fk_id_account')) $q->where(fn ($w) => $w->whereNull("$table.fk_id_account")->orWhereNotIn("$table.fk_id_account", DB::table('t_account')->select('id')->where('fk_id_ent', '>', 0)->whereNotIn('fk_id_ent', $ents)));      // audit 24-12 (A09): the cards, IDs, e-mails … of a person of another company
     }
 
     /** Dropdown values shown as words in lists. */

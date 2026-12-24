@@ -17,6 +17,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->preventRequestForgery(except: ['api/device/*', 'device/session', 'api/mytool/*', 'print-agent/*', 'share-in', 'wa/inbound', 'agent-log', 'push/act/*']);
         $middleware->appendToGroup('web', \App\Http\Middleware\TrustedDevice::class);      // Phase 9.5 sign in once per device
         $middleware->prependToPriorityList(\Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests::class, \App\Http\Middleware\TrustedDevice::class);      // … before "auth" looks
+        $middleware->append(\App\Http\Middleware\SafeHeaders::class);      // audit 24-12
         $middleware->append(\App\Http\Middleware\CompressJson::class);
         $middleware->append(\App\Http\Middleware\SlowLog::class);      // owner 26-11 'slow': find the slow screens from real use      // owner 26-11 'slow'
     })

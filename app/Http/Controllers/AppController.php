@@ -467,7 +467,7 @@ class AppController extends Controller
 
     public function save(Request $r, string $key, ?int $id = null)
     {
-        Rights::check($id ? 'EDIT' : 'ADD', $key);
+        Rights::check($id ? 'EDIT' : 'ADD', $key); RecordService::maySave($key, $id, (array) $r->input('values', []));
         try { $res = RecordService::save($key, (array) $r->input('values', []), $id, ['quick' => $r->boolean('quick'), 'reason' => $r->input('reason'), 'dup_reason' => $r->input('dup_reason')]); }
         catch (\App\Services\LookAlikeFound $e) { return response()->json(['message' => $e->getMessage(), 'status' => 'duplicate', 'people' => $e->matches], 409); }      /* R-C-8 */
         catch (\InvalidArgumentException $e) { return response()->json(['message' => $e->getMessage()], 422); }

@@ -11,6 +11,7 @@ class Numbering
     {
         $yymm = date('ym', strtotime($date ?? 'now'));
         return DB::transaction(function () use ($docType, $ent, $yymm) {
+            if (! DB::table('sys_sequences')->where(['fk_id_ent' => $ent, 'doc_type' => $docType, 'yymm' => $yymm])->exists()) DB::table('sys_sequences')->upsert([['fk_id_ent' => $ent, 'doc_type' => $docType, 'yymm' => $yymm, 'last_no' => 0]], ['fk_id_ent', 'doc_type', 'yymm'], ['last_no' => DB::raw('last_no')]);      // audit 24-12: two people at the first number of a month no longer block each other
             $row = DB::table('sys_sequences')->where(['fk_id_ent' => $ent, 'doc_type' => $docType, 'yymm' => $yymm])->lockForUpdate()->first();
             if ($row) {
                 $no = $row->last_no + 1;

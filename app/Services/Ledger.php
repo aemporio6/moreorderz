@@ -103,18 +103,18 @@ class Ledger
     /** Reverse a journal: same lines with the sides swapped, dated $date (default today). */
     public static function reverse(int $journalId, ?string $date = null, ?string $memo = null): int
     {
-        $j = DB::table('gl_journals')->where('id', $journalId)->first() ?? throw new \RuntimeException('Journal not found.');
+        return DB::transaction(function () use ($journalId, $date, $memo) {      // audit 24-12: two presses in the same moment – the second waits here and is then refused
+        $j = DB::table('gl_journals')->where('id', $journalId)->lockForUpdate()->first() ?? throw new \RuntimeException('Journal not found.');
         if ($j->reversed_by_id) throw new \RuntimeException("Journal {$j->journal_no} is already reversed.");
         $lines = DB::table('gl_lines as l')->join('gl_accounts as a', 'a.id', '=', 'l.account_id')->where('l.journal_id', $journalId)
             ->get(['a.code', 'l.debit', 'l.credit', 'l.ref_type', 'l.ref_id', 'l.memo', 'l.amount_cur'])
             ->map(fn ($l) => ['account' => $l->code, 'debit' => $l->credit, 'credit' => $l->debit, 'ref_type' => $l->ref_type, 'ref_id' => $l->ref_id, 'memo' => $l->memo,
                 'amount_cur' => $l->amount_cur === null ? null : -$l->amount_cur])->all();
         foreach ($lines as &$l) { if ((float) $l['debit'] == 0.0) unset($l['debit']); else unset($l['credit']); }
-        return DB::transaction(function () use ($j, $lines, $date, $memo) {
-            $rid = self::post((int) $j->fk_id_ent, $date ?? date('Y-m-d'), $j->source_type, $j->source_id, $lines,
-                ['memo' => $memo ?? "Reversal of {$j->journal_no}", 'currency' => $j->currency, 'fx_rate' => $j->fx_rate, 'reverses_id' => $j->id, 'allow_no_ref' => true]);
-            DB::table('gl_journals')->where('id', $j->id)->update(['reversed_by_id' => $rid]);
-            return $rid;
+        $rid = self::post((int) $j->fk_id_ent, $date ?? date('Y-m-d'), $j->source_type, $j->source_id, $lines,
+            ['memo' => $memo ?? "Reversal of {$j->journal_no}", 'currency' => $j->currency, 'fx_rate' => $j->fx_rate, 'reverses_id' => $j->id, 'allow_no_ref' => true]);
+        DB::table('gl_journals')->where('id', $j->id)->update(['reversed_by_id' => $rid]);
+        return $rid;
         });
     }
 
