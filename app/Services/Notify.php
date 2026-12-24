@@ -55,11 +55,12 @@ class Notify
 
     public static function bell(object $u): array
     {
-        $unread = DB::table('tm_notifications')->where('user_id', $u->id)->whereNull('read_at')->count();
+        // the red number = what needs him now (and his own open tasks); what can wait is counted inside the list only. A line without a level is from before 24-12: it can wait.
+        $unread = DB::table('tm_notifications')->where('user_id', $u->id)->whereNull('read_at')->count(); $now = $unread ? DB::table('tm_notifications')->where('user_id', $u->id)->whereNull('read_at')->where('level', 'NOW')->count() : 0;
         $tasks = DB::table('tasks')->where('owner_user_id', $u->id)->whereNotIn('status', ['DONE', 'APPROVED', 'CANCELLED', 'IN_LINE'])->count();
-        $items = DB::table('tm_notifications')->where('user_id', $u->id)->orderByRaw("(read_at IS NULL AND COALESCE(level, 'NOW') = 'NOW') DESC")->orderByDesc('id')->limit(10)->get()->map(fn ($n) => ['id' => $n->id, 'type' => $n->type, 'group' => self::TYPES[$n->type] ?? 'System', 'text' => $n->text, 'url' => $n->url ?: '#/tasks', 'unread' => $n->read_at === null, 'level' => $n->level ?: 'NOW', 'at' => (string) $n->created_at])->all();
-        $total = $unread + $tasks;
-        return ['badge' => $total > 99 ? '99+' : (string) $total, 'count' => $total, 'unread' => $unread, 'open_tasks' => $tasks, 'items' => $items];
+        $items = DB::table('tm_notifications')->where('user_id', $u->id)->orderByRaw("(read_at IS NULL AND level = 'NOW') DESC")->orderByDesc('id')->limit(10)->get()->map(fn ($n) => ['id' => $n->id, 'type' => $n->type, 'group' => self::TYPES[$n->type] ?? 'System', 'text' => $n->text, 'url' => $n->url ?: '#/tasks', 'unread' => $n->read_at === null, 'level' => $n->level ?: 'DAY', 'at' => (string) $n->created_at])->all();
+        $total = $now + $tasks;
+        return ['badge' => $total > 99 ? '99+' : (string) $total, 'count' => $total, 'unread' => $unread, 'now' => $now, 'open_tasks' => $tasks, 'items' => $items];
     }
 
     public static function read(object $u, ?int $id): array
