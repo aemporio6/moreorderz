@@ -27,10 +27,12 @@
     const press = id => () => { const b = $('#' + id, store); if (b) b.click(); };
     more.onclick = () => { const has = id => $('#' + id, store), n = place ? +($('#placeN', place) || {}).textContent || 0 : 0;
       menuOf(more, [n && { t: 'Papers to put in place', s: 'Shared and filed things that wait for you', n, go: () => go('#/import') }, has('btnFocus') && { t: 'Focus', s: 'Look only at some shops, marketplaces, companies or brands', go: press('btnFocus') }, { t: 'Recent pages and favourites', s: 'Go back to where you worked', go: press('btnRecent') }, { t: 'Keep this page as a favourite', s: 'It then stands under Recent and favourites', go: press('btnFav') }, '-',
-        { t: 'Refresh the numbers', s: 'Reads everything again, keeps your filters', go: press('btnRefresh') }, { t: 'Open this page in a new tab', go: press('btnNewTab') }, { t: 'Full screen', go: press('btnFull') }, { t: 'Help on every screen', s: 'Shows or hides the guidance', go: press('btnHelp') }, '-',
+        { t: 'Refresh the numbers', s: 'Reads everything again, keeps your filters', go: press('btnRefresh') }, { t: 'Open this page in a new tab', go: press('btnNewTab') }, { t: 'Full screen', go: press('btnFull') }, { t: 'Help on every screen', s: 'Shows or hides the guidance', go: press('btnHelp') }, $('#fbBtn') && { t: 'Tell us: missing, wrong or wanted', s: 'Goes to the owner with this page', go: () => $('#fbBtn').click() }, window.MO_INSTALL && { t: 'Install the MoreOrderz app', s: 'An icon on this computer or phone', go: () => window.MO_INSTALL() }, '-',
         fx && { t: 'Exchange rates today', s: [...fx.querySelectorAll('span')].map(x => x.textContent.trim()).filter(x => /=/.test(x)).join('   ').replace(/[▼▲]/g, ''), go: () => go('#/fx') }, has('btnNews') && { t: 'What is new', go: () => go('#/whats-new') }, { t: 'Go back to the old look', s: 'You can come back to the new one any time', go: () => sw('OLD') }].filter(Boolean)); };
     const q = $('#q', t); if (q) q.placeholder = 'Search or jump to – an order, a product, a supplier, a screen…';
   }
+  /* "Guide me" stands beside the page's name, never over the work */
+  function guidePill() { const h = $('#main .page-head h1'), g = $('#gnBtn'); if (!h || !g) return; let p = $('#nlGuide'); if (!p) { p = document.createElement('button'); p.type = 'button'; p.id = 'nlGuide'; p.className = 'nl-guide'; p.title = 'What to do on this screen'; p.onclick = () => $('#gnBtn').click(); h.appendChild(p); } const c = $('#gnCnt'), n = c && !c.hidden ? c.textContent.trim() : '', x = `${ic('help')}<span>Guide me</span>${n ? `<b>${esc(n)}</b>` : ''}`; if (p.dataset.n !== n || !p.innerHTML) { p.dataset.n = n; p.innerHTML = x; } }
   const sw = v => { try { localStorage.setItem('mo_look', v); } catch (e) {} location.reload(); };
 
   /* ---- the buttons of a page: ONE main button, at most two beside it, the rest in words under More ---- */
@@ -62,7 +64,7 @@
     if (!batch) { h1.childNodes[0].textContent = 'Sales'; sub.textContent = 'Every order of the shops you work on.'; }
     const imp = { t: 'Import sales', s: 'Bring in the file of a marketplace', go: () => go('#/sales-import') }, nsale = { t: 'New sale', s: 'Write one order by hand', go: () => { const b = $('#main #pfNew') || [...$$('#main .nl-store button')].find(x => /new sale/i.test(x.textContent)); b ? b.click() : go('#/create/sale'); } };
     const confirm = d.batch_info && d.batch_info.status !== 'Confirmed' && d.rights.confirm ? { t: 'Confirm this month', go: () => go(`#/confirm?shop=${d.batch_info.shop}&month=${d.batch_info.month}`) } : null;
-    const act = () => actions(confirm || imp, [d.rights && d.rights.export && !d.need && { t: 'Export', s: 'Take these lines out as a file', go: () => $('#slExport') && $('#slExport').click() }, nsale].filter(Boolean)); act(); late(act);
+    const act = () => actions(confirm || imp, [d.rights && d.rights.export && !d.need && { t: 'Export', s: 'Take these lines out as a file', go: () => $('#slExport') && $('#slExport').click() }, nsale].filter(Boolean)); act(); late(act); late(guidePill);
 
     /* numbers: the five that matter, the rest one press away */
     const kp = m.querySelector('.kpis'); if (kp) { kp.classList.add('nl-kpis'); const T5 = ['Records', 'Total sale', 'Profit before fee', 'Marketplace fee', 'Net profit']; const ks = [...kp.children]; const nm = k => (k.querySelector('.lbl') || {}).textContent.replace('?', '').trim();
@@ -150,7 +152,7 @@
         ${d.morning ? `<div class="nl-box nl-quiet">Your morning summary comes at <b>${esc(d.morning.at)}</b>, ${esc(d.morning.ways.join(', '))}. <a href="#" id="tdMorn">See it</a>${d.morning.change ? ` · <a href="${esc(d.morning.change)}">Change</a>` : ''}</div>` : ''}
       </aside></div>`;
     late(() => { const w = $('#gnLine'), h = m.querySelector('.nl-hero'); if (w && h && h.previousElementSibling === w) h.after(w); });
-    const re = () => t.pageToday(); actions(null, []); late(() => actions(null, []));
+    late(guidePill); const re = () => t.pageToday(); actions(null, []); late(() => actions(null, []));
     $$('[data-tg]', m).forEach(b => b.onclick = () => { t.TODAY.g = b.dataset.tg; K.page = 0; const y = scrollY; today(d, t); scrollTo(0, y); }); if ($('#nlMoreL')) $('#nlMoreL').onclick = () => { K.page = list.length; const y = scrollY; today(d, t); scrollTo(0, y); };
     if ($('#tdRe')) $('#tdRe').onclick = re; try { t.askBind(m); } catch (e) {} const q = $('#askQ'); if (q) q.placeholder = 'Ask in your own words – what should I order this week?'; try { t.wa($('#nlWa')); } catch (e) {}
     if ($('#tdMorn')) $('#tdMorn').onclick = async e => { e.preventDefault(); try { const x = await api('tasks/digest-preview'); modal('Your morning summary', 'Exactly what you get at ' + d.morning.at + '.', `<pre style="white-space:pre-wrap;font:14px/1.55 var(--font);margin:0">${esc(x.text || '')}${x.team ? '\n\n' + esc(x.team) : ''}${x.exceptions ? '\n\n' + esc(x.exceptions) : ''}</pre>`); } catch (er) { toast(er.message, 'err'); } };

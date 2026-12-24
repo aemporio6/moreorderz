@@ -22,9 +22,9 @@ const fxLine = (cost, r) => r && r.fx_rate && r.fx_currency && +r.fx_rate !== 1 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const csrf = $('meta[name=csrf-token]').content;
   // phone app: when the browser offers to install, show one small button (once per session)
-  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); const b = document.createElement('button'); b.className = 'btn primary'; b.textContent = 'Install the MoreOrderz app';
+  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); const b = document.createElement('button'); b.id = 'installBtn'; b.className = 'btn primary'; b.textContent = 'Install the MoreOrderz app'; window.MO_INSTALL = () => { window.MO_INSTALL = null; b.remove(); e.prompt(); };
     b.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:60;box-shadow:0 4px 16px rgba(0,0,0,.2)';
-    b.onclick = async () => { b.remove(); e.prompt(); try { await e.userChoice; } catch (x) {} }; setTimeout(() => b.remove(), 30000); document.body.appendChild(b); });
+    b.onclick = async () => { window.MO_INSTALL = null; b.remove(); e.prompt(); try { await e.userChoice; } catch (x) {} }; setTimeout(() => b.remove(), 30000); document.body.appendChild(b); });
   const S = { boot: null, route: '#/home', hist: [], fwd: [] };
   /* audit 10-12: S.today was read by three screens (Bank and cash, What-if, Product profit by period) but never set – they showed "Cannot read properties of undefined". Today in the person's own day. */
   Object.defineProperty(S, 'today', { get: () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); } });
