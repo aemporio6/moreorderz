@@ -32,7 +32,8 @@ class SourcingBoard
             $people[$k] ??= ['key' => $k, 'kind' => $kind, 'id' => $id, 'name' => $row->name, 'initials' => self::initials((string) $row->name), 'whatsapp' => self::wa($row->phone), 'items' => []];
             $people[$k]['items'][] = ['item' => $item, 'cycle' => $cycle, 'message' => str_replace('<name>', (string) $row->name, $text)];
         };
-        foreach (self::openCycles($ent) as $cy) foreach (CycleAlerts::detect($ent, $cy) as $r) {
+        $by = collect(CycleAlerts::detect($ent))->groupBy('cycle');
+        foreach (self::openCycles($ent) as $cy) foreach ($by->get($cy, []) as $r) {
             $rid = (int) ($r['opt']['record_id'] ?? 0);
             switch ($r['code']) {
                 case 'SRC_PAY_DUE':

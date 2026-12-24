@@ -25,11 +25,13 @@ class NotListed
     /** The universe of one shop: [product id => row] (visible, active, stock > 0, not OOS, not a parent). */
     public static function universe(int $ent, object $shop, array $f = []): array
     {
-        $parents = DB::table('t_product_vendors')->where('fk_id_ent', $ent)->where('f_id_parent', '>', 0)->where('f_active', 1)->distinct()->pluck('f_id_parent')->all();
+        /* audit 24-12: read on the real figures 58 s for 46 shops – the visibility was looked up once per product and shop through an IN that no index answers. The ids first, then the products. */
+        $parents = Memo::of("notlisted.parents:$ent", fn () => DB::table('t_product_vendors')->where('fk_id_ent', $ent)->where('f_id_parent', '>', 0)->where('f_active', 1)->distinct()->pluck('f_id_parent')->all());
+        $seen = DB::table('t_product_visibility as v')->where('v.fk_id_marketplace', $shop->fk_id_marketplace)
+            ->where(fn ($w) => $w->where(fn ($x) => $x->where('v.fk_id_branch', 0)->orWhereNull('v.fk_id_branch'))->where('v.visibility_mode', 'POOL')->orWhere('v.fk_id_branch', $shop->id))->distinct()->pluck('v.fk_id_product')->all();
         $q = DB::table('t_product_vendors as p')->where('p.fk_id_ent', $ent)->where('p.f_active', 1)->where('p.stock', '>', 0)->where(fn ($w) => $w->whereNull('p.f_out_of_stock')->orWhere('p.f_out_of_stock', 0))
             ->whereNotIn('p.id', $parents ?: [0])->whereNull('p.fk_id_merged_into')
-            ->whereExists(fn ($v) => $v->from('t_product_visibility as v')->whereRaw('v.fk_id_product IN (p.id, p.f_id_parent)')->where('v.fk_id_marketplace', $shop->fk_id_marketplace)
-                ->where(fn ($w) => $w->where(fn ($x) => $x->where('v.fk_id_branch', 0)->orWhereNull('v.fk_id_branch'))->where('v.visibility_mode', 'POOL')->orWhere('v.fk_id_branch', $shop->id)));
+            ->where(fn ($w) => $w->whereIn('p.id', $seen ?: [0])->orWhereIn('p.f_id_parent', $seen ?: [0]));
         if (! empty($f['type'])) $q->where('p.e_product_type', $f['type']);
         if (! empty($f['preset'])) $q->where('p.fk_id_car_pkg_svc', (int) $f['preset']);
         if (! empty($f['packing'])) $q->where('p.fk_id_packing', (int) $f['packing']);

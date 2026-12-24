@@ -64,6 +64,16 @@ class CloseService
         return $n;
     }
 
+    /** audit 24-12: the close runs and the months with activity of every shop in three queries: [ "shop|YYYY-MM" => run ], [ "shop|YYYY-MM" => true ] – the same answers as run() and hasActivity(). */
+    public static function states(int $ent, string $fromMonth, string $toMonth): array
+    {
+        $a = $fromMonth . '-01'; $b = date('Y-m-t', strtotime($toMonth . '-01')); $runs = []; $act = [];
+        foreach (DB::table('aud_runs')->where('fk_id_ent', $ent)->whereBetween('period_month', [$fromMonth, $toMonth])->where('status', '<>', 'SUPERSEDED')->orderBy('version')->get() as $r) $runs[$r->fk_id_branch . '|' . $r->period_month] = $r;
+        foreach (DB::table('t_sales')->where('fk_id_ent', $ent)->where('sale_source', 'active')->whereIn('status', ['Pending', 'Confirmed'])->whereBetween('d_order', [$a, $b])->groupByRaw("fk_id_branch, DATE_FORMAT(d_order, '%Y-%m')")->selectRaw("fk_id_branch s, DATE_FORMAT(d_order, '%Y-%m') m")->get() as $r) $act[$r->s . '|' . $r->m] = true;
+        foreach (DB::table('mo_settlements')->where('fk_id_ent', $ent)->whereBetween('statement_date', [$a, $b])->groupByRaw("fk_id_branch, DATE_FORMAT(statement_date, '%Y-%m')")->selectRaw("fk_id_branch s, DATE_FORMAT(statement_date, '%Y-%m') m")->get() as $r) $act[$r->s . '|' . $r->m] = true;
+        return [$runs, $act];
+    }
+
     /** Has this shop anything in this month (sale lines or statements)? */
     public static function hasActivity(int $ent, int $branchId, string $from, string $to): bool
     {
@@ -259,11 +269,11 @@ class CloseService
     public static function syncLedgerLock(int $ent): string
     {
         $first = min(array_filter([DB::table('t_sales')->where('fk_id_ent', $ent)->where('sale_source', 'active')->whereIn('status', ['Pending', 'Confirmed'])->min('d_order'), DB::table('mo_settlements')->where('fk_id_ent', $ent)->min('statement_date'), date('Y-m-d')]));
-        $shops = DB::table('t_branches')->where('fk_id_ent', $ent)->pluck('id'); $upTo = (string) Settings::get('GL_LOCKED_UPTO', $ent, ''); $any = false;
+        $shops = DB::table('t_branches')->where('fk_id_ent', $ent)->pluck('id'); [$runs, $acts] = self::states($ent, substr($first, 0, 7), date('Y-m')); $upTo = (string) Settings::get('GL_LOCKED_UPTO', $ent, ''); $any = false;
         for ($m = substr($first, 0, 7); $m < date('Y-m'); $m = date('Y-m', strtotime($m . '-01 +1 month'))) {
-            $from = $m . '-01'; $to = date('Y-m-t', strtotime($from)); $active = $shops->filter(fn ($s) => self::hasActivity($ent, (int) $s, $from, $to));
+            $active = $shops->filter(fn ($s) => isset($acts[$s . '|' . $m]));
             if ($active->isEmpty()) continue;   // an empty month is locked only when a later month is locked (so last month's costs can still be booked)
-            if ($active->contains(fn ($s) => (self::run($ent, (int) $s, $m)->status ?? 'OPEN') !== 'LOCKED')) break;
+            if ($active->contains(fn ($s) => ($runs[$s . '|' . $m]->status ?? 'OPEN') !== 'LOCKED')) break;
             $any = true; $upTo = max($upTo, $m);
         }
         if ($upTo !== (string) Settings::get('GL_LOCKED_UPTO', $ent, '')) Settings::set('GL_LOCKED_UPTO', $upTo, $ent, Context::userId());
@@ -292,10 +302,10 @@ class CloseService
     /** Overview: the last $months months × shops with their state. */
     public static function overview(int $ent, int $months = 6): array
     {
-        $shops = \App\Services\Perm::mine(DB::table('t_branches'), 'id')->where('fk_id_ent', $ent)->where('f_active', 1)->orderBy('shop_name')->get(['id', 'shop_name as name']); $out = [];
+        $shops = \App\Services\Perm::mine(DB::table('t_branches'), 'id')->where('fk_id_ent', $ent)->where('f_active', 1)->orderBy('shop_name')->get(['id', 'shop_name as name']); $out = []; [$runs, $acts] = self::states($ent, date('Y-m', strtotime(date('Y-m-01') . ' -' . max(0, $months - 1) . ' month')), date('Y-m'));
         for ($i = 0; $i < $months; $i++) {
             $m = date('Y-m', strtotime(date('Y-m-01') . " -$i month")); $from = $m . '-01'; $to = date('Y-m-t', strtotime($from)); $cells = [];
-            foreach ($shops as $s) { $run = self::run($ent, (int) $s->id, $m); $act = self::hasActivity($ent, (int) $s->id, $from, $to);
+            foreach ($shops as $s) { $run = $runs[$s->id . '|' . $m] ?? null; $act = isset($acts[$s->id . '|' . $m]);
                 $cells[] = ['shop' => (int) $s->id, 'status' => $run->status ?? ($act ? 'OPEN' : 'EMPTY'), 'score' => $run->score ?? null, 'profit' => $run && $run->status === 'LOCKED' ? (float) $run->net_profit : null]; }
             $out[] = ['month' => $m, 'name' => date('M Y', strtotime($from)), 'ended' => $to < date('Y-m-d'), 'cells' => $cells];
         }

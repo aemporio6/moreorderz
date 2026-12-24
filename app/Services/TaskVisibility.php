@@ -17,7 +17,9 @@ class TaskVisibility
     public static function partner(object $u): bool { return in_array($u->role_code ?? '', ['OWNER', 'PARTNER'], true); }
 
     /** Owners this person covers today (absent owners whose cover is him). */
-    public static function covered(int $userId): array
+    public static function covered(int $userId): array { return Memo::of("covered:$userId", fn () => self::coveredNow($userId)); }
+
+    private static function coveredNow(int $userId): array
     {
         $acc = (int) DB::table('t_users')->where('id', $userId)->value('fk_id_account'); if (! $acc) return [];
         $today = date('Y-m-d');

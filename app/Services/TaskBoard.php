@@ -31,9 +31,9 @@ class TaskBoard
         $open = $L::visible($L::base(), $u)->whereIn('t.status', ['TODO', 'REWORK', 'DOING', 'STUCK', 'DONE'])->orderByRaw("FIELD(t.priority,'URGENT','HIGH','NORMAL','LOW')")->orderBy('t.due_at')->limit(400)->get($cols);
         $appr = $L::visible($L::base(), $u)->where('t.status', 'APPROVED')->where('t.last_update_at', '>=', date('Y-m-d', strtotime('-14 days')))->orderByDesc('t.last_update_at')->limit(60)->get($cols);
         $card = fn ($t) => ['id' => (int) $t['id'], 'title' => $t['title'], 'status' => $t['status'], 'priority' => $t['priority'], 'owner' => $t['owner'] ?? null, 'due' => substr((string) $t['due_at'], 0, 10), 'health' => $t['health'] ?? null, 'rule' => $t['rule_code'] ?? null, 'actions' => $t['actions'] ?? []];
-        $all = array_map(fn ($t) => $card((array) $t), $L::decorate($open->concat($appr), $u)); $kan = [];
+        $all = array_map(fn ($t) => $card((array) $t), $L::decorate($open->concat($appr), $u, true)); $kan = [];
         foreach (self::COLUMNS as $k => [$label, $st]) $kan[] = ['key' => $k, 'label' => $label, 'cards' => array_values(array_filter($all, fn ($c) => in_array($c['status'], $st, true)))];
-        $inMonth = $L::decorate($L::visible($L::base(), $u)->whereNotIn('t.status', ['CANCELLED'])->whereBetween(DB::raw('DATE(t.due_at)'), [$from, $to])->orderBy('t.due_at')->limit(600)->get($cols), $u);
+        $inMonth = $L::decorate($L::visible($L::base(), $u)->whereNotIn('t.status', ['CANCELLED'])->whereBetween(DB::raw('DATE(t.due_at)'), [$from, $to])->orderBy('t.due_at')->limit(600)->get($cols), $u, true);
         $due = array_values(array_filter(DueEngine::list((int) Context::ent(), $u)['rows'], fn ($d) => $d->due_date >= $from && $d->due_date <= $to));
         return ['view' => self::view($u), 'ym' => $ym, 'today' => TaskHealth::today(), 'kanban' => $kan, 'limited' => $open->count() >= 400,
             'calendar' => ['tasks' => array_map(fn ($t) => $card((array) $t), $inMonth), 'due_items' => array_map(fn ($d) => ['id' => (int) $d->id, 'title' => $d->title, 'date' => $d->due_date, 'chip' => $d->chip, 'status' => $d->status], $due)]];

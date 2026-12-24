@@ -11,6 +11,7 @@ class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
+        if (! $this->app->runningInConsole()) \Illuminate\Database\Connection::resolverFor('mariadb', fn ($pdo, $db, $prefix, $cfg) => new \App\Database\FastConnection($pdo, $db, $prefix, $cfg));      // audit 24-12: schema questions answered once per request
     }
 
     /** Listeners that connect the modules: a button fires an event, the other modules react by themselves. */

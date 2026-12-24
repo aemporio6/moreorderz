@@ -274,7 +274,7 @@ class AlertRules
 
     public static function threshold(string $key): string
     {
-        return (string) (DB::table('tm_settings')->where('setting_key', $key)->value('setting_value') ?? (self::THRESHOLDS[$key][0] ?? ''));
+        return (string) (Memo::of('tm_settings', fn () => DB::table('tm_settings')->pluck('setting_value', 'setting_key')->all())[$key] ?? (self::THRESHOLDS[$key][0] ?? ''));
     }
 
     public static function thresholds(): array
@@ -286,6 +286,7 @@ class AlertRules
 
     public static function setThreshold(?object $u, string $key, string $value): array
     {
+        Memo::forget();
         if (! self::canManage($u)) throw new \InvalidArgumentException('Refused: only a Partner can change alert thresholds.');
         $s = DB::table('tm_settings')->where('setting_key', $key)->first() ?? throw new \InvalidArgumentException("Setting $key not found.");
         $v = strtoupper(trim($value));

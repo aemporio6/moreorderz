@@ -43,7 +43,13 @@ class TaskOwner
     /** Is this login away today? Absence rows name the person by account (the form lists people with a login). */
     public static function absent(int $userId, ?string $day = null): ?object
     {
-        $day ??= date('Y-m-d'); $acc = (int) DB::table('t_users')->where('id', $userId)->value('fk_id_account');
+        $day ??= date('Y-m-d');
+        return Memo::of("absent:$userId:$day", fn () => self::absentNow($userId, $day));
+    }
+
+    private static function absentNow(int $userId, string $day): ?object
+    {
+        $acc = (int) DB::table('t_users')->where('id', $userId)->value('fk_id_account');
         return DB::table('user_absence')->where('user_id', $acc ?: -1)->where('from_date', '<=', $day)->where(fn ($w) => $w->whereNull('to_date')->orWhere('to_date', '>=', $day))->orderByDesc('id')->first();
     }
 

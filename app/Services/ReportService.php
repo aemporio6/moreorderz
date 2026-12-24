@@ -151,12 +151,13 @@ class ReportService
     private static function r_wh_sku(int $ent, string $from, string $to): array
     {
         $book = DB::table('fin_lots')->where('company_id', $ent)->where('qty_left', '>', 0)->groupBy('fk_id_product')->selectRaw('fk_id_product, SUM(qty_left) q')->pluck('q', 'fk_id_product');
-        $rows = [];
-        foreach (DB::table('t_product_vendors')->where('fk_id_ent', $ent)->whereIn('id', $book->keys()->all() ?: [0])->orderBy('SKU_VENDOR')->get(['id', 'SKU_VENDOR', 'product_name_vendor']) as $p) {
-            $sell = (int) DB::table('fin_lot_balances as b')->join('fin_lots as l', 'l.id', '=', 'b.fk_id_lot')->join('cat_inventory_locations as c', 'c.id', '=', 'b.fk_id_location')->where('l.fk_id_product', $p->id)
-                ->where(fn ($w) => $w->whereNull('c.kind')->orWhereNotIn('c.kind', StockService::NOT_SELLABLE))->where(fn ($w) => $w->whereNull('c.f_sellable')->orWhere('c.f_sellable', 1))->sum('b.qty');
-            $res = (int) DB::table('wh_reservations')->where('fk_id_product', $p->id)->whereIn('status', ['OPEN', 'ALLOCATED'])->sum(DB::raw('qty - COALESCE(qty_picked,0)'));
-            $rows[] = ['sku' => $p->SKU_VENDOR, 'name' => $p->product_name_vendor, 'physical' => $sell, 'book' => (int) $book[$p->id], 'reserved' => $res, 'available' => StockService::available((int) $p->id)];
+        $rows = []; $ids = $book->keys()->all() ?: [0];      // audit 24-12: three queries for all products (was four per product)
+        $sells = DB::table('fin_lot_balances as b')->join('fin_lots as l', 'l.id', '=', 'b.fk_id_lot')->join('cat_inventory_locations as c', 'c.id', '=', 'b.fk_id_location')->whereIn('l.fk_id_product', $ids)
+                ->where(fn ($w) => $w->whereNull('c.kind')->orWhereNotIn('c.kind', StockService::NOT_SELLABLE))->where(fn ($w) => $w->whereNull('c.f_sellable')->orWhere('c.f_sellable', 1))->groupBy('l.fk_id_product')->selectRaw('l.fk_id_product p, SUM(b.qty) q')->pluck('q', 'p');
+        $held = DB::table('wh_reservations')->whereIn('fk_id_product', $ids)->whereIn('status', ['OPEN', 'ALLOCATED'])->groupBy('fk_id_product')->selectRaw('fk_id_product p, SUM(qty - COALESCE(qty_picked,0)) q')->pluck('q', 'p');
+        foreach (DB::table('t_product_vendors')->where('fk_id_ent', $ent)->whereIn('id', $ids)->orderBy('SKU_VENDOR')->get(['id', 'SKU_VENDOR', 'product_name_vendor']) as $p) {
+            $sell = (int) ($sells[$p->id] ?? 0); $res = (int) ($held[$p->id] ?? 0);
+            $rows[] = ['sku' => $p->SKU_VENDOR, 'name' => $p->product_name_vendor, 'physical' => $sell, 'book' => (int) $book[$p->id], 'reserved' => $res, 'available' => max(0, $sell - $res)];
         }
         return [[['sku', 'SKU', 'text'], ['name', 'Product', 'text'], ['physical', 'Physical (sellable bins)', 'int'], ['book', 'On the books', 'int'], ['reserved', 'Reserved', 'int'], ['available', 'Available', 'int']], $rows,
             'As it stands now. On the books also counts units picked, shipped awaiting Month Confirm and held (damaged, returns).'];
@@ -525,11 +526,10 @@ class ReportService
 
     private static function r_close(int $ent, string $from, string $to): array
     {
-        $shops = \App\Services\Perm::mine(DB::table('t_branches'), 'id')->where('fk_id_ent', $ent)->orderBy('shop_name')->get(['id', 'shop_name']); $out = [];
+        $shops = \App\Services\Perm::mine(DB::table('t_branches'), 'id')->where('fk_id_ent', $ent)->orderBy('shop_name')->get(['id', 'shop_name']); $out = []; [$runs, $act] = CloseService::states($ent, substr($from, 0, 7), substr($to, 0, 7));
         for ($m = substr($from, 0, 7); $m <= substr($to, 0, 7); $m = date('Y-m', strtotime($m . '-01 +1 month'))) {
-            $a = $m . '-01'; $b = date('Y-m-t', strtotime($a));
             foreach ($shops as $s) {
-                $run = CloseService::run($ent, (int) $s->id, $m); if (! $run && ! CloseService::hasActivity($ent, (int) $s->id, $a, $b)) continue;
+                $run = $runs[$s->id . '|' . $m] ?? null; if (! $run && ! isset($act[$s->id . '|' . $m])) continue;
                 $st = $run->status ?? 'OPEN';
                 $out[] = ['month' => $m, 'shop' => $s->shop_name, 'status' => ['OPEN' => 'Open', 'CHECKED' => 'Checked', 'LOCKED' => 'Locked'][$st] ?? $st, 'score' => $run && $run->score !== null ? $run->score . '%' : '', 'sales' => $st === 'LOCKED' ? round((float) $run->gross_sales, 2) : 0.0,
                     'profit' => $st === 'LOCKED' ? round((float) $run->net_profit, 2) : 0.0, 'locked' => $run && $run->locked_at ? substr($run->locked_at, 0, 10) : '', 'note' => $run->owner_note ?? ''];

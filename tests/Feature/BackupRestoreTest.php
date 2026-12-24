@@ -117,4 +117,17 @@ class BackupRestoreTest extends TestCase
         } finally { $this->outside('DROP TABLE IF EXISTS zz_restore_probe'); foreach (array_diff(glob(\App\Services\Backups::dir() . '/mo-*.sql.gz') ?: [], $dumps) as $f) @unlink($f); }
         $this->assertStringContainsString("data-bres", (string) file_get_contents(public_path('app/app.js')));
     }
+
+    /** Audit 24-12: the safety set taken first pushed out an earlier set of the same day – the very one that was asked for. */
+    public function test_the_asked_set_and_the_safety_set_are_never_pruned_away(): void
+    {
+        $day = date('Y-m-d', strtotime('-1 day'));      // the first set of the year stays anyway: ask for the second one of the day
+        BackupSet::make("{$day}_010000", $this->dump()); BackupSet::make("{$day}_020000", $this->dump());
+        Settings::set(BackupRestore::ASK, json_encode(['set' => "{$day}_020000", 'by' => 1, 'at' => time()]), 0); Settings::flush();
+        BackupSet::make("{$day}_030000", $this->dump()); $sets = fn () => array_column(BackupSet::all(), 'set');
+        $this->assertContains("{$day}_020000", $sets(), 'asked for: stays while the ask stands');
+        BackupSet::note("{$day}_030000", 'safety', ['before' => "{$day}_020000"]); Settings::set(BackupRestore::ASK, '', 0); Settings::flush();
+        BackupSet::make("{$day}_040000", $this->dump());
+        $this->assertNotContains("{$day}_020000", $sets(), 'the ask is used up: the usual rule again'); $this->assertContains("{$day}_030000", $sets(), 'the way back stays');
+    }
 }

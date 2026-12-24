@@ -32,9 +32,11 @@ class TaskLists
     public static function visible($q, object $u) { return TaskVisibility::apply($q, $u); }      // R-G_CORE-19
 
     /** The row as every list shows it (health, the person's buttons, missing items, proof). */
-    public static function decorate($rows, object $u): array
+    /** $card = the board: only what a card shows (health and the buttons), not what still stops each task (audit 24-12: 2,960 queries for 400 cards). */
+    public static function decorate($rows, object $u, bool $card = false): array
     {
         $rows = collect($rows); $ids = $rows->pluck('id')->all() ?: [0]; $today = TaskHealth::today();
+        if ($card) return $rows->map(fn ($t) => (array) $t + ['health' => TaskHealth::of($t, $today), 'actions' => TaskFlow::actionsFor($t, $u)])->all();
         $why = DB::table('task_history')->whereIn('task_id', $ids)->where('new_value', 'CREATED')->where('reason', 'like', '%owner by%')->pluck('reason', 'task_id');      // why this owner (R-G_CORE-94)
         $ev = DB::table('task_evidence')->whereIn('task_id', $ids)->whereNull('hidden_at')->whereIn('type', TaskFlow::COUNTING)->groupBy('task_id')->selectRaw('task_id, COUNT(*) n')->pluck('n', 'task_id');
         $help = DB::table('task_helpers as h')->join('t_users as x', 'x.id', '=', 'h.user_id')->whereIn('h.task_id', $ids)->get(['h.task_id', 'x.display_name'])->groupBy('task_id');

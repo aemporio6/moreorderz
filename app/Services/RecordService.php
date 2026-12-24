@@ -225,6 +225,7 @@ class RecordService
             if (! ($table === 't_product_vendors' && $new && $u && (int) ($new['created_by'] ?? 0) === (int) $u->id && in_array((int) ($new['fk_id_ent'] ?? 0), Context::ents() ?: [], true))) abort(404, 'Record not found.'); } }
         foreach (Registry::fields($formKey) as $f) {
             $col = (string) $f['column_name']; $v = $input[$f['field_name']] ?? $input[$col] ?? null;
+            if (is_string($v) && preg_match('/^[\s\x00-\x1f]*(javascript|vbscript|data\s*:\s*text\/html)/i', $v) && preg_match('/^[\s\x00-\x1f]*\w+\s*:/', $v)) throw ValidationException::withMessages([$f['field_name'] => 'A link starts with https:// – this one would run a program in the browser of whoever opens it.']);      // audit 24-12
             if (! is_scalar($v) || ! ctype_digit((string) $v) || (int) $v < 1) continue;
             if ($table !== 't_branches' && in_array($col, ['fk_id_branch', 'fk_id_shop', 'branch_id'], true) && ! Perm::shopAllowed($u, (int) $v)) abort(403, 'This shop is not one of your shops. Ask the Owner if you need it.');
             if ($table !== 't_enterprise' && ($col === 'fk_id_ent' || ($col === 'company_id' && str_starts_with($table, 'fin_'))) && ($mine = Perm::companies($u)) !== null && ! in_array((int) $v, $mine, true)

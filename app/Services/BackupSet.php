@@ -249,6 +249,9 @@ class BackupSet
         foreach ($month as $m => $s) if ((int) date('Y', $now) * 12 + (int) date('n', $now) - ((int) substr($m, 0, 4) * 12 + (int) substr($m, 5, 2)) < $months) $why[$s][] = "a month of the last $months months";
         foreach ($year as $s) $why[$s][] = 'the year\'s set – kept for good';
         if ($names) $why[end($names)][] = 'the newest set';
+        // the set the Owner asked to restore must never go while the ask stands (the safety set of the restore itself used to push it out), and the safety set is the way back
+        $ask = BackupRestore::asked()['set'] ?? null;
+        foreach ($names as $s) { if ($s === $ask) $why[$s][] = 'asked to be restored'; if ($age($s) < $days && self::note($s, 'safety')) $why[$s][] = 'taken before a restore – the way back'; }
         return $why;
     }
 

@@ -36,10 +36,10 @@ class PoolCover
     {
         $q = DB::table('wh_reservations as r')->join('t_sales as s', 's.id', '=', 'r.fk_id_sale')->leftJoin('t_branches as b', 'b.id', '=', 's.fk_id_branch')->where('r.fk_id_ent', $ent)->where('r.status', 'OPEN')->where('r.qty_short', '>', 0)->where('r.owner_rule', 'PRIVATE')->where('r.fk_id_owner_seg', '>', 0);
         if ($u) $q = Perm::mine($q, 's.fk_id_branch');
-        $out = [];
+        $out = []; $free = [];      // one answer per product and owner (many short orders are of the same product)
         foreach ($q->orderByRaw('r.dispatch_by IS NULL, r.dispatch_by')->orderBy('r.id')->limit(300)->get(['r.fk_id_sale as sale', 'r.fk_id_product as product', 'r.fk_id_owner_seg as owner', 'r.qty_short as short', 'r.dispatch_by', 's.order_no', 's.sku', 's.qty', 'b.shop_name']) as $r) {
-            $free = self::free($ent, (int) $r->product, (int) $r->owner); if ($free <= 0) continue;
-            $can = min((int) $r->short, $free); $cost = (float) (self::lots($ent, (int) $r->product, (int) $r->owner)[0]->unit_cost_gbp ?? 0);
+            $k = $r->product . '|' . $r->owner; $free[$k] ??= self::free($ent, (int) $r->product, (int) $r->owner); if ($free[$k] <= 0) continue;
+            $can = min((int) $r->short, $free[$k]); $cost = (float) (self::lots($ent, (int) $r->product, (int) $r->owner)[0]->unit_cost_gbp ?? 0);
             $out[] = ['sale' => (int) $r->sale, 'order' => $r->order_no, 'shop' => $r->shop_name, 'sku' => $r->sku, 'product' => (int) $r->product, 'needs' => (int) $r->qty, 'short' => (int) $r->short, 'can' => $can, 'owner' => PartnerService::name((int) $r->owner),
                 'value' => round($can * $cost, 2), 'dispatch_by' => $r->dispatch_by ? substr((string) $r->dispatch_by, 0, 16) : null];
         }

@@ -170,6 +170,7 @@ class BackupRestore
         $a = self::asked();
         if (! $a || $a['set'] !== $set) throw new \InvalidArgumentException("No standing ask of the Owner for $set – the Owner asks on the Backups screen first (with his second step).");
         $safety = BackupSet::make(null);      // a fresh set of how things are now – the way back
+        BackupSet::note($safety['set'], 'safety', ['before' => $set, 'at' => date('Y-m-d H:i')]);
         $m = BackupSet::manifest($set); $tmp = self::tmp();
         try {
             if ($m['encrypted']) { if (! $keyFile) throw new \InvalidArgumentException('This set is encrypted – give the backup key file (--key=path).'); BackupSet::open($set, $keyFile, "$tmp/open"); $src = "$tmp/open"; }

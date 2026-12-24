@@ -25,7 +25,7 @@ class InventorySharing
         $vis = DB::table('t_product_visibility')->whereIn('fk_id_product', $ls->pluck('fk_id_product')->merge($ls->pluck('f_id_parent'))->filter()->unique()->all() ?: [0])->get()->all();      /* R-D-20 Pool / Private per marketplace × shop */
         $last = DB::table('stock_push_queue')->whereIn('id', DB::table('stock_push_queue')->whereIn('fk_id_listing', $ls->pluck('id')->all() ?: [0])->groupBy('fk_id_listing')->selectRaw('MAX(id)'))->get()->keyBy('fk_id_listing');
         $prof = []; $dsp = DB::table('dropship_supplier_profiles as d')->where('d.fk_id_ent', $ent)->where('d.f_active', 1)->pluck('d.code', 'd.fk_id_supplier');
-        $rows = [];
+        $rows = []; StockService::preloadAvailable($ls->pluck('fk_id_product')->all());
         foreach ($ls as $l) {
             $p = $prof[$l->fk_id_branch] ??= (ListingQty::profile((int) $l->fk_id_branch) ?? (object) ['stock_sync_mode' => 'OFF', 'stock_buffer_units' => 0, 'oos_action' => 'ZERO']);
             $shown = (int) $l->f_active === 1 && $l->status === 'ACTIVE'; $qty = $shown ? ListingQty::qty($l, $p) : 0; $push = $last[$l->id] ?? null; $mode = $p->stock_sync_mode ?? 'OFF';
@@ -37,6 +37,7 @@ class InventorySharing
                 'dropship' => $l->fulfilment === 'DROPSHIP', 'dropship_profile' => $l->fulfilment === 'DROPSHIP' ? ($dsp[(int) ($l->fk_id_vendor_inventory ?? 0)] ?? $dsp[(int) ($l->fk_id_vendor ?? 0)] ?? null) : null,      /* R-D-97: the profile of the product's supplier (else of the listing's) */
                 'can_push' => $shown && $mode !== 'OFF'];
         }
+        StockService::preloadAvailable(null);
         if (! empty($f['out_of_sync'])) $rows = array_values(array_filter($rows, fn ($r) => $r['state'] === 'OUT_OF_SYNC'));
         $n = fn (string $s) => count(array_filter($rows, fn ($r) => $r['state'] === $s));
         return ['rows' => $rows, 'total' => $total, 'limited' => $total > 1000, 'shops' => array_map(fn ($s) => ['id' => (int) $s['id'], 'label' => $s['label']], $shops),

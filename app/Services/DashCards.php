@@ -162,7 +162,8 @@ class DashCards
         $cy = DB::table('t_src_cycles')->where('fk_id_ent', $ent)->where('f_active', 1)->whereNotIn('status', ['CLOSED', 'Closed', 'CANCELLED', 'Cancelled', 'COMPLETED', 'Completed'])->pluck('cycle_code', 'id');
         $rows = [];
         $tab = ['SRC_PAY_DUE' => 'payment_terms', 'SRC_QC_FAILED' => 'qc', 'SRC_SHIP_ARRIVING' => 'shipments', 'SRC_SHIP_OVERDUE' => 'shipments', 'SRC_GRN_SHORT' => 'grn', 'SRC_LOT_NO_COST' => 'inventory', 'SRC_QTY_MISMATCH' => 'allocation', 'SRC_OVER_ALLOC' => 'allocation', 'SRC_DOC_MISSING' => 'documents'];
-        foreach ($cy as $id => $code) foreach (CycleAlerts::detect($ent, (int) $id) as $r) {
+        $by = collect(CycleAlerts::detect($ent))->groupBy('cycle');      // audit 24-12: worked out once for all cycles, not once per cycle (2,666 queries)
+        foreach ($cy as $id => $code) foreach ($by->get((int) $id, []) as $r) {
             $t = $tab[$r['code']] ?? ($r['code'] === 'SRC_STEP_MISSING' ? (string) ($r['key'][1] ?? 'overview') : 'overview');      // R-F_SETUP-34: the cycle opens on the exact tab with the row highlighted
             $rows[] = ['code' => $r['code'], 'p' => $r['p'], 'title' => $r['title'], 'detail' => $r['detail'], 'chip' => $r['chip'], 'due' => $r['due'], 'cycle' => $code, 'cycle_id' => (int) $id, 'link' => "#/cycle/$id?tab=$t&hl=" . rawurlencode((string) ($r['key'][0] ?? ''))];
         }

@@ -9,6 +9,7 @@ class Audit
 {
     public static function log(string $table, int|string|null $id, string $action, array $changes = [], ?string $reason = null, ?int $ent = null): int
     {
+        Memo::forget();      // something was changed: answers kept for this request are asked again
         foreach ($changes as $k => $v) {
             if (preg_match('/pass|secret|token|cvv|pin|api_key/i', (string) $k)) $changes[$k] = '***';
         }

@@ -1,3 +1,4 @@
+- 24-12 (audit 6) Speed: FastConnection / FastSchema (schema questions once per web request), Memo (one answer per request, forgotten at every Audit::log), CloseService::states, light task cards on the board; a restore never prunes the asked set or the safety set; links that run a program are refused and never opened; WholeJourneyTest + SpeedSameAnswerTest.
 - 20-12 Sign-in parts 4b + 6: "Send a sign-in link" button (Users, person Access); Owner Today line until he has two keys.
 - 23-12 (13) A pay line inside the profit is a part of that account-month's written expenses (not counted beside them in Profit & bleeding) and counts as paid on the pay sheet.
 - 23-12 (12) Partner capital › Everything in Excel (PartnerExport, GET partner-capital/export): every live line of every part, each total and a Checks sheet with formulas; reading only; first sheet after Checks = what was taken off here (ADD).
