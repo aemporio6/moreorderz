@@ -121,7 +121,7 @@ class SourcingReports
         $supOfCycle = fn ($cy) => DB::table('t_src_po')->where('fk_id_cycle', $cy)->where('f_active', 1)->whereNotNull('fk_id_supplier')->distinct()->pluck('fk_id_supplier');
         foreach ($pos->groupBy('fk_id_supplier') as $sid => $list) {
             $ids = $list->pluck('id')->all();
-            $value = round((float) DB::table('t_src_po_lines as l')->join('t_src_po as p', 'p.id', '=', 'l.fk_id_po')->whereIn('l.fk_id_po', $ids)->where('l.f_active', 1)->sum(DB::raw('l.line_total * COALESCE(NULLIF(p.exchange_rate, 0), 1)')), 2);
+            $value = round((float) DB::table('t_src_po_lines as l')->join('t_src_po as p', 'p.id', '=', 'l.fk_id_po')->whereIn('l.fk_id_po', $ids)->where('l.f_active', 1)->groupBy('p.id', 'p.exchange_rate', 'p.fk_id_currency', 'p.po_date')->get(['p.exchange_rate', 'p.fk_id_currency', 'p.po_date', DB::raw('SUM(l.line_total) v')])->sum(fn ($x) => (float) $x->v * Fx::used($x->exchange_rate, (int) $x->fk_id_currency, (string) $x->po_date, $ent)), 2);
             $qc = DB::table('t_src_qc')->whereIn('fk_id_po', $ids)->where('f_active', 1)->selectRaw('COALESCE(SUM(qty_failed),0) f, COALESCE(SUM(qty_inspected),0) i')->first();
             $ships = DB::table('t_src_shipments')->whereIn('fk_id_po', $ids)->where('f_active', 1)->get(['id', 'fk_id_po', 'actual_departure']);
             $grn = DB::table('t_src_grn')->whereIn('fk_id_shipment', $ships->pluck('id')->all() ?: [0])->where('f_active', 1)->get(['id', 'grn_number', 'missing_units', 'damaged_units', 'claim_status']);

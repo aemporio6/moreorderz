@@ -52,7 +52,7 @@ class MoneyController extends Controller
             'expenses_month' => round((float) DB::table('fin_expenses')->where('fk_id_ent', $ent)->where('f_active', 1)->whereRaw("DATE_FORMAT(d_expense, '%Y-%m') = ?", [$m])->sum('amount_gbp'), 2), 'month' => $m,
             'approvals' => DB::table('sys_approvals')->where('fk_id_ent', $ent)->where('status', 'PENDING')->count(), 'unmatched' => array_sum(array_column($banks, 'unmatched')),
             'to_book' => \App\Services\Perm::mine(DB::table('mo_settlements'), 'fk_id_branch')->where('fk_id_ent', $ent)->where('status', 'LOADED')->count(), 'refunds' => $this->refundRows($ent)->count(),
-            'stock' => \App\Services\Ledger::balance($ent, '1200'), 'supplier_advances' => \App\Services\Ledger::balance($ent, '1300'), 'supplier_payables' => -1 * \App\Services\Ledger::balance($ent, '2000')];
+            'stock' => \App\Services\Ledger::balance($ent, '1200'), 'supplier_advances' => \App\Services\Ledger::balance($ent, '1300'), 'supplier_payables' => 0 - \App\Services\Ledger::balance($ent, '2000')];
     }
 
     /** MR-1285 the records behind one figure of a profit view. */

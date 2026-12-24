@@ -309,12 +309,12 @@ class ReportService
     private static function r_purchases(int $ent, string $from, string $to): array
     {
         $rows = DB::table('t_src_po as p')->leftJoin('t_src_suppliers as s', 's.id', '=', 'p.fk_id_supplier')->leftJoin('cat_currency as c', 'c.id', '=', 'p.fk_id_currency')->where('p.fk_id_ent', $ent)->where('p.f_active', 1)->whereBetween('p.po_date', [$from, $to])->orderBy('p.po_date')->orderBy('p.id')
-            ->get(['p.id', 'p.po_number', 'p.po_date', 'p.status', 'p.po_total', 'p.exchange_rate', 's.supplier_name', 'c.currency_code']);
+            ->get(['p.id', 'p.po_number', 'p.po_date', 'p.status', 'p.po_total', 'p.exchange_rate', 'p.fk_id_currency', 's.supplier_name', 'c.currency_code']);
         $ids = $rows->pluck('id');
         $qty = DB::table('t_src_po_lines')->whereIn('fk_id_po', $ids)->where('f_active', 1)->groupBy('fk_id_po')->selectRaw('fk_id_po, SUM(COALESCE(NULLIF(qty_confirmed, 0), qty_ordered)) q')->pluck('q', 'fk_id_po');
         $rec = DB::table('t_src_grn_lines as g')->join('t_src_grn as h', 'h.id', '=', 'g.fk_id_grn')->join('t_src_po_lines as l', 'l.id', '=', 'g.fk_id_po_line')->whereIn('l.fk_id_po', $ids)->where('h.posting_status', 'POSTED')->groupBy('l.fk_id_po')->selectRaw('l.fk_id_po, SUM(g.received_qty) q')->pluck('q', 'fk_id_po');
         $paid = DB::table('t_src_payments')->whereIn('fk_id_po', $ids)->where('f_active', 1)->groupBy('fk_id_po')->selectRaw('fk_id_po, SUM(payment_amount) a, SUM(base_amount) b')->get()->keyBy('fk_id_po');
-        $out = $rows->map(function ($r) use ($qty, $rec, $paid) { $pa = (float) ($paid[$r->id]->a ?? 0); $rate = (float) ($r->exchange_rate ?: 1);
+        $out = $rows->map(function ($r) use ($qty, $rec, $paid, $ent) { $pa = (float) ($paid[$r->id]->a ?? 0); $rate = Fx::used($r->exchange_rate, (int) $r->fk_id_currency, (string) $r->po_date, $ent);
             return ['po' => $r->po_number, 'date' => $r->po_date, 'supplier' => $r->supplier_name, 'status' => ucfirst(strtolower((string) $r->status)), 'currency' => $r->currency_code, 'ordered' => (int) ($qty[$r->id] ?? 0), 'received' => (int) ($rec[$r->id] ?? 0),
                 'total_cur' => number_format((float) $r->po_total, 2), 'paid_cur' => number_format($pa, 2), 'open_cur' => number_format(max(0, (float) $r->po_total - $pa), 2), 'total' => round((float) $r->po_total * $rate, 2), 'paid' => round((float) ($paid[$r->id]->b ?? 0), 2)]; })->all();
         return [[['po', 'PO', 'text'], ['date', 'Date', 'date'], ['supplier', 'Supplier', 'text'], ['status', 'Status', 'text'], ['ordered', 'Units ordered', 'int'], ['received', 'Units received', 'int'], ['currency', 'Currency', 'text'], ['total_cur', 'PO total (its currency)', 'text'],

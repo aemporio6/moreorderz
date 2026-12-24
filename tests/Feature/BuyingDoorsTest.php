@@ -96,4 +96,11 @@ class BuyingDoorsTest extends TestCase
         foreach (['text/html; charset=utf-8', 'image/svg+xml', 'application/xml'] as $t) $this->assertStringStartsWith('sandbox;', (string) $go($t)); foreach (['application/pdf', 'image/png', 'text/csv', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'] as $t) $this->assertNull($go($t));
         $this->form('t_product_vendors', $this->p, ['sale_price' => -5])->assertStatus(422); $this->form('t_product_vendors', $this->p, ['weight' => -1])->assertStatus(422);
     }
+
+    public function test_an_old_order_without_a_rate_counts_in_pounds_not_in_its_own_money(): void
+    {
+        \App\Services\Fx::set('CNY', '2026-08-01', 0.11); [$po] = $this->order(); $cny = Buy::currencyId('CNY');
+        DB::table('t_src_po')->where('id', $po)->update(['exchange_rate' => null, 'fk_id_currency' => $cny, 'po_date' => '2026-08-20']); $this->assertSame(22.0, Buy::dashboard(1)['pay_due_base'], '200 yuan = 22 pounds');
+        DB::table('t_src_po')->where('id', $po)->update(['po_date' => '2024-01-01']); $this->assertSame(22.0, Buy::dashboard(1)['pay_due_base'], 'before the first rate: the nearest one');
+    }
 }

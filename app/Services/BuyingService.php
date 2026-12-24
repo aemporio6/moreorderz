@@ -496,7 +496,7 @@ class BuyingService
             // products of the cycle
             $prod = [];
             foreach (DB::table('t_src_po_lines as l')->leftJoin('t_product_vendors as p', 'p.id', '=', 'l.fk_id_product')->whereIn('l.fk_id_po', $poIds)->where('l.f_active', 1)->where(fn ($q) => $q->whereNull('l.line_type')->orWhere('l.line_type', '')->orWhere('l.line_type', 'PRODUCT'))->whereNotNull('l.fk_id_product')->get(['l.*', 'p.SKU_VENDOR']) as $l) {
-                $rate = (float) ($pos[$l->fk_id_po]->exchange_rate ?: 1); $lt = $l->line_total !== null && (float) $l->line_total != 0.0 ? (float) $l->line_total : (float) $l->qty_ordered * (float) $l->unit_price;
+                $rate = Fx::used($pos[$l->fk_id_po]->exchange_rate, (int) $pos[$l->fk_id_po]->fk_id_currency, (string) $pos[$l->fk_id_po]->po_date, $ent); $lt = $l->line_total !== null && (float) $l->line_total != 0.0 ? (float) $l->line_total : (float) $l->qty_ordered * (float) $l->unit_price;
                 $k = (int) $l->fk_id_product; $prod[$k] ??= ['name' => $l->SKU_VENDOR ?: "#$k", 'value' => 0.0, 'ordered' => 0.0, 'gross' => 0.0, 'cbm' => 0.0, 'accepted' => 0.0, 'damaged' => 0.0, 'missing' => 0.0, 'received' => 0.0, 'has_grn' => false, 'po' => (int) $l->fk_id_po];
                 $prod[$k]['value'] += $lt * $rate; $prod[$k]['ordered'] += (float) $l->qty_ordered;
             }
@@ -633,12 +633,12 @@ class BuyingService
             'cycles_open' => DB::table('t_src_cycles')->where('fk_id_ent', $ent)->where('f_active', 1)->whereNotIn('status', ['CLOSED', 'Closed', 'CANCELLED', 'Cancelled', 'COMPLETED', 'Completed'])->count(),
             'po_draft' => DB::table('t_src_po')->where('fk_id_ent', $ent)->where('f_active', 1)->where('status', 'DRAFT')->count(),
             'pay_due_count' => (clone $due)->where('t.due_date', '<=', $today)->count(),
-            'pay_due_base' => round((float) (clone $due)->sum(DB::raw('t.remaining_amount * COALESCE(p.exchange_rate, 1)')), 2),
+            'pay_due_base' => round((clone $due)->where('t.remaining_amount', '>', 0)->get(['t.remaining_amount', 'p.exchange_rate', 'p.fk_id_currency', 'p.po_date'])->sum(fn ($t) => (float) $t->remaining_amount * Fx::used($t->exchange_rate, (int) $t->fk_id_currency, (string) $t->po_date, $ent)), 2),
             'in_transit' => DB::table('t_src_shipments')->where('fk_id_ent', $ent)->where('f_active', 1)->whereNull('actual_arrival')->count(),
             'overdue' => DB::table('t_src_shipments')->where('fk_id_ent', $ent)->where('f_active', 1)->whereNull('actual_arrival')->where('eta', '<', $today)->count(),
             'grn_to_post' => DB::table('t_src_grn')->where('fk_id_ent', $ent)->where('f_active', 1)->where('posting_status', '<>', 'POSTED')->count(),
             'lots_provisional' => DB::table('fin_lots')->where('company_id', $ent)->where('source', 'GRN')->where('landed_status', 'PROVISIONAL')->where('qty_left', '>', 0)->count(),
-            'supplier_advances' => Ledger::balance($ent, '1300'), 'supplier_payables' => -Ledger::balance($ent, '2000'),
+            'supplier_advances' => Ledger::balance($ent, '1300'), 'supplier_payables' => 0 - Ledger::balance($ent, '2000'),
         ];
     }
 

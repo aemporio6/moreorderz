@@ -27,6 +27,18 @@ class Fx
         return round($amount * self::rate($currency, $date, $ent), 2);
     }
 
+    /**
+     * audit 24-12: the rate of an order / a paper – the one kept on it, else the rate of its own day, else the nearest day we have. Old orders came in without a rate and
+     * their yuan were added up as pounds. No rate at all: 0 (the amount is left out and the missing rate is named by FxMissing), never 1.
+     */
+    public static function used(mixed $kept, ?int $currencyId, ?string $date, ?int $ent = null): float
+    {
+        if ((float) $kept > 0) return (float) $kept;
+        $c = self::code($currencyId ?: null, $ent); if ($c === self::base($ent)) return 1.0; static $seen = []; $k = $c . '|' . ($date ?: ''); if (! app()->runningUnitTests() && isset($seen[$k])) return $seen[$k];
+        try { return $seen[$k] = self::rate($c, substr((string) $date, 0, 10) ?: date('Y-m-d'), $ent); }
+        catch (\RuntimeException $e) { return $seen[$k] = (float) (DB::table('fin_fx_rates')->where('currency', $c)->orderBy('rate_date')->value('rate_to_gbp') ?: 0); }
+    }
+
     public static function code(?int $currencyId, ?int $ent = null): string
     {
         return $currencyId ? strtoupper((string) (DB::table('cat_currency')->where('id', $currencyId)->value('currency_code') ?: self::base($ent))) : self::base($ent);

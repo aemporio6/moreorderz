@@ -138,11 +138,11 @@ class DashCards
     public static function buying(int $ent, string $from, string $to, bool $money): array
     {
         $q = fn () => DB::table('t_src_po as p')->join('t_src_cycles as c', 'c.id', '=', 'p.fk_id_cycle')->where('p.fk_id_ent', $ent)->where('p.f_active', 1)->whereIn('c.cycle_type', ['QUICK', 'DIRECT'])->whereNotIn('p.status', ['CANCELLED']);
-        $per = $q()->whereBetween('p.po_date', [$from, $to])->get(['p.id', 'p.po_total', 'p.exchange_rate']);
+        $per = $q()->whereBetween('p.po_date', [$from, $to])->get(['p.id', 'p.po_total', 'p.exchange_rate', 'p.fk_id_currency', 'p.po_date']);
         $items = (float) DB::table('t_src_po_lines')->whereIn('fk_id_po', $per->pluck('id')->all() ?: [0])->where('f_active', 1)->sum('qty_ordered');
         $last = $q()->max('p.po_date');
         return ['title' => 'Buying Management', 'purchases' => $per->count() . ' · ' . rtrim(rtrim(number_format($items, 3, '.', ''), '0'), '.') . ' items', 'last' => $last ? date('d M Y', strtotime($last)) : '-',
-            'link' => '#/list/t_src_po'] + ($money ? ['value' => round($per->sum(fn ($p) => (float) $p->po_total * ((float) $p->exchange_rate ?: 1)), 2)] : []);      // no value key without see money
+            'link' => '#/list/t_src_po'] + ($money ? ['value' => round($per->sum(fn ($p) => (float) $p->po_total * Fx::used($p->exchange_rate, (int) $p->fk_id_currency, (string) $p->po_date, $ent)), 2)] : []);      // no value key without see money
     }
 
     /** R-F_SETUP-32: Sourcing Management glance – every count is the full count; PO outstanding = max(0, open PO value − paid) with see money. */

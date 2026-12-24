@@ -66,8 +66,8 @@ class CycleReports
     public static function summary(int $ent, int $id): array
     {
         $c = self::cycle($ent, $id); $pl = CycleAlerts::pipeline($c);
-        $poRows = DB::table('t_src_po')->where('fk_id_cycle', $id)->where('f_active', 1)->get(['id', 'fk_id_supplier', 'exchange_rate']); $po = $poRows->pluck('id')->all();
-        $rate = $poRows->pluck('exchange_rate', 'id')->map(fn ($x) => (float) ($x ?: 1));
+        $poRows = DB::table('t_src_po')->where('fk_id_cycle', $id)->where('f_active', 1)->get(['id', 'fk_id_supplier', 'exchange_rate', 'fk_id_currency', 'po_date', 'fk_id_ent']); $po = $poRows->pluck('id')->all();
+        $rate = $poRows->keyBy('id')->map(fn ($x) => Fx::used($x->exchange_rate, (int) $x->fk_id_currency, (string) $x->po_date, (int) $x->fk_id_ent));
         $lines = DB::table('t_src_po_lines')->whereIn('fk_id_po', $po ?: [0])->where('f_active', 1)->get(['fk_id_po', 'qty_ordered', 'line_total']);
         $purchase = round($lines->sum(fn ($l) => (float) $l->line_total * ($rate[$l->fk_id_po] ?? 1)), 2);
         $paid = round((float) DB::table('t_src_payments')->where('fk_id_cycle', $id)->where('f_active', 1)->sum('base_amount'), 2);
