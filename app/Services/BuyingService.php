@@ -413,6 +413,13 @@ class BuyingService
             if (($gate = OpeningBalances::gate($ent, (string) $g->grn_date)) === 'BEFORE') {      // dated before the opening as-of date: its goods are already in the opening balances – posted without a lot
                 DB::table('t_src_grn')->where('id', $grnId)->update(['posting_status' => 'POSTED', 'status' => 'POSTED', 'approved_by' => (string) Context::userId(), 'approved_at' => date('Y-m-d')]);
                 DB::table('t_src_shipments')->where('id', $ship->id)->update(['actual_arrival' => $g->arrival_date ?: $g->grn_date, 'status' => 'ARRIVED']);
+                /* audit 24-12: what was paid ahead for these goods is used up too – the goods are inside the opening balances */
+                if ($pre = DB::table('t_src_po')->where('id', (int) $ship->fk_id_po)->where('fk_id_supplier', '>', 0)->first()) {
+                    $sup = (int) $pre->fk_id_supplier; $rt = (float) ($pre->exchange_rate ?: Fx::rate(Fx::code($pre->fk_id_currency, $ent), $pre->po_date ?: $g->grn_date, $ent));
+                    $goods = (float) DB::table('t_src_grn_lines as l')->leftJoin('t_src_po_lines as p', 'p.id', '=', 'l.fk_id_po_line')->where('l.fk_id_grn', $grnId)->sum(DB::raw('l.received_qty * COALESCE(p.unit_price, 0)')) * $rt;
+                    $use = round(min($goods, Ledger::balance($ent, '1300', 'PARTY', $sup)), 2);
+                    if ($use > 0) Ledger::post($ent, date('Y-m-d'), 'ADVANCE_APPLIED', $sup, [['account' => '3000', 'debit' => $use], ['account' => '1300', 'credit' => $use, 'ref_id' => $sup]], ['memo' => "Paid ahead for goods that are in the opening balances ({$g->grn_number})", 'allow_no_ref' => true]);
+                }
                 Audit::log('t_src_grn', $grnId, 'APPROVE', ['posted' => true, 'lots' => 0, 'reason' => 'dated before the opening as-of date ' . OpeningBalances::asOf($ent)], null, $ent);
                 return ['lots' => [], 'value' => 0.0, 'before_opening' => true, 'message' => "GRN {$g->grn_number} is dated before the opening date – posted without a lot (its stock is in the opening balances)."];
             }

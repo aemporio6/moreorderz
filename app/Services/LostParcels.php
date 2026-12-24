@@ -83,6 +83,8 @@ class LostParcels
     /** Resend: a new parcel on the same order, reserving and picking again. The lost parcel stays shipped. */
     public static function resend(int $ent, int $id): array
     {
+        return DB::transaction(function () use ($ent, $id) {
+        DB::table('wh_parcels')->where('id', $id)->lockForUpdate()->first(['id']);      // audit 24-12: pressed twice – one replacement
         $p = self::parcel($ent, $id);
         if (! in_array($p->claim_status, array_merge(self::OPEN, ['PAID', 'REJECTED']), true)) throw new \InvalidArgumentException('Open the lost-parcel case first.');
         if (DB::table('wh_parcels')->where('resend_of', $id)->whereNotIn('status', ['VOID', 'CANCELLED'])->exists() || DB::table('wh_reservations')->whereIn('fk_id_sale', DB::table('wh_parcel_lines')->where('fk_id_parcel', $id)->pluck('fk_id_sale'))->where('reason', 'RESEND')->whereNotIn('status', ['RELEASED', 'SHIPPED'])->exists())
@@ -90,13 +92,14 @@ class LostParcels
         $n = 0;
         foreach (DB::table('wh_parcel_lines')->where('fk_id_parcel', $id)->get(['fk_id_sale', 'fk_id_product', 'qty']) as $l) {
             $s = DB::table('t_sales')->where('id', $l->fk_id_sale)->first(); if (! $s) continue;
-            $avail = StockService::available((int) $l->fk_id_product); $q = (int) $l->qty;
+            $avail = (int) (DB::table('t_product_vendors')->where('id', $l->fk_id_product)->lockForUpdate()->value('id') ? StockService::available((int) $l->fk_id_product, true) : 0); $q = (int) $l->qty;
             DB::table('wh_reservations')->insert(RecordService::fillNotNull('wh_reservations', ['fk_id_ent' => $ent, 'fk_id_sale' => $s->id, 'fk_id_product' => $l->fk_id_product, 'fk_id_branch' => $s->fk_id_branch, 'fk_id_site' => (int) ($s->fk_id_sell_location ?: 0), 'qty' => min($q, max(0, $avail)), 'qty_short' => max(0, $q - max(0, $avail)),
                 'qty_picked' => 0, 'status' => 'OPEN', 'reason' => 'RESEND', 'resend_no' => (int) DB::table('wh_reservations')->where('fk_id_sale', $s->id)->where('fk_id_product', $l->fk_id_product)->max('resend_no') + 1, 'release_reason' => 'Replacement of lost parcel ' . $p->parcel_code, 'created_by' => Context::userId(), 'created_at' => now()]));
             DB::table('t_sales')->where('id', $s->id)->update(['wh_status' => 'RESERVED']); $n++;
         }
         Audit::log('wh_parcels', $id, 'UPDATE', ['resend' => $n], 'RESEND', $ent);
         return ['lines' => $n, 'message' => "Replacement reserved ($n line(s)) – pick and pack it as a new parcel."];
+        });
     }
 
     public static function page(int $ent): array

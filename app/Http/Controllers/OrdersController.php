@@ -27,7 +27,7 @@ class OrdersController extends Controller
     {
         try { return $fn(); }
         catch (\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface|\Illuminate\Http\Exceptions\HttpResponseException $e) { throw $e; }   // "not found" / "not allowed" keep their own status
-        catch (\Illuminate\Database\QueryException $e) { report($e); return response()->json(['message' => 'Something went wrong on our side. Nothing was saved. The details are in the system log.'], 500); }   // never show database text to a user
+        catch (\Illuminate\Database\QueryException $e) { if ($big = \App\Services\ErrorPages::tooBig($e)) return $big; report($e); return response()->json(['message' => 'Something went wrong on our side. Nothing was saved. The details are in the system log.'], 500); }   // never show database text to a user
         catch (\InvalidArgumentException|\RuntimeException $e) { return response()->json(['message' => $e->getMessage(), 'errors' => ['_form' => [$e->getMessage()]]], 422); }
     }
 
@@ -66,10 +66,11 @@ class OrdersController extends Controller
     public function enter(Request $r)
     {
         $this->can($r, 'orders.ENTER');
-        $d = $r->validate(['branch' => 'required|integer', 'order_no' => 'required|string|max:100', 'd_order' => 'required|date', 'sku' => 'required|string|max:100', 'qty' => 'required|integer|min:1', 'sale_rate' => 'required|numeric|min:0',
+        $d = $r->validate(['branch' => 'required|integer', 'order_no' => 'required|string|max:100', 'd_order' => 'required|date|after:1999-12-31', 'sku' => 'required|string|max:100', 'qty' => 'required|integer|min:1|max:1000000', 'sale_rate' => 'required|numeric|min:0',
             'cust_name' => 'nullable|string|max:150', 'ship_to_address' => 'nullable|string|max:300', 'ship_to_city' => 'nullable|string|max:100', 'ship_to_postcode' => 'nullable|string|max:20', 'ship_to_phone' => 'nullable|string|max:40', 'tracking_no' => 'nullable|string|max:60']);
         return $this->run(function () use ($d) {
             $x = Sales::intake((int) $d['branch'], [array_filter($d, fn ($v) => $v !== null)]);
+            if (! $x['new'] && ! $x['updated']) throw new \InvalidArgumentException(DB::table('t_sales')->where('id', $x['ids'][0])->where('status', 'Pending')->exists() ? 'This order is already picked, packed or sent, so its quantity stays as it is. Cancel the line and put the units back first.' : 'This order line is already confirmed, refunded or cancelled – it was not changed.');
             return $x + ['message' => $x['unmatched'] ? 'Saved, but the SKU matches no product – fix it under "Not matched"' : ($x['short'] ? 'Saved – not enough stock to reserve all of it' : ($x['updated'] ? 'Order line updated' : 'Order saved and stock reserved'))];
         });
     }
@@ -82,7 +83,7 @@ class OrdersController extends Controller
         abort_unless(in_array(strtolower($f->getClientOriginalExtension()), ['csv', 'txt', 'tsv', 'xlsx', 'xls'], true), 422, 'Choose the order file the marketplace gave you (.csv or .xlsx).');
         try { $x = \App\Services\OrderFiles::import((int) \App\Services\Context::ent(), (int) $r->input('shop'), $f->getRealPath(), $f->getClientOriginalName(), array_filter(['currency' => $r->input('currency')]));
             return $x + ['message' => "{$x['format_name']}: {$x['orders']} order(s) · {$x['new']} new line(s)" . ($x['updated'] ? ", {$x['updated']} updated" : '') . ($x['locked'] ? ", {$x['locked']} already confirmed – not changed" : '') . ($x['unmatched'] ? " · {$x['unmatched']} with an unknown SKU" : '') . ($x['skipped'] ? ' · ' . count($x['skipped']) . ' skipped (cancelled or empty)' : '')]; }
-        catch (\Illuminate\Database\QueryException $e) { report($e); return response()->json(['message' => 'Something went wrong on our side. Nothing was saved. The details are in the system log.'], 500); }
+        catch (\Illuminate\Database\QueryException $e) { if ($big = \App\Services\ErrorPages::tooBig($e)) return $big; report($e); return response()->json(['message' => 'Something went wrong on our side. Nothing was saved. The details are in the system log.'], 500); }
         catch (\InvalidArgumentException|\RuntimeException $e) { return response()->json(['message' => $e->getMessage(), 'errors' => ['_form' => [$e->getMessage()]]], 422); }
     }
 
@@ -90,7 +91,7 @@ class OrdersController extends Controller
     private function guarded(callable $fn)
     {
         try { return $fn(); }
-        catch (\Illuminate\Database\QueryException $e) { report($e); return response()->json(['message' => 'Something went wrong on our side. Nothing was saved. The details are in the system log.'], 500); }
+        catch (\Illuminate\Database\QueryException $e) { if ($big = \App\Services\ErrorPages::tooBig($e)) return $big; report($e); return response()->json(['message' => 'Something went wrong on our side. Nothing was saved. The details are in the system log.'], 500); }
         catch (\InvalidArgumentException|\RuntimeException $e) { return response()->json(['message' => $e->getMessage(), 'errors' => ['_form' => [$e->getMessage()]]], 422); }
     }
 
@@ -349,7 +350,7 @@ class OrdersController extends Controller
         return $this->run(function () use ($id, $d) { $x = Dispatch::closeHandover($id, $d['driver'] ?? null);
             $pj = \App\Services\PrintService::auto((int) Context::ent(), 'WH_AUTOPRINT_MANIFEST', 'MANIFEST', [$id], 'AUTO_MANIFEST');
             if ($pj && $pj['status'] === 'PRINTED') { DB::table('wh_handover_sessions')->where('id', $id)->update(['manifest_file' => $pj['file']]); $x['print'] = $pj + ['url' => "/api/print-jobs/{$pj['job']}/pdf"]; }
-            return $x + ['message' => "{$x['shipped']} parcel(s) shipped" . ($x['left_ready'] ? ", {$x['left_ready']} still ready" : '') . ($x['exceptions'] ? ", {$x['exceptions']} scan(s) to resolve" : '')]; });
+            return $x + ['message' => "{$x['shipped']} parcel(s) shipped" . (! empty($x['kept_back']) ? ', kept back (label voided): ' . implode(', ', $x['kept_back']) : '') . ($x['left_ready'] ? ", {$x['left_ready']} still ready" : '') . ($x['exceptions'] ? ", {$x['exceptions']} scan(s) to resolve" : '')]; });
     }
 
     // ---- month confirm ----
@@ -394,7 +395,7 @@ class OrdersController extends Controller
     {
         $this->can($r, 'orders.WAREHOUSE');
         $grades = implode(',', array_merge(array_keys(Dispatch::GRADES), ['SELLABLE', 'QUARANTINE', 'MISSING']));      // R-H-39 grades (old names still read)
-        $d = $r->validate(['code' => 'required_without_all:sale,intake|nullable|string|max:100', 'sale' => 'nullable|integer', 'intake' => 'nullable|integer', 'qty' => 'nullable|integer|min:1', 'condition' => "nullable|in:$grades", 'grade' => "nullable|in:$grades",
+        $d = $r->validate(['code' => 'required_without_all:sale,intake|nullable|string|max:100', 'sale' => 'nullable|integer', 'intake' => 'nullable|integer', 'qty' => 'nullable|integer|min:1|max:1000000', 'condition' => "nullable|in:$grades", 'grade' => "nullable|in:$grades",
             'note' => 'nullable|string|max:500', 'op_id' => 'nullable|string|max:36', 'more' => 'boolean']);
         return $this->run(function () use ($d) { $x = Dispatch::receiveReturn(array_filter($d, fn ($v) => $v !== null));
             if (isset($x['choose']) || isset($x['confirm'])) return $x;
@@ -446,7 +447,7 @@ class OrdersController extends Controller
         try {
             if (! $f || ! $f->isValid()) { \App\Services\SalesImport::preCheck($d, null, $r->user()); throw new \InvalidArgumentException('Choose a CSV file to upload.'); }
             return \App\Services\SalesImport::run($f->getRealPath(), $f->getClientOriginalName(), (int) $f->getSize(), $d, $r->user(), $r->boolean('apply'));
-        } catch (\Illuminate\Database\QueryException $e) { report($e); return response()->json(['message' => 'Something went wrong on our side. Nothing was saved. The details are in the system log.'], 500); }
+        } catch (\Illuminate\Database\QueryException $e) { if ($big = \App\Services\ErrorPages::tooBig($e)) return $big; report($e); return response()->json(['message' => 'Something went wrong on our side. Nothing was saved. The details are in the system log.'], 500); }
         catch (\InvalidArgumentException|\RuntimeException $e) { if ($e instanceof \Symfony\Component\HttpKernel\Exception\HttpExceptionInterface) throw $e;
             return response()->json(['message' => $e->getMessage(), 'errors' => ['_form' => [$e->getMessage()]], 'fix' => \App\Services\SalesImport::fixFor($e->getMessage(), $d)], 422); }      // every refusal says what to do about it
     }

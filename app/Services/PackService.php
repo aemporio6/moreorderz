@@ -20,7 +20,7 @@ class PackService
     public static function lines(int $ent, string $orderNo, int $branch): array
     {
         return DB::table('t_sales as s')->leftJoin('t_product_vendors as p', 'p.id', '=', 's.fk_product_id')->where('s.fk_id_ent', $ent)->where('s.order_no', $orderNo)->where('s.fk_id_branch', $branch)
-            ->where('s.status', 'Pending')->where('s.sale_source', 'active')->orderBy('s.id')
+            ->where(fn ($w) => $w->where('s.status', 'Pending')->orWhere(fn ($x) => $x->where('s.status', 'Refunded')->where('s.total_amount', '>', 0)))->where(fn ($w) => $w->whereNull('s.f_locked')->orWhere('s.f_locked', 0))->where('s.sale_source', 'active')->orderBy('s.id')
             ->whereNotExists(fn ($q) => $q->from('wh_parcel_lines as pl')->join('wh_parcels as pp', 'pp.id', '=', 'pl.fk_id_parcel')->whereColumn('pl.fk_id_sale', 's.id')->whereNotIn('pp.status', ['VOID', 'CANCELLED']))
             ->get(['s.id as sale', 's.fk_product_id as product', 's.sku as listing_sku', 's.qty', 's.wh_status', 'p.SKU_VENDOR as sku', 'p.product_name_vendor as name', 'p.ean', 'p.upc', 'p.fk_id_pack_box', 'p.pack_weight_g', 'p.pack_l_mm', 'p.pack_w_mm', 'p.pack_h_mm', 'p.unit_gross_weight'])
             ->map(fn ($r) => (array) $r)->all();

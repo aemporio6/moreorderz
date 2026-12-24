@@ -26,7 +26,7 @@ class StockController extends Controller
     private function run(callable $fn)
     {
         try { return $fn(); }
-        catch (\Illuminate\Database\QueryException $e) { report($e); return response()->json(['message' => 'Something went wrong on our side. Nothing was saved. The details are in the system log.'], 500); }   // never show database text to a user
+        catch (\Illuminate\Database\QueryException $e) { if ($big = \App\Services\ErrorPages::tooBig($e)) return $big; report($e); return response()->json(['message' => 'Something went wrong on our side. Nothing was saved. The details are in the system log.'], 500); }   // never show database text to a user
         catch (\InvalidArgumentException|\RuntimeException $e) { return response()->json(['message' => $e->getMessage(), 'errors' => ['_form' => [$e->getMessage()]]], 422); }
     }
 
@@ -360,21 +360,21 @@ class StockController extends Controller
     public function opening(Request $r)
     {
         $this->can($r, 'stock.opening');
-        $d = $r->validate(['product' => 'required|integer', 'location' => 'required|integer', 'qty' => 'required|integer|min:1', 'unit_cost' => 'required|numeric|min:0', 'owner' => 'nullable|integer', 'received_date' => 'required|date', 'visibility' => 'nullable|in:POOL,PRIVATE']);
+        $d = $r->validate(['product' => 'required|integer', 'location' => 'required|integer', 'qty' => 'required|integer|min:1|max:1000000', 'unit_cost' => 'required|numeric|min:0', 'owner' => 'nullable|integer', 'received_date' => 'required|date', 'visibility' => 'nullable|in:POOL,PRIVATE']);
         return $this->run(fn () => StockService::receive((int) Context::ent(), [array_filter($d, fn ($v) => $v !== null)], 'OPENING', null, ['lot_source' => 'OPENING']) + ['message' => 'Opening stock saved as a lot']);
     }
 
     public function transfer(Request $r)
     {
         $this->can($r, 'stock.CHANGE');
-        $d = $r->validate(['product' => 'required|integer', 'qty' => 'required|integer|min:1', 'from' => 'required|integer', 'to' => 'required|integer|different:from', 'reason' => 'nullable|string|max:255'], ['to.different' => 'Choose two different locations.']);
+        $d = $r->validate(['product' => 'required|integer', 'qty' => 'required|integer|min:1|max:1000000', 'from' => 'required|integer', 'to' => 'required|integer|different:from', 'reason' => 'nullable|string|max:255'], ['to.different' => 'Choose two different locations.']);
         return $this->run(function () use ($d) { StockService::transfer((int) Context::ent(), $d['product'], $d['qty'], $d['from'], $d['to'], $d['reason'] ?? null); return ['message' => "Moved {$d['qty']} unit(s)"]; });
     }
 
     public function adjust(Request $r)
     {
         $this->can($r, 'stock.CHANGE');
-        $d = $r->validate(['product' => 'required|integer', 'location' => 'required|integer', 'qty' => 'required|integer|not_in:0', 'reason' => 'required|string|min:3|max:255', 'unit_cost' => 'nullable|numeric|min:0'], ['qty.not_in' => 'The change cannot be zero.', 'reason.required' => 'Give the reason for the adjustment.']);
+        $d = $r->validate(['product' => 'required|integer', 'location' => 'required|integer', 'qty' => 'required|integer|not_in:0|between:-1000000,1000000', 'reason' => 'required|string|min:3|max:255', 'unit_cost' => 'nullable|numeric|min:0'], ['qty.not_in' => 'The change cannot be zero.', 'reason.required' => 'Give the reason for the adjustment.']);
         return $this->run(function () use ($d, $r) {
             $ent = (int) Context::ent(); $limit = (int) \App\Services\Settings::get('ADJUST_APPROVAL_QTY', $ent, 50);
             $uc = (float) ($d['unit_cost'] ?? \Illuminate\Support\Facades\DB::table('fin_lots')->where('fk_id_product', $d['product'])->where('qty_left', '>', 0)->avg('unit_cost_gbp') ?? 0);      // THE BIG PLAN 3.4: also by value
@@ -389,7 +389,7 @@ class StockController extends Controller
     public function ownership(Request $r)
     {
         $this->can($r, 'stock.ownership');
-        $d = $r->validate(['lot' => 'required|integer', 'qty' => 'required|integer|min:1', 'to_owner' => 'required|integer']);
+        $d = $r->validate(['lot' => 'required|integer', 'qty' => 'required|integer|min:1|max:1000000', 'to_owner' => 'required|integer']);
         return $this->run(function () use ($d) {
             if ($aid = \App\Services\MasterChanges::lotOwner((int) Context::ent(), (int) $d['lot'], (int) $d['qty'], (int) $d['to_owner'])) return ['status' => 'WAITING', 'approval' => $aid, 'message' => 'The change of owner waits for the Owner (Approvals) – stock has not changed yet'];      // D11
             return ['lot' => StockService::transferOwnership((int) Context::ent(), $d['lot'], $d['qty'], $d['to_owner']), 'message' => 'Units given to the new owner (lot split)'];
@@ -456,7 +456,7 @@ class StockController extends Controller
     public function countEnter(Request $r, int $id)
     {
         $this->can($r, 'stock.CHANGE');
-        $d = $r->validate(['lines' => 'required|array', 'lines.*.product' => 'required|integer', 'lines.*.qty' => 'required|integer|min:0', 'lines.*.note' => 'nullable|string|max:255']);
+        $d = $r->validate(['lines' => 'required|array', 'lines.*.product' => 'required|integer', 'lines.*.qty' => 'required|integer|min:0|max:1000000', 'lines.*.note' => 'nullable|string|max:255']);
         return $this->run(function () use ($d, $id) { foreach ($d['lines'] as $l) CountService::enter($id, $l['product'], $l['qty'], $l['note'] ?? null); return ['message' => 'Count saved']; });
     }
 

@@ -16,7 +16,8 @@ class PriceService
         if ($salePrice < 0) throw new \InvalidArgumentException('A price cannot be negative.');      // Raw may be negative (a rebate): the Sale is clamped at 0 (R-D-22)
         return DB::transaction(function () use ($productId, $marketplaceId, $rawPrice, $salePrice, $fromDate, $reasonId, $extra) {
             $q = fn () => DB::table('t_product_inventory_change_log')->where(['fk_product_id' => $productId, 'fk_id_marketplace' => $marketplaceId, 'change_type' => 'price_change']);
-            if ($q()->where('from_date', $fromDate)->exists()) throw new \RuntimeException("A price already starts on $fromDate for this marketplace. Change that one or pick another date.");
+            DB::table('t_product_vendors')->where('id', $productId)->lockForUpdate()->first(['id']);      // audit 24-12: two prices in the same moment go one after the other
+            if ($q()->where('from_date', $fromDate)->lockForUpdate()->exists()) throw new \RuntimeException("A price already starts on $fromDate for this marketplace. Change that one or pick another date.");
             $prev = $q()->where('from_date', '<', $fromDate)->orderByDesc('from_date')->lockForUpdate()->first();
             $next = $q()->where('from_date', '>', $fromDate)->orderBy('from_date')->first();
             if ($prev) DB::table('t_product_inventory_change_log')->where('id', $prev->id)->update(['to_date' => date('Y-m-d', strtotime($fromDate . ' -1 day'))]);

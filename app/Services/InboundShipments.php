@@ -164,7 +164,7 @@ class InboundShipments
             $cartons = self::cartons($id); $need = [];
             foreach ($cartons as $c) foreach ($c['items'] as $i) $need[(int) $i['product']] = ($need[(int) $i['product']] ?? 0) + (int) $i['qty'];
             $short = [];
-            foreach ($need as $p => $q) { DB::table('t_product_vendors')->where('id', $p)->lockForUpdate()->first(); $have = StockService::available($p); if ($have < $q) $short[] = DB::table('t_product_vendors')->where('id', $p)->value('SKU_VENDOR') . " (need $q, free $have)"; }
+            foreach ($need as $p => $q) { DB::table('t_product_vendors')->where('id', $p)->lockForUpdate()->first(); $have = StockService::available($p, true); if ($have < $q) $short[] = DB::table('t_product_vendors')->where('id', $p)->value('SKU_VENDOR') . " (need $q, free $have)"; }
             if ($short) throw new \InvalidArgumentException('Not enough free stock: ' . implode(', ', $short) . '. Nothing was reserved.');
             $site = (int) (DB::table('cat_inventory_locations')->where('id', $s->fk_id_from_location)->value('fk_id_site') ?: $s->fk_id_from_location);
             $res = [];

@@ -19,25 +19,28 @@ class DispatchService
         return DB::transaction(function () use ($saleId) {
             $s = DB::table('t_sales')->where('id', $saleId)->lockForUpdate()->first() ?? throw new \RuntimeException('Sale line not found.');
             if (($s->fulfilment_channel ?: 'SELF') !== 'SELF' || $s->sale_source !== 'active' || ! $s->fk_product_id || $s->status !== 'Pending') return null;
+            if ($done = DB::table('wh_reservations')->where('fk_id_sale', $saleId)->where('status', 'SHIPPED')->lockForUpdate()->value('id')) if (! DB::table('wh_reservations')->where('fk_id_sale', $saleId)->whereNotIn('status', ['RELEASED', 'SHIPPED'])->lockForUpdate()->exists()) return (int) $done;      // audit 24-12: already sent – the same order in the file again reserves nothing
             if ($comps = Bundles::of($s)) return Bundles::reserve($s, $comps);      /* R-H-19 a bundle reserves each component */
             $ent = (int) $s->fk_id_ent;
             DB::table('t_product_vendors')->where('id', $s->fk_product_id)->lockForUpdate()->first();          // two intakes of the last unit wait here
-            $r = DB::table('wh_reservations')->where('fk_id_sale', $saleId)->whereNotIn('status', ['RELEASED', 'SHIPPED'])->first();
+            $r = DB::table('wh_reservations')->where('fk_id_sale', $saleId)->whereNotIn('status', ['RELEASED', 'SHIPPED'])->lockForUpdate()->first();
+            if ($r && (int) $r->qty === (int) $s->qty && ! (int) $r->qty_short && in_array($s->wh_status, ['RESERVED', 'PICKING', 'PICKED', 'PACKED', 'PUTBACK'], true)) return (int) $r->id;      // nothing changed: the order keeps the step it is at
             $have = $r ? (int) $r->qty : 0; $need = (int) $s->qty;
             $owner = self::ownerRule($s);
-            $extra = min(max(0, $need - $have), StockService::availableFor((int) $s->fk_product_id, $owner));      /* R-H-15 owner-rule available */
+            $extra = min(max(0, $need - $have), StockService::availableFor((int) $s->fk_product_id, $owner, true));      /* R-H-15 owner-rule available */
             $qty = $have + ($need > $have ? $extra : $need - $have); $short = $need - $qty;
-            $otherOwner = $owner && $short > 0 && StockService::available((int) $s->fk_product_id) - $extra > 0;      /* R-H-18 units on the shelf belong to another owner */
+            $otherOwner = $owner && $short > 0 && StockService::available((int) $s->fk_product_id, true) - $extra > 0;      /* R-H-18 units on the shelf belong to another owner */
             if ($r) {
-                DB::table('wh_reservations')->where('id', $r->id)->update(['qty' => $qty, 'qty_short' => $short, 'updated_at' => now()]);
-                self::hist($r->id, $r->status, $r->status, $have, $qty, 'Quantity changed');
+                $st = self::stateFor($r, $qty);
+                DB::table('wh_reservations')->where('id', $r->id)->update(['qty' => $qty, 'qty_short' => $short, 'status' => $st, 'updated_at' => now()]);
+                self::hist($r->id, $r->status, $st, $have, $qty, 'Quantity changed');
                 $rid = (int) $r->id;
             } else {
                 $rid = (int) DB::table('wh_reservations')->insertGetId(['fk_id_ent' => $ent, 'fk_id_branch' => $s->fk_id_branch, 'fk_id_site' => (int) ($s->fk_id_sell_location ?: 0), 'fk_id_sale' => $saleId, 'fk_id_product' => $s->fk_product_id,
                     'owner_rule' => $owner ? 'PRIVATE' : 'POOL', 'fk_id_owner_seg' => $owner ?? 0, 'qty' => $qty, 'qty_short' => $short, 'qty_picked' => 0, 'status' => 'OPEN', 'dispatch_by' => $s->dispatch_by, 'created_by' => Context::userId(), 'created_at' => now(), 'updated_at' => now()]);
                 self::hist($rid, null, 'OPEN', null, $qty, 'Reserved at intake');
             }
-            DB::table('t_sales')->where('id', $saleId)->update(['wh_status' => $short > 0 ? 'SHORT' : 'RESERVED']);
+            DB::table('t_sales')->where('id', $saleId)->update(['wh_status' => $short > 0 ? 'SHORT' : (($st ?? '') === 'PICKED' ? 'PICKED' : (($st ?? '') === 'ALLOCATED' ? 'PICKING' : 'RESERVED'))]);
             if ($short > 0) TaskEngine::open('WH_ORDER_SHORT', [$saleId], $otherOwner ? "Order {$s->order_no}: $short of $need × {$s->sku} – stock belongs to another owner – cover from pool?" : "Order {$s->order_no}: $short of $need × {$s->sku} not in stock", ['ent' => $ent, 'module' => 't_sales', 'record_id' => $saleId]);
             else TaskEngine::close('WH_ORDER_SHORT', [$saleId], 'Stock reserved');
             EventBus::fire('STOCK_RESERVED', 't_sales', $saleId, ['qty' => $qty, 'short' => $short], $ent);
@@ -45,11 +48,56 @@ class DispatchService
         });
     }
 
+    /** The step of a reservation when its quantity becomes $qty: all picked → PICKED; picked before but more is needed now → back in the pick queue. */
+    public static function stateFor(object $r, int $qty): string
+    {
+        $picked = (int) $r->qty_picked;
+        if ($r->status === 'ALLOCATED' && DB::table('wh_pick_task_lines')->where('fk_id_reservation', $r->id)->where('line_status', 'OPEN')->exists()) return 'ALLOCATED';
+        return $picked > 0 && $picked >= $qty ? 'PICKED' : 'OPEN';
+    }
+
+    /**
+     * audit 24-12: the ordered quantity of a line changed. Not picked yet: the open pick lines are cancelled and the stock is reserved again;
+     * picked: the extra units go back in the pick queue; fewer than already picked, packed or sent: refused with the reason.
+     */
+    public static function quantityBlock(int $saleId, int $newQty): ?string
+    {
+        $s = DB::table('t_sales')->where('id', $saleId)->first(['id', 'qty', 'order_no', 'sku', 'qty_shipped', 'fk_id_listing']); if (! $s || (int) $s->qty === $newQty) return null;
+        if ((int) $s->qty_shipped > 0) return "Order {$s->order_no} · {$s->sku} is already sent, so its quantity cannot change. Book a return, or enter the extra units as a new order.";
+        $per = collect(Bundles::of($s))->mapWithKeys(fn ($c) => [$c[0] => $c[1]]);
+        foreach (DB::table('wh_reservations')->where('fk_id_sale', $saleId)->whereNotIn('status', ['RELEASED', 'SHIPPED'])->where('qty_picked', '>', 0)->lockForUpdate()->get() as $r) {
+            if (self::inParcel($saleId)) return "Order {$s->order_no} is packed, so its quantity cannot change. Cancel the line (void its label first) and enter it again.";
+            if ((int) $r->qty_picked > $newQty * ($per[$r->fk_id_product] ?? 1)) return "{$r->qty_picked} unit(s) of order {$s->order_no} · {$s->sku} are already picked. Cancel the line and put the units back, then enter it with the new quantity.";
+        }
+        return null;
+    }
+
+    public static function requantity(int $saleId): ?int
+    {
+        return DB::transaction(function () use ($saleId) {
+            DB::table('t_sales')->where('id', $saleId)->lockForUpdate()->first();
+            foreach (DB::table('wh_reservations')->where('fk_id_sale', $saleId)->whereIn('status', ['OPEN', 'ALLOCATED'])->lockForUpdate()->get() as $r) {
+                DB::table('wh_pick_task_lines')->where('fk_id_reservation', $r->id)->where('line_status', 'OPEN')->update(['line_status' => 'CANCELLED']);
+                if ($r->status !== 'OPEN') DB::table('wh_reservations')->where('id', $r->id)->update(['status' => 'OPEN', 'updated_at' => now()]);
+            }
+            return self::reserve($saleId);
+        });
+    }
+
+    /** audit 24-12: a line whose units are picked, packed or sent through the tool may not simply disappear – its units would stay in Dispatch / Shipped for ever. */
+    public static function deleteBlock(int $saleId): ?string
+    {
+        $s = DB::table('t_sales')->where('id', $saleId)->first(['order_no', 'sku', 'qty_shipped', 'qty_returned_unconfirmed', 'f_stock_deducted']); if (! $s || (int) $s->f_stock_deducted) return null;
+        if ((int) $s->qty_shipped > (int) $s->qty_returned_unconfirmed) return "Order {$s->order_no} · {$s->sku} was sent through the tool, so it can't be deleted. Book its return first, or keep the line.";
+        if (DB::table('wh_reservations')->where('fk_id_sale', $saleId)->whereIn('status', ['OPEN', 'ALLOCATED', 'PICKED'])->where('qty_picked', '>', 0)->exists()) return "Units of order {$s->order_no} · {$s->sku} are already picked. Cancel the order line and put them back first, then delete it.";
+        return null;
+    }
+
     /** After stock arrives: fill short reservations of a product, oldest dispatch-by first. */
     public static function fillShorts(int $productId): int
     {
         $n = 0;
-        foreach (DB::table('wh_reservations')->where('fk_id_product', $productId)->where('status', 'OPEN')->where('qty_short', '>', 0)->orderByRaw('dispatch_by IS NULL, dispatch_by')->orderBy('id')->pluck('fk_id_sale') as $sale) {
+        foreach (DB::table('wh_reservations')->where('fk_id_product', $productId)->whereIn('status', ['OPEN', 'ALLOCATED', 'PICKED'])->where('qty_short', '>', 0)->orderByRaw('dispatch_by IS NULL, dispatch_by')->orderBy('id')->pluck('fk_id_sale') as $sale) {
             self::reserve((int) $sale);
             $n++;
         }
@@ -59,8 +107,20 @@ class DispatchService
     public static function release(int $saleId, string $reason): ?string
     {
         return DB::transaction(function () use ($saleId, $reason) {
+            DB::table('t_sales')->where('id', $saleId)->lockForUpdate()->first(['id']);      // audit 24-12: packing the same order in this moment waits here (and the other way round)
+            foreach (DB::table('wh_reservations')->where('fk_id_sale', $saleId)->whereIn('status', ['OPEN', 'ALLOCATED'])->where('qty_picked', '>', 0)->lockForUpdate()->get() as $r) {      // half picked: what is picked waits for the put back, the rest is free again
+                DB::table('wh_pick_task_lines')->where('fk_id_reservation', $r->id)->where('line_status', 'OPEN')->update(['line_status' => 'CANCELLED']);
+                DB::table('wh_reservations')->where('id', $r->id)->update(['status' => 'PICKED', 'qty' => $r->qty_picked, 'qty_short' => 0, 'updated_at' => now()]); self::hist($r->id, $r->status, 'PICKED', $r->qty, $r->qty_picked, $reason);
+            }
             $picked = DB::table('wh_reservations')->where('fk_id_sale', $saleId)->where('status', 'PICKED')->lockForUpdate()->get();
-            if ($picked->isNotEmpty() && self::inParcel($saleId)) throw new \RuntimeException('This order is packed. Void its label / parcel first, then cancel (the units go back to picked).');
+            if ($picked->isNotEmpty() && self::inParcel($saleId)) {
+                $boxes = DB::table('wh_parcels')->whereIn('id', DB::table('wh_parcel_lines')->where('fk_id_sale', $saleId)->pluck('fk_id_parcel'))->whereIn('status', ['READY', 'PACKED'])->lockForUpdate()->get();
+                if ($boxes->contains(fn ($p) => $p->tracking_no && $p->label_status !== 'VOID')) throw new \RuntimeException('This order is packed. Void its label first, then cancel (the units go back to the shelf).');
+                foreach ($boxes as $p) {      // audit 24-12: no live label → the parcel is opened again; other orders in the same parcel wait for a new one
+                    DB::table('wh_parcels')->where('id', $p->id)->update(['status' => 'CANCELLED']); Audit::log('wh_parcels', (int) $p->id, 'UPDATE', ['status' => [$p->status, 'CANCELLED']], $reason, (int) $p->fk_id_ent);
+                    DB::table('t_sales')->whereIn('id', DB::table('wh_parcel_lines')->where('fk_id_parcel', $p->id)->where('fk_id_sale', '<>', $saleId)->pluck('fk_id_sale'))->where('wh_status', 'PACKED')->update(['wh_status' => 'PICKED', 'tracking_no' => null]);
+                }
+            }
             foreach (DB::table('wh_reservations')->where('fk_id_sale', $saleId)->whereIn('status', ['OPEN', 'ALLOCATED'])->lockForUpdate()->get() as $r) {
                 DB::table('wh_pick_task_lines')->where('fk_id_reservation', $r->id)->where('line_status', 'OPEN')->update(['line_status' => 'CANCELLED']);
                 DB::table('wh_reservations')->where('id', $r->id)->update(['status' => 'RELEASED', 'release_reason' => mb_substr($reason, 0, 255), 'updated_at' => now()]);
@@ -188,6 +248,7 @@ class DispatchService
             $res = DB::table('wh_reservations')->where('fk_id_ent', $ent)->where('status', 'OPEN')->where('qty', '>', 0)->when($saleIds, fn ($q) => $q->whereIn('fk_id_sale', $saleIds))
                 ->orderByRaw('dispatch_by IS NULL, dispatch_by')->orderBy('id')->lockForUpdate()->get();
             if ($res->isEmpty()) return null;
+            $res = $res->filter(fn ($r) => (int) $r->qty > (int) $r->qty_picked)->values(); if ($res->isEmpty()) return null;
             $task = (int) DB::table('wh_pick_tasks')->insertGetId(['fk_id_ent' => $ent, 'task_code' => Numbering::next('PCK', $ent), 'fk_id_site' => (int) ($res[0]->fk_id_site ?: 0), 'task_type' => 'ORDER', 'pick_mode' => (string) Settings::get('WH_PICK_MODE', $ent, 'SINGLE'),
                 'status' => 'OPEN', 'created_by' => Context::userId(), 'created_at' => now()]);
             $taken = []; $lines = [];          // units of a bin already promised on this and other open lists
@@ -273,7 +334,7 @@ class DispatchService
         return DB::transaction(function () use ($d) {
             $ent = (int) Context::ent();
             $orders = array_values(array_unique(array_filter(array_map('strval', array_merge([$d['order_no']], (array) ($d['combine'] ?? []))), fn ($x) => trim($x) !== '')));      /* combined shipping: several orders of one buyer, one parcel (R-H-60) */
-            $lines = DB::table('t_sales')->where('fk_id_ent', $ent)->whereIn('order_no', $orders)->where('fk_id_branch', $d['branch'])->where('status', 'Pending')->where('sale_source', 'active')->lockForUpdate()->get();
+            $lines = DB::table('t_sales')->where('fk_id_ent', $ent)->whereIn('order_no', $orders)->where('fk_id_branch', $d['branch'])->where(fn ($w) => $w->where('status', 'Pending')->orWhere(fn ($x) => $x->where('status', 'Refunded')->where('total_amount', '>', 0)))->where(fn ($w) => $w->whereNull('f_locked')->orWhere('f_locked', 0))->where('sale_source', 'active')->lockForUpdate()->get();      /* a part refund still has to be sent */
             if ($lines->isEmpty()) throw new \RuntimeException('No open order lines found for this order.');
             if (count($orders) > 1) {
                 if ($miss = array_diff($orders, $lines->pluck('order_no')->unique()->all())) throw new \InvalidArgumentException('Order ' . implode(', ', $miss) . ' has no open line in this shop.');
@@ -287,7 +348,8 @@ class DispatchService
             if ($lines->isEmpty()) throw new \RuntimeException("Order {$d['order_no']} is already packed.");
             foreach ($lines as $s) {
                 $r = DB::table('wh_reservations')->where('fk_id_sale', $s->id)->whereNotIn('status', ['RELEASED', 'SHIPPED'])->orderByDesc('id')->first();
-                if (! $r || $r->status !== 'PICKED') throw new \RuntimeException("Order {$s->order_no}: {$s->sku} is not fully picked yet.");
+                if ($s->wh_status === 'PUTBACK') throw new \RuntimeException("Order {$s->order_no} was cancelled – its units go back to the shelf.");
+                if (! $r || $r->status !== 'PICKED' || (int) $r->qty_short > 0) throw new \RuntimeException("Order {$s->order_no}: {$s->sku} is not fully picked yet.");
                 if (self::inParcel((int) $s->id)) throw new \RuntimeException("Order {$s->order_no} is already packed.");
             }
             // pack verification, weight, box (R-H-29)
@@ -331,12 +393,14 @@ class DispatchService
 
     public static function openHandover(int $carrierId, string $mode = 'COLLECTION'): int
     {
+        return DB::transaction(function () use ($carrierId, $mode) {
         $ent = (int) Context::ent();
-        DB::table('t_carriers')->where('id', $carrierId)->where('fk_id_ent', $ent)->first() ?? throw new \RuntimeException('Carrier not found.');
+        DB::table('t_carriers')->where('id', $carrierId)->where('fk_id_ent', $ent)->lockForUpdate()->first() ?? throw new \RuntimeException('Carrier not found.');      // audit 24-12: two people opening it in the same moment get the same session
         if ($open = DB::table('wh_handover_sessions')->where('fk_id_ent', $ent)->where('fk_id_carrier', $carrierId)->where('status', 'OPEN')->value('id')) return (int) $open;      // one open session per carrier
         $exp = DB::table('wh_parcels')->where('fk_id_ent', $ent)->where('fk_id_carrier', $carrierId)->where('status', 'READY')->count();
         return (int) DB::table('wh_handover_sessions')->insertGetId(['fk_id_ent' => $ent, 'session_code' => Numbering::next('HOV', $ent), 'fk_id_site' => 0, 'fk_id_carrier' => $carrierId, 'handover_mode' => $mode, 'status' => 'OPEN',
             'expected_count' => $exp, 'scanned_count' => 0, 'exception_count' => 0, 'opened_by' => Context::userId() ?? 0, 'opened_at' => now()]);
+        });
     }
 
     /** One scan in a handover: OK / DUPLICATE / WRONG_CARRIER / NOT_READY / UNKNOWN. The same scan sent twice (poor Wi-Fi) counts once. */
@@ -366,8 +430,10 @@ class DispatchService
         return DB::transaction(function () use ($sessionId, $driver) {
             $s = DB::table('wh_handover_sessions')->where('id', $sessionId)->where('fk_id_ent', Context::ent())->lockForUpdate()->first() ?? throw new \RuntimeException('Handover session not found.');
             if ($s->status !== 'OPEN') throw new \RuntimeException('This handover is already closed.');
-            $ent = (int) $s->fk_id_ent; $from = StockService::systemLocation($ent, 'DISPATCH'); $to = StockService::systemLocation($ent, 'SHIPPED'); $n = 0;
+            $ent = (int) $s->fk_id_ent; $from = StockService::systemLocation($ent, 'DISPATCH'); $to = StockService::systemLocation($ent, 'SHIPPED'); $n = 0; $held = [];
             foreach (DB::table('wh_handover_scans')->where('fk_id_handover_session', $sessionId)->where('result', 'OK')->pluck('fk_id_parcel') as $pid) {
+                $pc = DB::table('wh_parcels')->where('id', $pid)->lockForUpdate()->first(['parcel_code', 'status', 'label_status']);
+                if (! $pc || $pc->status !== 'READY' || $pc->label_status === 'VOID') { $held[] = $pc->parcel_code ?? $pid; DB::table('wh_handover_scans')->where('fk_id_handover_session', $sessionId)->where('fk_id_parcel', $pid)->where('result', 'OK')->update(['result' => 'VOIDED']); continue; }      // audit 24-12: its label was voided after the scan – it stays here
                 foreach (DB::table('wh_parcel_lines')->where('fk_id_parcel', $pid)->get() as $l) {
                     $r = DB::table('wh_reservations')->where('fk_id_sale', $l->fk_id_sale)->where('status', 'PICKED')->lockForUpdate()->first() ?? throw new \RuntimeException('A scanned parcel has units that were never picked.');
                     StockService::transfer($ent, (int) $l->fk_id_product, (int) $l->qty_packed, $from, $to, 'Handover ' . $s->session_code, ['rule' => $r->owner_rule === 'PRIVATE' ? 'PRIVATE' : 'POOL', 'owner' => $r->fk_id_owner_seg ?: null, 'source_type' => 'SHIP', 'source_id' => $l->fk_id_sale]);
@@ -384,7 +450,7 @@ class DispatchService
             DB::table('wh_handover_sessions')->where('id', $sessionId)->update(['status' => 'CLOSED', 'closed_by' => Context::userId(), 'closed_at' => now(), 'driver_name' => $driver]);
             if ($exc) TaskEngine::open('WH_HANDOVER_EXCEPTION', [$sessionId], "Handover {$s->session_code}: $exc scan(s) to resolve", ['ent' => $ent, 'module' => 'wh_handover_sessions', 'record_id' => $sessionId]);
             EventBus::fire('HANDOVER_CLOSED', 'wh_handover_sessions', $sessionId, ['shipped' => $n, 'left_ready' => $left, 'exceptions' => $exc], $ent);
-            return ['shipped' => $n, 'left_ready' => $left, 'exceptions' => $exc];
+            return ['shipped' => $n, 'left_ready' => $left, 'exceptions' => $exc] + ($held ? ['kept_back' => $held] : []);
         });
     }
 
@@ -467,9 +533,10 @@ class DispatchService
             }
             $qty = (int) ($d['qty'] ?? 1);
             if ($qty <= 0) throw new \InvalidArgumentException('Quantity must be more than zero.');
-            $before = $sale->status === 'Pending';
+            $before = ! (int) $sale->f_locked && ! (int) $sale->f_stock_deducted && in_array($sale->status, ['Pending', 'Refunded'], true);      // audit 24-12: refunded but the month not confirmed yet – the units are still in Shipped
             if ($before) { $out = (int) $sale->qty_shipped - (int) $sale->qty_returned_unconfirmed; if ($qty > $out) throw new \RuntimeException("Only $out unit(s) of this line were shipped and are still out."); }
-            $had = (int) DB::table('t_sale_returns')->where('fk_id_sale', $sale->id)->sum('qty');
+            $had = (int) DB::table('t_sale_returns')->where('fk_id_sale', $sale->id)->lockForUpdate()->sum('qty');
+            if ($before && $had + $qty > (int) $sale->qty_shipped) throw new \RuntimeException("{$sale->qty_shipped} unit(s) of this line were sent and $had already came back.");
             if ($had > 0 && empty($d['more'])) return ['matched' => true, 'confirm' => true, 'sale' => (int) $sale->id, 'message' => "Already received $had of " . (int) ($sale->qty ?: $sale->qty_shipped) . ' – receive more?'];
             [$cond, $to] = self::restock($ent, $sale, $grade); $to = (int) ($d['to_location'] ?? $to);
             if (! empty($d['intake'])) {      // R-H-40 an unmatched intake matched later
@@ -538,7 +605,7 @@ class DispatchService
     public static function board(int $ent): array
     {
         return \App\Services\Perm::mine(DB::table('t_sales as s'), 's.fk_id_branch')->leftJoin('wh_reservations as r', fn ($j) => $j->on('r.fk_id_sale', '=', 's.id')->whereNotIn('r.status', ['RELEASED'])->whereRaw('r.resend_no = (SELECT MAX(x.resend_no) FROM wh_reservations x WHERE x.fk_id_sale = r.fk_id_sale AND x.status <> "RELEASED")'))->leftJoin('t_branches as b', 'b.id', '=', 's.fk_id_branch')
-            ->where('s.fk_id_ent', $ent)->where(fn ($w) => $w->where('s.status', 'Pending')->orWhere('s.wh_status', 'PUTBACK'))->where('s.sale_source', 'active')      /* R-H-17: cancelled lines waiting for a putback stay on the board */->whereRaw("COALESCE(s.wh_status,'') NOT IN ('SHIPPED','RELEASED')")->orderByRaw('s.dispatch_by IS NULL, s.dispatch_by')->orderBy('s.id')->limit(500)
+            ->where('s.fk_id_ent', $ent)->where(fn ($w) => $w->where('s.status', 'Pending')->orWhere('s.wh_status', 'PUTBACK')->orWhere(fn ($x) => $x->where('s.status', 'Refunded')->where('s.total_amount', '>', 0)->where(fn ($y) => $y->whereNull('s.f_locked')->orWhere('s.f_locked', 0))->whereIn('s.wh_status', ['RESERVED', 'SHORT', 'PICKING', 'PICKED', 'PACKED'])))->where('s.sale_source', 'active')      /* R-H-17: cancelled lines waiting for a putback stay on the board */->whereRaw("COALESCE(s.wh_status,'') NOT IN ('SHIPPED','RELEASED')")->orderByRaw('s.dispatch_by IS NULL, s.dispatch_by')->orderBy('s.id')->limit(500)
             ->get(['s.id', 's.order_no', 's.d_order', 's.sku', 's.qty', 's.wh_status', 's.fk_product_id', 's.fulfilment_channel', 's.fk_id_branch', 'b.shop_name as shop', 's.ship_to_name', 's.dispatch_by', 's.carrier_service_text', 'r.status as reservation', 'r.qty as reserved', 'r.qty_short', 'r.qty_picked',
                 DB::raw("(SELECT MAX(pl.fk_id_parcel) FROM wh_parcel_lines pl JOIN wh_parcels pp ON pp.id = pl.fk_id_parcel WHERE pl.fk_id_sale = s.id AND pp.status IN ('READY','PACKED')) as parcel_id"),
                 DB::raw("(SELECT pp.label_status FROM wh_parcel_lines pl JOIN wh_parcels pp ON pp.id = pl.fk_id_parcel WHERE pl.fk_id_sale = s.id AND pp.status IN ('READY','PACKED') ORDER BY pp.id DESC LIMIT 1) as label_status")])      /* R-H-32 buttons */

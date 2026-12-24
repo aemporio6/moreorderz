@@ -52,6 +52,8 @@ class SalesService
                 $old = DB::table('t_sales')->where('fk_id_ent', $ent)->where('fk_id_branch', $shop->id)->where('order_no', $row['order_no'])->where('sku', $sku)->lockForUpdate()->first();
                 if ($old) {
                     if ($old->status !== 'Pending' || $old->f_locked) return ['id' => (int) $old->id, 'kind' => 'locked'];
+                    if ((int) $old->qty !== (int) $row['qty'] && $old->sale_source === 'active' && ($why = DispatchService::quantityBlock((int) $old->id, (int) $row['qty']))) {      // audit 24-12: picked / packed / sent already – the line stays as it is and a task says so
+                        TaskEngine::open('SRC_QTY_MISMATCH', ['SALE' . $old->id, $row['qty']], "The file says {$row['qty']} instead of {$old->qty}: " . $why, ['ent' => $ent, 'module' => 't_sales', 'record_id' => (int) $old->id, 'fix_url' => '#/orders']); return ['id' => (int) $old->id, 'kind' => 'locked']; }
                     DB::table('t_sales')->where('id', $old->id)->update(array_intersect_key($row, array_flip(['qty', 'sale_rate', 'total_amount', 'total_amount_gbp', 'tracking_no', 'ship_to_name', 'ship_to_phone', 'ship_to_address', 'ship_to_city', 'ship_to_postcode', 'dispatch_by', 'fk_product_id', 'sale_source', 'fk_id_listing', 'fk_id_price_period', 'raw_price'])) + ['updated_at' => now(), 'f_edited' => 1]);
                     if ($ex = array_intersect_key($row, array_flip(self::EXTRA_KEYS))) DB::table('t_sales')->where('id', $old->id)->update($ex);
                     if ($product) DB::table('t_sales')->where('id', $old->id)->update(array_intersect_key($row, array_flip(['raw_price', 'fk_id_car_pkg_svc', 'carrier_rate', 'fk_id_packing', 'packing_rate', 'cost_source', 'fk_id_price_period', 'buy_rate', 'buy_amount', 'profit'])));
@@ -63,10 +65,10 @@ class SalesService
                 if (($l['postage'] ?? 0) > 0) DB::table('t_sale_charges')->updateOrInsert(['fk_id_sale' => $id, 'kind' => 'POSTAGE_CHARGED'], RecordService::fillNotNull('t_sale_charges', ['fk_id_sale' => $id, 'kind' => 'POSTAGE_CHARGED', 'fk_id_ent' => $ent, 'fk_id_branch' => $shop->id, 'order_no' => $row['order_no'], 'sku' => $sku, 'fk_id_product' => (int) $row['fk_product_id'],
                     'amount' => round((float) $l['postage'], 2), 'fk_id_currency' => $row['fk_id_currency'], 'amount_gbp' => Fx::toBase(round((float) $l['postage'], 2), $cur, $l['d_order'], $ent), 'd_charge' => $l['d_order'], 'f_estimated' => 1, 'note' => 'Postage paid by the buyer (order file)', 'created_at' => now()]));      /* R-A_SALES-16 */
                 $short = 0;
-                if ($product && $row['fulfilment_channel'] === 'SELF') { DispatchService::reserve($id); $short = (int) DB::table('wh_reservations')->where('fk_id_sale', $id)->whereNotIn('status', ['RELEASED'])->value('qty_short'); }
+                if ($product && $row['fulfilment_channel'] === 'SELF') { $old && (int) $old->qty !== (int) $row['qty'] ? DispatchService::requantity($id) : DispatchService::reserve($id); $short = (int) DB::table('wh_reservations')->where('fk_id_sale', $id)->whereNotIn('status', ['RELEASED'])->value('qty_short'); }
                 if ($total <= 0 && empty($opt['no_zero_task'])) TaskEngine::open('SAL_ZERO', [$id], "Sale line with zero value: order {$row['order_no']} · $sku", ['ent' => $ent, 'module' => 't_sales', 'record_id' => $id]);
                 return ['id' => $id, 'kind' => $kind, 'unmatched' => ! $product, 'short' => $short > 0];
-            });
+            }, 3);      // two people on the same product in the same moment: tried again instead of an error
             $out['ids'][] = $r['id'];
             if ($r['kind'] === 'new') $out['new']++; elseif ($r['kind'] === 'updated') $out['updated']++;
             if (! empty($r['unmatched'])) $out['unmatched']++;
@@ -153,7 +155,8 @@ class SalesService
             // a late line of a locked month is booked forward, dated today; the locked month itself never changes (R-FIN-47)
             $postDate = Ledger::periodLocked($ent, $month) ? date('Y-m-d') : min($end, date('Y-m-d'));
             $n = 0; $units = 0; $cogs = 0.0; $revenue = 0.0; $backfilled = 0;
-            foreach (self::monthLines($ent, $branchId, $month)->lockForUpdate()->get() as $s) {
+            $todo = self::monthLines($ent, $branchId, $month)->lockForUpdate()->get(); if ($todo->isEmpty()) throw new \RuntimeException('This month is already confirmed.');      // audit 24-12: two people pressed Confirm in the same moment
+            foreach ($todo as $s) {
                 $upd = ['f_locked' => 1, 'd_confirmed' => now(), 'confirmed_by' => Context::userId(), 'updated_at' => now()];
                 if ($s->status === 'Pending') {
                     $upd['status'] = 'Confirmed'; $revenue += (float) $s->total_amount_gbp; $n++;

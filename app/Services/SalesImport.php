@@ -350,10 +350,13 @@ class SalesImport
         if (! $totals && $feeSource === 'typed') $warnings[] = $rep ? 'The fee you typed (' . number_format((float) $d['fee'], 2) . ') differs from the money report (' . number_format($rep['fee'], 2) . ')' : 'The fee was typed – it is replaced when the money report of this shop and month arrives';
         DB::beginTransaction();
         try {
+            DB::table('t_branches')->where('id', $shop->id)->lockForUpdate()->first(['id']);      // audit 24-12: the same file sent twice in the same moment – one goes in, the other is told
+            if ((self::batchOf((int) $shop->id, $m, $y, $totals ? 'Totals' : 'Normal')->id ?? 0) !== ($old->id ?? 0)) throw new \InvalidArgumentException("Sales of shop $label for $mn were imported by someone else in this moment. Open the month again.");
             $replaced = 0; $diff = null; $oldKeys = [];
             if ($old) {      // replace: the old batch is undone first, in the same transaction
                 foreach (DB::table('t_sales')->where('fk_id_import', $old->id)->lockForUpdate()->get() as $s) { $oldKeys[mb_strtolower($s->order_no . '|' . $s->sku)] = [(float) $s->total_amount, (int) $s->qty]; $replaced++;
                     if ((int) ($old->f_daily ?? 0) || self::fromIntake($s, $old) || DB::table('mo_sale_fulfilment')->where('fk_id_sale', $s->id)->exists()) { DB::table('t_sales')->where('id', $s->id)->update(['fk_id_import' => 0]); $replaced--; continue; }      // daily lines are never removed by a replace (R-A_SALES-84)
+                    if ($s->sale_source === 'active' && ($why = DispatchService::deleteBlock((int) $s->id))) throw new \InvalidArgumentException($why);
                     DB::table('mo_recycle_bin')->insert(['fk_id_ent' => $ent, 'table_name' => 't_sales', 'row_id' => $s->id, 'label' => mb_substr("Order {$s->order_no} · {$s->sku}", 0, 255), 'group_key' => "batch:{$old->id}", 'row_json' => json_encode((array) $s), 'deleted_by' => $u->id ?? null, 'deleted_at' => now(), 'note' => 'Overwritten by a new import of the same month']);
                     if ($s->sale_source === 'active') DispatchService::release((int) $s->id, 'Overwritten by a new import of the same month'); }
                 DB::table('t_sales')->where('fk_id_import', $old->id)->delete(); DB::table('t_sale_import_errors')->where('fk_id_import', $old->id)->delete(); DB::table('t_sale_imports')->where('id', $old->id)->delete();
@@ -616,6 +619,7 @@ class SalesImport
             $group = "batch:$id:" . time(); $n = 0; $kept = 0;
             foreach (DB::table('t_sales')->where('fk_id_import', $id)->lockForUpdate()->get() as $s) {
                 if (self::fromIntake($s, $b)) { DB::table('t_sales')->where('id', $s->id)->update(['fk_id_import' => 0]); $kept++; continue; } $n++;
+                if ($s->sale_source === 'active' && ($why = DispatchService::deleteBlock((int) $s->id))) throw new \InvalidArgumentException($why);
                 DB::table('mo_recycle_bin')->insert(['fk_id_ent' => (int) $s->fk_id_ent, 'table_name' => 't_sales', 'row_id' => $s->id, 'label' => mb_substr("Order {$s->order_no} · {$s->sku}", 0, 255), 'group_key' => $group, 'row_json' => json_encode((array) $s), 'deleted_by' => $u->id ?? null, 'deleted_at' => now(), 'note' => "Sales for $mn deleted"]);
                 if ($s->sale_source === 'active') DispatchService::release((int) $s->id, "Sales for $mn deleted"); }
             DB::table('mo_recycle_bin')->insert(['fk_id_ent' => (int) $b->fk_id_ent, 'table_name' => 't_sale_imports', 'row_id' => $b->id, 'label' => "Import {$b->file_name}", 'group_key' => $group, 'row_json' => json_encode((array) $b), 'deleted_by' => $u->id ?? null, 'deleted_at' => now(), 'note' => "Sales for $mn deleted"]);

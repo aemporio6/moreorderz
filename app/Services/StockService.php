@@ -174,8 +174,8 @@ class StockService
     {
         if ($qty <= 0) throw new \InvalidArgumentException('Quantity must be more than zero.');
         return DB::transaction(function () use ($ent, $saleId, $qty, $condition, $toLoc) {
-            $cons = DB::table('fin_lot_consumption')->where('fk_id_sale', $saleId)->whereNull('fk_id_reverses')->orderByDesc('id')->get();   // newest consumption first
-            $back = (int) abs(DB::table('fin_lot_consumption')->where('fk_id_sale', $saleId)->whereNotNull('fk_id_reverses')->sum('qty'));
+            $cons = DB::table('fin_lot_consumption')->where('fk_id_sale', $saleId)->whereNull('fk_id_reverses')->orderByDesc('id')->lockForUpdate()->get();   // newest consumption first
+            $back = (int) abs(DB::table('fin_lot_consumption')->where('fk_id_sale', $saleId)->whereNotNull('fk_id_reverses')->lockForUpdate()->sum('qty'));
             $sold = (int) $cons->sum('qty');
             if ($qty > $sold - $back) throw new \RuntimeException('Only ' . ($sold - $back) . ' unit(s) of this sale can still come back.');
             $kinds = ['SELLABLE' => null, 'DAMAGED' => 'DAMAGED', 'MISSING' => 'WRITTEN_OFF', 'QUARANTINE' => 'QUARANTINE'];
@@ -336,19 +336,19 @@ class StockService
 
     /** Units that can be sold: sellable locations only, minus what is reserved. */
     /** R-H-15 owner-rule available for a Private owner: that owner's lots in sellable bins − his open commitments; never more than the physical available. */
-    public static function availableFor(int $productId, ?int $owner): int
+    public static function availableFor(int $productId, ?int $owner, bool $now = false): int
     {
-        $all = self::available($productId);
+        $all = self::available($productId, $now);
         if (! $owner) {      // R-H-11: a pool order never counts a segregated owner's units
             $seg = self::segregated((int) DB::table('t_product_vendors')->where('id', $productId)->value('fk_id_ent')); if (! $seg) return $all;
             $sell = (int) DB::table('fin_lot_balances as b')->join('fin_lots as l', 'l.id', '=', 'b.fk_id_lot')->join('cat_inventory_locations as c', 'c.id', '=', 'b.fk_id_location')->where('l.fk_id_product', $productId)->where(fn ($w) => $w->whereNull('l.fk_id_owner')->orWhereNotIn('l.fk_id_owner', $seg))
                 ->where(fn ($w) => $w->whereNull('c.kind')->orWhereNotIn('c.kind', self::NOT_SELLABLE))->where(fn ($w) => $w->whereNull('c.f_sellable')->orWhere('c.f_sellable', 1))->sum('b.qty');
-            $held = (int) DB::table('wh_reservations')->where('fk_id_product', $productId)->whereIn('status', ['OPEN', 'ALLOCATED'])->where(fn ($w) => $w->where('owner_rule', '<>', 'PRIVATE')->orWhereNotIn('fk_id_owner_seg', $seg))->sum(DB::raw('qty - COALESCE(qty_picked,0)'));
+            $held = (int) DB::table('wh_reservations')->where('fk_id_product', $productId)->whereIn('status', ['OPEN', 'ALLOCATED'])->where(fn ($w) => $w->where('owner_rule', '<>', 'PRIVATE')->orWhereNotIn('fk_id_owner_seg', $seg))->when($now, fn ($q) => $q->sharedLock())->sum(DB::raw('qty - COALESCE(qty_picked,0)'));
             return max(0, min($all, $sell - $held));
         }
         $mine = (int) DB::table('fin_lot_balances as b')->join('fin_lots as l', 'l.id', '=', 'b.fk_id_lot')->join('cat_inventory_locations as c', 'c.id', '=', 'b.fk_id_location')->where('l.fk_id_product', $productId)->where('l.fk_id_owner', $owner)
             ->where(fn ($w) => $w->whereNull('c.kind')->orWhereNotIn('c.kind', self::NOT_SELLABLE))->where(fn ($w) => $w->whereNull('c.f_sellable')->orWhere('c.f_sellable', 1))->sum('b.qty');
-        $held = (int) DB::table('wh_reservations')->where('fk_id_product', $productId)->where('owner_rule', 'PRIVATE')->where('fk_id_owner_seg', $owner)->whereIn('status', ['OPEN', 'ALLOCATED'])->sum(DB::raw('qty - COALESCE(qty_picked,0)'));
+        $held = (int) DB::table('wh_reservations')->where('fk_id_product', $productId)->where('owner_rule', 'PRIVATE')->where('fk_id_owner_seg', $owner)->whereIn('status', ['OPEN', 'ALLOCATED'])->when($now, fn ($q) => $q->sharedLock())->sum(DB::raw('qty - COALESCE(qty_picked,0)'));
         return max(0, min($all, $mine - $held));
     }
 
@@ -367,12 +367,13 @@ class StockService
         }
     }
 
-    public static function available(int $productId): int
+    /** $now = while reserving: read what other people reserved up to this moment, not what the transaction saw when it began (audit 24-12: the last unit could be promised twice). */
+    public static function available(int $productId, bool $now = false): int
     {
-        if (self::$avail !== null && array_key_exists($productId, self::$avail)) return max(0, self::$avail[$productId]);
+        if (! $now && self::$avail !== null && array_key_exists($productId, self::$avail)) return max(0, self::$avail[$productId]);
         $sellable = (int) DB::table('fin_lot_balances as b')->join('fin_lots as l', 'l.id', '=', 'b.fk_id_lot')->join('cat_inventory_locations as c', 'c.id', '=', 'b.fk_id_location')
             ->where('l.fk_id_product', $productId)->where(fn ($w) => $w->whereNull('c.kind')->orWhereNotIn('c.kind', self::NOT_SELLABLE))->where(fn ($w) => $w->whereNull('c.f_sellable')->orWhere('c.f_sellable', 1))->sum('b.qty');
-        $reserved = (int) DB::table('wh_reservations')->where('fk_id_product', $productId)->whereIn('status', ['OPEN', 'ALLOCATED'])->sum(DB::raw('qty - COALESCE(qty_picked,0)'));       // picked units already left the sellable bins
+        $reserved = (int) DB::table('wh_reservations')->where('fk_id_product', $productId)->whereIn('status', ['OPEN', 'ALLOCATED'])->when($now, fn ($q) => $q->sharedLock())->sum(DB::raw('qty - COALESCE(qty_picked,0)'));       // picked units already left the sellable bins
         return max(0, $sellable - $reserved);
     }
 

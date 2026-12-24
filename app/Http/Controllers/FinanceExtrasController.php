@@ -15,7 +15,7 @@ class FinanceExtrasController extends Controller
     private function run(callable $fn)
     {
         try { return $fn(); }
-        catch (\Illuminate\Database\QueryException $e) { report($e); return response()->json(['message' => 'Something went wrong on our side. Nothing was saved. The details are in the system log.'], 500); }
+        catch (\Illuminate\Database\QueryException $e) { if ($big = \App\Services\ErrorPages::tooBig($e)) return $big; report($e); return response()->json(['message' => 'Something went wrong on our side. Nothing was saved. The details are in the system log.'], 500); }
         catch (\InvalidArgumentException|\RuntimeException $e) { return response()->json(['message' => $e->getMessage(), 'errors' => ['_form' => [$e->getMessage()]]], 422); }
     }
 
@@ -36,6 +36,7 @@ class FinanceExtrasController extends Controller
 
     public function loans(Request $r) { $this->can($r, 'finance.MONEY'); return F::loansPage((int) Context::ent()); }
     public function loanNew(Request $r) { return $this->run(fn () => ['id' => F::loanNew((int) Context::ent(), (array) $r->input()), 'message' => 'Loan recorded and booked']); }
+    public function loanCancel(Request $r, int $id) { return $this->run(fn () => F::loanCancel((int) Context::ent(), $id, (string) $r->input('reason'))); }
     public function loanPay(Request $r, int $id) { return $this->run(fn () => F::loanPay((int) Context::ent(), $id, (array) $r->input())); }
 
     public function budgets(Request $r) { $this->can($r, 'finance.MONEY'); return F::budgets((int) Context::ent(), (int) ($r->query('year') ?: date('Y'))); }

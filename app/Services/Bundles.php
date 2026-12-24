@@ -26,10 +26,10 @@ class Bundles
         $ent = (int) $s->fk_id_ent; $owner = DispatchService::ownerRule($s); $shortAll = 0; $first = null; $msg = [];
         foreach ($comps as [$pid, $per]) {
             DB::table('t_product_vendors')->where('id', $pid)->lockForUpdate()->first();
-            $r = DB::table('wh_reservations')->where('fk_id_sale', $s->id)->where('fk_id_product', $pid)->whereNotIn('status', ['RELEASED', 'SHIPPED'])->first();
+            $r = DB::table('wh_reservations')->where('fk_id_sale', $s->id)->where('fk_id_product', $pid)->whereNotIn('status', ['RELEASED', 'SHIPPED'])->lockForUpdate()->first();
             $have = $r ? (int) $r->qty : 0; $need = (int) $s->qty * $per;
-            $qty = $need > $have ? $have + min($need - $have, StockService::available($pid)) : $need; $short = $need - $qty;
-            if ($r) DB::table('wh_reservations')->where('id', $r->id)->update(['qty' => $qty, 'qty_short' => $short, 'updated_at' => now()]);
+            $qty = $need > $have ? $have + min($need - $have, StockService::available($pid, true)) : $need; $short = $need - $qty;
+            if ($r) DB::table('wh_reservations')->where('id', $r->id)->update(['qty' => $qty, 'qty_short' => $short, 'status' => DispatchService::stateFor($r, $qty), 'updated_at' => now()]);
             else $r = (object) ['id' => DB::table('wh_reservations')->insertGetId(['fk_id_ent' => $ent, 'fk_id_branch' => $s->fk_id_branch, 'fk_id_site' => (int) ($s->fk_id_sell_location ?: 0), 'fk_id_sale' => $s->id, 'fk_id_product' => $pid,
                 'owner_rule' => $owner ? 'PRIVATE' : 'POOL', 'fk_id_owner_seg' => $owner ?? 0, 'qty' => $qty, 'qty_short' => $short, 'qty_picked' => 0, 'status' => 'OPEN', 'reason' => 'Bundle component', 'dispatch_by' => $s->dispatch_by, 'created_by' => Context::userId(), 'created_at' => now(), 'updated_at' => now()])];
             $first ??= (int) $r->id; $shortAll += $short; if ($short) $msg[] = "$short × " . DB::table('t_product_vendors')->where('id', $pid)->value('SKU_VENDOR');

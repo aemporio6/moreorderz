@@ -139,6 +139,7 @@ class FinanceExtras
         if (! in_array(Context::role(), ['OWNER', 'FINANCE'], true)) throw new \InvalidArgumentException('Only the Owner or Finance records a loan payment.');
         return DB::transaction(function () use ($ent, $loanId, $d) {      // audit 24-12: the loan is held while it is paid – the balance is always the last one
         $l = DB::table('fin_loans')->where('id', $loanId)->where('company_id', $ent)->lockForUpdate()->first() ?? throw new \InvalidArgumentException('Loan not found.');
+        if ($l->cancelled_at) throw new \InvalidArgumentException('This loan is cancelled.');
         $p = round((float) ($d['principal'] ?? 0), 2); $i = round((float) ($d['interest'] ?? 0), 2); $date = (string) ($d['date'] ?? date('Y-m-d'));
         if ($p < 0 || $i < 0 || $p + $i <= 0) throw new \InvalidArgumentException('Enter the principal and / or the interest.');
         if ($p > (float) $l->balance + 0.005) throw new \InvalidArgumentException('The principal is more than what is left of the loan (' . number_format((float) $l->balance, 2) . ').');
@@ -155,6 +156,25 @@ class FinanceExtras
             TaskEngine::close('FIN_LOAN_DUE', [$l->id], 'Payment recorded');
             Audit::log('fin_loans', $l->id, 'UPDATE', ['paid_principal' => $p, 'interest' => $i, 'balance' => [(float) $l->balance, $bal]], null, $ent);
             return ['balance' => $bal, 'next_due_date' => $bal > 0 ? $next : null];
+        });
+    }
+
+    /** Owner 24-12: a loan entered by mistake – its start and every payment are reversed in the books, the row stays as Cancelled with the reason. */
+    public static function loanCancel(int $ent, int $loanId, string $reason): array
+    {
+        if (! in_array(Context::role(), ['OWNER', 'FINANCE'], true)) throw new \InvalidArgumentException('Only the Owner or Finance cancels a loan.');
+        $reason = trim($reason); if (mb_strlen($reason) < 3) throw new \InvalidArgumentException('Give the reason for cancelling.');
+        return DB::transaction(function () use ($ent, $loanId, $reason) {
+            $l = DB::table('fin_loans')->where('id', $loanId)->where('company_id', $ent)->lockForUpdate()->first() ?? throw new \InvalidArgumentException('Loan not found.');
+            if ($l->cancelled_at) throw new \InvalidArgumentException('This loan is already cancelled.');
+            if ((int) $l->f_payroll) throw new \InvalidArgumentException('This is a salary loan – it is changed in Payroll.');
+            $pays = DB::table('fin_loan_payments')->where('fk_id_loan', $l->id)->lockForUpdate()->get(['id', 'journal_id', 'pay_date']); $n = 0;
+            foreach ($pays->map(fn ($p) => [$p->journal_id, $p->pay_date])->push([$l->journal_id, $l->start_date]) as [$jid, $day])
+                if ($jid && ! DB::table('gl_journals')->where('id', $jid)->value('reversed_by_id')) { Ledger::reverse((int) $jid, self::openDate($ent, (string) $day), 'Loan ' . $l->counterparty . ' cancelled: ' . $reason); $n++; }
+            DB::table('fin_loans')->where('id', $l->id)->update(['balance' => 0, 'is_active' => 0, 'next_due_date' => null, 'cancelled_at' => now(), 'cancelled_by' => Context::userId(), 'cancel_reason' => mb_substr($reason, 0, 255)]);
+            TaskEngine::close('FIN_LOAN_DUE', [$l->id], 'Loan cancelled');
+            Audit::log('fin_loans', $l->id, 'UPDATE', ['cancelled' => [null, (float) $l->amount], 'payments reversed' => $pays->count(), 'balance' => [(float) $l->balance, 0]], $reason, $ent);
+            return ['reversed' => $n, 'message' => 'Loan cancelled – ' . ($pays->count() ? 'the loan and its ' . $pays->count() . ' payment(s) are' : 'it is') . ' taken back out of the books.'];
         });
     }
 

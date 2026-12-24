@@ -29,6 +29,7 @@ class CountService
 
     public static function enter(int $countId, int $productId, int $qty, ?string $note = null): void
     {
+        DB::transaction(function () use ($countId, $productId, $qty, $note) {      // audit 24-12: the count is held to the end – two people at once go one after the other
         if ($qty < 0) throw new \InvalidArgumentException('A counted quantity cannot be below zero.');
         $c = self::get($countId, ['OPEN']);
         $line = DB::table('t_stock_count_lines')->where(['fk_id_count' => $countId, 'fk_id_product' => $productId])->first();
@@ -40,6 +41,7 @@ class CountService
         $sku = (string) DB::table('t_product_vendors')->where('id', $productId)->value('SKU_VENDOR');
         if (self::needsRecount((int) $l->qty_system, $qty, (int) $c->fk_id_ent)) TaskEngine::open('WH_COUNT_RECOUNT', [$c->count_code, $sku], "Recount $sku in count {$c->count_code} (counted $qty) – by another person", ['ent' => (int) $c->fk_id_ent, 'module' => 't_stock_counts', 'record_id' => $countId]);
         else TaskEngine::close('WH_COUNT_RECOUNT', [$c->count_code, $sku], 'Difference within the limits');
+        });
     }
 
     /** Above WH_RECOUNT_THRESHOLD_UNITS (2) or WH_RECOUNT_THRESHOLD_PCT (5 %) the line needs a recount. */
@@ -52,16 +54,19 @@ class CountService
     /** The recount: another person than the one who counted, without seeing the first number. The recount is the number that counts. */
     public static function recount(int $countId, int $productId, int $qty): void
     {
+        DB::transaction(function () use ($countId, $productId, $qty) {      // audit 24-12: the count is held to the end – two people at once go one after the other
         if ($qty < 0) throw new \InvalidArgumentException('A counted quantity cannot be below zero.');
         $c = self::get($countId, ['OPEN']); $l = DB::table('t_stock_count_lines')->where(['fk_id_count' => $countId, 'fk_id_product' => $productId])->first() ?? throw new \InvalidArgumentException('This product is not on the count.');
         if ($l->qty_counted === null) throw new \InvalidArgumentException('Count it first.');
         if ((int) $l->counted_by === (int) Context::userId()) throw new \RuntimeException('You counted this line. Another person has to recount it.');
         DB::table('t_stock_count_lines')->where('id', $l->id)->update(['qty_recount' => $qty, 'recounted_by' => Context::userId(), 'line_status' => 'RECOUNTED']);
         TaskEngine::close('WH_COUNT_RECOUNT', [$c->count_code, (string) DB::table('t_product_vendors')->where('id', $productId)->value('SKU_VENDOR')], 'Recounted');
+        });
     }
 
     public static function submit(int $countId): array
     {
+        return DB::transaction(function () use ($countId) {      // audit 24-12: the count is held to the end – two people at once go one after the other
         $c = self::get($countId, ['OPEN']); $ent = (int) $c->fk_id_ent;
         $missing = DB::table('t_stock_count_lines')->where('fk_id_count', $countId)->whereNull('qty_counted')->count();
         if ($missing) throw new \RuntimeException("$missing line(s) are not counted yet.");
@@ -78,20 +83,24 @@ class CountService
         DB::table('t_stock_counts')->where('id', $countId)->update(['status' => 'APPROVED', 'approved_at' => now()]);      // below the limits: posted at once
         $r = self::post($countId);
         return ['variance_value' => $value, 'differences' => self::differences($countId), 'needs_approval' => false, 'posted' => $r, 'message' => 'Count posted (within the limits)'];
+        });
     }
 
     public static function approve(int $countId): void
     {
+        DB::transaction(function () use ($countId) {      // audit 24-12: the count is held to the end – two people at once go one after the other
         $c = self::get($countId, ['SUBMITTED']);
         if ((int) $c->counted_by === (int) Context::userId()) throw new \RuntimeException('Another person must approve this count.');
         DB::table('t_stock_counts')->where('id', $countId)->update(['status' => 'APPROVED', 'approved_by' => Context::userId(), 'approved_at' => now()]);
         Audit::log('t_stock_counts', $countId, 'APPROVE', ['variance_value' => $c->variance_value], null, (int) $c->fk_id_ent);
         TaskEngine::close('FIN_APPROVE', ['COUNT', $c->count_code], 'Approved');
+        });
     }
 
     /** Post the differences. Stock that moved after the snapshot is respected: the difference is posted, the counted number is never written. */
     public static function post(int $countId): array
     {
+        return DB::transaction(function () use ($countId) {      // audit 24-12: the count is held to the end – two people at once go one after the other
         $c = self::get($countId, ['APPROVED']); $ent = (int) $c->fk_id_ent;
         return DB::transaction(function () use ($c, $countId, $ent) {
             $n = 0; $value = 0.0; $miss = StockService::systemLocation($ent, 'MISSING'); $why = "Stock count {$c->count_code}";
@@ -112,6 +121,7 @@ class CountService
             EventBus::fire('STOCK_COUNT_POSTED', 't_stock_counts', $countId, ['lines' => $n, 'value' => round($value, 2)], $ent);
             TaskEngine::close('WH_COUNT_DUE', [$countId], 'Count posted');
             return ['lines_posted' => $n, 'value' => round($value, 2)];
+        });
         });
     }
 
@@ -176,9 +186,11 @@ class CountService
 
     public static function cancel(int $countId): void
     {
+        DB::transaction(function () use ($countId) {      // audit 24-12: the count is held to the end – two people at once go one after the other
         self::get($countId, ['OPEN', 'SUBMITTED', 'APPROVED']);
         DB::table('t_stock_counts')->where('id', $countId)->update(['status' => 'CANCELLED']);
         TaskEngine::close('WH_COUNT_DUE', [$countId], 'Count cancelled');
+        });
     }
 
     public static function differences(int $countId): array

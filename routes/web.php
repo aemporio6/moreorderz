@@ -456,6 +456,7 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::post('vat-return/{id}/pay', [\App\Http\Controllers\FinanceExtrasController::class, 'vatPay'])->whereNumber('id');
         Route::get('loans', [\App\Http\Controllers\FinanceExtrasController::class, 'loans']);
         Route::post('loans', [\App\Http\Controllers\FinanceExtrasController::class, 'loanNew']);
+        Route::post('loans/{id}/cancel', [\App\Http\Controllers\FinanceExtrasController::class, 'loanCancel'])->whereNumber('id');
         Route::post('loans/{id}/pay', [\App\Http\Controllers\FinanceExtrasController::class, 'loanPay'])->whereNumber('id');
         Route::get('budgets', [\App\Http\Controllers\FinanceExtrasController::class, 'budgets']);
         Route::post('budgets', [\App\Http\Controllers\FinanceExtrasController::class, 'budgetSet']);

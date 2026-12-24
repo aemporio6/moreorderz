@@ -52,7 +52,8 @@ class TaskEngine
             return $open->id;
         }
         if ($follows) $data['description'] = trim('Follows ' . TaskFlow::ref((int) $follows->id) . ' (closed with a reason, the problem is still there).' . "\n" . ($data['description'] ?? ''));
-        $id = DB::table('tasks')->insertGetId($data);
+        try { $id = DB::table('tasks')->insertGetId($data); }
+        catch (\Illuminate\Database\UniqueConstraintViolationException $e) { return (int) (DB::table('tasks')->where('dedupe_key', $data['dedupe_key'])->lockForUpdate()->value('id') ?: throw $e); }      // audit 24-12: somebody else opened the same task in this moment – that one is it
         if ($follows) self::history($id, 'FOLLOWS', 'Follows ' . TaskFlow::ref((int) $follows->id) . ' – closed with a reason, problem still there');
         self::history($id, 'CREATED', "Opened by rule $ruleCode · owner by " . (['given' => 'the caller', 'cycle' => 'the cycle responsible', 'shop' => "the shop's person", 'category' => "the category's default owner", 'role' => 'the role, fewest open tasks', 'owner' => 'nobody found → Owner'][$step] ?? str_replace('record.', 'the record: ', $step)) . ($note ? " ($note)" : ''));
         if ($data['owner_user_id'] && ! TaskFlow::announce((int) $id)) Notify::push((int) $data['owner_user_id'], 'TASK', $data['title'], $data['fix_url'] ?: '#/tasks', (int) $id);      // N1 (R-G_CORE-3): bell + WhatsApp by the rule's channels, quiet hours respected unless URGENT

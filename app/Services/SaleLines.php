@@ -188,11 +188,12 @@ class SaleLines
             $preview = ['now' => ['total' => (float) $s->total_amount, 'buy_amount' => (float) $s->buy_amount, 'profit' => (float) $s->profit], 'after' => ['total' => $new['total_amount'], 'buy_amount' => $new['buy_amount'], 'profit' => $new['profit']]];
             if (! $apply) return ['preview' => $preview, 'changed' => array_map(fn ($r) => $r[1], $rows)];
             if (! $typed) throw new \InvalidArgumentException('Nothing changed.');
+            if ((int) $new['qty'] !== (int) $s->qty && ($why = DispatchService::quantityBlock((int) $s->id, (int) $new['qty']))) throw new \InvalidArgumentException($why);
             $cur = Fx::code((int) $s->fk_id_currency ?: null, (int) $s->fk_id_ent);
             $n = DB::table('t_sales')->where('id', $s->id)->where('status', 'Pending')->update($new + ['total_amount_gbp' => Fx::toBase((float) $new['total_amount'], $cur, (string) $s->d_order, (int) $s->fk_id_ent), 'f_edited' => 1, 'updated_at' => now()]);
             if (! $n) throw new \InvalidArgumentException("This line is no longer Pending, so it can't be changed.");
             self::log((int) $s->id, 'Edit Sale', $rows);
-            if ((int) $new['qty'] !== (int) $s->qty && self::kind($s) === 'OWN' && ($s->fulfilment_channel ?: 'SELF') === 'SELF') { DispatchService::release((int) $s->id, 'Quantity changed'); DispatchService::reserve((int) $s->id); }
+            if ((int) $new['qty'] !== (int) $s->qty && self::kind($s) === 'OWN' && ($s->fulfilment_channel ?: 'SELF') === 'SELF') DispatchService::requantity((int) $s->id);
             return ['message' => 'Sale updated and the line recalculated.', 'preview' => $preview, 'log_rows' => count($rows)];
         });
     }
@@ -348,6 +349,7 @@ class SaleLines
 
     private static function bin(object $s, string $group, string $note): void
     {
+        if (self::kind($s) === 'OWN' && ($why = DispatchService::deleteBlock((int) $s->id))) throw new \InvalidArgumentException($why);
         DB::table('mo_recycle_bin')->insert(['fk_id_ent' => (int) $s->fk_id_ent, 'table_name' => 't_sales', 'row_id' => (int) $s->id, 'label' => mb_substr("Order {$s->order_no} · {$s->sku}", 0, 255), 'group_key' => $group, 'row_json' => json_encode((array) $s), 'deleted_by' => Auth::id(), 'deleted_at' => now(), 'note' => $note]);
         if (self::kind($s) === 'OWN') DispatchService::release((int) $s->id, $note);
         DB::table('t_sales')->where('id', $s->id)->delete();

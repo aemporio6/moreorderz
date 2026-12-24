@@ -39,12 +39,20 @@ class ErrorPages
         try { Audit::log('sys_permissions', 0, 'DENIED', ['right' => [null, (string) $right], 'page' => [null, $r ? mb_substr($r->method() . ' ' . $r->path(), 0, 200) : '']], null, Context::ent() ?: null); } catch (\Throwable $x) {}
     }
 
+    /** audit 24-12: a number larger than its column can hold is the person's typing, not our fault – say it in words. */
+    public static function tooBig(\Throwable $e): ?\Illuminate\Http\JsonResponse
+    {
+        if (! $e instanceof \Illuminate\Database\QueryException || ! in_array((int) ($e->errorInfo[1] ?? 0), [1264, 1690], true)) return null;
+        return response()->json(['message' => 'A number is too big. Check the quantity and the amounts. Nothing was saved.'], 422);
+    }
+
     /** The answer for an exception, or null to let the framework answer (validation, sign-in, our own 4xx with a message). */
     public static function render(\Throwable $e, Request $r)
     {
         $json = $r->is('api/*') || $r->expectsJson();
         if ($e instanceof \Illuminate\Validation\ValidationException || $e instanceof \Illuminate\Auth\AuthenticationException || $e instanceof \Illuminate\Http\Exceptions\HttpResponseException || $e instanceof \Illuminate\Session\TokenMismatchException) return null;
         if ($json && in_array(get_class($e), [\InvalidArgumentException::class, \RuntimeException::class], true) && str_starts_with($e->getFile(), app_path('Services')) && $e->getMessage() !== '') return response()->json(['message' => $e->getMessage()], 422);      // audit 24-12: the tool's own plain words ("Task not found.", "No exchange rate …") reach the person; only a real fault is a 500
+        if ($json && ($big = self::tooBig($e))) return $big;
         $code = $e instanceof HttpExceptionInterface ? $e->getStatusCode() : ($e instanceof \Illuminate\Auth\Access\AuthorizationException ? 403 : ($e instanceof \Illuminate\Database\Eloquent\ModelNotFoundException ? 404 : 500));
         if ($code === 403) { self::denied($r, $e->getMessage() ?: null); if ($json) return null; return response()->view('error', ['code' => 403, 'text' => self::T403 . ' – ask the Owner' . ($e->getMessage() ? ' for "' . $e->getMessage() . '"' : '') . '.', 'search' => false], 403); }
         if ($code === 404) return $json ? null : response()->view('error', ['code' => 404, 'text' => self::T404 . '.', 'search' => true], 404);
