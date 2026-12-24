@@ -63,9 +63,10 @@ class AccCompliance2Test extends TestCase
         Storage::fake('local');
         $this->post("/api/compliance/{$pay->id}/document", ['file' => UploadedFile::fake()->create('receipt.pdf', 20)], ['Accept' => 'application/json'])->assertOk();
         $this->assertFalse($this->postJson("/api/compliance/{$pay->id}", ['status' => 'FILED'])->assertOk()->json('done'), 'CT_PAYMENT (PAY) set FILED → still not done');
-        $this->assertTrue($this->postJson("/api/compliance/{$pay->id}", ['status' => 'PAID'])->assertOk()->json('done'));
+        $this->postJson("/api/compliance/{$pay->id}", ['status' => 'PAID', 'done_date' => date('Y-m-d', strtotime('+1 day'))])->assertStatus(422);      // owner 24-12: the day it was really done, never in the future
+        $this->assertTrue($this->postJson("/api/compliance/{$pay->id}", ['status' => 'PAID', 'done_date' => '2026-08-07'])->assertOk()->json('done')); $this->assertSame('2026-08-07', substr((string) DB::table('acc_obligations')->where('id', $pay->id)->value('paid_date'), 0, 10));
         $row = DB::table('acc_obligations')->where('id', $pay->id)->first();
-        $this->assertSame([date('Y-m-d'), null, (int) $this->owner->id], [$row->paid_date, $row->filed_date, (int) $row->filed_by], 'PAID → paid date today; no filed date for a PAY type; filed_by once');
+        $this->assertSame(['2026-08-07', null, (int) $this->owner->id], [$row->paid_date, $row->filed_date, (int) $row->filed_by], 'PAID → paid date today; no filed date for a PAY type; filed_by once');
         $this->postJson("/api/compliance/{$pay->id}", ['due_date' => '2030-01-01'])->assertStatus(422);
         $this->assertGreaterThanOrEqual(3, DB::table('acc_obligation_log')->where('fk_id_obligation', $pay->id)->count(), 'every change logged');
         $this->assertTrue(C::isDone('FILE', 'FILED')); $this->assertTrue(C::isDone('PAY', 'NOT_REQUIRED')); $this->assertFalse(C::isDone('FILE_PAY', 'FILED'));

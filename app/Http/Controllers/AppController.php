@@ -73,7 +73,7 @@ class AppController extends Controller
             'setup_open' => $role === 'OWNER' && \App\Services\SetupWizard::open((int) Context::ent()),
             'landing' => \App\Services\FinanceRoles::landing($u), 'partner_only' => \App\Services\FinanceRoles::locked($u),      // R-FIN-2 each role's first page; a partner account sees its own pages only
             'task_header' => \App\Services\TaskRoles::header($u),      // R-G_CORE-20
-            'look' => ($lk = \App\Services\Choices::get('SCREEN_LOOK', (int) Context::ent())) === 'AUTO' ? (\App\Services\Sandbox::site() ? 'NEW' : 'OLD') : $lk,      // owner 24-12 18:33: first on the practice copy
+            'look' => ($lk = \App\Services\Choices::get('SCREEN_LOOK', (int) Context::ent())) === 'AUTO' ? 'NEW' : $lk,      // owner 24-12 19:39: on every screen, the real tool too
             'whats_new' => \App\Services\Features::unseen($u),      // MR-1542
             'tasks_open' => DB::table('tasks')->where('owner_user_id', $u->id)->whereNotIn('status', ['DONE', 'APPROVED', 'CANCELLED', 'IN_LINE'])->count(),
             'product_form' => RecordService::formOfTable('t_product_vendors'), 'person_forms' => \Illuminate\Support\Facades\DB::table('sys_registry')->where('table_name', 't_account')->distinct()->pluck('form_key')->all(), 'base_currency' => Settings::get('BASE_CURRENCY', Context::ent(), 'GBP'), 'today' => date('Y-m-d'),

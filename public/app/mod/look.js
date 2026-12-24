@@ -1,5 +1,5 @@
 /* MoreOrderz – the new look (owner 24-12 18:33: "open and easy, the screen itself helps"). First Today, Sales and the top bar; every other screen stays as it is.
-   Nothing is taken away: every button, filter and number of the old screen is still there – the ones used all day stand in front, the rest one press behind
+   (24-12 19:39: every screen – page() below.) Nothing is taken away: every button, filter and number of the old screen is still there – the ones used all day stand in front, the rest one press behind
    (More, Filters, More numbers). The old controls themselves are moved, not copied, so they do exactly what they did. "Old look" at the bottom brings the old screen back. */
 (window.MO.mods = window.MO.mods || {}).look = function (core) {
   const { $, $$, esc, api, busy, go, ic, toast, gbp, modal } = core;
@@ -14,7 +14,7 @@
     p.style.top = Math.round(r.bottom + 8) + 'px'; if (r.left + 340 > innerWidth) p.style.right = Math.max(12, Math.round(innerWidth - r.right)) + 'px'; else p.style.left = Math.round(r.left) + 'px';
     document.addEventListener('mousedown', popOut, true); document.addEventListener('keydown', popKey, true); return p; }
   const words = b => (b.dataset.nl || b.textContent || b.title || '').replace(/\s+/g, ' ').trim();
-  function menuOf(by, items) { const p = pop(by); if (!p) return; p.innerHTML = items.map((x, i) => x === '-' ? '<hr>' : `<button type="button" role="menuitem" data-i="${i}">${x.icon ? `<span class="nl-mi">${x.icon}</span>` : ''}<span><b>${esc(x.t)}</b>${x.s ? `<small>${esc(x.s)}</small>` : ''}</span>${x.n ? `<em>${esc(String(x.n))}</em>` : ''}</button>`).join('');
+  function menuOf(by, items) { const p = pop(by); if (!p) return; p.innerHTML = items.map((x, i) => x === '-' ? '<hr>' : `<button type="button" role="menuitem" data-i="${i}" ${x.off ? 'disabled' : ''}>${x.icon ? `<span class="nl-mi">${x.icon}</span>` : ''}<span><b>${esc(x.t)}</b>${x.s ? `<small>${esc(x.s)}</small>` : ''}</span>${x.n ? `<em>${esc(String(x.n))}</em>` : ''}</button>`).join('');
     p.onclick = e => { const b = e.target.closest('[data-i]'); if (!b) return; const x = items[+b.dataset.i]; popClose(); x.go(); }; const f = p.querySelector('button'); f && f.focus({ preventScroll: true }); }
 
   /* ---- top bar: search in the middle, the bell and the person always in sight, everything else in words under one button ---- */
@@ -47,7 +47,7 @@
         menuOf(mb, [...store.querySelectorAll('button,a.btn')].filter(b => !b.closest('.nl-skip') && words(b).replace(/[▾+]/g, '').trim() && !(b.style && b.style.display === 'none')).map(b => ({ t: words(b).replace(/^[?⚙+↻🔗]\s*/u, m => m.trim() === '?' ? '' : '').replace(/▾/g, '').trim(), s: b.title || '', go: () => { if (b.tagName === 'A' && !b.onclick) { const h = b.getAttribute('href') || ''; if (h.startsWith('#')) return go(h); return window.open(h, b.target || '_self'); } b.click(); } })).filter(x => !used.has(x.t) && !seen.has(x.t) && seen.add(x.t))); };
       (second || []).filter(Boolean).forEach(x => front.appendChild(btn(x, 'nl-2nd'))); front.appendChild(mb); if (main) front.appendChild(btn(main, 'primary nl-main')); }
   }
-  const late = fn => { [60, 400, 1300, 2600].forEach(ms => setTimeout(() => { try { fn(); } catch (e) {} }, ms)); };      // the page's own helpers put their buttons in a little later – they go under More too
+  const late = fn => { const at = location.hash.split('?')[0]; [60, 400, 1300, 2600].forEach(ms => setTimeout(() => { if (location.hash.split('?')[0] !== at) return; try { fn(); } catch (e) {} }, ms)); };      // the page's own helpers put their buttons in a little later – they go under More too
 
   /* a number never cut: it becomes a little smaller until it fits */
   const fit = root => $$('.nl-kpis .val', root).forEach(v => { let s = 26; v.style.fontSize = s + 'px'; while (s > 15 && v.scrollWidth > v.clientWidth + 1) v.style.fontSize = (--s) + 'px'; });
@@ -161,8 +161,60 @@
     $$('[data-tdok]', m).forEach(b => b.onclick = async () => { b.disabled = true; try { toast((await api('approvals/' + b.dataset.tdok, { method: 'POST', body: { approve: true } })).message || 'Approved'); gone(b); setTimeout(re, 260); } catch (e) { b.disabled = false; toast(e.message, 'err'); } });
   }
 
-  /* the sales page draws itself – as soon as it is drawn (before the eye sees it) it is put in order */
-  new MutationObserver(() => { const r = location.hash.split('?')[0]; document.body.classList.toggle('nl-pg', r === '#/sales' || r === '#/today'); if (r !== '#/sales') document.body.classList.remove('nl-dr'); if (r === '#/sales') try { sales(); } catch (e) { console.error(e); } }).observe($('#main'), { childList: true });
+  /* ================= EVERY SCREEN (owner 24-12 19:39: "everywhere, and all of it alike") =================
+     The same order on each page, worked out from what the page itself draws: name + Guide me · one main button, two beside it, the rest in words under More ·
+     five numbers in front · one line of filters · quiet tables. The page's own controls are moved, never copied and never dropped. */
+  const OWNHEAD = r => r === '#/sales' || r === '#/today', BOARD = r => /^#\/(home|finance-home|today|partner-home|buying\/overview)/.test(r), route = () => (location.hash || '#/today').split('?')[0];
+  const isBtn = e => e.matches('button,a.btn,label.btn'), shown = e => !(e.hidden || (e.style && e.style.display === 'none')), plain = b => words(b).replace(/▾/g, '').replace(/^[^\p{L}\p{N}“"]+/u, '').trim();
+  function autoActions() {
+    const a = $('#main .page-head .actions') || $('#main .page-head .pf-act'); if (!a || a.querySelector('.nl-front[data-done]')) return; a.classList.add('actions'); let front = a.querySelector('.nl-front'), st = a.querySelector('.nl-st');
+    if (!front) { front = document.createElement('div'); front.className = 'nl-front'; st = document.createElement('div'); st.className = 'nl-st'; st.setAttribute('aria-hidden', 'true'); a.append(front, st); a.nlN = -1; }
+    const loose = [...a.children].filter(c => c !== front && c !== st); if (!loose.length && a.nlN >= 0) return;
+    let mb = front.querySelector('.nl-moreb'); const all = [...front.children].filter(x => x !== mb).concat([...st.children]); loose.forEach(c => { if (!all.includes(c)) all.push(c); }); a.nlN = all.length;
+    const split = all.find(e => e.matches('.pf-add')), btns = all.filter(isBtn), rest = all.filter(e => !isBtn(e) && e !== split), small = innerWidth <= 820;
+    const util = b => ['pfAdd', 'pfAddMore', 'pfFresh', 'pfNew'].includes(b.id) || b.matches('.gd-btn,.lay-btn') || !plain(b) || /^(refresh|reload|look again)$/i.test(plain(b)); const own = btns.filter(b => !util(b)), id = x => btns.find(b => b.id === x);
+    const add = split && split.querySelector('#pfAdd'); let main = own.find(b => b.matches('.primary') && shown(b) && !b.disabled) || own.find(b => b.matches('.primary') && shown(b)) || id('pfNew') || (add && !/^add$/i.test(plain(add)) ? split : null) || null;
+    const second = own.filter(b => b !== main && shown(b)).sort((x, y) => y.matches('.danger') - x.matches('.danger')).slice(0, small ? 0 : own.length === 4 ? 3 : 2).sort((x, y) => own.indexOf(x) - own.indexOf(y));
+    if (!mb) { mb = document.createElement('button'); mb.type = 'button'; mb.className = 'btn nl-moreb'; mb.innerHTML = 'More <span class="nl-car">▾</span>'; mb.setAttribute('aria-haspopup', 'true');
+      mb.onclick = () => { const list = [...st.querySelectorAll('button,a.btn,label.btn')].filter(b => shown(b) && (plain(b) || b.title) && !b.closest('.nl-keep')), seen = new Set(), U = b => b.matches('.gd-btn,.lay-btn') ? 1 : 0; const it = b => ({ t: b.id === 'pfAddMore' ? 'Create something else' : b.matches('.gd-btn') ? 'Guide of this screen' : b.matches('.lay-btn') ? 'Arrange this screen' : plain(b) || b.title, s: b.id === 'pfAddMore' ? 'Everything that can be made from here' : b.disabled ? (b.title || 'Not possible now') : b.title || '', off: b.disabled, go: () => b.click() });
+        const A = list.filter(b => !U(b)).map(it).filter(x => !seen.has(x.t) && seen.add(x.t)), B = list.filter(U).map(it); menuOf(mb, A.length && B.length ? [...A, '-', ...B] : [...A, ...B]); }; }
+    rest.forEach(e => { if (e.matches('.seg') && e.children.length > 2) { const h = a.closest('.page-head'); $$('.nl-moved', $('#main')).forEach(x => x.remove()); e.classList.add('nl-moved', 'nl-tabs3'); h.after(e); return; }      // the places of the screen stand under its name, as on every other screen
+      e.classList.add('nl-keep'); front.appendChild(e); }); second.forEach(b => { b.classList.add('nl-2nd'); b.classList.remove('nl-main'); front.appendChild(b); }); front.appendChild(mb);
+    if (main) { main.classList.add('nl-main'); main.classList.remove('nl-2nd'); front.appendChild(main); } if (split && main !== split) st.appendChild(split);
+    btns.forEach(b => { if (b === main || second.includes(b)) return; b.classList.remove('nl-2nd', 'nl-main'); st.appendChild(b); }); [...a.children].forEach(c => { if (c !== front && c !== st) st.appendChild(c); });
+  }
+  /* five numbers in front; a number that is wrong or urgent is never hidden */
+  function numbers(m, r) {
+    if (m.querySelector('.lay-bar')) return; $$('.kpis', m).forEach(k => { if (k.closest('.modal,.ov')) return; if (!k.classList.contains('nl-kpis')) k.classList.add('nl-kpis'); if (BOARD(r) || OWNHEAD(r) || k.nlDone) return; const T = [...k.children].filter(c => shown(c) && c.matches('.kpi,a,button,div')); if (T.length <= 6) return; k.nlDone = 1;
+      let n = 0; const rest = T.filter(t => t.matches('.err,.warn') || t.querySelector('.kpi.err,.kpi.warn') ? false : ++n > 5); if (rest.length < 2) return; const nm = t => ((t.querySelector('.lbl') || t).textContent || '').replace('?', '').replace(/\s+/g, ' ').trim().slice(0, 26), key = 'k' + r; const b = document.createElement('button'); b.type = 'button'; b.className = 'nl-link';
+      const lab = () => { rest.forEach(t => t.classList.toggle('nl-hide', !K[key])); b.textContent = K[key] ? 'Fewer numbers' : `${rest.length} more numbers – ${rest.slice(0, 3).map(nm).join(', ').toLowerCase()}${rest.length > 3 ? ' …' : ''}`; }; lab(); b.onclick = () => { K[key] = !K[key]; lab(); fit(m); }; k.after(b); });
+    fit(m);
+  }
+  /* one line of filters: the search and four in front, the rest behind one button; a filter that is on is always seen */
+  function filters(m, r) {
+    $$('.pa-bar,.list-bar,.inv-bar', m).forEach(bar => { const f0 = bar.firstElementChild; if (f0 && !f0.classList.contains('nl-hide') && !f0.querySelector('input,select,button,a') && /^filters?$/i.test(f0.textContent.trim())) f0.classList.add('nl-hide'); if (bar.closest('.modal,.ov,.nl-oldbar,.nl-drawer,table') || bar.nlDone === bar.children.length) return; const kids = [...bar.children].filter(c => !c.classList.contains('nl-fb2'));
+      const box = kids.filter(c => shown(c) && (c.matches('select,.ap-wrap,.pa-f') || (c.matches('label') && c.querySelector('select'))) && !c.matches('.mo-search') && !c.querySelector('input:not([type=checkbox])[data-ap-skip]')); const old = bar.querySelector(':scope > .nl-fb2'); if (box.length <= 5) { if (!old) bar.nlDone = bar.children.length; return; }
+      const on = c => $$('select', c).concat(c.matches('select') ? [c] : []).some(s => s.multiple ? s.selectedOptions.length : s.selectedIndex > 0); const back = box.slice(4), key = 'f' + r; if (back.length < 2) return;
+      const b = old || document.createElement('button'); b.type = 'button'; b.className = 'nl-sel nl-fb2'; const lab = () => { const o = !!K[key]; back.forEach(c => c.classList.toggle('nl-hide', !o && !on(c))); b.setAttribute('aria-expanded', o); b.innerHTML = `${ic('filter')}<span>${o ? 'Fewer filters' : `${back.length} more filters`}</span>`; }; lab(); b.onclick = e => { e.preventDefault(); K[key] = !K[key]; lab(); }; if (!old) back[back.length - 1].after(b); bar.nlDone = bar.children.length; });
+  }
+  /* the row of places of one screen (Filings · Calendar · Companies …) looks the same everywhere */
+  function tabs(m) {
+    $$('.card', m).forEach(c => { if (c.nlDone || c.parentElement !== m && !c.parentElement.matches('#main>div') || c.children.length < 4) return; const k = [...c.children]; if (!k.every(x => x.matches('a.btn,button.btn')) || k.filter(x => x.matches('.primary')).length !== 1) return; c.nlDone = 1; c.classList.add('nl-tabs3'); c.classList.remove('card'); });
+    $$('.mo-tabs', m).forEach(c => c.classList.add('nl-tabs3'));
+    $$('.chips,.seg,.tabs,.month-tabs', m).forEach(c => { if (c.nlDone || c.closest('.modal,.ov,.card,table,.page-head,.nl-drawer,.nl-period')) return; const k = [...c.children]; if (k.length < 2 || !k.every(x => x.matches('a.chip,button.chip,.seg>button,.seg>a'))) return; c.nlDone = 1; c.classList.add('nl-tabs3'); });
+  }
+  function page() {
+    const m = $('#main'); if (!m) return; const r = route(); const h = m.querySelector('.page-head'), h1 = h && h.querySelector('h1');
+    if (h1) { const rk = h1.querySelector('.rk-chip'); if (rk && !h1.title) h1.title = rk.textContent.trim() + (rk.title ? ' – ' + rk.title : ''); h.classList.toggle('nl-deep', !!h.querySelector('.crumb a') || r.split('/').length > 2 || /\d/.test(r)); guidePill(); }
+    const sub = h && h.querySelector('.sub'); if (sub && !sub.nlDone && sub.textContent.length > 170) { sub.nlDone = 1; sub.classList.add('nl-clamp'); sub.title = 'Press to read all of it'; sub.addEventListener('click', e => { if (!e.target.closest('a,button')) sub.classList.toggle('nl-clamp'); }); }
+    autoActions(); numbers(m, r); filters(m, r); tabs(m);
+  }
+
+  /* a page draws itself – as soon as it is drawn (before the eye sees it) it is put in order; what its helpers add a little later follows the same way */
+  let wait = 0; const soon = () => { if (wait) return; wait = setTimeout(() => { wait = 0; try { page(); } catch (e) { console.error(e); } }, 16); };
+  document.body.classList.add('nl-pg');
+  new MutationObserver(() => { const r = route(); if (r !== '#/sales') document.body.classList.remove('nl-dr'); if (r === '#/sales') try { sales(); } catch (e) { console.error(e); } try { page(); } catch (e) { console.error(e); } late(page); }).observe($('#main'), { childList: true });
+  new MutationObserver(l => { if (l.some(x => [...x.addedNodes].some(n => n.nodeType === 1 && !n.closest('.nl-front,.nl-st,.nl-guide')))) soon(); }).observe($('#main'), { childList: true, subtree: true });
   new MutationObserver(() => { try { top(); } catch (e) { console.error(e); } }).observe($('#top'), { childList: true }); top();
   return { today, sales, top, sw };
 };

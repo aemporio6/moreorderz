@@ -268,6 +268,7 @@ class AccCompliance
                 if ($reason !== '') $ch['notes'] = mb_substr(trim(($o->notes ? $o->notes . "\n" : '') . 'Not required: ' . $reason), 0, 2000);
                 $ch['status'] = $st; $ch['f_done'] = self::isDone((string) $o->completion, $st) ? 1 : 0;
                 if (in_array($st, ['FILED', 'PAID'], true)) {
+                    $on = trim((string) ($d['done_date'] ?? '')); if ($on !== '') { $day = Parse::date($on); if (! $day || $day > $today) throw new \InvalidArgumentException('The day it was done cannot be in the future.'); $today = $day; if ($o->completion !== 'PAY') $ch['filed_date'] = $day; if ($st === 'PAID') $ch['paid_date'] = $day; }      // owner 24-12: a return filed weeks ago keeps its own day
                     if (! $o->filed_date && $o->completion !== 'PAY') $ch['filed_date'] = $today;
                     if (! (int) $o->filed_by) $ch['filed_by'] = $u->id;
                     if ($st === 'PAID' && ! $o->paid_date) $ch['paid_date'] = $today;
