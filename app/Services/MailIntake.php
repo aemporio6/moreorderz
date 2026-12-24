@@ -245,6 +245,41 @@ class MailIntake
     }
 
     /**
+     * Warning, case or bill – by the words of the subject; in the text only a sentence that really says it. Owner 24-12 (Today was full of "account warnings"): the small print of
+     * every shop e-mail says "policy", "refund", "invoice" – that made a new order, an advert and a "Congratulations!" into an account warning.
+     */
+    public static function byWords(string $subject, string $text): ?string
+    {
+        $hard = '/suspend|restrict|deactivat|violation|below standard|(funds|payout|payment)s? (are |is )?on hold|hold on your|limited your|performance (notice|warning)/i';
+        $body = '/\b(your|the) (\w+ ){0,3}(account|shop|store|listing|payout|funds)s?\b[^.!?\n]{0,60}\b(suspended|restricted|deactivated|limited|on hold|below standard|removed for)|\b(suspended|restricted|deactivated|limited|hold on)\b[^.!?\n]{0,40}\byour (\w+ ){0,3}(account|shop|store|listing|selling|payout|funds)/i';
+        $glad = preg_match('/congratulations|\bwelcome\b|well done|has been approved|is now active/i', $subject);
+        if (preg_match($hard, $subject) || preg_match('/speed up (the )?ship|late ship|ship(ment|ping)? (is )?overdue/i', $subject) || (! $glad && preg_match(self::WORDS['ACCOUNT_WARNING'], $subject)) || preg_match($body, $text)) return 'ACCOUNT_WARNING';
+        if (preg_match(self::WORDS['CASE'], $subject) || preg_match('/\b(opened|requested|initiated|filed|started) (a |an |the )?(\w+ )?(return|refund|case|claim|dispute)|\b(return|refund|case|claim|dispute)( request)? (has been|was|is) (opened|requested|initiated|filed|started)/i', $text)) return 'CASE';
+        if (preg_match(self::WORDS['INVOICE'], $subject) || preg_match('/invoice (is )?(attached|number|no\b|#)|attached (is )?(your |the )?invoice|payment due|your bill\b|direct debit/i', $text)) return 'INVOICE';
+        return null;
+    }
+
+    /**
+     * Owner 24-12: the open warnings / cases / bills are looked at once more with the rule above. What is none goes back to a note (an advert to the offers) and its task is taken away.
+     * Never touched: a kind set by a rule of the sender, an e-mail somebody finished, a money line. Returns the lines; nothing is written without $apply.
+     */
+    public static function resort(int $ent, bool $apply): array
+    {
+        $out = [];
+        foreach (DB::table('mail_messages')->where('fk_id_ent', $ent)->whereIn('kind', ['ACCOUNT_WARNING', 'CASE', 'INVOICE'])->whereIn('status', ['TASK', 'NEW'])->orderBy('id')->get() as $r) {
+            $text = mb_substr((string) ($r->body_text ?? $r->snippet), 0, 1500); if (trim($text) === '' && trim((string) $r->subject) === '') continue;
+            $rules = self::rulesFor($ent, (string) $r->from_addr, (string) $r->from_domain); if ($rules->contains(fn ($x) => $x->kind === $r->kind)) continue;
+            $k = self::byWords((string) $r->subject, $text); if ($k === $r->kind) continue; $new = $k ?? (preg_match(self::WORDS['OFFER'], (string) $r->subject) ? 'OFFER' : 'NOTE');
+            $out[] = [(int) $r->id, $r->kind, $new, (string) $r->platform ?: (string) $r->from_domain, mb_strimwidth((string) $r->subject, 0, 70, '…')]; if (! $apply) continue;
+            if ($k !== null) { DB::table('mail_messages')->where('id', $r->id)->update(['kind' => $new, 'updated_at' => now()]); if ($r->task_id) DB::table('tasks')->where('id', $r->task_id)->whereNotIn('status', ['DONE', 'APPROVED', 'CANCELLED'])->update(['title' => DB::raw('REPLACE(title, ' . DB::getPdo()->quote(self::KINDS[$r->kind]) . ', ' . DB::getPdo()->quote(self::KINDS[$new]) . ')')]); }
+            else { DB::table('mail_messages')->where('id', $r->id)->update(['kind' => $new, 'status' => $new === 'OFFER' ? 'OFFER' : 'NOTE', 'due_at' => null, 'why' => 'Looked at again: no warning, case or bill', 'updated_at' => now()]);
+                foreach (['MAIL_ACTION', 'MAIL_MONEY'] as $c) TaskEngine::close($c, [(int) $r->id], 'No warning, case or bill – kept as history'); }
+            Audit::log('mail_messages', (int) $r->id, 'UPDATE', ['kind' => [$r->kind, $new]], 'Sorted again', $ent);
+        }
+        return $out;
+    }
+
+    /**
      * One email in the shape GmailReader::message gives. Returns the row id. Never booked as money; only sorted, linked and turned into tasks.
      */
     public static function ingest(int $ent, array $m, ?object $ad = null, bool $old = false): int
@@ -267,8 +302,7 @@ class MailIntake
         elseif (preg_match(self::WORDS['SECURITY'], $head)) $kind = 'SECURITY';
         elseif (! $kind || in_array($kind, ['MARKETPLACE', 'SUPPLIER', 'CARRIER', 'BANK'], true)) {
             $base = $kind;
-            $glad = preg_match('/congratulations|\bwelcome\b|well done|has been approved|is now active/i', $head) && ! preg_match('/suspend|restrict|deactivat|violation|action required|below standard|warning|on hold|limited your/i', $head);      // good news is no warning ("Congratulations! your account status …") – a hard word still wins
-            foreach (['ACCOUNT_WARNING', 'CASE', 'INVOICE'] as $k) if (! ($glad && $k === 'ACCOUNT_WARNING') && preg_match(self::WORDS[$k], $head)) { $kind = $k; break; }
+            $kind = self::byWords($subject, mb_substr($text, 0, 1500)) ?? $kind;
             if (in_array($kind, [null, 'MARKETPLACE', 'SUPPLIER', 'CARRIER', 'BANK'], true)) {
                 if (! empty($m['files']) && preg_match(self::WORDS['REPORT'], $head) && collect($m['files'])->contains(fn ($f) => preg_match('/\.(csv|xlsx?|txt)$/i', (string) $f['name']))) $kind = 'REPORT_FILE';
                 elseif ($base === 'BANK' && preg_match(self::WORDS['MONEY_IN'], $head)) $kind = 'MONEY_IN';

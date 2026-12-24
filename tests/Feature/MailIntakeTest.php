@@ -223,4 +223,19 @@ class MailIntakeTest extends TestCase
         finally { \App\Services\MailIntake::$cur = null; }
         $this->assertSame((int) $second->id, (int) DB::table('mail_messages')->where('provider_id', 'x-1')->value('conn_id'));
     }
+
+    /** Owner 24-12: Today was full of "account warnings" that were none – the small print of every shop e-mail says policy, refund and invoice. */
+    public function test_only_a_real_warning_is_a_warning_and_the_open_ones_are_sorted_again(): void
+    {
+        $foot = "\nSee our return policy and refund policy. Your invoice is on your account page.";
+        foreach (['You have a new order, ship now' => null, 'Magnesium 15% off, applied automatically' => null, 'Your account has been suspended' => 'ACCOUNT_WARNING', 'Reminder to speed up shipment' => 'ACCOUNT_WARNING', 'Refund initiated for order 205-1' => 'CASE', 'Invoice 77 for you' => 'INVOICE', 'Congratulations! Policy news' => null] as $sub => $k)
+            $this->assertSame($k, MailIntake::byWords($sub, 'Hello' . $foot), $sub);
+        $this->assertSame('ACCOUNT_WARNING', MailIntake::byWords('Important message', 'We have to tell you that your seller account was restricted today.')); $this->assertSame('CASE', MailIntake::byWords('Message about your order', 'The buyer opened a return for this item.'));
+        // an open one of before: made with the old rule → a note, its task is taken away (no score); a real one and a finished one stay
+        $row = fn (string $sub, string $st, ?int $task) => DB::table('mail_messages')->insertGetId(['fk_id_ent' => 1, 'provider_id' => uniqid(), 'from_addr' => 'news@shop.test', 'from_domain' => 'shop.test', 'subject' => $sub, 'body_text' => 'Hello' . $foot, 'received_at' => now(), 'kind' => 'ACCOUNT_WARNING', 'status' => $st, 'task_id' => $task, 'created_at' => now(), 'updated_at' => now()]);
+        $a = $row('You have a new order, ship now', 'NEW', null); MailIntake::route(1, $a); $t = (int) DB::table('mail_messages')->where('id', $a)->value('task_id'); $b = $row('Your account will be suspended', 'TASK', null); $c = $row('15% off today', 'DONE', null);
+        $this->assertCount(1, MailIntake::resort(1, false)); $this->assertSame('ACCOUNT_WARNING', DB::table('mail_messages')->where('id', $a)->value('kind'), 'the list alone writes nothing');
+        MailIntake::resort(1, true); $this->assertSame(['NOTE', 'NOTE'], array_values((array) DB::table('mail_messages')->where('id', $a)->first(['kind', 'status']))); $this->assertSame('CANCELLED', DB::table('tasks')->where('id', $t)->value('status'));
+        $this->assertSame(['ACCOUNT_WARNING', 'DONE'], [DB::table('mail_messages')->where('id', $b)->value('kind'), DB::table('mail_messages')->where('id', $c)->value('status')]);
+    }
 }
