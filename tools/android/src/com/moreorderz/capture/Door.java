@@ -38,9 +38,12 @@ final class Door {
         HttpURLConnection h = to(c, url); h.setRequestMethod("POST"); h.setDoOutput(true); h.setFixedLengthStreamingMode(0); h.getOutputStream().close(); return read(h);
     }
 
+    /** The host turns a paper away (403) when its NAME holds ' " ; or = – they go as look-alikes, the paper itself is not touched (owner 24-12 23:25). */
+    static String safe(String n) { return n.replace('\'', '\u2019').replace('"', '\u201d').replace(';', ',').replace('=', '-').replace('\r', ' ').replace('\n', ' '); }
+
     /** One paper into Capture (it waits there for his OK, nothing is booked). */
     static String send(Context c, File f, String mime) throws Exception {
-        String b = "----mo" + System.currentTimeMillis(); String name = f.getName().replace("\"", "'").replace("\r", " ").replace("\n", " ");
+        String b = "----mo" + System.currentTimeMillis(); String name = safe(f.getName());
         byte[] head = ("--" + b + "\r\nContent-Disposition: form-data; name=\"list\"\r\n\r\n1\r\n--" + b + "\r\nContent-Disposition: form-data; name=\"files[0]\"; filename=\"" + name + "\"\r\nContent-Type: " + mime + "\r\n\r\n").getBytes("UTF-8"), tail = ("\r\n--" + b + "--\r\n").getBytes("UTF-8");
         HttpURLConnection h = to(c, "/api/device/capture"); h.setRequestMethod("POST"); h.setDoOutput(true); h.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + b);
         h.setFixedLengthStreamingMode((int) (head.length + f.length() + tail.length));

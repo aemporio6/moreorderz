@@ -62,7 +62,7 @@ public class PaperList extends Activity {
             for (int i = 0; i < ps.size(); i++) { final int k = i + 1; final Papers.P p = ps.get(i); h.post(new Runnable() { public void run() { if (say != null) say.setText("Sending " + k + " of " + ps.size() + " – " + p.name()); } });
                 try { Door.send(PaperList.this, new File(p.path), Papers.mime(p.name())); Papers.mark(PaperList.this, p.id(), 'S'); ok++; }
                 catch (SecurityException e) { err = "This phone is not connected any more – connect it again."; Door.set(PaperList.this, "", ""); break; }
-                catch (Exception e) { err = "Some could not go (no internet?) – they stay in the list."; Log.e(PaperList.this, "paper_send", false, String.valueOf(e.getMessage())); } }
+                catch (Exception e) { err = e instanceof java.io.IOException ? "Some could not go (no internet?) – they stay in the list." : "MoreOrderz did not take \"" + p.name() + "\" (" + String.valueOf(e.getMessage()).split(" ")[0] + ") – it stays in the list."; Log.e(PaperList.this, "paper_send", false, String.valueOf(e.getMessage())); } }
             final int n = ok; final String m = err; Log.e(PaperList.this, "paper_send", m == null, n + " of " + ps.size());
             h.post(new Runnable() { public void run() { busy = false; draw(); say.setText((n > 0 ? n + " sent – they wait for your OK in Capture › To place. " : "") + (m == null ? "" : m)); Agent.papers(PaperList.this); } });
         } }).start();

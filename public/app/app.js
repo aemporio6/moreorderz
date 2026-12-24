@@ -14,6 +14,9 @@
   const camEnhance = () => document.querySelectorAll('input[placeholder^="Scan"]:not([data-cam])').forEach(i => { i.dataset.cam = 1; const b = document.createElement('button'); b.type = 'button'; b.className = 'btn sm'; b.title = 'Scan with the camera'; b.textContent = '📷'; b.style.marginLeft = '6px'; b.onclick = () => camScan(i); i.insertAdjacentElement('afterend', b); });
   try { new MutationObserver(camEnhance).observe(document.body, { childList: true, subtree: true }); } catch (e) {}
 
+  /* owner 24-12 23:25: the host turns a file away (403) when its NAME holds ' " ; or = – such a name goes with look-alikes, the file itself is not touched */
+  { const add = FormData.prototype.append; FormData.prototype.append = function (k, v, n) { if (!(v instanceof Blob)) return add.call(this, k, v);
+    const name = String(n || v.name || 'blob').replace(/'/g, '\u2019').replace(/"/g, '\u201d').replace(/;/g, ',').replace(/=/g, '-'); return add.call(this, k, v, name); }; }
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
   /* audit 24-12: a saved "link" that is a program (javascript:…) never runs, whoever typed it and wherever it is shown */
   ['click', 'auxclick'].forEach(t => document.addEventListener(t, e => { const a = e.target.closest && e.target.closest('a[href]'); if (a && /^(javascript|vbscript|data):/i.test(a.protocol || '') && !/^data:(image|application|text\/(csv|plain))/i.test(a.href)) { e.preventDefault(); e.stopImmediatePropagation(); toast('This link is not a web address – it was not opened.', 'err'); } }, true));
