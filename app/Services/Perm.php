@@ -590,6 +590,7 @@ class Perm
         if (! $q || $q->status !== 'OPEN') throw new \InvalidArgumentException('This request is already decided.');
         if (! $grant && trim((string) $note) === '') throw new \InvalidArgumentException('Say why not – the person sees it.');
         DB::transaction(function () use ($q, $grant, $note, $until, $by, $hours) {
+            if (DB::table('mo_access_requests')->where('id', $q->id)->lockForUpdate()->value('status') !== 'OPEN') throw new \InvalidArgumentException('This request is already decided.');      // audit 24-12: two Owners at once
             if ($grant && $hours) AccessGrants::give($by, (int) $q->user_id, 'RIGHT', $q->perm_code, null, $hours, 'Asked for by the person' . ($note ? ": $note" : ''));      // owner 19-12: for a while – ends by itself
             elseif ($grant) self::setUser((int) $q->user_id, $q->perm_code, 'GRANTED', 'Asked for by the person' . ($note ? ": $note" : ''), $until, (int) $by->id);
             DB::table('mo_access_requests')->where('id', $q->id)->update(['status' => $grant ? 'GRANTED' : 'REFUSED', 'decided_by' => $by->id, 'decided_note' => $note, 'updated_at' => now()]);

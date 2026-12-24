@@ -120,7 +120,8 @@ class TaskFlow
     /** A boss cancels an open task with a reason (tasks are never deleted). */
     public static function cancel(int $id, object $u, string $reason): object
     {
-        $t = DB::table('tasks')->where('id', $id)->first() ?? throw new \InvalidArgumentException('Task not found.');
+        return DB::transaction(function () use ($id, $u, $reason) {      // audit 24-12: held, so an approval in the same moment is not cancelled after it
+        $t = DB::table('tasks')->where('id', $id)->lockForUpdate()->first() ?? throw new \InvalidArgumentException('Task not found.');
         if (! in_array($u->role_code, TaskScore::BOSS, true)) throw new \InvalidArgumentException('Refused: only a Partner or Manager can cancel a task.');
         if (! in_array($t->status, self::OPEN, true)) throw new \InvalidArgumentException("Refused: a task in " . self::LABELS[$t->status] . ' cannot go to Cancelled.');
         if (trim($reason) === '') throw new \InvalidArgumentException('Refused: a reason is required to cancel.');
@@ -129,5 +130,6 @@ class TaskFlow
         EventBus::fire('TASK_CANCELLED', 'tasks', $id, ['from' => $t->status, 'reason' => trim($reason)], (int) $t->fk_id_ent);
         TaskActions::unblock($id, 'cancelled'); TaskActions::rollUp($id); TaskRepeat::onClosed($id);      // R-G_CORE-11 waiting tasks may start, R-G_CORE-12 the parent may be done now
         return DB::table('tasks')->where('id', $id)->first();
+        });
     }
 }

@@ -341,7 +341,8 @@ table.t.stk-on tr:hover td { background-color: color-mix(in srgb, var(--accent, 
 td.u-who { min-width: 170px; }
 td.u-who b { font-size: 14px; }
 .u-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 3px; }
-td.u-act { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; align-items: center; min-width: 220px; }
+td.u-act { min-width: 220px; text-align: right; white-space: normal; }
+td.u-act > * { margin: 3px 0 3px 6px; }      /* audit 24-12: a flex cell is not as high as its row – the lines did not meet */
 
 .wc-knock[hidden], .wc-box [hidden] { display: none !important; }
 

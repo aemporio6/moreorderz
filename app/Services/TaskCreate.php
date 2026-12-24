@@ -96,8 +96,10 @@ class TaskCreate
         $owner = ! empty($d['owner']) ? (int) $d['owner'] : (int) ($pre['owner'] ?? 0);
         if (! $owner) throw new \InvalidArgumentException('Refused: owner is required.');
         if (! DB::table('t_users')->where('id', $owner)->where('f_active', 1)->exists()) throw new \InvalidArgumentException('Refused: owner is not an active user who can log in.');
+        if (! CompanyDoor::worksIn($owner, $ent)) throw new \InvalidArgumentException('Refused: this person does not work in this company, so he could not open the task.');      // audit 24-12
         $due = trim((string) ($d['due'] ?? '')) ?: $pre['due'];
         if (! $due || ! preg_match('/^\d{4}-\d{2}-\d{2}$/', $due)) throw new \InvalidArgumentException('Refused: due date is required.');
+        if (! checkdate((int) substr($due, 5, 2), (int) substr($due, 8, 2), (int) substr($due, 0, 4))) throw new \InvalidArgumentException('Refused: the due date is not a real date.');
         if ($due < date('Y-m-d')) throw new \InvalidArgumentException('Refused: the due date cannot be in the past.');
 
         $mod = strtoupper(trim((string) ($d['link'] ?? ''))); $rec = ! empty($d['record']) ? (int) $d['record'] : null;
@@ -130,12 +132,18 @@ class TaskCreate
             } else $warn[] = 'Owner is absent and has no cover.';
         }
         return DB::transaction(function () use ($ent, $d, $u, $title, $pr, $cat, $realOwner, $due, $mod, $rec, $dep, $warn, $hist, $parent, $evidence, $system) {
+            if (! $system) {      // audit 24-12: Save pressed twice (a slow phone) – the same task of the same person in the same moment is that task
+                DB::table('t_users')->where('id', (int) $u->id)->lockForUpdate()->value('id');
+                $same = DB::table('tasks')->where('fk_id_ent', $ent)->where('assigned_by_user_id', (int) $u->id)->where('owner_user_id', $realOwner)->where('title', $title)->where('source', 'MANUAL')->where('priority', $pr)->where('evidence_required', $evidence ? 1 : 0)->where('created_at', '>=', now()->subSeconds(10))
+                    ->whereRaw('DATE(due_at) = ?', [$due])->whereRaw('COALESCE(linked_record_id, 0) = ?', [(int) $rec])->whereRaw('COALESCE(parent_task_id, 0) = ?', [$parent ? (int) $parent->id : 0])->whereRaw("COALESCE(description, '') = ?", [trim((string) ($d['detail'] ?? ''))])->sharedLock()->first();
+                if ($same) return ['id' => (int) $same->id, 'ref' => 'T-' . str_pad((string) $same->id, 4, '0', STR_PAD_LEFT), 'warnings' => $warn, 'message' => 'Task created.'];
+            }
             $id = (int) DB::table('tasks')->insertGetId(RecordService::fillNotNull('tasks', ['fk_id_ent' => $ent, 'title' => $title, 'description' => trim((string) ($d['detail'] ?? '')) ?: null, 'category_id' => $cat,
                 'owner_user_id' => $realOwner, 'assigned_by_user_id' => (int) $u->id, 'priority' => $pr, 'status' => 'TODO',      // a task that waits for another stays TODO; N10 tells the owner when it is approved
                 'created_at' => now(), 'due_at' => $due . ' 23:59:59', 'source' => 'MANUAL', 'linked_module' => $mod, 'linked_record_id' => $rec, 'depends_on_task_id' => $dep, 'parent_task_id' => $parent ? (int) $parent->id : null, 'reference_id' => $parent->reference_id ?? null,
                 'evidence_required' => $evidence ? 1 : 0, 'evidence_waived_by' => $evidence ? null : (int) $u->id, 'evidence_waived_at' => $evidence ? null : now(),
                 'repeat_type' => $d['repeat_type'] === 'NONE' ? 'NONE' : $d['repeat_type'], 'repeat_n' => (int) ($d['repeat_n'] ?? 0) ?: null, 'repeat_weekday' => (int) ($d['repeat_weekday'] ?? 0) ?: null,
-                'repeat_day_of_month' => (int) ($d['repeat_day_of_month'] ?? 0) ?: null, 'repeat_until' => ! empty($d['repeat_until']) ? $d['repeat_until'] : null,
+                'repeat_day_of_month' => (int) ($d['repeat_day_of_month'] ?? 0) ?: ($d['repeat_type'] === 'MONTHLY' ? (int) substr($due, 8, 2) : null) /* audit 24-12: the 31st stays the 31st after February */, 'repeat_until' => ! empty($d['repeat_until']) ? $d['repeat_until'] : null,
                 'amount_gbp' => isset($d['amount']) && $d['amount'] !== '' && $d['amount'] !== null ? round((float) $d['amount'], 2) : null, 'is_confidential' => ! empty($d['confidential']) ? 1 : 0, 'last_update_at' => now()]));
             if (! $evidence) DB::table('task_history')->insert(['task_id' => $id, 'at' => now(), 'user_id' => (int) $u->id, 'field' => 'evidence_required', 'old_value' => '1', 'new_value' => '0',
                 'reason' => $system ? 'set by System' : (trim((string) ($d['evidence_reason'] ?? '')) === '' ? 'proof off by default (Settings › Choices)' : 'switched off at create by ' . ($u->role_code ?? '') . ': ' . mb_substr(trim((string) $d['evidence_reason']), 0, 200))]);

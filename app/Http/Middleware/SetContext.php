@@ -40,6 +40,7 @@ class SetContext
                 $v = $request->input($k) ?? $request->route($k);
                 if (is_scalar($v) && ctype_digit((string) $v) && ! \App\Services\Perm::shopAllowed($u, (int) $v)) abort(response()->json(['message' => 'This shop is not one of your shops. Ask the Owner if you need it.'], 403));
             }
+            if ($request->is('api/*') && ! \App\Services\CompanyDoor::open($request, $u)) abort(response()->json(['message' => ($request->is('api/task*') ? 'Task' : 'Record') . ' not found.'], 404));      // audit 24-12: a number of another company or shop
             // "View as": the Owner looks at the tool as another role – read-only
             \App\Services\Perm::viewAs(null);
             if ($u->role_code === 'OWNER' && $request->hasSession() && ($va = $request->session()->get('view_as'))) {

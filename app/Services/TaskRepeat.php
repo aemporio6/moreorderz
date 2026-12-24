@@ -23,6 +23,7 @@ class TaskRepeat
         if (! isset(self::TYPES[$t])) return ['repeat_type' => 'Choose how the task repeats.'];
         $d['repeat_type'] = $t;
         if ($t === 'EVERY_N_DAYS' && ((int) ($d['repeat_n'] ?? 0) < 1 || (int) $d['repeat_n'] > 365)) return ['repeat_n' => 'Every N days: N is 1 to 365.'];
+        if (! empty($d['repeat_until']) && (! preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $d['repeat_until']) || ! checkdate((int) substr($d['repeat_until'], 5, 2), (int) substr($d['repeat_until'], 8, 2), (int) substr($d['repeat_until'], 0, 4)))) return ['repeat_until' => 'Repeat until is not a real date.'];
         if ($t === 'WEEKLY' && ! empty($d['repeat_weekday']) && ((int) $d['repeat_weekday'] < 1 || (int) $d['repeat_weekday'] > 7)) return ['repeat_weekday' => 'Weekday is 1 (Mon) to 7 (Sun).'];
         if ($t === 'MONTHLY' && ! empty($d['repeat_day_of_month']) && ((int) $d['repeat_day_of_month'] < 1 || (int) $d['repeat_day_of_month'] > 31)) return ['repeat_day_of_month' => 'Day of the month is 1 to 31.'];
         return [];
@@ -36,7 +37,7 @@ class TaskRepeat
         $next = match ($type) {
             'DAILY' => $d->modify('+1 day'),
             'WEEKLY' => $t->repeat_weekday ? $d->modify('next ' . ['', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'][(int) $t->repeat_weekday]) : $d->modify('+7 days'),
-            'MONTHLY' => (function () use ($d, $t) { $want = (int) ($t->repeat_day_of_month ?: (int) $d->format('j')); $m = $d->modify('first day of next month'); return $m->setDate((int) $m->format('Y'), (int) $m->format('n'), min($want, (int) $m->format('t'))); })(),
+            'MONTHLY' => (function () use ($d, $t) { $want = (int) ($t->repeat_day_of_month ?: (! empty($t->repeat_parent_id) ? (int) substr((string) DB::table('tasks')->where('id', $t->repeat_parent_id)->value('due_at'), 8, 2) : 0) ?: (int) $d->format('j')); $m = $d->modify('first day of next month'); return $m->setDate((int) $m->format('Y'), (int) $m->format('n'), min($want, (int) $m->format('t'))); })(),
             'EVERY_N_DAYS' => $d->modify('+' . max(1, (int) $t->repeat_n) . ' days'),
             default => null,
         };
@@ -66,6 +67,8 @@ class TaskRepeat
     /** Make the next instance of the chain of $t (when its due exists and no instance is open). Returns the new id or null. */
     public static function createNext(object $t): ?int
     {
+        return DB::transaction(function () use ($t) {      // audit 24-12: the approval and the 10-minute job never make the next one twice
+        DB::table('tasks')->where('id', self::root($t))->lockForUpdate()->first();
         $latest = self::latest(self::root($t)); $due = self::nextDue($latest); if (! $due) return null;
         if (in_array($latest->status, TaskFlow::OPEN, true)) return null;
         if (DB::table('tasks')->where(fn ($w) => $w->where('id', self::root($t))->orWhere('repeat_parent_id', self::root($t)))->whereRaw('DATE(due_at) = ?', [$due])->exists()) return null;
@@ -80,6 +83,7 @@ class TaskRepeat
         DB::table('tasks')->where('id', $latest->id)->update(['flags' => trim(str_replace('REPEAT_BLOCKED', '', (string) $latest->flags), ', ')]);
         TaskFlow::announce($id);
         return $id;
+        });
     }
 
     /** After a task is approved / cancelled: its flag goes; the next instance is made (R-G_CORE-26). */

@@ -73,10 +73,13 @@ class TaskTemplates
         $mod = strtoupper(trim((string) $tpl->linked_module)); $mod = $mod === '' || $mod === 'NONE' ? null : $mod;
         $rec = ! empty($d['record']) ? (int) $d['record'] : null;
         if ($mod && ! $rec) throw new \InvalidArgumentException('Refused: pick the ' . (TaskCreate::MODULES[$mod][4] ?? 'record') . ' from the search list.');
-        if ($mod && ($m = TaskCreate::MODULES[$mod] ?? null) && ! DB::table($m[0])->where('id', $rec)->exists()) throw new \InvalidArgumentException('Refused: ' . ucfirst($m[4]) . " #$rec does not exist.");
+        if ($mod && ($m = TaskCreate::MODULES[$mod] ?? null) && ! DB::table($m[0])->where('id', $rec)->when($m[3], fn ($w) => $w->where(fn ($x) => $x->where($m[3], $ent)->orWhereNull($m[3])->orWhere($m[3], 0)))->exists()) throw new \InvalidArgumentException('Refused: ' . ucfirst($m[4]) . " #$rec does not exist.");
         $period = trim((string) ($d['period'] ?? ''));      // a monthly template (PERIOD_OPENED): once per shop AND month
-        if ($rec && DB::table('tasks')->where('template_id', $tplId)->where('linked_record_id', $rec)->where('status', '<>', 'CANCELLED')->when($period !== '', fn ($q) => $q->where('reference_id', $period))->exists())
-            throw new \InvalidArgumentException("Refused: \"$tpl->name\" tasks already exist for " . self::label($mod, $rec) . ($period !== '' ? " ($period)" : '') . '.');
+        $already = function () use ($rec, $tplId, $period, $tpl, $mod) {
+            if ($rec && DB::table('tasks')->where('template_id', $tplId)->where('linked_record_id', $rec)->where('status', '<>', 'CANCELLED')->when($period !== '', fn ($q) => $q->where('reference_id', $period))->sharedLock()->exists())
+                throw new \InvalidArgumentException("Refused: \"$tpl->name\" tasks already exist for " . self::label($mod, $rec) . ($period !== '' ? " ($period)" : '') . '.');
+        };
+        $already();
         $start = trim((string) ($d['start'] ?? '')) ?: date('Y-m-d');
         if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $start)) throw new \InvalidArgumentException('Refused: the start date must look like 2026-11-06.');
         $table = $mod ? (TaskCreate::MODULES[$mod][0] ?? null) : null;
@@ -88,7 +91,8 @@ class TaskTemplates
             if (! $who || ($step === 'owner' && $note)) throw new \InvalidArgumentException("Refused: nobody found for role $role (item \"$it->title\"). Add the role in Setup > Sourcing LOV or set a category default owner.");
             $owners[$it->id] = [$who, $step];
         }
-        $ids = DB::transaction(function () use ($items, $owners, $tpl, $u, $ent, $mod, $rec, $d, $start, $system, $period) {
+        $ids = DB::transaction(function () use ($items, $owners, $tpl, $u, $ent, $mod, $rec, $d, $start, $system, $period, $already) {
+            DB::table('task_templates')->where('id', $tpl->id)->lockForUpdate()->first(); $already();      // audit 24-12: pressed twice in one moment
             $map = [];
             foreach ($items as $it) {
                 [$who, $step] = $owners[$it->id];

@@ -15,6 +15,8 @@ class TaskActions
     public static function undoMin(): int { return (int) Choices::get('TASK_UNDO_MINUTES', (int) (Context::ent() ?: 0) ?: null) ?: self::UNDO_MIN; }
 
     private static function task(int $id): object { return DB::table('tasks')->where('id', $id)->first() ?? throw new \InvalidArgumentException('Task not found.'); }
+    /** audit 24-12: the row held while it is changed – two people who decide at once are answered one after the other. */
+    private static function hold(int $id): object { return DB::table('tasks')->where('id', $id)->lockForUpdate()->first() ?? throw new \InvalidArgumentException('Task not found.'); }
     private static function boss(object $u): bool { return in_array($u->role_code, TaskScore::BOSS, true); }
     private static function proofOffRight(object $u): bool { return Choices::has('TASK_PROOF_OFF_ROLES', (int) (Context::ent() ?: ($u->fk_id_ent ?? 0)) ?: null, $u->role_code ?? null); }      // Settings › Choices
     private static function partner(object $u): bool { return in_array($u->role_code, ['OWNER', 'PARTNER'], true); }
@@ -162,7 +164,8 @@ class TaskActions
     /** The owner asks for a new date; the assigner (or a boss) approves = the move by him (counted) or rejects = unchanged. */
     public static function requestDue(int $id, object $u, string $date, string $reason): string
     {
-        $t = self::task($id); self::open($t);
+        return DB::transaction(function () use ($id, $u, $date, $reason) {
+        $t = self::hold($id); self::open($t);
         if ((int) $t->owner_user_id !== (int) $u->id) throw new \InvalidArgumentException('Refused: only the owner can request a new due date.');
         if (trim($reason) === '') throw new \InvalidArgumentException('Refused: a reason is required to request a new due date.');
         $date = self::checkDate($t, $date);
@@ -171,6 +174,7 @@ class TaskActions
         $to = (int) $t->assigned_by_user_id ?: (int) DB::table('t_users')->where('role_code', 'MANAGER')->where('f_active', 1)->orderBy('id')->value('id');
         if ($to) Notify::push($to, 'TASK', self::name((int) $u->id) . ' asks to move ' . TaskFlow::ref($id) . ' to ' . date('d M', strtotime($date)) . ': ' . trim($reason), '#/tasks?scope=all', $id);
         return 'Asked for ' . date('d M Y', strtotime($date)) . ' – the person who assigned it decides.';
+        });
     }
 
     /** The open request of a task: the last due_request row with no decision after it. */
@@ -182,13 +186,15 @@ class TaskActions
 
     public static function decideDue(int $id, object $u, bool $approve, ?string $reason = null): string
     {
-        $t = self::task($id); $r = self::pendingRequest($id) ?? throw new \InvalidArgumentException('Refused: there is no open date request.');
+        return DB::transaction(function () use ($id, $u, $approve, $reason) {
+        $t = self::hold($id); $r = self::pendingRequest($id) ?? throw new \InvalidArgumentException('Refused: there is no open date request.');
         if (! self::boss($u) && (int) $t->assigned_by_user_id !== (int) $u->id) throw new \InvalidArgumentException('Refused: only the person who assigned it, a Partner or a Manager can decide.');
         if (! $approve && trim((string) $reason) === '') throw new \InvalidArgumentException('Refused: give the reason for saying no.');
         $msg = $approve ? self::moveDue($id, $u, (string) $r->new_value, (string) $r->reason, self::name((int) $r->user_id)) : 'Request rejected – the due date stays ' . date('d M Y', strtotime((string) $t->due_at)) . '.';
         self::hist($id, (int) $u->id, 'due_request_decided', (string) $r->new_value, $approve ? 'APPROVED' : 'REJECTED', $approve ? null : trim((string) $reason));
         if ($r->user_id) Notify::push((int) $r->user_id, 'TASK', TaskFlow::ref($id) . ': ' . $msg, '#/tasks', $id);
         return $msg;
+        });
     }
 
     /* ---------- R-G_CORE-14 reassign ---------- */
@@ -198,6 +204,7 @@ class TaskActions
     {
         $rows = [];
         foreach (DB::table('t_users')->where('f_active', 1)->orderBy('display_name')->get(['id', 'display_name', 'login_id']) as $p) {
+            if (! CompanyDoor::worksIn((int) $p->id, $ent)) continue;      // audit 24-12: he would get a task he cannot open
             $l = TaskCreate::load((int) $p->id); $a = TaskOwner::absent((int) $p->id); $cover = $a ? TaskOwner::usable((int) $p->id) : 0;
             $rows[] = ['id' => (int) $p->id, 'name' => $p->display_name ?: $p->login_id, 'open' => $l['open'], 'limit' => $l['limit'], 'absent' => (bool) $a, 'cover' => $cover && $cover !== (int) $p->id ? self::name($cover) : null];
         }
@@ -213,6 +220,7 @@ class TaskActions
             self::open($t);
             if (trim($reason) === '') throw new \InvalidArgumentException('Refused: a reason is required to reassign.');
             if (! DB::table('t_users')->where('id', $to)->where('f_active', 1)->exists()) throw new \InvalidArgumentException('Refused: pick an active user.');
+            if (! CompanyDoor::worksIn($to, (int) $t->fk_id_ent)) throw new \InvalidArgumentException('Refused: ' . self::name($to) . ' does not work in this company, so he could not open the task.');
             if ((int) $t->owner_user_id === $to) throw new \InvalidArgumentException('Refused: that person already owns it.');
             $warn = [];
             if (TaskOwner::absent($to)) { $c = TaskOwner::usable($to); $warn[] = self::name($to) . ' is absent' . ($c && $c !== $to ? ' – ' . self::name($c) . ' covers.' : ' and has no cover.'); }
@@ -232,7 +240,8 @@ class TaskActions
 
     public static function undoCancel(int $id, object $u): string
     {
-        $t = self::task($id);
+        return DB::transaction(function () use ($id, $u) {
+        $t = self::hold($id);
         if ($t->status !== 'CANCELLED') throw new \InvalidArgumentException('Refused: the task is not cancelled.');
         if (! self::boss($u) && (int) $t->cancelled_by_user_id !== (int) $u->id) throw new \InvalidArgumentException('Refused: only the person who cancelled it, a Partner or a Manager can undo.');
         if (! $t->cancelled_at || strtotime((string) $t->cancelled_at) < time() - self::undoMin() * 60) throw new \InvalidArgumentException('Refused: a cancel can be undone for ' . self::undoMin() . ' minutes only.');
@@ -241,6 +250,7 @@ class TaskActions
         self::hist($id, (int) $u->id, 'status', 'CANCELLED', $prev, 'Undo cancel');
         Audit::log('tasks', $id, 'UPDATE', ['status' => ['CANCELLED', $prev]], 'Undo cancel');
         return TaskFlow::ref($id) . ' is back to ' . (TaskFlow::LABELS[$prev] ?? $prev) . '.';
+        });
     }
 
     /** A wrong evidence file is hidden with a reason (the file is kept, it no longer counts as evidence). */

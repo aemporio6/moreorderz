@@ -112,7 +112,8 @@ class Ledger
             ->map(fn ($l) => ['account' => $l->code, 'debit' => $l->credit, 'credit' => $l->debit, 'ref_type' => $l->ref_type, 'ref_id' => $l->ref_id, 'memo' => $l->memo,
                 'amount_cur' => $l->amount_cur === null ? null : -$l->amount_cur])->all();
         foreach ($lines as &$l) { if ((float) $l['debit'] == 0.0) unset($l['debit']); else unset($l['credit']); }
-        $rid = self::post((int) $j->fk_id_ent, $date ?? date('Y-m-d'), $j->source_type, $j->source_id, $lines,
+        $on = max($date ?? date('Y-m-d'), substr((string) $j->journal_date, 0, 10));      // audit 24-12: never before the booking it takes back (a month-end cost reversed in the middle of the month stood as a minus cost until the month end)
+        $rid = self::post((int) $j->fk_id_ent, $on, $j->source_type, $j->source_id, $lines,
             ['memo' => $memo ?? "Reversal of {$j->journal_no}", 'currency' => $j->currency, 'fx_rate' => $j->fx_rate, 'reverses_id' => $j->id, 'allow_no_ref' => true]);
         DB::table('gl_journals')->where('id', $j->id)->update(['reversed_by_id' => $rid]);
         return $rid;

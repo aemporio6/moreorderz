@@ -60,6 +60,8 @@ class ReportService
         'close' => ['Money', 'Month close status', 'Every shop × month of the period: open, checked or locked, with the locked profit.', ['OWNER', 'MANAGER', 'FINANCE', 'ACCOUNTANT'], true],
     ];
     private const NO_MONEY = ['WAREHOUSE'];
+    /** audit 24-12: an average, a price per unit or a cost repeated on each lot has no total. */
+    private const NO_TOTAL = ['landed' => ['unit', 'po_freight', 'po_duty', 'po_other'], 'valuation' => ['avg'], 'in_transit' => ['late'], 'slow_dead' => ['days']];
 
     public static function allowed(string $key, ?string $role): bool { return isset(self::LIST[$key]) && in_array($role, self::LIST[$key][3], true); }
 
@@ -77,7 +79,7 @@ class ReportService
         [$cols, $rows, $note] = self::{'r_' . $key}($ent, $from, $to);
         if (in_array($role, self::NO_MONEY, true)) $cols = array_values(array_filter($cols, fn ($c) => $c[2] !== 'money'));
         $tot = [];
-        foreach ($cols as [$k, , $type]) if (in_array($type, ['int', 'money'], true)) $tot[$k] = round(array_sum(array_map(fn ($r) => (float) ($r[$k] ?? 0), $rows)), $type === 'int' ? 0 : 2);
+        foreach ($cols as [$k, , $type]) if (in_array($type, ['int', 'money'], true) && ! in_array($k, self::NO_TOTAL[$key] ?? [], true)) $tot[$k] = round(array_sum(array_map(fn ($r) => (float) ($r[$k] ?? 0), $rows)), $type === 'int' ? 0 : 2);
         $keep = array_column($cols, 0); $rows = array_map(fn ($r) => array_intersect_key($r, array_flip($keep)), $rows);
         return ['key' => $key, 'title' => self::LIST[$key][1], 'what' => self::LIST[$key][2], 'dates' => self::LIST[$key][4], 'from' => $from, 'to' => $to, 'base' => Fx::base($ent),
             'columns' => array_map(fn ($c) => ['key' => $c[0], 'label' => $c[1], 'type' => $c[2]], $cols), 'rows' => array_values($rows), 'totals' => $tot, 'note' => $note];
@@ -314,12 +316,13 @@ class ReportService
         $qty = DB::table('t_src_po_lines')->whereIn('fk_id_po', $ids)->where('f_active', 1)->groupBy('fk_id_po')->selectRaw('fk_id_po, SUM(COALESCE(NULLIF(qty_confirmed, 0), qty_ordered)) q')->pluck('q', 'fk_id_po');
         $rec = DB::table('t_src_grn_lines as g')->join('t_src_grn as h', 'h.id', '=', 'g.fk_id_grn')->join('t_src_po_lines as l', 'l.id', '=', 'g.fk_id_po_line')->whereIn('l.fk_id_po', $ids)->where('h.posting_status', 'POSTED')->groupBy('l.fk_id_po')->selectRaw('l.fk_id_po, SUM(g.received_qty) q')->pluck('q', 'fk_id_po');
         $paid = DB::table('t_src_payments')->whereIn('fk_id_po', $ids)->where('f_active', 1)->groupBy('fk_id_po')->selectRaw('fk_id_po, SUM(payment_amount) a, SUM(base_amount) b')->get()->keyBy('fk_id_po');
+        $noDate = DB::table('t_src_po')->where('fk_id_ent', $ent)->where('f_active', 1)->whereNull('po_date')->pluck('po_number')->all();      // audit 24-12: said, not silently left out
         $out = $rows->map(function ($r) use ($qty, $rec, $paid, $ent) { $pa = (float) ($paid[$r->id]->a ?? 0); $rate = Fx::used($r->exchange_rate, (int) $r->fk_id_currency, (string) $r->po_date, $ent);
             return ['po' => $r->po_number, 'date' => $r->po_date, 'supplier' => $r->supplier_name, 'status' => ucfirst(strtolower((string) $r->status)), 'currency' => $r->currency_code, 'ordered' => (int) ($qty[$r->id] ?? 0), 'received' => (int) ($rec[$r->id] ?? 0),
                 'total_cur' => number_format((float) $r->po_total, 2), 'paid_cur' => number_format($pa, 2), 'open_cur' => number_format(max(0, (float) $r->po_total - $pa), 2), 'total' => round((float) $r->po_total * $rate, 2), 'paid' => round((float) ($paid[$r->id]->b ?? 0), 2)]; })->all();
         return [[['po', 'PO', 'text'], ['date', 'Date', 'date'], ['supplier', 'Supplier', 'text'], ['status', 'Status', 'text'], ['ordered', 'Units ordered', 'int'], ['received', 'Units received', 'int'], ['currency', 'Currency', 'text'], ['total_cur', 'PO total (its currency)', 'text'],
             ['paid_cur', 'Paid (its currency)', 'text'], ['open_cur', 'Still to pay (its currency)', 'text'], ['total', 'PO total (base, at the PO rate)', 'money'], ['paid', 'Paid (base, at the day rates)', 'money']], $out,
-            'By PO date. Amounts in the PO\'s own currency are text (they cannot be added up across currencies); the two base-currency columns have totals.'];
+            'By PO date. Amounts in the PO\'s own currency are text (they cannot be added up across currencies); the two base-currency columns have totals.' . ($noDate ? ' Not in this list: ' . count($noDate) . ' order(s) without a date – ' . implode(', ', array_slice($noDate, 0, 10)) . '.' : '')];
     }
 
     private static function r_suppliers(int $ent, string $from, string $to): array
@@ -413,10 +416,10 @@ class ReportService
     private static function r_po_payments(int $ent, string $from, string $to): array
     {
         $rows = DB::table('t_src_payment_terms as t')->join('t_src_po as p', 'p.id', '=', 't.fk_id_po')->leftJoin('t_src_suppliers as u', 'u.id', '=', 'p.fk_id_supplier')->leftJoin('cat_currency as c', 'c.id', '=', 'p.fk_id_currency')->where('t.fk_id_ent', $ent)->where('t.f_active', 1)
-            ->where(fn ($w) => $w->where('t.remaining_amount', '>', 0)->orWhereBetween('t.due_date', [$from, $to]))->orderBy('t.due_date')->get(['p.po_number', 'u.supplier_name', 't.milestone', 'c.currency_code', 't.planned_amount', 't.paid_amount', 't.remaining_amount', 't.due_date', 't.status']);
-        return [[['po', 'PO', 'text'], ['supplier', 'Supplier', 'text'], ['term', 'Term', 'text'], ['currency', 'Currency', 'text'], ['planned', 'Planned', 'money'], ['paid', 'Paid', 'money'], ['left', 'Left', 'money'], ['due', 'Due', 'date'], ['status', 'Status', 'text']],
-            $rows->map(fn ($r) => ['po' => $r->po_number, 'supplier' => $r->supplier_name ?? '', 'term' => $r->milestone, 'currency' => $r->currency_code ?? '', 'planned' => round((float) $r->planned_amount, 2), 'paid' => round((float) $r->paid_amount, 2), 'left' => round((float) $r->remaining_amount, 2), 'due' => $r->due_date, 'status' => $r->status])->all(),
-            'Amounts in the currency of each PO. Every term still open, plus the terms due in the period.'];
+            ->where(fn ($w) => $w->where('t.remaining_amount', '>', 0)->orWhereBetween('t.due_date', [$from, $to]))->orderBy('t.due_date')->get(['p.po_number', 'u.supplier_name', 't.milestone', 'c.currency_code', 't.planned_amount', 't.paid_amount', 't.remaining_amount', 't.due_date', 't.status', 'p.exchange_rate', 'p.fk_id_currency', 'p.po_date']);
+        return [[['po', 'PO', 'text'], ['supplier', 'Supplier', 'text'], ['term', 'Term', 'text'], ['currency', 'Currency', 'text'], ['planned', 'Planned (its currency)', 'text'], ['paid', 'Paid (its currency)', 'text'], ['left', 'Left (its currency)', 'text'], ['left_base', 'Left (base, at the PO rate)', 'money'], ['due', 'Due', 'date'], ['status', 'Status', 'text']],
+            $rows->map(fn ($r) => ['po' => $r->po_number, 'supplier' => $r->supplier_name ?? '', 'term' => $r->milestone, 'currency' => $r->currency_code ?? '', 'planned' => number_format((float) $r->planned_amount, 2), 'paid' => number_format((float) $r->paid_amount, 2), 'left' => number_format((float) $r->remaining_amount, 2), 'left_base' => round(max(0, (float) $r->remaining_amount) * Fx::used($r->exchange_rate, (int) $r->fk_id_currency, (string) $r->po_date, $ent), 2), 'due' => $r->due_date, 'status' => $r->status])->all(),
+            'Amounts in the currency of each PO are text (they cannot be added up across currencies); the last one is in the base currency and has the total. Every term still open, plus the terms due in the period.'];
     }
 
     private static function r_valuation(int $ent, string $from, string $to): array
@@ -479,7 +482,7 @@ class ReportService
 
     private static function r_tasks_week(int $ent, string $from, string $to): array
     {
-        $users = DB::table('t_users')->where('fk_id_ent', $ent)->where('f_active', 1)->pluck('login_id', 'id'); $now = now();
+        $users = DB::table('t_users')->where('fk_id_ent', $ent)->where('f_active', 1)->selectRaw("id, COALESCE(NULLIF(display_name, ''), login_id) n")->pluck('n', 'id'); $now = now();
         $closed = DB::table('tasks')->where('fk_id_ent', $ent)->whereIn('status', ['DONE', 'APPROVED'])->whereBetween(DB::raw('DATE(done_at)'), [$from, $to])->groupBy('owner_user_id')->selectRaw('owner_user_id u, COUNT(*) n, AVG(score) s')->get()->keyBy('u');
         $open = DB::table('tasks')->where('fk_id_ent', $ent)->whereNotIn('status', ['DONE', 'APPROVED', 'CANCELLED'])->groupBy('owner_user_id')->selectRaw("owner_user_id u, SUM(due_at < ?) late, SUM(stuck_since IS NOT NULL) stuck, COUNT(*) n", [$now->toDateString()])->get()->keyBy('u');
         $rows = [];

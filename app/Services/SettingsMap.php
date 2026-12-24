@@ -32,6 +32,19 @@ class SettingsMap
 
     public static function secret(string $key): bool { return (bool) preg_match(self::SECRET, $key); }
 
+    /** Why this value cannot be right for the parameter (null = fine). Empty = back to the default. A value from the list, or a number where a number stands today or by default. */
+    public static function wrong(string $key, string $value, int $ent): ?string
+    {
+        if ($value === '' || self::secret($key)) return null;
+        $def = null; foreach (self::modules() as [, $defs]) if (isset($defs[$key])) { $def = $defs[$key]; break; }
+        $list = $def ? array_map('strval', array_is_list($def[4]) ? $def[4] : array_keys($def[4])) : [];
+        if ($list && ! isset(Choices::MULTI[$key])) return in_array($value, $list, true) ? null : 'Choose one of: ' . implode(', ', array_slice($list, 0, 12)) . '.';
+        $now = DB::table('sys_settings')->where('setting_key', $key)->whereIn('fk_id_ent', [0, $ent])->whereNotNull('setting_value')->where('setting_value', '<>', '')->pluck('setting_value')->all(); if ($def && (string) $def[2] !== '') $now[] = (string) $def[2];
+        if (! $now || count(array_filter($now, 'is_numeric')) !== count($now)) return null;
+        if (! is_numeric($value)) return 'This parameter is a number (now ' . reset($now) . ').';
+        return (float) $value < 0 && min(array_map('floatval', $now)) >= 0 ? 'This parameter is 0 or more.' : null;
+    }
+
     /** Every parameter with its values at each level. */
     public static function page(int $ent): array
     {

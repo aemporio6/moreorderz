@@ -71,6 +71,7 @@ class TaskImport
         [, $rows] = self::read($name, $bytes); $ent = (int) Context::ent(); $out = []; $byRef = []; $ok = true; $ids = [];
         DB::beginTransaction();
         try {
+            DB::table('t_enterprise')->where('id', $ent)->lockForUpdate()->first();      // audit 24-12: the same file loaded twice in one moment waits its turn and says "already imported"
             foreach ($rows as $i => $r) {
                 $line = $i + 2;
                 try {
@@ -116,13 +117,17 @@ class TaskImport
         $j = DB::table('bulk_jobs')->where('id', $batch)->where('list_key', 'task_import')->first() ?? throw new \InvalidArgumentException('Import batch not found.');
         if (! in_array($u->role_code, TaskScore::BOSS, true)) throw new \InvalidArgumentException('Refused: only a Partner or Manager can undo an import.');
         if ($j->status !== 'APPLIED') throw new \InvalidArgumentException('This import was already undone.');
+        $c = json_decode((string) $j->change_json, true); if (! empty($c['ent']) && ! CompanyDoor::worksIn((int) $u->id, (int) $c['ent'])) throw new \InvalidArgumentException('Import batch not found.');
+        return DB::transaction(function () use ($j, $u, $c) {      // audit 24-12: held, one undo only, all or nothing
+        if (DB::table('bulk_jobs')->where('id', $j->id)->lockForUpdate()->value('status') !== 'APPLIED') throw new \InvalidArgumentException('This import was already undone.');
         $n = 0;
-        foreach (json_decode((string) $j->change_json, true)['rows'] ?? [] as $id) {
+        foreach ($c['rows'] ?? [] as $id) {
             $t = DB::table('tasks')->where('id', $id)->first(); if (! $t || ! in_array($t->status, TaskFlow::OPEN, true)) continue;
             DB::table('tasks')->where('id', $id)->update(['status' => 'CANCELLED', 'cancelled_at' => now(), 'cancelled_by_user_id' => $u->id, 'last_update_at' => now()]);
             DB::table('task_history')->insert(['task_id' => $id, 'at' => now(), 'user_id' => $u->id, 'field' => 'status', 'old_value' => $t->status, 'new_value' => 'CANCELLED', 'reason' => 'import undone']); $n++;
         }
         DB::table('bulk_jobs')->where('id', $j->id)->update(['status' => 'UNDONE', 'undone_at' => now()]);
         return ['cancelled' => $n, 'message' => "$n task(s) cancelled – import undone."];
+        });
     }
 }

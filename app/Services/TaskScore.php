@@ -83,7 +83,8 @@ class TaskScore
 
     public static function rework(int $taskId, object $u, string $reason): array
     {
-        $t = DB::table('tasks')->where('id', $taskId)->first() ?? throw new \InvalidArgumentException('Task not found.');
+        return DB::transaction(function () use ($taskId, $u, $reason) {
+        $t = DB::table('tasks')->where('id', $taskId)->lockForUpdate()->first() ?? throw new \InvalidArgumentException('Task not found.');
         if ($t->status !== 'DONE') throw new \InvalidArgumentException('Refused: only a DONE task can be sent back.');
         if ($why = self::refusal($t, $u)) throw new \InvalidArgumentException(str_replace('approve', 'send back', $why));
         if (mb_strlen(trim($reason)) < 3) throw new \InvalidArgumentException('Refused: say what needs to be redone.');
@@ -93,6 +94,7 @@ class TaskScore
         $ref = 'T-' . str_pad((string) $taskId, 4, '0', STR_PAD_LEFT);
         if ($t->owner_user_id) AlertRules::send('N8', (int) $t->owner_user_id, ['first_name' => self::first((int) $t->owner_user_id), 'task_ref' => $ref, 'title' => $t->title, 'reason' => trim($reason), 'link' => self::link()], $taskId, "N8:$taskId:" . ((int) $t->rework_count + 1));
         return ['message' => "$ref sent back for rework."];
+        });
     }
 
     /** A rule task closed by the system when its problem is gone: scored once with quality GOOD (status stays DONE). */

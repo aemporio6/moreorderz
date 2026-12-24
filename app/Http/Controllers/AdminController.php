@@ -353,6 +353,7 @@ class AdminController extends Controller
         if (! DB::table('sys_settings')->where('setting_key', $d['key'])->exists()) abort(404, 'Unknown setting.');
         $ent = $d['scope'] === 'company' ? (int) Context::ent() : 0;
         $old = DB::table('sys_settings')->where(['setting_key' => $d['key'], 'fk_id_ent' => $ent])->value('setting_value');
+        if ($why = \App\Services\SettingsMap::wrong($d['key'], trim((string) ($d['value'] ?? '')), (int) Context::ent())) return response()->json(['message' => $why, 'errors' => ['value' => [$why]]], 422);      // audit 24-12: a word where a number belongs switched the rule off without a sign
         Settings::set($d['key'], (string) ($d['value'] ?? ''), $ent, $r->user()->id);
         Audit::log('sys_settings', 0, 'UPDATE', [$d['key'] => [$old, $d['value']]], $d['scope']);
         return ['message' => 'Setting saved'];

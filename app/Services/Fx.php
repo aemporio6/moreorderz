@@ -35,8 +35,10 @@ class Fx
     {
         if ((float) $kept > 0) return (float) $kept;
         $c = self::code($currencyId ?: null, $ent); if ($c === self::base($ent)) return 1.0; static $seen = []; $k = $c . '|' . ($date ?: ''); if (! app()->runningUnitTests() && isset($seen[$k])) return $seen[$k];
-        try { return $seen[$k] = self::rate($c, substr((string) $date, 0, 10) ?: date('Y-m-d'), $ent); }
-        catch (\RuntimeException $e) { return $seen[$k] = (float) (DB::table('fin_fx_rates')->where('currency', $c)->orderBy('rate_date')->value('rate_to_gbp') ?: 0); }
+        $day = substr((string) $date, 0, 10) ?: date('Y-m-d'); $q = fn () => DB::table('fin_fx_rates')->where('currency', $c);
+        $r = $q()->where('rate_date', '<=', $day)->orderByDesc('rate_date')->value('rate_to_gbp') ?: $q()->orderBy('rate_date')->value('rate_to_gbp');      // looking at a screen opens no "add the rate" task for a day before our first rate
+        if (! $r) { FxMissing::note($c, $day, $ent); return $seen[$k] = 0.0; }
+        return $seen[$k] = (float) $r;
     }
 
     public static function code(?int $currencyId, ?int $ent = null): string

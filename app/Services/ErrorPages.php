@@ -46,6 +46,8 @@ class ErrorPages
         $n = (int) ($e->errorInfo[1] ?? 0);
         if (in_array($n, [1213, 1205], true)) return response()->json(['message' => 'Someone else saved the same thing in this moment. Nothing was saved here – press again.'], 422);
         if ($n === 1062) { report($e); return response()->json(['message' => 'This is already there (the same number, code or name), so it was not saved a second time. Open the list and look.'], 422); }
+        if ($n === 1292) return response()->json(['message' => 'A date is not a real date. Check the dates. Nothing was saved.'], 422);
+        if ($n === 1406) return response()->json(['message' => 'A text is too long for its box. Make it shorter. Nothing was saved.'], 422);
         if (! in_array($n, [1264, 1690], true)) return null;
         return response()->json(['message' => 'A number is too big. Check the quantity and the amounts. Nothing was saved.'], 422);
     }
@@ -57,6 +59,7 @@ class ErrorPages
         if ($e instanceof \Illuminate\Validation\ValidationException || $e instanceof \Illuminate\Auth\AuthenticationException || $e instanceof \Illuminate\Http\Exceptions\HttpResponseException || $e instanceof \Illuminate\Session\TokenMismatchException) return null;
         if ($json && in_array(get_class($e), [\InvalidArgumentException::class, \RuntimeException::class], true) && str_starts_with($e->getFile(), app_path('Services')) && $e->getMessage() !== '') return response()->json(['message' => $e->getMessage()], 422);      // audit 24-12: the tool's own plain words ("Task not found.", "No exchange rate …") reach the person; only a real fault is a 500
         if ($json && ($big = self::tooBig($e))) return $big;
+        if ($json && ($e instanceof \ErrorException && $e->getMessage() === 'Array to string conversion' || $e instanceof \TypeError && preg_match('/array given|type array on array|Unsupported operand types: \w+ \+ array/', $e->getMessage()))) { report($e); return response()->json(['message' => 'Something in the form came in the wrong shape, so nothing was saved. Load the page again and try once more.'], 422); }      // audit 24-12: a list where one value belongs
         $code = $e instanceof HttpExceptionInterface ? $e->getStatusCode() : ($e instanceof \Illuminate\Auth\Access\AuthorizationException ? 403 : ($e instanceof \Illuminate\Database\Eloquent\ModelNotFoundException ? 404 : 500));
         if ($code === 403) { self::denied($r, $e->getMessage() ?: null); if ($json) return null; return response()->view('error', ['code' => 403, 'text' => self::T403 . ' – ask the Owner' . ($e->getMessage() ? ' for "' . $e->getMessage() . '"' : '') . '.', 'search' => false], 403); }
         if ($code === 404) return $json ? null : response()->view('error', ['code' => 404, 'text' => self::T404 . '.', 'search' => true], 404);

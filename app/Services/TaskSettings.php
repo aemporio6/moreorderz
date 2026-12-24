@@ -38,6 +38,7 @@ class TaskSettings
     {
         if (! self::may('ABSENCE_ROLES', $u->role_code)) throw new \InvalidArgumentException('Refused: only a Partner or Manager can set absences.');
         $a = DB::table('user_absence')->where('id', $id)->first() ?? throw new \InvalidArgumentException('Absence not found.');
+        if ($a->to_date && $a->to_date < date('Y-m-d')) throw new \InvalidArgumentException('This absence is over already – it ended on ' . date('d M Y', strtotime($a->to_date)) . '.');      // audit 24-12: End on an old one made it longer
         $y = date('Y-m-d', strtotime('-1 day'));
         $to = $a->from_date >= date('Y-m-d') ? date('Y-m-d', strtotime($a->from_date . ' -1 day')) : $y;
         DB::table('user_absence')->where('id', $id)->update(['to_date' => $to]);
@@ -77,6 +78,7 @@ class TaskSettings
     {
         if (! self::may('DELEGATION_ROLES', $u->role_code)) throw new \InvalidArgumentException('Refused: only a Partner can set delegations.');
         $d = DB::table('tm_delegations')->where('id', $id)->first() ?? throw new \InvalidArgumentException('Delegation not found.');
+        if ($d->to_date && $d->to_date < date('Y-m-d')) throw new \InvalidArgumentException('This delegation is over already – it ended on ' . date('d M Y', strtotime($d->to_date)) . '.');
         $y = date('Y-m-d', strtotime('-1 day')); DB::table('tm_delegations')->where('id', $id)->update(['to_date' => max($y, date('Y-m-d', strtotime($d->from_date . ' -1 day')))]);
         Audit::log('tm_delegations', $id, 'UPDATE', ['to_date' => [$d->to_date, $y]], 'End now');
         return 'Delegation ended.';

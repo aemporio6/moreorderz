@@ -83,7 +83,9 @@ class TaskBulk
         if ((int) $j->fk_id_account !== (int) $u->id && ! in_array($u->role_code, ['OWNER', 'PARTNER', 'MANAGER'], true)) throw new \InvalidArgumentException('Refused: only the person who did it, a Partner or a Manager can undo it.');
         if ($j->status !== 'APPLIED') throw new \InvalidArgumentException('This was already undone.');
         $c = json_decode((string) $j->change_json, true); $back = 0; $kept = 0;
+        if (($c['ent'] ?? null) && ! CompanyDoor::worksIn((int) $u->id, (int) $c['ent'])) throw new \InvalidArgumentException('Job not found.');
         DB::transaction(function () use ($c, $j, $u, &$back, &$kept) {
+            if (DB::table('bulk_jobs')->where('id', $j->id)->lockForUpdate()->value('status') !== 'APPLIED') throw new \InvalidArgumentException('This was already undone.');      // audit 24-12
             foreach ($c['rows'] as $r) {
                 $t = DB::table('tasks')->where('id', $r['id'])->first(); if (! $t) { $kept++; continue; }
                 $b = $r['before'];
