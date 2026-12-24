@@ -24,14 +24,22 @@ class StockAlerts
     /** The rows of the page (and of the nightly STK_LOW sync). */
     public static function rows(int $ent): array
     {
-        $out = [];
-        foreach (self::base($ent)->get(['p.id', 'p.SKU_VENDOR as sku', 'p.product_name_vendor as name', 'p.f_out_of_stock', 'p.min_level', 'p.f_alert_min_level', DB::raw("TRIM(CONCAT_WS(' ', v.first_name, v.sur_name)) as vendor")]) as $p) {
+        /* audit 24-12: one look for every product instead of three each (2,000 products took 10 s) */
+        $out = []; $main = []; $hand = []; $none = self::firstLocation($ent);
+        foreach (DB::table('fin_lot_balances as b')->join('fin_lots as l', 'l.id', '=', 'b.fk_id_lot')->join('cat_inventory_locations as c', 'c.id', '=', 'b.fk_id_location')->where('l.company_id', $ent)->where('b.qty', '<>', 0)
+            ->groupBy('l.fk_id_product', 'b.fk_id_location', 'c.f_sellable')->orderByRaw('SUM(b.qty) DESC')->get(['l.fk_id_product as p', 'b.fk_id_location as loc', 'c.f_sellable as sell', DB::raw('SUM(b.qty) as q')]) as $b) {
+            $hand[$b->p] = ($hand[$b->p] ?? 0) + (int) $b->q; if ((int) $b->q > 0 && ($b->sell === null || (int) $b->sell === 1)) $main[$b->p] ??= (int) $b->loc;
+        }
+        $rows = self::base($ent)->get(['p.id', 'p.SKU_VENDOR as sku', 'p.product_name_vendor as name', 'p.f_out_of_stock', 'p.min_level', 'p.f_alert_min_level', DB::raw("TRIM(CONCAT_WS(' ', v.first_name, v.sur_name)) as vendor")]);
+        StockService::preloadAvailable($rows->pluck('id')->all());
+        foreach ($rows as $p) {
             $avail = StockService::available((int) $p->id); $min = (int) $p->min_level; $oos = (int) $p->f_out_of_stock === 1;
             $near = (int) $p->f_alert_min_level === 1 && $min > 0 && $avail <= $min;
             if ($avail > 0 && ! $oos && ! $near) continue;
             $out[] = ['id' => (int) $p->id, 'sku' => $p->sku, 'name' => $p->name, 'vendor' => $p->vendor ?: null, 'stock' => $avail, 'min' => $min, 'status' => $avail <= 0 || $oos ? 'Out of stock' : 'Near min level',
-                'min_alert' => $near, 'location' => self::mainLocation($ent, (int) $p->id), 'on_hand' => StockService::balance((int) $p->id)];
+                'min_alert' => $near, 'location' => $main[$p->id] ?? $none, 'on_hand' => $hand[$p->id] ?? 0];
         }
+        StockService::preloadAvailable(null);
         usort($out, fn ($a, $b) => [$a['stock'], $a['sku']] <=> [$b['stock'], $b['sku']]);
         return $out;
     }
@@ -41,7 +49,12 @@ class StockAlerts
     {
         $l = DB::table('fin_lot_balances as b')->join('fin_lots as l', 'l.id', '=', 'b.fk_id_lot')->join('cat_inventory_locations as c', 'c.id', '=', 'b.fk_id_location')->where('l.fk_id_product', $product)->where('b.qty', '>', 0)
             ->where(fn ($w) => $w->whereNull('c.f_sellable')->orWhere('c.f_sellable', 1))->groupBy('b.fk_id_location')->orderByRaw('SUM(b.qty) DESC')->value('b.fk_id_location');
-        return $l ? (int) $l : (($x = DB::table('cat_inventory_locations')->where('fk_id_ent', $ent)->where('f_active', 1)->whereIn('kind', ['WAREHOUSE', 'BIN', 'SHELF'])->orderByRaw("kind = 'WAREHOUSE' DESC")->orderBy('id')->value('id')) ? (int) $x : null);
+        return $l ? (int) $l : self::firstLocation($ent);
+    }
+
+    private static function firstLocation(int $ent): ?int
+    {
+        $x = DB::table('cat_inventory_locations')->where('fk_id_ent', $ent)->where('f_active', 1)->whereIn('kind', ['WAREHOUSE', 'BIN', 'SHELF'])->orderByRaw("kind = 'WAREHOUSE' DESC")->orderBy('id')->value('id'); return $x ? (int) $x : null;
     }
 
     public static function page(int $ent): array

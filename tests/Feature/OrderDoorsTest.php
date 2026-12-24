@@ -101,4 +101,11 @@ class OrderDoorsTest extends TestCase
         $this->postJson('/api/stock/adjust', ['product' => $this->p, 'location' => $this->bin, 'qty' => 99999999999, 'reason' => 'typing'])->assertStatus(422);
         $this->postJson('/api/orders', ['branch' => $this->shop, 'order_no' => 'W', 'd_order' => '1900-01-01', 'sku' => 'CUP-1', 'qty' => 1, 'sale_rate' => 1])->assertStatus(422);
     }
+
+    public function test_stock_alerts_shows_the_same_numbers_as_one_product_alone(): void
+    {
+        DB::table('t_product_vendors')->where('id', $this->p)->update(['f_alert_min_level' => 1, 'min_level' => 9]); $s = $this->order(2); $this->pick($s);
+        $r = collect(\App\Services\StockAlerts::rows(1))->firstWhere('id', $this->p);
+        $this->assertSame([8, 10, $this->bin], [$r['stock'], $r['on_hand'], $r['location']]); $this->assertSame([Stock::available($this->p), Stock::balance($this->p)], [$r['stock'], $r['on_hand']]);
+    }
 }

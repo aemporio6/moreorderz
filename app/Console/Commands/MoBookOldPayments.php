@@ -9,7 +9,7 @@ use Illuminate\Console\Command;
 /** Owner 24-12: books the supplier payments of the old data from one bank account. Without --apply it only lists. */
 class MoBookOldPayments extends Command
 {
-    protected $signature = 'mo:book-old-payments {--ent=1} {--bank=Wise : the bank} {--label=GBP temporary : the account} {--apply : write (without it: list only)} {--undo : take the bookings back out}';
+    protected $signature = 'mo:book-old-payments {--ent=1} {--bank=Wise : the bank} {--label=Wise GBP (temporary) : the account} {--apply : write (without it: list only)} {--undo : take the bookings back out}';
     protected $description = 'Books the supplier payments that came in with the old data';
 
     public function handle(): int
