@@ -56,7 +56,7 @@ class HomeCards
         if (self::$coreDone) return;
         self::$coreDone = true;
         RoleCards::register();      // THE BIG PLAN 1.4: each role's own tiles
-        $open = fn () => DB::table('tasks')->whereNotIn('status', ['DONE', 'APPROVED', 'CANCELLED']);
+        $open = fn () => DB::table('tasks')->whereNotIn('status', ['DONE', 'APPROVED', 'CANCELLED', 'IN_LINE']);
         self::register(['OWNER', 'MANAGER', 'FINANCE', 'PARTNER', 'TL'], function ($ent, $u) {      // R-G_CORE-102 sales of the month = the Sales list over every marketplace
             if (! Perm::has($u, 'orders.MONEY')) return null;
             $q = SaleLines::query(['any_marketplace' => 1, 'from' => date('Y-m-01'), 'to' => date('Y-m-t')], $u)->whereNotIn('s.status', ['Cancelled']);
@@ -76,7 +76,7 @@ class HomeCards
         });
         self::register(['OWNER', 'MANAGER', 'TL'], function ($ent, $u) use ($open) {
             $q = fn () => in_array($u->role_code, ['OWNER', 'MANAGER'], true) ? $open()->where(fn ($w) => $w->where('fk_id_ent', $ent)->orWhere('fk_id_ent', 0))
-                : TaskLists::visible(DB::table('tasks as t'), $u)->whereNotIn('t.status', ['DONE', 'APPROVED', 'CANCELLED'])->where(fn ($w) => $w->where('t.fk_id_ent', $ent)->orWhere('t.fk_id_ent', 0));      // THE BIG PLAN 1.4: a team lead counts the tasks he may see (his team), not the whole company
+                : TaskLists::visible(DB::table('tasks as t'), $u)->whereNotIn('t.status', ['DONE', 'APPROVED', 'CANCELLED', 'IN_LINE'])->where(fn ($w) => $w->where('t.fk_id_ent', $ent)->orWhere('t.fk_id_ent', 0));      // THE BIG PLAN 1.4: a team lead counts the tasks he may see (his team), not the whole company
             $n = $q()->count(); $urgent = $q()->where('priority', 'URGENT')->count();
             return ['label' => 'Needs action (everyone)', 'value' => $n, 'foot' => $urgent ? "$urgent urgent" : 'no urgent task', 'tone' => $urgent ? 'err' : ($n ? 'warn' : 'done'), 'go' => '#/tasks?scope=all'];
         });

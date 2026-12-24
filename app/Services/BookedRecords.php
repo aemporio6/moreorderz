@@ -97,6 +97,7 @@ class BookedRecords
         try {
             if ($table === 'fin_expenses' && ($created || self::changed($data, $old, self::EXPENSE))) self::expense($id, $created || (bool) self::changed($data, $old, ['amount', 'fk_id_currency', 'd_expense']));
             if ($table === 't_src_payments' && ! $created && self::changed($data, $old, self::PAY)) self::payment($id, (bool) self::changed($data, $old, ['payment_amount', 'exchange_rate', 'fk_id_currency', 'payment_date']) && ! self::changed($data, $old, ['base_amount']));
+            if ($table === 't_src_po_lines' && ! $created && self::changed($data, $old, ['unit_price'])) PriceAfterReceipt::apply($id, (float) ($old['unit_price'] ?? 0));      // owner 24-12 17:05: received already – the debt and the cost follow
             if ($table === 'fin_bank_accounts' && ($created || self::changed($data, $old, ['opening_balance', 'opening_date', 'currency']))) self::opening($id);
         } catch (\RuntimeException $e) { throw new \InvalidArgumentException($e->getMessage()); }      // a locked month or a missing rate: said plainly, nothing is saved
     }

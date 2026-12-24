@@ -485,7 +485,7 @@ class ReportService
     {
         $users = DB::table('t_users')->where('fk_id_ent', $ent)->where('f_active', 1)->selectRaw("id, COALESCE(NULLIF(display_name, ''), login_id) n")->pluck('n', 'id'); $now = now();
         $closed = DB::table('tasks')->where('fk_id_ent', $ent)->whereIn('status', ['DONE', 'APPROVED'])->whereBetween(DB::raw('DATE(done_at)'), [$from, $to])->groupBy('owner_user_id')->selectRaw('owner_user_id u, COUNT(*) n, AVG(score) s')->get()->keyBy('u');
-        $open = DB::table('tasks')->where('fk_id_ent', $ent)->whereNotIn('status', ['DONE', 'APPROVED', 'CANCELLED'])->groupBy('owner_user_id')->selectRaw("owner_user_id u, SUM(due_at < ?) late, SUM(stuck_since IS NOT NULL) stuck, COUNT(*) n", [$now->toDateString()])->get()->keyBy('u');
+        $open = DB::table('tasks')->where('fk_id_ent', $ent)->whereNotIn('status', ['DONE', 'APPROVED', 'CANCELLED', 'IN_LINE'])->groupBy('owner_user_id')->selectRaw("owner_user_id u, SUM(due_at < ?) late, SUM(stuck_since IS NOT NULL) stuck, COUNT(*) n", [$now->toDateString()])->get()->keyBy('u');
         $rows = [];
         foreach ($users as $id => $login) { $c = $closed[$id] ?? null; $o = $open[$id] ?? null; if (! $c && ! $o) continue;
             $rows[] = ['who' => $login, 'closed' => (int) ($c->n ?? 0), 'score' => $c && $c->s !== null ? round((float) $c->s, 1) : null, 'open' => (int) ($o->n ?? 0), 'late' => (int) ($o->late ?? 0), 'stuck' => (int) ($o->stuck ?? 0)]; }

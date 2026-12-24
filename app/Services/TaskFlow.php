@@ -13,9 +13,9 @@ use Illuminate\Support\Facades\DB;
  */
 class TaskFlow
 {
-    public const LABELS = ['TODO' => 'Open', 'DOING' => 'In progress', 'STUCK' => 'Stuck', 'DONE' => 'Waiting approval', 'REWORK' => 'Rework', 'APPROVED' => 'Closed', 'CANCELLED' => 'Cancelled'];
+    public const LABELS = ['TODO' => 'Open', 'DOING' => 'In progress', 'STUCK' => 'Stuck', 'DONE' => 'Waiting approval', 'REWORK' => 'Rework', 'APPROVED' => 'Closed', 'CANCELLED' => 'Cancelled', 'IN_LINE' => 'In one line'];
     public const OPEN = ['TODO', 'DOING', 'STUCK', 'DONE', 'REWORK'];
-    public const MOVES = ['TODO' => ['DOING', 'STUCK'], 'DOING' => ['STUCK', 'DONE'], 'STUCK' => ['DOING', 'DONE'], 'REWORK' => ['DOING'], 'DONE' => [], 'APPROVED' => [], 'CANCELLED' => []];
+    public const MOVES = ['TODO' => ['DOING', 'STUCK'], 'DOING' => ['STUCK', 'DONE'], 'STUCK' => ['DOING', 'DONE'], 'REWORK' => ['DOING'], 'DONE' => [], 'APPROVED' => [], 'CANCELLED' => [], 'IN_LINE' => []];
     public const COUNTING = ['SCREENSHOT', 'PHOTO', 'FILE', 'LINK', 'REFERENCE'];
 
     /** R-G_CORE-3: the four priorities (list TASK_PRIORITY, sort URGENT > HIGH > NORMAL > LOW) and the Notify level derived from them (never stored). */

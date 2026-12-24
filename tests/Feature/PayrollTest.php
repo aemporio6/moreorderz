@@ -298,4 +298,29 @@ class PayrollTest extends TestCase
         $all = \App\Services\PaySetup::proposals(1); $this->assertNull(collect($all)->first(fn ($x) => str_starts_with($x['key'], 'job:new:'))); $p = collect($all)->firstWhere('key', 'job:' . $this->job); $this->assertStringStartsWith('Put the shop on his running contract', $p['what']);
         $r = \App\Services\PaySetup::apply([$p['key']], $this->owner); $this->assertSame([1, []], [$r['done'], $r['errors']]); $this->assertSame($this->shop, (int) DB::table('t_account_job_history')->where('id', $this->job)->value('fk_id_branch'));
     }
+
+    /** Owner 24-12 17:05 (audit): a pound loan paid back out of rupee pay goes down by pounds, and that part of the pay is a cost against the loan. */
+    public function test_a_loan_in_another_money_goes_down_in_its_own_money_and_its_part_is_a_cost(): void
+    {
+        $this->world(); $this->statement('2026-09', 200); $bal = fn ($a) => round(\App\Services\Ledger::balance(1, $a), 2);
+        $bank = \App\Services\MoneyService::createBank(1, ['bank_name' => 'B', 'account_label' => 'M', 'currency' => 'GBP', 'opening_balance' => 1000, 'opening_date' => '2026-08-01']);
+        $loan = \App\Services\FinanceExtras::loanNew(1, ['direction' => 'GIVEN', 'counterparty' => 'Maha', 'party' => $this->va, 'amount' => 200, 'bank' => $bank, 'date' => '2026-08-01', 'instalment' => 20, 'note' => 'Advance']); $loan = (int) (is_array($loan) ? $loan['id'] : $loan);
+        DB::table('fin_loans')->where('id', $loan)->update(['f_payroll' => 1]); \App\Services\Settings::set('PAY_DEDUCT_CAP_PCT', '100', 1); \App\Services\Settings::flush(); $this->assertSame(200.0, $bal('1150'));
+        $free = Payroll::slip(1, $this->va, '2026-09'); $l = collect($free['lines'])->firstWhere('source_table', 'fin_loans'); $this->assertSame([20.0, 'GBP'], [(float) $l['src_amount'], $l['src_currency']]); $this->assertLessThan(-1000, $l['amount']); $this->assertStringContainsString('balance after 180.00 GBP', $l['label']);
+        $run = Payroll::run('2026-09', $this->owner)['run']; Payroll::approve($run, $this->owner); $net = round((float) DB::table('pay_slips')->where('fk_id_run', $run)->value('net_pay_gbp'), 2);
+        $this->assertSame([180.0, 1], [(float) DB::table('fin_loans')->where('id', $loan)->value('balance'), (int) DB::table('fin_loans')->where('id', $loan)->value('is_active')]);
+        $this->assertSame([round($net + 20, 2), -$net, 180.0], [$bal('6100'), $bal('2300'), $bal('1150')]);      // the whole pay earned is the cost; the loan on the books = the loan's balance
+        Payroll::reopen($run, 'again', $this->owner); $this->assertSame([0.0, 0.0, 200.0, 200.0], [$bal('6100'), $bal('2300'), $bal('1150'), (float) DB::table('fin_loans')->where('id', $loan)->value('balance')]);
+    }
+
+    /** Owner 24-12 17:05 (audit): a slip held when the month was approved is a cost when it is released – once. */
+    public function test_a_held_slip_becomes_a_cost_when_it_is_released(): void
+    {
+        $this->world(); $this->statement('2026-09', 200); $bal = fn ($a) => round(\App\Services\Ledger::balance(1, $a), 2);
+        $run = Payroll::run('2026-09', $this->owner)['run']; $slip = (int) DB::table('pay_slips')->where('fk_id_run', $run)->value('id'); $gbp = round((float) DB::table('pay_slips')->where('id', $slip)->value('net_pay_gbp'), 2);
+        Payroll::mark($slip, 'HELD', 'bank details', $this->owner); $this->assertNull(Payroll::approve($run, $this->owner)['journal']); $this->assertSame([0.0, 0.0], [$bal('6100'), $bal('2300')]); $this->assertFalse(Payroll::accrued(1, $this->va));
+        Payroll::mark($slip, 'WAITING', null, $this->owner); $this->assertSame([$gbp, -$gbp], [$bal('6100'), $bal('2300')]); $this->assertTrue(Payroll::accrued(1, $this->va)); $this->assertSame('COMMITTED', DB::table('fin_cash_commitments')->where('dedupe_key', "PAY:{$this->va}:2026-09")->value('status'));
+        Payroll::mark($slip, 'HELD', 'once more', $this->owner); Payroll::mark($slip, 'APPROVED', null, $this->owner); $this->assertSame([$gbp, -$gbp], [$bal('6100'), $bal('2300')]);      // held and released again: still once
+        Payroll::reopen($run, 'again', $this->owner); $this->assertSame([0.0, 0.0], [$bal('6100'), $bal('2300')]); Payroll::approve($run, $this->owner); $this->assertSame([$gbp, -$gbp], [$bal('6100'), $bal('2300')]);
+    }
 }

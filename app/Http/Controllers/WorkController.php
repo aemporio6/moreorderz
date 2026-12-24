@@ -186,6 +186,7 @@ class WorkController extends Controller
     public function taskMessages(Request $r, int $id) { return \App\Services\MessageLog::forTask($id, $r->user(), $r->integer('page') ?: 1); }
     public function recordMessages(Request $r, string $key, int $id) { Rights::check('VIEW', $key); RecordService::mayOpen($key, $id); return \App\Services\MessageLog::forRecord((string) \App\Services\Registry::table($key), $id, $r->user(), $r->integer('page') ?: 1); }
     /** R-G_CORE-41 task page, R-G_CORE-6 proof switch, checklist / proof / comments on the web, R-G_CORE-34 task CSV import. */
+    public function taskTakeOut(Request $r, int $id) { return $this->act(fn () => \App\Services\TaskLateLine::takeOut($id, $r->user())); }
     public function taskPage(Request $r, int $id) { return \App\Services\TaskActions::page($id, $r->user()); }
     public function taskProofOff(Request $r, int $id) { return $this->act(fn () => \App\Services\TaskActions::proofOff($id, $r->user(), (string) $r->input('reason'))); }
     public function taskProofOn(Request $r, int $id) { return $this->act(fn () => \App\Services\TaskActions::proofOn($id, $r->user())); }

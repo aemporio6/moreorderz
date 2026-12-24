@@ -30,7 +30,7 @@ class Notify
     public static function bell(object $u): array
     {
         $unread = DB::table('tm_notifications')->where('user_id', $u->id)->whereNull('read_at')->count();
-        $tasks = DB::table('tasks')->where('owner_user_id', $u->id)->whereNotIn('status', ['DONE', 'APPROVED', 'CANCELLED'])->count();
+        $tasks = DB::table('tasks')->where('owner_user_id', $u->id)->whereNotIn('status', ['DONE', 'APPROVED', 'CANCELLED', 'IN_LINE'])->count();
         $items = DB::table('tm_notifications')->where('user_id', $u->id)->orderByDesc('id')->limit(10)->get()->map(fn ($n) => ['id' => $n->id, 'type' => $n->type, 'group' => self::TYPES[$n->type] ?? 'System', 'text' => $n->text, 'url' => $n->url ?: '#/tasks', 'unread' => $n->read_at === null, 'at' => (string) $n->created_at])->all();
         $total = $unread + $tasks;
         return ['badge' => $total > 99 ? '99+' : (string) $total, 'count' => $total, 'unread' => $unread, 'open_tasks' => $tasks, 'items' => $items];

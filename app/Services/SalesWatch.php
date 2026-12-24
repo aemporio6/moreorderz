@@ -62,7 +62,7 @@ class SalesWatch
 
     public static function nightly(int $ent): array { return ['no_cost' => self::noCost($ent), 'listings' => self::listingStatus($ent), 'imports' => self::importWaiting($ent), 'tasks' => self::tasks($ent)]; }
 
-    private static function openTasks(int $ent, string $code) { return DB::table('tasks')->where('fk_id_ent', $ent)->where('rule_code', $code)->whereIn('status', ['TODO', 'DOING', 'STUCK'])->get(['id', 'dedupe_key', 'linked_record_id']); }
+    private static function openTasks(int $ent, string $code) { return DB::table('tasks')->where('fk_id_ent', $ent)->where('rule_code', $code)->whereIn('status', ['TODO', 'DOING', 'STUCK', 'IN_LINE'])->get(['id', 'dedupe_key', 'linked_record_id']); }
     private static function done(int $taskId, string $why): void { DB::table('tasks')->where('id', $taskId)->update(['status' => 'DONE', 'done_at' => now(), 'last_update_at' => now()]); DB::table('task_history')->insert(['task_id' => $taskId, 'at' => now(), 'user_id' => 0, 'field' => 'status', 'old_value' => null, 'new_value' => 'AUTO_CLOSED', 'reason' => $why]); }
 
     /**

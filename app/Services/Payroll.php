@@ -118,6 +118,9 @@ class Payroll
             ->get(['s.*', 'i.code', 'i.name', 'i.kind', 'i.f_shop_cost', 'i.default_currency']);
     }
 
+    /** The money a loan's balance is kept in: a loan made on Money › Loans is kept in the base money (as booked), any other in its own currency. */
+    private static function loanCur(object $l, string $pay, int $ent): string { return strtoupper((string) (! empty($l->journal_id) ? Fx::base($ent) : ($l->currency ?: $pay))); }
+
     /** Amount in the pay currency: the contract's pay rate for the shop's money, else FX through the base currency. Returns [value, rate]. */
     private static function conv(float $amt, ?string $cur, ?object $job, string $pay, string $end, int $ent): array
     {
@@ -248,9 +251,12 @@ class Payroll
         if ($carryIn > 0) { $take = min($carryIn, $room); $room -= $take; $rec += $take; $carryLeft = round($carryIn - $take, 2); $line('MINUS_RECOVERY', 'Minus carried from earlier months' . ($take < $carryIn ? ' (part; ' . number_format($carryIn - $take, 2) . " $pay stays)" : ''), -$take, null, null, null, ['keep' => true]); }
         foreach (DB::table('fin_loans')->where('company_id', $ent)->where(fn ($w) => $w->where('fk_id_account', $person)->orWhere(fn ($x) => $x->whereNull('fk_id_account')->where('counterparty', (string) $person)))->where('f_payroll', 1)->where('is_active', 1)->where('balance', '>', 0)->orderBy('start_date')->orderBy('id')->get() as $l) {
             if ($l->start_date && $l->start_date > $end) continue;
-            $want = min((float) $l->balance, (float) ($l->instalment ?: $l->balance)); [$wv] = self::conv($want, $l->currency ?: $pay, $mainJob, $pay, $end, $ent); $take = round(min($wv, max(0.0, $room)), 2);
+            $lc = self::loanCur($l, $pay, $ent); $inst = (float) ($l->instalment ?: 0); if ($inst > 0 && $lc !== strtoupper((string) ($l->currency ?: $lc))) $inst = round($inst * Fx::rate($l->currency, $end, $ent) / Fx::rate($lc, $end, $ent), 2);
+            $want = min((float) $l->balance, $inst > 0 ? $inst : (float) $l->balance); [$wv] = self::conv($want, $lc, $mainJob, $pay, $end, $ent); $take = round(min($wv, max(0.0, $room)), 2);
             if ($take < $wv) $warn[] = 'Loan / advance ' . ($l->note ?: '#' . $l->id) . ': only ' . number_format($take, 2) . " of " . number_format($wv, 2) . " $pay taken – the $cap % cap.";
-            if ($take > 0) { $room -= $take; $rec += $take; $line(str_contains(strtoupper((string) $l->note), 'ADVANCE') ? 'ADVANCE_RECOVERY' : 'LOAN_INSTALMENT', 'Instalment · ' . ($l->note ?: 'loan #' . $l->id) . ' · balance after ' . number_format(max(0, (float) $l->balance - ($wv > 0 ? $take * $want / $wv : 0)), 2) . ' ' . ($l->currency ?: $pay), -$take, null, null, null, ['source_table' => 'fin_loans', 'source_id' => (int) $l->id]); }
+            $cut = $wv > 0 ? round($take * $want / $wv, 2) : 0.0;      // what the loan itself goes down by, in the loan's own money (audit 24-12: a pound loan was wiped by a rupee instalment)
+            if ($take > 0 && ! $l->journal_id) $warn[] = 'Loan / advance ' . ($l->note ?: '#' . $l->id) . ' is not in the books (it was not made on Money › Loans) – its part of the pay does not become a cost.';
+            if ($take > 0) { $room -= $take; $rec += $take; $line(str_contains(strtoupper((string) $l->note), 'ADVANCE') ? 'ADVANCE_RECOVERY' : 'LOAN_INSTALMENT', 'Instalment · ' . ($l->note ?: 'loan #' . $l->id) . ' · balance after ' . number_format(max(0, (float) $l->balance - $cut), 2) . ' ' . $lc, -$take, $cut, $lc, $cut > 0 ? round($take / $cut, 6) : null, ['source_table' => 'fin_loans', 'source_id' => (int) $l->id]); }
         }
         $net = round($pre - $rec, 2); $carryOut = $carryLeft;
         if ($net < 0) { $carryOut = round($carryOut - $net, 2); $warn[] = 'The month is minus ' . number_format(-$net, 2) . " $pay – carried to the next months."; $net = 0.0; }
@@ -411,7 +417,7 @@ class Payroll
             $ent = (int) $r->fk_id_ent; $ym = substr((string) $r->period_month, 0, 7); $end = date('Y-m-t', strtotime((string) $r->period_month)); $n = 0;
             DB::table('pay_runs')->where('id', $runId)->update(['status' => 'APPROVED', 'approved_by' => $u->id, 'approved_at' => now(), 'updated_at' => now()]);
             foreach (DB::table('pay_slips')->where('fk_id_run', $runId)->whereIn('status', ['WAITING', 'HELD', 'DISPUTED'])->get() as $s) {
-                $held = in_array($s->status, ['HELD', 'DISPUTED'], true); if (! $held) DB::table('pay_slips')->where('id', $s->id)->update(['status' => 'APPROVED', 'updated_at' => now()]);
+                $held = in_array($s->status, ['HELD', 'DISPUTED'], true); DB::table('pay_slips')->where('id', $s->id)->update((! $held ? ['status' => 'APPROVED'] : []) + ['cost_waits' => $held && self::expenseAt($ent) === 'APPROVAL' ? 1 : 0, 'updated_at' => now()]);
                 DB::table('fin_cash_commitments')->where('fk_id_enterprise', $ent)->where('fk_id_payee', $s->fk_id_account)->where('status', 'COMMITTED')->whereIn('category_code', ['VA_SHARE_PAYOUT', 'SALARY_VA'])
                     ->where(fn ($w) => $w->where('dedupe_key', 'like', "VA_SHARE:{$s->fk_id_account}:%:$ym")->orWhere('dedupe_key', 'like', "SALARY:{$s->fk_id_account}:%:$ym"))->update(['status' => 'CANCELLED', 'updated_at' => now()]);
                 if ((float) $s->net_pay > 0 && ! $held) {
@@ -423,8 +429,13 @@ class Payroll
                 }
                 foreach (DB::table('pay_slip_lines')->where('fk_id_slip', $s->id)->where('source_table', 'fin_loans')->get() as $l) {
                     $loan = DB::table('fin_loans')->where('id', $l->source_id)->lockForUpdate()->first(); if (! $loan) continue;
-                    $amt = round(-(float) $l->amount, 2); DB::table('fin_loan_payments')->insert(RecordService::fillNotNull('fin_loan_payments', ['fk_id_loan' => $loan->id, 'pay_date' => $end, 'principal' => $amt, 'interest' => 0, 'note' => mb_substr("Taken from team pay $ym (slip {$s->id})", 0, 255), 'created_by' => $u->id ?? null, 'created_at' => now()]));
+                    $lc = self::loanCur($loan, (string) $s->pay_currency, $ent); $amt = $l->src_currency === $lc && $l->src_amount !== null ? round((float) $l->src_amount, 2) : round(-(float) $l->amount * Fx::rate((string) $s->pay_currency, $end, $ent) / Fx::rate($lc, $end, $ent), 2);
+                    $amt = min($amt, round((float) $loan->balance, 2)); if ($amt <= 0) continue;
+                    $pid = (int) DB::table('fin_loan_payments')->insertGetId(RecordService::fillNotNull('fin_loan_payments', ['fk_id_loan' => $loan->id, 'pay_date' => $end, 'principal' => $amt, 'interest' => 0, 'note' => mb_substr("Taken from team pay $ym (slip {$s->id})", 0, 255), 'created_by' => $u->id ?? null, 'created_at' => now()]));
                     $bal = round(max(0, (float) $loan->balance - $amt), 2); DB::table('fin_loans')->where('id', $loan->id)->update(['balance' => $bal, 'is_active' => $bal > 0 ? 1 : 0]);
+                    // this part of the pay was earned too: a cost against the loan (1150) – no bank payment will ever carry it
+                    if ($loan->journal_id && $loan->direction === 'GIVEN') DB::table('fin_loan_payments')->where('id', $pid)->update(['journal_id' => Ledger::post($ent, Ledger::periodLocked($ent, $ym) ? Ledger::openDate($ent) : $end, 'PAY_LOAN', $pid,
+                        [['account' => '6100', 'debit' => $amt], ['account' => '1150', 'credit' => $amt, 'ref_id' => (int) ($loan->fk_id_account ?: $loan->id), 'memo' => "Pay slip {$s->id}"]], ['memo' => "Team pay $ym – loan instalment kept back"])]);
                 }
                 $n++;
             }
@@ -494,7 +505,7 @@ class Payroll
     /** Was this person's pay already put in the books at approval, and is it still to pay? Then the bank line pays the payable (2300) – it is not a cost a second time. */
     public static function accrued(int $ent, int $person): bool
     {
-        return DB::table('pay_slips as s')->join('pay_runs as r', 'r.id', '=', 's.fk_id_run')->where('s.fk_id_ent', $ent)->where('s.fk_id_account', $person)->whereNotNull('r.journal_id')->where('r.status', 'APPROVED')->whereIn('s.status', ['APPROVED', 'PARTLY_PAID'])->exists();
+        return DB::table('pay_slips as s')->join('pay_runs as r', 'r.id', '=', 's.fk_id_run')->where('s.fk_id_ent', $ent)->where('s.fk_id_account', $person)->where(fn ($w) => $w->where(fn ($x) => $x->whereNotNull('r.journal_id')->where('s.cost_waits', 0))->orWhereNotNull('s.cost_journal_id'))->where('r.status', 'APPROVED')->whereIn('s.status', ['APPROVED', 'PARTLY_PAID'])->exists();
     }
 
     /**
@@ -515,9 +526,12 @@ class Payroll
             DB::table('fin_cash_commitments')->whereIn('dedupe_key', $slips->map(fn ($s) => "PAY:{$s->fk_id_account}:$ym")->all())->whereIn('status', ['COMMITTED', 'PLANNED'])->update(['status' => 'CANCELLED', 'updated_at' => now()]);
             foreach (DB::table('pay_slip_lines')->whereIn('fk_id_slip', $slips->pluck('id'))->where('source_table', 'fin_loans')->get() as $l) {
                 $pay = DB::table('fin_loan_payments')->where('fk_id_loan', $l->source_id)->where('note', 'like', "%(slip {$l->fk_id_slip})%")->first(); if (! $pay) continue;
+                if ($pay->journal_id) Ledger::reverse((int) $pay->journal_id, Ledger::openDate((int) $r->fk_id_ent), "Team pay $ym opened again");
                 DB::table('fin_loan_payments')->where('id', $pay->id)->delete(); DB::table('fin_loans')->where('id', $l->source_id)->update(['balance' => DB::raw('balance + ' . (float) $pay->principal), 'is_active' => 1]);
             }
             if (! empty($r->journal_id)) { Ledger::reverse((int) $r->journal_id, Ledger::openDate((int) $r->fk_id_ent), "Team pay $ym opened again"); DB::table('pay_runs')->where('id', $runId)->update(['journal_id' => null]); }
+            foreach ($slips as $s) if (! empty($s->cost_journal_id)) Ledger::reverse((int) $s->cost_journal_id, Ledger::openDate((int) $r->fk_id_ent), "Team pay $ym opened again");
+            DB::table('pay_slips')->where('fk_id_run', $runId)->update(['cost_waits' => 0, 'cost_journal_id' => null]);
             DB::table('pay_runs')->where('id', $runId)->update(['status' => 'WAITING', 'approved_by' => null, 'approved_at' => null, 'note' => mb_substr('Opened again: ' . trim((string) $reason), 0, 255), 'updated_at' => now()]);
             DB::table('pay_slips')->where('fk_id_run', $runId)->where('status', 'APPROVED')->update(['status' => 'WAITING', 'updated_at' => now()]);
             Audit::log('pay_runs', $runId, 'UNLOCK', ['month' => $ym], $reason, (int) $r->fk_id_ent);
@@ -548,20 +562,36 @@ class Payroll
         Perm::need($u, 'money.payrollApprove');
         if (! in_array($status, ['HELD', 'DISPUTED', 'WAITING', 'APPROVED'], true)) throw new \InvalidArgumentException('Choose hold, dispute or release.');
         if (in_array($status, ['HELD', 'DISPUTED'], true) && mb_strlen(trim((string) $reason)) < 3) throw new \InvalidArgumentException('Write the reason.');
-        $s = DB::table('pay_slips')->where('id', $slipId)->where('fk_id_ent', Context::ent())->first() ?? throw new \InvalidArgumentException('Pay slip not found.');
+        return DB::transaction(function () use ($slipId, $status, $reason) {
+        $s = DB::table('pay_slips')->where('id', $slipId)->where('fk_id_ent', Context::ent())->lockForUpdate()->first() ?? throw new \InvalidArgumentException('Pay slip not found.');
         if (in_array($s->status, ['REPLACED', 'PAID'], true)) throw new \InvalidArgumentException('This pay slip is ' . strtolower($s->status) . '.');
-        $run = DB::table('pay_runs')->where('id', $s->fk_id_run)->first(); $to = $status === 'WAITING' && $run->status === 'APPROVED' ? 'APPROVED' : $status;
+        $run = DB::table('pay_runs')->where('id', $s->fk_id_run)->first(); $to = in_array($status, ['WAITING', 'APPROVED'], true) ? ($run->status === 'APPROVED' ? 'APPROVED' : 'WAITING') : $status;
         DB::table('pay_slips')->where('id', $slipId)->update(['status' => $to, 'reason' => in_array($to, ['HELD', 'DISPUTED'], true) ? mb_substr(trim((string) $reason), 0, 255) : null, 'updated_at' => now()]);
         $key = 'PAY:' . $s->fk_id_account . ':' . substr((string) $s->period_month, 0, 7);
         if (in_array($to, ['HELD', 'DISPUTED'], true)) DB::table('fin_cash_commitments')->where('dedupe_key', $key)->where('status', 'COMMITTED')->update(['status' => 'PLANNED', 'updated_at' => now()]);
         elseif ($to === 'APPROVED') {
             $have = DB::table('fin_cash_commitments')->where('dedupe_key', $key)->first();
-            if ($have && $have->status === 'PLANNED') DB::table('fin_cash_commitments')->where('id', $have->id)->update(['status' => 'COMMITTED', 'updated_at' => now()]);
+            if ($have && in_array($have->status, ['PLANNED', 'CANCELLED'], true)) DB::table('fin_cash_commitments')->where('id', $have->id)->update(['status' => 'COMMITTED', 'source_table' => 'pay_slips', 'source_id' => $s->id, 'amount' => (float) $s->net_pay, 'amount_gbp' => (float) ($s->net_pay_gbp ?? $s->net_pay), 'updated_at' => now()]);
             elseif (! $have && (float) $s->net_pay > 0) DB::table('fin_cash_commitments')->insert(['fk_id_enterprise' => $s->fk_id_ent, 'dedupe_key' => $key, 'source_table' => 'pay_slips', 'source_id' => $s->id, 'what' => 'Team pay ' . date('M Y', strtotime((string) $s->period_month)), 'due_on' => date('Y-m-t', strtotime((string) $s->period_month)),
-                'amount' => (float) $s->net_pay, 'amount_gbp' => (float) ($s->net_pay_gbp ?? $s->net_pay), 'fk_id_payee' => $s->fk_id_account, 'category_code' => 'SALARY_VA', 'status' => 'COMMITTED', 'updated_at' => now()]);
+                'amount' => (float) $s->net_pay, 'amount_gbp' => (float) ($s->net_pay_gbp ?? $s->net_pay), 'fk_id_payee' => $s->fk_id_account, 'category_code' => 'SALARY_VA', 'fk_id_currency' => DB::table('cat_currency')->where('currency_code', $s->pay_currency)->value('id'), 'status' => 'COMMITTED', 'updated_at' => now()]);
+            if ((int) $s->cost_waits === 1) self::postHeldCost($s);
         }
         Audit::log('pay_slips', $slipId, in_array($to, ['HELD', 'DISPUTED'], true) ? 'LOCK' : 'UNLOCK', ['status' => $to], $reason, (int) $s->fk_id_ent);
         return ['message' => ['HELD' => 'Held – not paid until released.', 'DISPUTED' => 'Marked as disputed.', 'APPROVED' => 'Released – ready to pay.', 'WAITING' => 'Back to waiting.'][$to] ?? 'Saved.'];
+        });
+    }
+
+    /** A slip that was held when its month was approved had no cost in the books; released, its cost is booked now (once) – the same way as the month's journal. */
+    private static function postHeldCost(object $s): void
+    {
+        $ent = (int) $s->fk_id_ent; $ym = substr((string) $s->period_month, 0, 7); $v = round((float) $s->net_pay_gbp, 2); $jid = null;
+        $va = (float) DB::table('gl_lines as l')->join('gl_journals as j', 'j.id', '=', 'l.journal_id')->join('gl_accounts as a', 'a.id', '=', 'l.account_id')->where('j.fk_id_ent', $ent)->where('j.source_type', 'WATERFALL_VA')
+            ->where('j.period', $ym)->whereNull('j.reversed_by_id')->whereNull('j.reverses_id')->where('a.code', '6100')->sum('l.debit');      // the month close of a shop may hold a part of it already
+        $before = (float) DB::table('pay_slips')->where('fk_id_run', $s->fk_id_run)->where('id', '<>', $s->id)->where('cost_waits', 0)->whereIn('status', ['APPROVED', 'PARTLY_PAID', 'PAID'])->where('net_pay_gbp', '>', 0)->sum('net_pay_gbp');
+        $v = round($v - min($v, max(0.0, $va - $before)), 2);
+        if ($v > 0) $jid = Ledger::post($ent, Ledger::periodLocked($ent, $ym) ? Ledger::openDate($ent) : date('Y-m-t', strtotime((string) $s->period_month)), 'PAY_SLIP', (int) $s->id,
+            [['account' => '6100', 'debit' => $v], ['account' => '2300', 'credit' => $v, 'ref_id' => (int) $s->fk_id_account, 'memo' => "Pay slip {$s->id}", 'amount_cur' => (float) $s->net_pay]], ['memo' => "Team pay $ym – held slip released"]);
+        DB::table('pay_slips')->where('id', $s->id)->update(['cost_waits' => 0, 'cost_journal_id' => $jid]);
     }
 
     /** Paid status of approved slips from their payable (bank match closes the payable). */

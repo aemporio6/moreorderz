@@ -189,24 +189,40 @@ class AdminController extends Controller
 
     public function twoStepSetup(Request $r)
     {
-        $g = new Google2FA();
-        $secret = $g->generateSecretKey(32);
-        $r->session()->put('totp_pending', $secret);
-        $uri = $g->getQRCodeUrl(config('app.name'), $r->user()->login_id, $secret);
-        $svg = (new Writer(new ImageRenderer(new RendererStyle(200, 1), new SvgImageBackEnd())))->writeString($uri);
-        return ['secret' => $secret, 'qr_svg' => $svg, 'on' => (bool) $r->user()->totp_secret, 'required' => \App\Services\TwoStep::required($r->user()), 'codes_left' => \App\Services\TwoStep::codesLeft($r->user())];
+        $u = $r->user(); $base = ['on' => (bool) $u->totp_secret, 'required' => \App\Services\TwoStep::required($u), 'codes_left' => \App\Services\TwoStep::codesLeft($u), 'has_password' => ! empty($u->password_hash)];
+        if ($u->totp_secret) { $r->session()->forget(['totp_pending', 'totp_new_phone']); return $base; }      // already on: a new square only through "A new phone" (with the password)
+        return $this->twoStepSquare($r) + $base;
+    }
+
+    private function twoStepSquare(Request $r): array
+    {
+        $secret = \App\Services\TwoStep::newSecret(); $r->session()->put('totp_pending', $secret); $x = \App\Services\TwoStep::setup($secret, (string) $r->user()->login_id);
+        return ['secret' => $secret, 'qr_svg' => $x['qr_svg']];
+    }
+
+    /** Owner 24-12 17:05: two-step on a new phone, from My account, with his own password (or a recovery code when the login has no password). The old phone keeps working until the new one's first code is right. */
+    public function twoStepNewPhone(Request $r)
+    {
+        $u = $r->user(); if (! $u->totp_secret) return $this->twoStepSquare($r);
+        $pw = (string) $r->input('password'); $no = fn (string $m) => response()->json(['message' => $m, 'errors' => ['password' => [$m]]], 422);
+        if (empty($u->password_hash)) { if (! \App\Services\TwoStep::isRecoveryShape($pw) || ! \App\Services\TwoStep::useRecovery($u, $pw)) return $no('This login has no password – write one of your recovery codes.'); }
+        elseif (! Hash::check($pw, (string) $u->password_hash)) { Audit::log('t_users', $u->id, 'UPDATE', ['two_step_new_phone' => 'wrong password']); return $no('The password is not right.'); }
+        $r->session()->put('totp_new_phone', time());
+        return $this->twoStepSquare($r);
     }
 
     public function twoStepEnable(Request $r)
     {
-        $d = $r->validate(['code' => 'required|string']);
+        $d = $r->validate(['code' => 'required|string']); $u = $r->user(); $new = (bool) $u->totp_secret;
+        if ($new && (int) $r->session()->get('totp_new_phone', 0) < time() - 900) return response()->json(['message' => 'Press "Set up on a new phone" and write your password first.'], 422);      // an open screen alone never changes the second step
         $secret = (string) $r->session()->get('totp_pending');
         if (! $secret || ! (new Google2FA())->verifyKey($secret, preg_replace('/\s+/', '', $d['code']), 1)) {
             return response()->json(['message' => 'That code is not right. Check the time on your phone and try the next code.', 'errors' => ['code' => ['That code is not right.']]], 422);
         }
-        $codes = \App\Services\TwoStep::enable($r->user(), $secret, (string) $d['code']);      // Phase 9.6: with 10 recovery codes, shown once
-        $r->session()->forget('totp_pending');
-        return ['message' => '2-step sign-in is on', 'codes' => $codes];
+        $codes = \App\Services\TwoStep::enable($u, $secret, (string) $d['code']);      // Phase 9.6: with 10 recovery codes, shown once
+        $r->session()->forget(['totp_pending', 'totp_new_phone']);
+        if ($new) Audit::log('t_users', $u->id, 'UPDATE', ['two_step' => ['old phone', 'new phone']], 'Two-step moved to a new phone');
+        return ['message' => $new ? 'Two-step now runs on the new phone – the old one no longer works' : '2-step sign-in is on', 'codes' => $codes];
     }
 
     public function twoStepOff(Request $r, ?int $id = null)

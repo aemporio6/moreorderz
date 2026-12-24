@@ -378,6 +378,7 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::post('me/name', [AdminController::class, 'myName']);      // owner 26-11
         Route::get('me/two-step', [AdminController::class, 'twoStepSetup']);
         Route::post('me/two-step', [AdminController::class, 'twoStepEnable']);
+        Route::post('me/two-step/new-phone', [AdminController::class, 'twoStepNewPhone'])->middleware('throttle:8,5,two-step-phone');
         Route::post('me/two-step-off', [AdminController::class, 'twoStepOff']);
         Route::post('me/recovery-codes', [AdminController::class, 'recoveryCodes']);      // Phase 9.6
         Route::get('me/passkeys', [AdminController::class, 'passkeys']);      // Phase 9.7
@@ -1208,6 +1209,7 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::post('tasks/{id}/rework', [WorkController::class, 'taskRework'])->whereNumber('id');
         Route::get('tasks/{id}/score', [WorkController::class, 'taskScore'])->whereNumber('id');
         Route::get('tasks/{id}/panel', [WorkController::class, 'taskPanel'])->whereNumber('id');
+        Route::post('tasks/{id}/take-out', [WorkController::class, 'taskTakeOut'])->whereNumber('id');      // owner 24-12: old tasks in one line
         Route::post('tasks/{id}/ack', [WorkController::class, 'taskAck'])->whereNumber('id');
         Route::post('tasks/{id}/waits', [WorkController::class, 'taskWaits'])->whereNumber('id');
         Route::post('tasks/{id}/due', [WorkController::class, 'taskDue'])->whereNumber('id');

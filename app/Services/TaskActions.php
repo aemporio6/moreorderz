@@ -413,6 +413,7 @@ class TaskActions
             $sd = (int) floor((time() - strtotime((string) ($t->last_update_at ?: $t->created_at))) / 86400);
             $banners[] = ['STALE', "No update for a while (STALE – $sd days). Tick a checklist item, add proof or write a comment to clear it."];
         }
+        if ($t->status === 'IN_LINE') $banners[] = ['ONE LINE', 'An old task that nobody started. It stands with the others of its kind in ' . TaskFlow::ref((int) $t->fk_id_line) . '. The tool closes it by itself when its problem is gone; press "Take out of the line" to work on it alone.'];      // owner 24-12
         if (str_contains((string) $t->flags, 'REPEAT_BLOCKED')) $banners[] = ['REPEAT_BLOCKED', 'The next repeat of this task was not created because this one is still open. Close it and the next one appears.'];
         if ($p['waits_for'] && $p['waits_for']['blocked']) $banners[] = ['BLOCKED', "Blocked: waits for {$p['waits_for']['ref']} {$p['waits_for']['title']}. No reminders until it is approved."];
         if ($t->status === 'STUCK') $banners[] = ['STUCK', 'Stuck since ' . substr((string) $t->stuck_since, 0, 10) . ' on ' . ($t->stuck_on_type === 'USER' ? Guide::STUCK_ON['USER'] : ucfirst(strtolower((string) $t->stuck_on_type))) . ': ' . ($t->stuck_on_type === 'USER' ? $name($t->stuck_on_id) : $t->stuck_on_text)];
@@ -423,7 +424,7 @@ class TaskActions
         $hist = DB::table('task_history as h')->leftJoin('t_users as x', 'x.id', '=', 'h.user_id')->where('h.task_id', $id)->orderByDesc('h.id')->limit(200)->get(['h.at', 'h.field', 'h.old_value', 'h.new_value', 'h.reason', 'x.display_name as by']);
         $can = $p['can'] + ['proof_off' => self::proofOffRight($u) && in_array($t->status, TaskFlow::OPEN, true) && (int) $t->evidence_required, 'proof_on' => self::boss($u) && in_array($t->status, TaskFlow::OPEN, true) && ! (int) $t->evidence_required,
             'work' => in_array($t->status, TaskFlow::OPEN, true) && self::contributor($t, $u)];
-        return ['task' => $row, 'panel' => $p, 'can' => $can, 'banners' => array_map(fn ($b) => ['code' => $b[0], 'text' => $b[1]], $banners),
+        return ['line' => $t->rule_code === TaskLateLine::RULE ? TaskLateLine::rows($id) : null, 'task' => $row, 'panel' => $p, 'can' => $can, 'banners' => array_map(fn ($b) => ['code' => $b[0], 'text' => $b[1]], $banners),
             'facts' => array_filter(['Reference' => $t->reference_id, 'Assigned by (approver)' => $name($t->assigned_by_user_id) ?: 'System', 'Helpers' => implode(', ', $row['helpers']) ?: null, 'Link' => $row['linked'],
                 'Marketplace' => $t->marketplace, 'Product' => $t->product_id ? '#' . $t->product_id : null, 'Amount £' => $partner && $t->amount_gbp !== null ? number_format((float) $t->amount_gbp, 2) : null,
                 'Confidential' => (int) $t->is_confidential ? 'Yes' : null, 'Repeat' => $repeat,

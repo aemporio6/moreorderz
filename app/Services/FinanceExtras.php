@@ -51,7 +51,7 @@ class FinanceExtras
         }
         $in = self::moves($ent, '1400', $from, $to); $input = self::m($in['dr'] - $in['cr']);
         // purchases without VAT: stock bought, goods on the way, costs (not cost of goods sold, not partner shares)
-        $buy = 0.0; foreach (['1200' => ['STOCK_RECEIVE', 'GRN_POST', 'LANDED_COST', 'QUICK_BUY'], '1210' => null, '5100' => null, '5200' => null, '5300' => null, '6000' => null, '6200' => null] as $code => $only) {
+        $buy = 0.0; foreach (['1200' => ['STOCK_RECEIVE', 'GRN_POST', 'LANDED_COST', 'QUICK_BUY', 'PO_PRICE'], '1210' => null, '5100' => null, '5200' => null, '5300' => null, '6000' => null, '6200' => null] as $code => $only) {
             $q = DB::table('gl_lines as l')->join('gl_journals as j', 'j.id', '=', 'l.journal_id')->join('gl_accounts as a', 'a.id', '=', 'l.account_id')->where('j.fk_id_ent', $ent)->where('a.code', $code)->whereBetween('j.journal_date', [$from, $to]);
             if ($only) $q->whereIn('j.source_type', $only);
             $buy += (float) $q->sum('l.debit') - ($only ? 0 : (float) $q->sum('l.credit'));
