@@ -83,4 +83,16 @@ class SpeedSameAnswerTest extends TestCase
         foreach (['javascript:alert(1)', " \tJavaScript :x", 'data:text/html;base64,xx', 'vbscript:x'] as $bad) $this->postJson('/api/record/supplier', ['values' => ['supplier_name' => $bad]])->assertStatus(422);
         $js = (string) file_get_contents(public_path('app/app.js')); $this->assertStringContainsString('This link is not a web address', $js);
     }
+
+    public function test_the_sku_finder_gives_the_same_answer_from_memory(): void
+    {
+        $this->actingAs($this->owner); $shop = [1 => $this->f('t_branches', ['fk_id_ent' => 1, 'iso_branch' => 'K1', 'shop_name' => 'K1', 'fk_id_marketplace' => 1, 'f_active' => 1]), 2 => $this->f('t_branches', ['fk_id_ent' => 1, 'iso_branch' => 'K2', 'shop_name' => 'K2', 'fk_id_marketplace' => 2, 'f_active' => 1])]; $p = [];
+        foreach (['CUP-1', 'Cup-2 ', 'B095XX', 'É-9'] as $k) $p[] = $this->f('t_product_vendors', ['fk_id_ent' => 1, 'SKU_VENDOR' => $k, 'product_name_vendor' => $k, 'f_active' => 1]);
+        foreach ([[1, 0, 'MK-1', null, null], [2, 1, 'mk-1', null, null], [1, 1, 'TWICE', null, null], [1, 2, 'Twice', null, null], [1, 0, 'A1', 'B07KVQY61C', null], [2, 1, 'A2', null, '1005008666351859']] as [$m, $i, $s, $a, $it])
+            $this->f('t_product_listings', ['fk_id_ent' => 1, 'fk_id_product' => $p[$i], 'fk_id_branch' => $shop[$m], 'fk_id_marketplace' => $m, 'marketplace_sku' => $s, 'asin' => $a, 'item_id' => $it, 'f_active' => 1]);
+        foreach ([[0, 'other-1', 2], [2, 'other-2', 1]] as [$m, $k, $i]) DB::table('mo_sku_aliases')->insert(['fk_id_ent' => 1, 'fk_id_marketplace' => $m, 'kind' => 'SKU', 'alias_key' => $k, 'fk_id_product' => $p[$i], 'created_by' => 1, 'created_at' => now(), 'updated_at' => now()]);
+        $ask = ['MK-1', ' mk-1 ', 'TWICE', 'MON-109-CUP-1', 'mon-109-cup-2', 'MON-109B07KVQY61C109', 'ALX-101C-1005008666351859', 'OTHER-1', 'Other-2', 'CUP-1+CUP-2', 'nothing', '', 'MON-109-MK-1', 'É-9', 'MON-109-É-9', 'MON-109-E-9', 'B07KVQY61C']; $found = 0;
+        foreach ([0, 1, 2, 3] as $m) foreach ($ask as $s) { \App\Services\SkuResolver::preload(null); $db = \App\Services\SkuResolver::find(1, $m, $s); \App\Services\SkuResolver::preload(1); $this->assertSame($db, \App\Services\SkuResolver::find(1, $m, $s), "$m $s"); $found += (int) (bool) $db; }
+        \App\Services\SkuResolver::preload(null); $this->assertGreaterThan(20, $found);
+    }
 }

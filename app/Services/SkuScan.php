@@ -38,10 +38,12 @@ class SkuScan
             ->selectRaw("s.sku, COUNT(DISTINCT s.order_no) orders, SUM(s.qty) units, SUM(s.total_amount_gbp) sales, GROUP_CONCAT(DISTINCT b.shop_no) shops, MAX(s.d_order) last, MAX(s.fk_id_marketplace) mp, MAX(s.id) any_id")
             ->orderByDesc('orders')->limit(400)->get();
         $prop = self::proposal($ent); $out = []; $t = ['Not linked SKUs' => 0, 'Ours – found' => 0, 'Outside' => 0, 'Sold 5 times or more' => 0];
-        foreach ($rows as $r) { $found = SkuResolver::find($ent, (int) $r->mp, (string) $r->sku); $t['Not linked SKUs']++; $found ? $t['Ours – found']++ : $t['Outside']++; if ($r->orders >= 5) $t['Sold 5 times or more']++;
+        SkuResolver::preload($ent); $hit = []; foreach ($rows as $i => $r) $hit[$i] = SkuResolver::find($ent, (int) $r->mp, (string) $r->sku); SkuResolver::preload(null);
+        $names = DB::table('t_product_vendors')->whereIn('id', array_column(array_filter($hit), 0) ?: [0])->pluck('product_name_vendor', 'id'); $raw = DB::table('t_sales')->whereIn('id', $rows->pluck('any_id')->all() ?: [0])->pluck('raw_csv', 'id');
+        foreach ($rows as $i => $r) { $found = $hit[$i]; $t['Not linked SKUs']++; $found ? $t['Ours – found']++ : $t['Outside']++; if ($r->orders >= 5) $t['Sold 5 times or more']++;
             $out[] = ['sku' => $r->sku, 'orders' => (int) $r->orders, 'units' => (int) $r->units, 'sales' => round((float) $r->sales, 2), 'shops' => (string) $r->shops, 'last' => substr((string) $r->last, 0, 10),
-                'state' => $found ? 'OURS' : 'OUTSIDE', 'product' => $found[0] ?? null, 'how' => $found[1] ?? null, 'product_name' => $found ? (string) DB::table('t_product_vendors')->where('id', $found[0])->value('product_name_vendor') : '',
-                'title' => self::titleOf(DB::table('t_sales')->where('id', $r->any_id)->value('raw_csv')), 'hot' => $r->orders >= 5]; }
+                'state' => $found ? 'OURS' : 'OUTSIDE', 'product' => $found[0] ?? null, 'how' => $found[1] ?? null, 'product_name' => $found ? (string) ($names[$found[0]] ?? '') : '',
+                'title' => self::titleOf($raw[$r->any_id] ?? null), 'hot' => $r->orders >= 5]; }
         return ['rows' => $out, 'tiles' => $t, 'proposal' => $prop, 'days' => $days];
     }
 
