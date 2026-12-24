@@ -44,6 +44,8 @@ class MoNightly extends Command
             $step('BankCodes::fill', fn () => \App\Services\BankCodes::fill((int) $ent));      // owner 03-12
             $step('BuyingService::staleResearch', fn () => \App\Services\BuyingService::staleResearch((int) $ent));
             $step('CycleAlerts::sweep', fn () => \App\Services\CycleAlerts::sweep((int) $ent));
+            $step('CompaniesHouse::nightly', fn () => \App\Services\CompaniesHouse::nightly((int) $ent));      // owner 24-12: before the due dates, so they are right
+            $step('VatCompany::watch', fn () => \App\Services\VatCompany::watch((int) $ent));      // owner 24-12: a company near the VAT limit
             $step('DueEngine::run', fn () => \App\Services\DueEngine::run((int) $ent));
             $step('CountService::missingTasks', fn () => \App\Services\CountService::missingTasks((int) $ent));
             $step('TrackingPush::tasks', fn () => \App\Services\TrackingPush::tasks((int) $ent));

@@ -267,7 +267,8 @@ class MailIntake
         elseif (preg_match(self::WORDS['SECURITY'], $head)) $kind = 'SECURITY';
         elseif (! $kind || in_array($kind, ['MARKETPLACE', 'SUPPLIER', 'CARRIER', 'BANK'], true)) {
             $base = $kind;
-            foreach (['ACCOUNT_WARNING', 'CASE', 'INVOICE'] as $k) if (preg_match(self::WORDS[$k], $head)) { $kind = $k; break; }
+            $glad = preg_match('/congratulations|\bwelcome\b|well done|has been approved|is now active/i', $head) && ! preg_match('/suspend|restrict|deactivat|violation|action required|below standard|warning|on hold|limited your/i', $head);      // good news is no warning ("Congratulations! your account status …") – a hard word still wins
+            foreach (['ACCOUNT_WARNING', 'CASE', 'INVOICE'] as $k) if (! ($glad && $k === 'ACCOUNT_WARNING') && preg_match(self::WORDS[$k], $head)) { $kind = $k; break; }
             if (in_array($kind, [null, 'MARKETPLACE', 'SUPPLIER', 'CARRIER', 'BANK'], true)) {
                 if (! empty($m['files']) && preg_match(self::WORDS['REPORT'], $head) && collect($m['files'])->contains(fn ($f) => preg_match('/\.(csv|xlsx?|txt)$/i', (string) $f['name']))) $kind = 'REPORT_FILE';
                 elseif ($base === 'BANK' && preg_match(self::WORDS['MONEY_IN'], $head)) $kind = 'MONEY_IN';

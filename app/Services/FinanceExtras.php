@@ -34,60 +34,74 @@ class FinanceExtras
         return ['dr' => (float) $r->dr, 'cr' => (float) $r->cr];
     }
 
-    /** Work out the 9 boxes from the books. Nothing is saved. */
-    public static function vatCalc(int $ent, string $from, string $to): array
+    /**
+     * Work out the 9 boxes from the books. Nothing is saved. Owner 24-12: of ONE company – only its own UK shops (VatCompany); goods a shop sent out of the
+     * UK carry 0 % but stand in box 6. Without a company marked in the Accountancy Hub: the whole workspace, as before.
+     */
+    public static function vatCalc(int $ent, string $from, string $to, ?int $company = null): array
     {
-        if (Choices::get('VAT_REGISTERED', $ent) !== '1') throw new \InvalidArgumentException('The company is set as not registered for VAT (Settings › Choices). A VAT return is only for a registered company.');
-        $rate = (float) Settings::get('VAT_RATE', $ent, 20); $shops = DB::table('t_branches')->where('fk_id_ent', $ent)->pluck('shop_name', 'id');
-        $sales = self::moves($ent, '4000', $from, $to, true); $refunds = self::moves($ent, '5400', $from, $to, true);
-        $out = 0.0; $salesEx = 0.0; $rows = [];
+        if (! VatCompany::any($ent)) throw new \InvalidArgumentException('No company is set as registered for VAT. Open Tax & filings › Companies and mark the one that is.');
+        $reg = VatCompany::registered($ent); $company = $company && isset($reg[$company]) ? $company : (array_key_first($reg) ?: null); $mine = VatCompany::shops($ent, $company); $rows = [];
+        $rate = (float) Settings::get('VAT_RATE', $ent, 20); $shops = DB::table('t_branches')->where('fk_id_ent', $ent)->when($mine !== null, fn ($q) => $q->whereIn('id', $mine ?: [0]))->pluck('shop_name', 'id');
+        $start = $company && $reg[$company]->vat_reg_date ? max($from, substr((string) $reg[$company]->vat_reg_date, 0, 10)) : $from;      // sales before the registration carry no VAT
+        $sales = self::moves($ent, '4000', $start, $to, true); $refunds = self::moves($ent, '5400', $start, $to, true); $abroad = $company ? VatCompany::exports($ent, $start, $to) : [];
+        $out = 0.0; $salesEx = 0.0;
         foreach ($shops as $id => $name) {
             $gross = ($sales[$id]['cr'] ?? 0) - ($sales[$id]['dr'] ?? 0) - (($refunds[$id]['dr'] ?? 0) - ($refunds[$id]['cr'] ?? 0));
             if ($gross == 0.0) continue;
-            $mode = Choices::get('OUTPUT_VAT_MODE', $ent, (int) $id);
-            $vat = $mode === 'SELLER' ? self::m($gross * $rate / (100 + $rate)) : 0.0;
+            $mode = Choices::get('OUTPUT_VAT_MODE', $ent, (int) $id); $x = max(0.0, min($gross, self::m($abroad[$id] ?? 0)));
+            $vat = $mode === 'SELLER' ? self::m(($gross - $x) * $rate / (100 + $rate)) : 0.0;
             $out += $vat; $salesEx += $gross - $vat;
-            $rows[] = ['shop' => $name, 'mode' => $mode, 'sales_less_refunds' => self::m($gross), 'output_vat' => $vat];
+            $rows[] = ['shop_id' => (int) $id, 'shop' => $name, 'mode' => $mode, 'sales_less_refunds' => self::m($gross), 'abroad' => $x, 'output_vat' => $vat];
         }
-        $in = self::moves($ent, '1400', $from, $to); $input = self::m($in['dr'] - $in['cr']);
+        $other = count($reg) > 1;      // two registered companies: only the VAT that carries this company's mark
+        $in = $company ? self::moves1400($ent, $start, $to, $company, $other) : self::moves($ent, '1400', $from, $to); $input = self::m($in['dr'] - $in['cr']);
         // purchases without VAT: stock bought, goods on the way, costs (not cost of goods sold, not partner shares)
         $buy = 0.0; foreach (['1200' => ['STOCK_RECEIVE', 'GRN_POST', 'LANDED_COST', 'QUICK_BUY', 'PO_PRICE'], '1210' => null, '5100' => null, '5200' => null, '5300' => null, '6000' => null, '6200' => null] as $code => $only) {
             $q = DB::table('gl_lines as l')->join('gl_journals as j', 'j.id', '=', 'l.journal_id')->join('gl_accounts as a', 'a.id', '=', 'l.account_id')->where('j.fk_id_ent', $ent)->where('a.code', $code)->whereBetween('j.journal_date', [$from, $to]);
             if ($only) $q->whereIn('j.source_type', $only);
+            if ($company && in_array($code, ['5100', '5300'], true)) $q->whereIn('l.ref_id', $mine ?: [0]);      // costs that say their shop: only this company's
             $buy += (float) $q->sum('l.debit') - ($only ? 0 : (float) $q->sum('l.credit'));
         }
         $b = ['box1' => self::m($out), 'box2' => 0.0, 'box4' => $input, 'box6' => round($salesEx), 'box7' => round(max(0, $buy)), 'box8' => 0.0, 'box9' => 0.0];
         $b['box3'] = self::m($b['box1'] + $b['box2']); $b['box5'] = self::m($b['box3'] - $b['box4']);
-        return $b + ['rate' => $rate, 'shops' => $rows, 'from' => $from, 'to' => $to,
-            'note' => 'Worked out from the books: box 1 from confirmed sales less refunds of the shops whose VAT the company pays (choice per shop), box 4 from VAT to claim back (fees, expenses, import VAT), boxes 6 / 7 without VAT, whole pounds. Check it before you file it with HMRC; the tool does not file it.'];
+        return $b + ['rate' => $rate, 'shops' => $rows, 'from' => $from, 'to' => $to, 'company' => $company, 'company_name' => $company ? $reg[$company]->company_name : null, 'vat_no' => $company ? $reg[$company]->vat_no : null, 'since' => $company ? $reg[$company]->vat_reg_date : null,
+            'note' => ($company ? 'Only the UK shops of ' . $reg[$company]->company_name . '. ' : '') . 'Worked out from the books: box 1 from confirmed sales less refunds of the shops whose VAT the company pays (choice per shop), box 4 from VAT to claim back (fees, expenses, import VAT), boxes 6 / 7 without VAT, whole pounds. Check it before you file it with HMRC; the tool does not file it.'];
     }
 
-    public static function vatPeriods(int $ent): array
+    private static function moves1400(int $ent, string $from, string $to, int $company, bool $strict): array
+    {
+        $r = DB::table('gl_lines as l')->join('gl_journals as j', 'j.id', '=', 'l.journal_id')->join('gl_accounts as a', 'a.id', '=', 'l.account_id')->where('j.fk_id_ent', $ent)->where('a.code', '1400')->whereBetween('j.journal_date', [$from, $to])->whereNotIn('j.source_type', ['VAT_RETURN', 'VAT_PAYMENT'])
+            ->where(fn ($w) => $w->where(fn ($x) => $x->where('l.ref_type', 'COMPANY')->where('l.ref_id', $company))->when(! $strict, fn ($x) => $x->orWhereNull('l.ref_type')))->selectRaw('COALESCE(SUM(l.debit),0) dr, COALESCE(SUM(l.credit),0) cr')->first();
+        return ['dr' => (float) $r->dr, 'cr' => (float) $r->cr];
+    }
+
+    public static function vatPeriods(int $ent, ?int $company = null): array
     {
         // R-FIN-63: the periods follow the company's VAT stagger / frequency in the Accountancy Hub (calendar quarters when it has none)
-        return array_map(fn ($p) => $p + ['saved' => DB::table('mo_vat_returns')->where(['fk_id_ent' => $ent, 'period_from' => $p['from'], 'period_to' => $p['to']])->first()], VatCard::periods($ent));
+        return array_map(fn ($p) => $p + ['saved' => DB::table('mo_vat_returns')->where(['fk_id_ent' => $ent, 'fk_id_company' => (int) $company, 'period_from' => $p['from'], 'period_to' => $p['to']])->first()], VatCard::periods($ent, null, 8, $company));
     }
 
     /** Book the return: Dr Sales (output VAT, per shop) / Cr VAT payable; Dr VAT payable / Cr VAT to claim back (input VAT). Once per period. */
-    public static function vatBook(int $ent, string $from, string $to, ?string $reference = null): array
+    public static function vatBook(int $ent, string $from, string $to, ?string $reference = null, ?int $company = null): array
     {
+        $reg = VatCompany::registered($ent); $company = $company && isset($reg[$company]) ? $company : (int) array_key_first($reg);      // 0 = the whole workspace
         if (! in_array(Context::role(), ['OWNER', 'FINANCE', 'ACCOUNTANT'], true)) throw new \InvalidArgumentException('Only the Owner, Finance or the Accountant books a VAT return.');
         if ($to >= date('Y-m-d')) throw new \InvalidArgumentException('The VAT period has not ended yet.');
-        if (DB::table('mo_vat_returns')->where(['fk_id_ent' => $ent, 'period_from' => $from, 'period_to' => $to])->whereIn('status', ['BOOKED', 'PAID'])->exists()) throw new \InvalidArgumentException('This VAT return is booked already.');
-        return DB::transaction(function () use ($ent, $from, $to, $reference) {
+        if (DB::table('mo_vat_returns')->where(['fk_id_ent' => $ent, 'fk_id_company' => (int) $company, 'period_from' => $from, 'period_to' => $to])->whereIn('status', ['BOOKED', 'PAID'])->exists()) throw new \InvalidArgumentException('This VAT return is booked already.');
+        return DB::transaction(function () use ($ent, $from, $to, $reference, $company) {
             DB::table('t_enterprise')->where('id', $ent)->lockForUpdate()->value('id');      // audit 24-12: one return at a time per company – two presses in the same moment book it once
-            if (DB::table('mo_vat_returns')->where(['fk_id_ent' => $ent, 'period_from' => $from, 'period_to' => $to])->whereIn('status', ['BOOKED', 'PAID'])->lockForUpdate()->exists()) throw new \InvalidArgumentException('This VAT return is booked already.');
-            $c = self::vatCalc($ent, $from, $to);
+            if (DB::table('mo_vat_returns')->where(['fk_id_ent' => $ent, 'fk_id_company' => (int) $company, 'period_from' => $from, 'period_to' => $to])->whereIn('status', ['BOOKED', 'PAID'])->lockForUpdate()->exists()) throw new \InvalidArgumentException('This VAT return is booked already.');
+            $c = self::vatCalc($ent, $from, $to, $company ?: null);
             $date = self::openDate($ent, $to); $lines = [];
-            $shopIds = DB::table('t_branches')->where('fk_id_ent', $ent)->pluck('id', 'shop_name');
-            foreach ($c['shops'] as $s) if ($s['output_vat'] > 0) $lines[] = ['account' => '4000', 'debit' => $s['output_vat'], 'ref_id' => (int) $shopIds[$s['shop']], 'memo' => 'Output VAT ' . $s['shop']];
+            foreach ($c['shops'] as $s) if ($s['output_vat'] > 0) $lines[] = ['account' => '4000', 'debit' => $s['output_vat'], 'ref_id' => $s['shop_id'], 'memo' => 'Output VAT ' . $s['shop']];
             if ($c['box1'] > 0) $lines[] = ['account' => '2200', 'credit' => $c['box1']];
-            if ($c['box4'] > 0) { $lines[] = ['account' => '2200', 'debit' => $c['box4']]; $lines[] = ['account' => '1400', 'credit' => $c['box4']]; }
-            $jid = count($lines) >= 2 ? Ledger::post($ent, $date, 'VAT_RETURN', null, $lines, ['memo' => "VAT return $from – $to"]) : null;
+            if ($c['box4'] > 0) { $lines[] = ['account' => '2200', 'debit' => $c['box4']]; $lines[] = ['account' => '1400', 'credit' => $c['box4']] + ($company ? ['ref_type' => 'COMPANY', 'ref_id' => $company] : []); }
+            $jid = count($lines) >= 2 ? Ledger::post($ent, $date, 'VAT_RETURN', null, $lines, ['memo' => "VAT return $from – $to" . ($c['company_name'] ? ' · ' . $c['company_name'] : '')]) : null;
             $row = ['box1' => $c['box1'], 'box2' => $c['box2'], 'box3' => $c['box3'], 'box4' => $c['box4'], 'box5' => $c['box5'], 'box6' => $c['box6'], 'box7' => $c['box7'], 'box8' => 0, 'box9' => 0,
                 'detail_json' => json_encode($c['shops']), 'status' => 'BOOKED', 'journal_id' => $jid, 'reference' => $reference ? mb_substr($reference, 0, 60) : null, 'booked_by' => Context::userId(), 'booked_at' => now()];
-            DB::table('mo_vat_returns')->updateOrInsert(['fk_id_ent' => $ent, 'period_from' => $from, 'period_to' => $to], $row);
-            $id = (int) DB::table('mo_vat_returns')->where(['fk_id_ent' => $ent, 'period_from' => $from, 'period_to' => $to])->value('id');
+            DB::table('mo_vat_returns')->updateOrInsert(['fk_id_ent' => $ent, 'fk_id_company' => (int) $company, 'period_from' => $from, 'period_to' => $to], $row);
+            $id = (int) DB::table('mo_vat_returns')->where(['fk_id_ent' => $ent, 'fk_id_company' => (int) $company, 'period_from' => $from, 'period_to' => $to])->value('id');
             Audit::log('mo_vat_returns', $id, 'INSERT', ['box5' => $c['box5'], 'journal' => $jid], null, $ent);
             return ['id' => $id, 'box5' => $c['box5'], 'journal' => $jid];
         });

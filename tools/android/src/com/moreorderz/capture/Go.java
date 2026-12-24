@@ -29,7 +29,7 @@ import java.io.InputStream;
  * the person is back where he was. The first time he signs in once inside it; it stays.
  */
 public class Go extends Activity {
-    static final String BUBBLE = "com.moreorderz.capture.BUBBLE", SHOT = "com.moreorderz.capture.SHOT", LAST = "com.moreorderz.capture.LAST", PICK = "com.moreorderz.capture.PICK";
+    static final String BUBBLE = "com.moreorderz.capture.BUBBLE", SHOT = "com.moreorderz.capture.SHOT", LAST = "com.moreorderz.capture.LAST", PICK = "com.moreorderz.capture.PICK", CONNECT = "com.moreorderz.capture.CONNECT";
     private WebView web; private String image; private boolean waitClip; private String base; private ValueCallback<Uri[]> pick;
 
     public class Bridge {
@@ -37,6 +37,10 @@ public class Go extends Activity {
         @JavascriptInterface public void open(final String url) { runOnUiThread(new Runnable() { public void run() {
             try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception e) { } finish(); } }); }
         @JavascriptInterface public void log(String event, boolean ok, String detail) { Log.e(Go.this, "web_" + event, ok, detail); }      // the page reports its steps too
+        /* owner 24-12: once, from the page where he is signed in – this phone's own key for the agent (messages on top, papers from the list) */
+        @JavascriptInterface public boolean needKey() { return !Door.open(Go.this); }
+        @JavascriptInterface public String phone() { return android.os.Build.MODEL; }
+        @JavascriptInterface public void setKey(String key, String who) { if (key == null || !key.matches("mod_[0-9a-f]{64}")) return; Door.set(Go.this, key, who); Log.e(Go.this, "connected", true, ""); if (getIntent() != null && CONNECT.equals(getIntent().getAction())) runOnUiThread(new Runnable() { public void run() { android.widget.Toast.makeText(Go.this, "This phone is connected", android.widget.Toast.LENGTH_LONG).show(); finish(); } }); }
         @JavascriptInterface public String pendingImage() { String x = image; image = null; return x == null ? "" : x; }      // a screenshot / shared picture, read once
     }
 

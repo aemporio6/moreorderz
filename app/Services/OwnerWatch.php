@@ -38,7 +38,7 @@ class OwnerWatch
         foreach (Owners::ids($ent) as $oid) {
             try {
                 $key = 'OW:' . $kind . ':' . ($u->id ?? 'x') . ':' . $bucket . ':' . $oid;
-                if (\Illuminate\Support\Facades\Cache::add('ow:' . $key, 1, 7200)) Notify::push((int) $oid, 'ACCESS', $text, $link);
+                if (\Illuminate\Support\Facades\Cache::add('ow:' . $key, 1, 7200)) Notify::push((int) $oid, 'ACCESS', $text, $link, null, true, $kind === 'SIGNIN' && ! str_contains($text, 'NEW device') ? 'DAY' : 'NOW');
                 $acc = (int) DB::table('t_users')->where('id', $oid)->value('fk_id_account');
                 $wa = $acc ? preg_replace('/\D/', '', (string) DB::table('t_account')->where('id', $acc)->value('whatsapp_number')) : '';
                 if ($wa === '' || DB::table('tm_messages')->where('event_key', $key)->exists()) continue;

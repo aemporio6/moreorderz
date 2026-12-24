@@ -205,8 +205,8 @@ class SettlementService
             $add('1100', (float) $s->net_sales, 'Net sales settled', true);
             if ($s->f_rows_complete) {
                 $by = DB::table('fin_settlement_lines')->where('branch_id', $shop)->where('settlement_id', $s->statement_id)->where('amount_type', '<>', 'NET_SALES')->groupBy('amount_type')->selectRaw('amount_type, SUM(amount) v')->pluck('v', 'amount_type');
-                $vat = Choices::get('VAT_REGISTERED', $ent) === '1';
-                foreach ($by as $bucket => $v) { $acc = in_array($bucket, ['TT_VAT', 'MP_VAT_ON_FEES'], true) && $vat ? '1400' : (self::BUCKETS[$bucket][0] ?? MarketplaceFiles::BUCKETS[$bucket][0] ?? '5100'); $add($acc, (float) $v, self::BUCKET_NAMES[$bucket] ?? MarketplaceFiles::BUCKETS[$bucket][2] ?? $bucket, $sub($acc)); }
+                $vat = VatCompany::shop($ent, $shop, (string) $s->statement_date); $tag = $vat ? VatCompany::tag($ent, $shop) : [];      // owner 24-12: the company of this shop decides
+                foreach ($by as $bucket => $v) { $acc = in_array($bucket, ['TT_VAT', 'MP_VAT_ON_FEES'], true) && $vat ? '1400' : (self::BUCKETS[$bucket][0] ?? MarketplaceFiles::BUCKETS[$bucket][0] ?? '5100'); $add($acc, (float) $v, self::BUCKET_NAMES[$bucket] ?? MarketplaceFiles::BUCKETS[$bucket][2] ?? $bucket, $sub($acc)); if ($acc === '1400' && $tag && $lines) $lines[array_key_last($lines)] = $tag + $lines[array_key_last($lines)]; }
             } else {
                 $add('5200', (float) $s->shipping, 'Shipping (net)', false); $add('5100', (float) $s->fees, 'Marketplace fees (statement total)', true); $add('5100', (float) $s->adjustments, 'Adjustments (statement total)', true);
             }

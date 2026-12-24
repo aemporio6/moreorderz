@@ -50,12 +50,60 @@ public class Agent extends Service {
 
     @Override public int onStartCommand(Intent i, int f, int id) {
         if (i != null && "stop".equals(i.getAction())) { stopSelf(); return START_NOT_STICKY; }
+        if (i != null && "act".equals(i.getAction())) { press(i.getStringExtra("url"), i.getIntExtra("nid", 0)); return START_STICKY; }
         self = this; foreground(); Log.e(this, "agent_start", true, "overlay=" + canOverlay(this));
         if (bubble == null && canOverlay(this)) showBubble();
         if (shots == null) watchScreenshots();
-        checkUpdate();
+        checkUpdate(); if (screen == null) watchScreen(); h.removeCallbacks(tick); h.postDelayed(tick, 1500);
         return START_STICKY;
     }
+
+    // ---------- owner 24-12 18:17: what needs him shows ON TOP of any app, with its buttons – only that; the papers of WhatsApp Business wait quietly in one list ----------
+    private android.content.BroadcastReceiver screen; private int waits = -1; private long every = 45000; private volatile boolean asking;
+    private final Runnable tick = new Runnable() { public void run() { h.removeCallbacks(this); boolean awake = true; try { awake = ((android.os.PowerManager) getSystemService(POWER_SERVICE)).isInteractive(); } catch (Exception e) { }
+        if (awake) { ask(); h.postDelayed(this, every); } } };      // screen off: nothing runs – the phone's own push takes over; screen on: asked at once
+    private void watchScreen() { screen = new android.content.BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) { h.removeCallbacks(tick); h.postDelayed(tick, 700); } }; try { registerReceiver(screen, new android.content.IntentFilter(Intent.ACTION_SCREEN_ON)); } catch (Exception e) { screen = null; } }
+
+    private void ask() {
+        if (asking) return; asking = true;
+        new Thread(new Runnable() { public void run() {
+            try { final int w = Papers.scan(Agent.this); if (w != waits) { waits = w; h.post(new Runnable() { public void run() { foreground(); badge(); } }); }
+                if (Door.open(Agent.this)) { org.json.JSONObject j = new org.json.JSONObject(Door.get(Agent.this, "/api/device/now")); every = Math.max(20, j.optInt("every", 45)) * 1000L; org.json.JSONArray a = j.optJSONArray("items"); for (int k = 0; a != null && k < a.length(); k++) pop(a.getJSONObject(k)); }
+            } catch (SecurityException e) { Door.set(Agent.this, "", ""); Log.e(Agent.this, "door", false, "key refused – connect again"); }
+            catch (Exception e) { } finally { asking = false; }
+        } }).start();
+    }
+    /** After the list was worked through. */
+    static void papers(Context c) { final Agent a = self; if (a == null) return; a.waits = Papers.waiting(c).size(); a.foreground(); a.badge(); }
+
+    private Notification.Builder channel(String id, String name, int importance) throws Exception {
+        if (Build.VERSION.SDK_INT < 26) return new Notification.Builder(this);
+        Class<?> ch = Class.forName("android.app.NotificationChannel"); Object c = ch.getConstructor(String.class, CharSequence.class, int.class).newInstance(id, name, importance);
+        if (importance >= 4) { ch.getMethod("enableVibration", boolean.class).invoke(c, true); ch.getMethod("setVibrationPattern", long[].class).invoke(c, new Object[] { new long[] { 0, 250, 120, 250 } }); }
+        NotificationManager.class.getMethod("createNotificationChannel", ch).invoke(getSystemService(NOTIFICATION_SERVICE), c);
+        return Notification.Builder.class.getConstructor(Context.class, String.class).newInstance(this, id);
+    }
+
+    /** One message: a pop-up on top (importance high), sound, up to two buttons that answer without opening the tool. */
+    private void pop(org.json.JSONObject m) {
+        try { int nid = 1000 + (int) (m.optLong("id") % 1000000); Notification.Builder nb = channel("mo_now", "Needs you now", 4); String text = m.optString("text");
+            nb.setContentTitle("MoreOrderz · " + m.optString("title")).setContentText(text).setStyle(new Notification.BigTextStyle().bigText(text)).setSmallIcon(R.mipmap.ic_launcher).setAutoCancel(true).setWhen(System.currentTimeMillis());
+            if (Build.VERSION.SDK_INT < 26) nb.setPriority(Notification.PRIORITY_HIGH).setDefaults(Notification.DEFAULT_ALL);
+            Intent open = new Intent(Intent.ACTION_VIEW, Uri.parse(m.optString("url"))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); nb.setContentIntent(PendingIntent.getActivity(this, nid, open, 0x04000000 | 0x08000000));
+            org.json.JSONArray a = m.optJSONArray("actions");
+            for (int k = 0; a != null && k < a.length() && k < 2; k++) { Intent s = new Intent(this, Agent.class).setAction("act").setData(Uri.parse("mo://" + nid + "/" + k)).putExtra("url", a.getJSONObject(k).optString("url")).putExtra("nid", nid);
+                nb.addAction(new Notification.Action.Builder(0, a.getJSONObject(k).optString("title"), PendingIntent.getService(this, nid * 2 + k, s, 0x04000000 | 0x08000000)).build()); }
+            ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).notify(nid, nb.build()); Log.e(this, "pop", true, m.optString("title"));
+        } catch (Exception e) { Log.e(this, "pop", false, String.valueOf(e)); }
+    }
+    private void press(final String url, final int nid) {
+        new Thread(new Runnable() { public void run() { String s; try { s = new org.json.JSONObject(Door.press(Agent.this, String.valueOf(url))).optString("message", "Done"); } catch (Exception e) { s = "It did not go – open MoreOrderz."; Log.e(Agent.this, "press", false, String.valueOf(e.getMessage())); }
+            final String t = s; h.post(new Runnable() { public void run() { ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).cancel(nid); android.widget.Toast.makeText(Agent.this, "MoreOrderz: " + t, android.widget.Toast.LENGTH_LONG).show(); } }); } }).start();
+    }
+
+    /** The number of waiting papers on the round logo. */
+    private TextView dot;
+    private void badge() { if (dot == null) return; int n = Math.max(0, waits); dot.setText(n > 9 ? "9+" : String.valueOf(n)); dot.setVisibility(n > 0 ? View.VISIBLE : View.GONE); }
 
     private void foreground() {
         try {
@@ -67,9 +115,9 @@ public class Agent extends Service {
                 NotificationManager.class.getMethod("createNotificationChannel", ch).invoke(nm, c);
                 nb = Notification.Builder.class.getConstructor(Context.class, String.class).newInstance(this, "mo_agent");
             } else nb = new Notification.Builder(this);
-            Intent open = new Intent(this, Start.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            nb.setContentTitle("MoreOrderz agent is on").setContentText("Screenshots and copied words can go to MoreOrderz – tap the round MoreOrderz logo.")
-              .setSmallIcon(R.mipmap.ic_launcher).setOngoing(true).setContentIntent(PendingIntent.getActivity(this, 0, open, 0x04000000 /* IMMUTABLE */));
+            Intent open = new Intent(this, waits > 0 ? PaperList.class : Start.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);      // one quiet line, never a second notification: the papers stand in it
+            nb.setContentTitle(waits > 0 ? waits + (waits == 1 ? " paper" : " papers") + " from WhatsApp Business – tap to look" : "MoreOrderz agent is on").setContentText(waits > 0 ? "Nothing goes until you press Send." : "Screenshots and copied words can go to MoreOrderz – tap the round MoreOrderz logo.")
+              .setSmallIcon(R.mipmap.ic_launcher).setOngoing(true).setContentIntent(PendingIntent.getActivity(this, waits > 0 ? 2 : 0, open, 0x04000000 /* IMMUTABLE */));
             startForeground(7, nb.build());
         } catch (Exception e) { /* the bubble still works while the app runs */ }
     }
@@ -107,7 +155,10 @@ public class Agent extends Service {
 
     private void showBubble() {
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
-        ImageView b = new ImageView(this); b.setImageResource(R.drawable.mo_seal); b.setScaleType(ImageView.ScaleType.FIT_CENTER); b.setContentDescription("MoreOrderz");
+        ImageView im = new ImageView(this); im.setImageResource(R.drawable.mo_seal); im.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        android.widget.FrameLayout b = new android.widget.FrameLayout(this); b.setContentDescription("MoreOrderz"); b.addView(im, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        dot = new TextView(this); dot.setTextSize(11); dot.setTextColor(Color.WHITE); dot.setGravity(Gravity.CENTER); dot.getPaint().setFakeBoldText(true); GradientDrawable dg = new GradientDrawable(); dg.setShape(GradientDrawable.OVAL); dg.setColor(Color.parseColor("#B42318")); dot.setBackground(dg);
+        b.addView(dot, new android.widget.FrameLayout.LayoutParams(dp(18), dp(18), Gravity.TOP | Gravity.END)); badge();
         final WindowManager.LayoutParams p = lp(dp(Look.size(this)), dp(Look.size(this))); p.x = getSharedPreferences("mo", 0).getInt("bx", dp(8)); p.y = getSharedPreferences("mo", 0).getInt("by", dp(220)); bp = p;
         b.setOnTouchListener(new View.OnTouchListener() {
             int sx, sy; float tx, ty; boolean moved;
@@ -137,13 +188,14 @@ public class Agent extends Service {
         LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL); box.setPadding(dp(12), dp(12), dp(12), dp(12));
         GradientDrawable g = new GradientDrawable(); g.setCornerRadius(dp(18)); g.setColor(Color.WHITE); g.setStroke(dp(2), Color.parseColor("#0F766E")); box.setBackground(g);
         TextView t = new TextView(this); t.setText("MoreOrderz – send to the tool"); t.setTextColor(Color.parseColor("#0F766E")); t.setTextSize(15); t.getPaint().setFakeBoldText(true); t.setPadding(dp(4), 0, 0, dp(6)); box.addView(t);
-        String[][] items = { { "📸  This screen", "shot" }, { "📋  What I copied", "clip" }, { "🖼  Last picture / screenshot", "last" }, { "⚙  Settings – size · dull · hide · bar", "set" }, { "✕  Close", "x" } };
+        String[][] items = { { "📸  This screen", "shot" }, { "📋  What I copied", "clip" }, { "🖼  Last picture / screenshot", "last" }, { "📄  Papers from WhatsApp" + (waits > 0 ? " (" + waits + ")" : ""), "papers" }, { "⚙  Settings – size · dull · hide · bar", "set" }, { "✕  Close", "x" } };
         for (final String[] it : items) { Button bt = new Button(this); bt.setText(it[0]); bt.setAllCaps(false); bt.setTextSize(16); bt.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
             if ("shot".equals(it[1])) { bt.setTextColor(Color.WHITE); bt.setBackgroundColor(Color.parseColor("#0F766E")); }
             bt.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { removeCard(); Log.e(Agent.this, "menu_pick", true, it[1]);
                 if ("shot".equals(it[1])) startActivity(new Intent(Agent.this, Shot.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                 else if ("clip".equals(it[1])) openWindow(Go.BUBBLE, null);
                 else if ("last".equals(it[1])) startActivity(new Intent(Agent.this, Go.class).setAction(Go.LAST).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                else if ("papers".equals(it[1])) startActivity(new Intent(Agent.this, PaperList.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP));
                 else if ("set".equals(it[1])) startActivity(new Intent(Agent.this, Start.class).putExtra("look", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP)); } });
             LinearLayout.LayoutParams lpb = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)); lpb.topMargin = dp(6); box.addView(bt, lpb); }
         WindowManager.LayoutParams p = lp(Math.min(getResources().getDisplayMetrics().widthPixels - dp(40), dp(330)), WindowManager.LayoutParams.WRAP_CONTENT);
@@ -170,6 +222,8 @@ public class Agent extends Service {
             if (c == null || !c.moveToFirst()) return;
             long id = c.getLong(0); String path = String.valueOf(c.getString(1)) + " " + String.valueOf(c.getString(3)); long added = c.getLong(2);
             if (id == lastShot || System.currentTimeMillis() / 1000 - added > 20) return;      // owner 21:28: every new picture – a screenshot, a photo, one saved from WhatsApp or a page
+            String where = path.toLowerCase(); boolean shotPic = where.contains("screenshot");
+            if (!shotPic && (where.contains("whatsapp") || where.contains("telegram") || where.contains("/android/media/") || where.contains("/.")) ) { lastShot = id; return; }      // owner 24-12: pictures that only arrived in a chat never ask – he was asked for every one of them
             lastShot = id; Log.e(this, "new_picture", true, path.toLowerCase().contains("screenshot") ? "screenshot" : "picture"); showShotCard(Uri.withAppendedPath(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, String.valueOf(id)), path.toLowerCase().contains("screenshot") ? "Screenshot" : "New picture");
         } catch (Exception e) { Log.e(this, "new_picture", false, String.valueOf(e)); } finally { if (c != null) c.close(); }
     }
@@ -192,7 +246,7 @@ public class Agent extends Service {
     private void removeCard() { if (card != null) { try { wm.removeView(card); } catch (Exception e) { } card = null; } }
 
     @Override public void onDestroy() {
-        self = null; removeCard(); if (bubble != null) { try { wm.removeView(bubble); } catch (Exception e) { } bubble = null; }
+        self = null; h.removeCallbacks(tick); if (screen != null) { try { unregisterReceiver(screen); } catch (Exception e) { } screen = null; } dot = null; removeCard(); if (bubble != null) { try { wm.removeView(bubble); } catch (Exception e) { } bubble = null; }
         if (shots != null) { getContentResolver().unregisterContentObserver(shots); shots = null; }
         super.onDestroy();
     }

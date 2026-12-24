@@ -241,8 +241,8 @@ class MoneyService
                     'source' => 'BANK', 'note' => $d['note'] ?? mb_substr((string) $l->description, 0, 200), 'f_active' => 1, 'created_by' => Context::userId(), 'created_at' => now()]);
             }
             $bankLine = ['account' => '1000', $in ? 'debit' : 'credit' => $base, 'ref_id' => (int) $l->bank_account_id, 'amount_cur' => (float) $l->amount];
-            $vat = $isCost && Choices::get('VAT_REGISTERED', $ent) === '1' ? round(min((float) ($d['vat_amount'] ?? 0), abs((float) $l->amount)) * ((float) $l->amount != 0.0 ? $base / abs((float) $l->amount) : 1), 2) : 0.0;
-            $other = [['account' => $acc, $in ? 'credit' : 'debit' => round($base - $vat, 2), 'ref_id' => $ref]]; if ($vat > 0) $other[] = ['account' => '1400', 'debit' => $vat, 'memo' => 'VAT to claim back'];
+            $vat = $isCost && VatCompany::cost($ent, (int) ($d['branch'] ?? 0) ?: null, (int) $l->bank_account_id, (string) $l->txn_date) ? round(min((float) ($d['vat_amount'] ?? 0), abs((float) $l->amount)) * ((float) $l->amount != 0.0 ? $base / abs((float) $l->amount) : 1), 2) : 0.0;
+            $other = [['account' => $acc, $in ? 'credit' : 'debit' => round($base - $vat, 2), 'ref_id' => $ref]]; if ($vat > 0) $other[] = ['account' => '1400', 'debit' => $vat, 'memo' => 'VAT to claim back'] + VatCompany::tag($ent, (int) ($d['branch'] ?? 0) ?: null, (int) $l->bank_account_id);
             Ledger::post($ent, $l->txn_date, $isCost ? 'EXPENSE' : 'BANK_LINE', $isCost ? $expId : (int) $l->id, [$bankLine, ...$other], ['memo' => $memo, 'currency' => $l->currency, 'allow_no_ref' => $noRef]);
             DB::table('fin_bank_transactions')->where('id', $l->id)->update(['category_code' => $cat->code, 'branch_id' => $d['branch'] ?? null]);
             if (in_array($cat->code, ['IMPORT_FREIGHT', 'IMPORT_DUTY'], true)) self::importCost($ent, $l, (string) $cat->code, $d, $base);      /* R-B_SOURCING-63: into the landed cost of its cycle (1210 → stock) */
@@ -269,7 +269,7 @@ class MoneyService
             $line = round(abs((float) $l->amount), 2); $sum = round(array_sum(array_map(fn ($p) => abs((float) $p['amount']), $parts)), 2);
             if (abs($sum - $line) >= 0.005) throw new \InvalidArgumentException('The parts add up to ' . number_format($sum, 2) . ', the bank line is ' . number_format($line, 2) . '. They must be equal.');
             $in = (float) $l->amount > 0; $base = abs((float) $l->amount_gbp); $rate = $line > 0 ? $base / $line : 1.0; $left = $base; $lines = [['account' => '1000', $in ? 'debit' : 'credit' => $base, 'ref_id' => (int) $l->bank_account_id, 'amount_cur' => (float) $l->amount]];
-            $vatOn = Choices::get('VAT_REGISTERED', $ent) === '1'; $rows = []; $n = count($parts);
+            $vatOn = VatCompany::any($ent); $rows = []; $n = count($parts);
             foreach ($parts as $i => $p) {
                 $amt = round(abs((float) $p['amount']), 2); $b = $i === $n - 1 ? round($left, 2) : round($amt * $rate, 2); $left -= $b; $kind = strtoupper((string) ($p['kind'] ?? 'CATEGORY'));
                 $row = ['fk_id_bank_line' => $l->id, 'split_no' => $i + 1, 'target_type' => $kind, 'amount' => $amt, 'amount_gbp' => $b, 'note' => mb_substr((string) ($p['note'] ?? ''), 0, 255) ?: null, 'created_by' => Context::userId(), 'created_at' => now()];
@@ -279,10 +279,10 @@ class MoneyService
                     if ($cat->direction !== 'BOTH' && ($cat->direction === 'IN') !== $in) throw new \InvalidArgumentException('Part ' . ($i + 1) . ": \"{$cat->name}\" is for money " . ($cat->direction === 'IN' ? 'in' : 'out') . '.');
                     $acc = self::accountFor($cat->code); $sub = DB::table('gl_accounts')->where('code', $acc)->value('sub_ledger'); $ref = null;
                     if ($sub === 'SHOP') { $ref = (int) ($p['branch'] ?? 0); if (! DB::table('t_branches')->where('id', $ref)->where('fk_id_ent', $ent)->exists()) throw new \InvalidArgumentException('Part ' . ($i + 1) . ': choose the shop.'); }
-                    $isCost = ! $in && in_array($cat->profit_role, ['FIXED', 'VARIABLE', 'COGS'], true); $vat = $isCost && $vatOn ? round(min((float) ($p['vat_amount'] ?? 0), $amt) * $rate, 2) : 0.0;
+                    $isCost = ! $in && in_array($cat->profit_role, ['FIXED', 'VARIABLE', 'COGS'], true); $vat = $isCost && $vatOn && VatCompany::cost($ent, (int) ($p['branch'] ?? 0) ?: null, (int) $l->bank_account_id, (string) $l->txn_date) ? round(min((float) ($p['vat_amount'] ?? 0), $amt) * $rate, 2) : 0.0;
                     if ($isCost) $row['fk_id_expense'] = DB::table('fin_expenses')->insertGetId(['fk_id_ent' => $ent, 'd_expense' => $l->txn_date, 'category_code' => $cat->code, 'fk_id_branch' => $p['branch'] ?? null, 'amount' => $amt, 'fk_id_currency' => self::currencyId($l->currency, $ent),
                         'exchange_rate' => round($rate, 6), 'amount_gbp' => $b, 'vat_amount' => $p['vat_amount'] ?? null, 'fk_id_paid_from' => $l->bank_account_id, 'fk_id_bank_line' => $l->id, 'source' => 'BANK_SPLIT', 'note' => $row['note'] ?? mb_substr((string) $l->description, 0, 200), 'f_active' => 1, 'created_by' => Context::userId(), 'created_at' => now()]);
-                    $lines[] = ['account' => $acc, $in ? 'credit' : 'debit' => round($b - $vat, 2), 'ref_id' => $ref, 'memo' => $cat->name]; if ($vat > 0) $lines[] = ['account' => '1400', 'debit' => $vat, 'memo' => 'VAT to claim back'];
+                    $lines[] = ['account' => $acc, $in ? 'credit' : 'debit' => round($b - $vat, 2), 'ref_id' => $ref, 'memo' => $cat->name]; if ($vat > 0) $lines[] = ['account' => '1400', 'debit' => $vat, 'memo' => 'VAT to claim back'] + VatCompany::tag($ent, (int) ($p['branch'] ?? 0) ?: null, (int) $l->bank_account_id);
                     $row['category_code'] = $cat->code;
                 } elseif ($kind === 'CUSTOMS') {
                     if ($in) throw new \InvalidArgumentException('Customs is paid with money going out.');
@@ -441,8 +441,8 @@ class MoneyService
         $cat = DB::table('fin_categories')->where('code', $e->category_code)->first(); $acc = self::accountFor($e->category_code); $sub = DB::table('gl_accounts')->where('code', $acc)->value('sub_ledger');
         $ref = $sub === 'SHOP' ? ($e->fk_id_branch ?: throw new \InvalidArgumentException('Choose the shop for this category.')) : ($sub === 'PARTY' ? $e->fk_id_payee : null);
         // VAT-registered company: the VAT inside the expense is not a cost, it is claimed back
-        $vat = Choices::get('VAT_REGISTERED', (int) $e->fk_id_ent) === '1' ? round((float) $e->vat_amount * ((float) $e->amount > 0 ? (float) $e->amount_gbp / (float) $e->amount : 1), 2) : 0.0; $net = round((float) $e->amount_gbp - $vat, 2);
-        $dr = [['account' => $acc, 'debit' => $net, 'ref_id' => $ref]]; if ($vat > 0) $dr[] = ['account' => '1400', 'debit' => $vat, 'memo' => 'VAT to claim back'];
+        $vat = VatCompany::cost((int) $e->fk_id_ent, (int) $e->fk_id_branch ?: null, (int) $e->fk_id_paid_from, (string) $e->d_expense) ? round((float) $e->vat_amount * ((float) $e->amount > 0 ? (float) $e->amount_gbp / (float) $e->amount : 1), 2) : 0.0; $net = round((float) $e->amount_gbp - $vat, 2);
+        $dr = [['account' => $acc, 'debit' => $net, 'ref_id' => $ref]]; if ($vat > 0) $dr[] = ['account' => '1400', 'debit' => $vat, 'memo' => 'VAT to claim back'] + VatCompany::tag((int) $e->fk_id_ent, (int) $e->fk_id_branch ?: null, (int) $e->fk_id_paid_from);
         return Ledger::post((int) $e->fk_id_ent, $e->d_expense, 'EXPENSE', $id, [...$dr, ['account' => '1000', 'credit' => (float) $e->amount_gbp, 'ref_id' => (int) $bank->id, 'amount_cur' => -1 * (float) $e->amount]],
             ['memo' => ($cat->name ?? $e->category_code) . ($e->note ? ' · ' . mb_substr($e->note, 0, 80) : ''), 'currency' => $bank->currency ?: 'GBP', 'fx_rate' => $e->exchange_rate ?: 1, 'allow_no_ref' => $sub === 'PARTY' && ! $ref]);
     }

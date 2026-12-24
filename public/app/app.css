@@ -640,3 +640,12 @@ tr.mpf-off { display: none; }
 #paStages{margin:4px 0 0 24px}.pa-stage{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr) auto;gap:6px;margin-bottom:6px;align-items:center}.pa-add{margin:0 0 0 24px}
 .pa-ct{border-collapse:collapse;font-size:13px;margin:6px 0 0 24px}.pa-ct th{font-weight:500;color:var(--muted,#6b7a85);text-align:left;padding:3px 6px}.pa-ct td{padding:3px 6px;vertical-align:top}.pa-ct input[type=number]{width:84px}.pa-ct label{display:flex;gap:6px;align-items:center;min-height:34px;margin:0}
 @media (max-width:860px){.pa-more,#paStages,.pa-add,.pa-ct{margin-left:0}.pa-stage{grid-template-columns:1fr 1fr auto}.pa-stage [data-sg=name]{grid-column:1/-1}.pa-ct input[type=number]{width:68px}}
+
+/* owner 24-12 18:17: the bell, "to place" and the name were pushed out of the screen on a laptop by the exchange rates – they always stay in sight now */
+#top #btnBell,#top #btnUser,#top #btnPlace{flex:none}
+#top .searchbox{min-width:200px}
+@media (max-width:1900px){#top .tb-fx>span:nth-child(n+4){display:none}}
+@media (max-width:1760px){#top .tb-fx>span:nth-child(n+2){display:none}#top .kbd{display:none}#selEnt{max-width:190px}}
+@media (max-width:1500px){#top .tb-fx,#top #btnFull,#top #btnNewTab{display:none!important}#btnUser>div:last-child{display:none}}
+@media (max-width:1240px){#top #btnBack,#top #btnFwd,#top #btnFav{display:none}#selEnt{max-width:150px}}
+@media (max-width:820px){#top .searchbox{min-width:0}}

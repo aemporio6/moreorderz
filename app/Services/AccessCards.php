@@ -238,7 +238,7 @@ class AccessCards
             Audit::log('mo_user_perms', (int) $uid, 'DELETE', ['ended' => [$g->pluck('perm_code')->implode(', '), null]], 'Time-limited access ended by itself: ' . $what);
             $name = (string) DB::table('t_users')->where('id', $uid)->value('display_name');
             Notify::push((int) $uid, 'ACCESS', "Your time-limited access ended: $what", '#/me');
-            foreach (DB::table('t_users')->where('f_active', 1)->where('role_code', 'OWNER')->whereNull('custom_role')->pluck('id') as $o) Notify::push((int) $o, 'ACCESS', "$name's time-limited access ended by itself: $what", '#/permissions');
+            foreach (DB::table('t_users')->where('f_active', 1)->where('role_code', 'OWNER')->whereNull('custom_role')->pluck('id') as $o) Notify::push((int) $o, 'ACCESS', "$name's time-limited access ended by itself: $what", '#/permissions', null, true, 'DAY');
             $n++;
         }
         return $n;

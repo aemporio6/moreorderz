@@ -43,6 +43,7 @@ class DueEngine
         elseif (Schema::hasColumn($t, 'fk_id_account')) $q->whereIn('fk_id_account', DB::table('t_account')->where('fk_id_ent', $ent)->select('id'));
         if ($until) $q->where($c, '<=', $until);
         $rows = $q->get();
+        if ($t === 'cat_company_house' && ($off = CompaniesHouse::off($ent))) $rows = $rows->reject(fn ($r) => in_array((int) $r->id, $off, true))->values();      // owner 24-12: reminders of this company are switched off
         /* owner 10-12 (ease): what is history is not a task – set on the source, in the back end */
         if (($hd = (int) ($src->history_days ?? 0)) > 0) { $old = date('Y-m-d', strtotime(($today ?? date('Y-m-d')) . " -$hd days")); $rows = $rows->filter(fn ($r) => substr((string) $r->{$c}, 0, 10) >= $old)->values(); }
         if (($g = (string) ($src->one_per ?? '')) !== '' && Schema::hasColumn($t, $g)) $rows = $rows->sortByDesc(fn ($r) => (string) $r->{$c})->unique(fn ($r) => (string) ($r->{$g} ?? 'row' . $r->id))->values();      /* only the latest date of each person / group */
@@ -70,10 +71,10 @@ class DueEngine
                     $owner = self::owner($src, $row, $ent); $title = self::title($src, $row);
                     $id = DB::table('sys_due_items')->insertGetId(['fk_id_ent' => $ent, 'fk_id_source' => $src->id, 'record_id' => $row->id, 'due_date' => $date, 'title' => $title, 'status' => 'REMINDED', 'source_key' => self::key($src, (int) $row->id, $date), 'owner_user_id' => $owner, 'reminded_at' => now(), 'updated_at' => now(),
                         'amount' => isset($row->price) ? $row->price : (isset($row->salary) ? $row->salary : null), 'fk_id_currency' => $row->fk_id_currency ?? null]);
-                    if ($owner) Notify::push($owner, 'DUE', "$title – due $date", '#/due');
+                    if ($owner) Notify::push($owner, 'DUE', "$title – due $date", '#/due', null, true, 'DAY');
                     if ($src->source_table === 't_account_mobiles') foreach (DB::table('t_branches')->where('fk_id_mobile', $row->id)->where('f_active', 1)->pluck('id') as $shop) {      // the SIM is on a shop kit: the shop's VA is told too
-                        $va = SalesImport::vaAccount((int) $shop, $today); $vu = $va ? (int) DB::table('t_users')->where('fk_id_account', $va)->where('f_active', 1)->value('id') : 0; if ($vu && $vu !== $owner) Notify::push($vu, 'DUE', "$title – due $date", '#/due'); }
-                    if ($src->copy_role) foreach (DB::table('t_users')->where('role_code', $src->copy_role)->where('f_active', 1)->where('fk_id_ent', $ent)->pluck('id') as $u) if ((int) $u !== $owner) Notify::push((int) $u, 'DUE', "$title – due $date", '#/due');
+                        $va = SalesImport::vaAccount((int) $shop, $today); $vu = $va ? (int) DB::table('t_users')->where('fk_id_account', $va)->where('f_active', 1)->value('id') : 0; if ($vu && $vu !== $owner) Notify::push($vu, 'DUE', "$title – due $date", '#/due', null, true, 'DAY'); }
+                    if ($src->copy_role) foreach (DB::table('t_users')->where('role_code', $src->copy_role)->where('f_active', 1)->where('fk_id_ent', $ent)->pluck('id') as $u) if ((int) $u !== $owner) Notify::push((int) $u, 'DUE', "$title – due $date", '#/due', null, true, 'DAY');
                     EventBus::fire('DUE_SOON', $src->source_table, (int) $row->id, ['due_item' => $id, 'date' => $date, 'title' => $title], $ent);
                     $item = DB::table('sys_due_items')->where('id', $id)->first(); $n['new']++; $n['reminded']++;
                 }
@@ -99,7 +100,7 @@ class DueEngine
             // done rule: the date was moved forward, or the row is no longer active / gone
             foreach (DB::table('sys_due_items')->where('fk_id_source', $src->id)->where('fk_id_ent', $ent)->whereIn('status', ['UPCOMING', 'REMINDED', 'OVERDUE'])->get() as $it) {
                 $now = $live[(int) $it->record_id] ?? null; if ($now === $it->due_date) continue;
-                self::close($it, $src, $now ? ($now > $it->due_date ? 'date moved forward' : 'date changed') : ((int) ($src->history_days ?? 0) > 0 && $it->due_date < date('Y-m-d', strtotime($today . ' -' . (int) $src->history_days . ' days')) ? 'older than ' . (int) $src->history_days . ' days – kept as history' : ((string) ($src->one_per ?? '') !== '' && DB::table($src->source_table)->where('id', $it->record_id)->exists() ? 'a newer line of the same person counts' : 'no longer due (inactive or removed)')), $ent); $n['closed']++;
+                self::close($it, $src, $now ? ($now > $it->due_date ? 'date moved forward' : 'date changed') : ((int) ($src->history_days ?? 0) > 0 && $it->due_date < date('Y-m-d', strtotime($today . ' -' . (int) $src->history_days . ' days')) ? 'older than ' . (int) $src->history_days . ' days – kept as history' : ((string) ($src->one_per ?? '') !== '' && DB::table($src->source_table)->where('id', $it->record_id)->exists() ? 'a newer line of the same person counts' : ($src->source_table === 'cat_company_house' && in_array((int) $it->record_id, CompaniesHouse::off($ent), true) ? 'reminders switched off for this company' : 'no longer due (inactive or removed)'))), $ent); $n['closed']++;
             }
         }
         return $n;

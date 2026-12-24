@@ -552,16 +552,17 @@ class PartnerCapital
      */
     public static function vat(int $ent, int $n = 6): array
     {
+        $vatShops = VatCompany::shops($ent);      // owner 24-12: only the shops of the VAT registered company; null = nothing marked
         $shops = DB::table('t_branches')->where('fk_id_ent', $ent)->get(['id', 'fk_id_marketplace'])->keyBy('id');
         $mpName = DB::table('cat_marketplaces')->pluck('marketplace_short', 'id');
         $ventures = DB::table('pc_ventures')->where('fk_id_ent', $ent)->get()->map(fn ($v) => ['id' => (int) $v->id, 'name' => $v->name, 'shops' => array_map('intval', json_decode((string) $v->scope_json, true)['shops'] ?? [])])->filter(fn ($v) => $v['shops'])->values();
         $out = [];
         foreach (VatCard::periods($ent, null, $n) as $per) { $from = $per['from']; $to = $per['to'];
             $card = VatCard::card($ent, $from, $to);
-            $sales = DB::table('t_sales')->where('fk_id_ent', $ent)->whereBetween('d_order', [$from, $to])->whereNotIn('status', ['Cancelled', 'Refunded'])
+            $sales = DB::table('t_sales')->where('fk_id_ent', $ent)->whereBetween('d_order', [$from, $to])->whereNotIn('status', ['Cancelled', 'Refunded'])->when($vatShops !== null, fn ($q) => $q->whereIn('fk_id_branch', $vatShops ?: [0]))
                 ->selectRaw('fk_id_branch b, SUM(COALESCE(total_amount_gbp, total_amount)) s')->groupBy('b')->pluck('s', 'b')->map(fn ($x) => (float) $x);
             $tax = [];
-            foreach (DB::table('fin_settlement_lines')->where('company_id', $ent)->where('bucket', 'TAX')->whereBetween('posted_date', [$from, $to])->get(['branch_id', 'amount', 'currency', 'posted_date']) as $l) {
+            foreach (DB::table('fin_settlement_lines')->where('company_id', $ent)->where('bucket', 'TAX')->when($vatShops !== null, fn ($q) => $q->whereIn('branch_id', $vatShops ?: [0]))->whereBetween('posted_date', [$from, $to])->get(['branch_id', 'amount', 'currency', 'posted_date']) as $l) {
                 try { $tax[(int) $l->branch_id] = ($tax[(int) $l->branch_id] ?? 0) + Fx::toBase((float) $l->amount, $l->currency ?: Fx::base($ent), (string) $l->posted_date, $ent); } catch (\Throwable $e) { }
             }
             $byMp = [];

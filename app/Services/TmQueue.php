@@ -175,6 +175,7 @@ class TmQueue
         $now = \DateTimeImmutable::createFromInterface($now ?? new \DateTimeImmutable()); $ts = $now->format('Y-m-d H:i:s');
         $done = ['sent' => 0, 'waiting' => 0, 'retry' => 0, 'failed' => 0];
         try { self::dropOld($now); } catch (\Throwable $e) { report($e); }
+        try { OneMail::gather($now); } catch (\Throwable $e) { report($e); }      // owner 24-12: one e-mail a day
         try { self::collapse($ts); } catch (\Throwable $e) { report($e); }
         try { self::keepOpen($now); } catch (\Throwable $e) { report($e); }      // owner 16-12: WhatsApp's free 24 hours kept open with one tap a day      // owner 07-12: 400–500 approval messages in one go – many of one kind to one person become ONE message
         $rows = DB::table('tm_messages')->where('status', 'QUEUED')->whereIn('channel', ['WHATSAPP', 'EMAIL'])->where(fn ($w) => $w->whereNull('send_after')->orWhere('send_after', '<=', $ts))->orderBy('id')->limit($max)->get();

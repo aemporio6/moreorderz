@@ -54,7 +54,7 @@ Route::post('/agent-log', function (\Illuminate\Http\Request $r) {      // owner
 // owner 06-12 04:32: Meta needs a public privacy policy and data deletion page before the WhatsApp app can be published (nothing private on them)
 Route::get('/privacy', fn () => view('legal', ['page' => 'privacy', 'title' => 'Privacy policy', 'updated' => '6 December 2026']));
 Route::get('/data-deletion', fn () => view('legal', ['page' => 'deletion', 'title' => 'Data deletion', 'updated' => '6 December 2026']));
-Route::get('/android-version', fn () => ['code' => preg_match('/android:versionCode="(\d+)"/', (string) @file_get_contents(base_path('tools/android/AndroidManifest.xml')), $m) ? (int) $m[1] : 0, 'name' => \App\Http\Controllers\DeviceController::androidVersion()])->middleware('throttle:60,1');      // owner 04-12 23:48: the phone agent asks if it is up to date (nothing private)
+Route::get('/android-version', fn () => \App\Http\Controllers\DeviceController::androidReleased())->middleware('throttle:60,1');      // owner 04-12 23:48: the phone agent asks if it is up to date (nothing private)
 Route::post('/share-in', fn () => redirect('/#/capture?share=missed'))->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class])->middleware('throttle:30,1');
 Route::post('/print-agent/{id}/done', [\App\Http\Controllers\PrintController::class, 'agentDone'])->whereNumber('id')->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class])->middleware('throttle:240,1');
 // WhatsApp webhook: no sign-in, no CSRF; only bodies signed with the app secret of a WhatsApp connection are read
@@ -76,6 +76,7 @@ Route::post('/api/device/claim', [\App\Http\Controllers\DeviceController::class,
 Route::post('/device/session', [\App\Http\Controllers\DeviceController::class, 'session'])->middleware('throttle:20,1,dv-session');
 Route::middleware([\App\Http\Middleware\DeviceAuth::class, 'throttle:240,1,dv-door'])->group(function () {
     Route::get('/api/device/me', [\App\Http\Controllers\DeviceController::class, 'me']);
+    Route::get('/api/device/now', [\App\Http\Controllers\DeviceController::class, 'now']);      // owner 24-12: the phone agent shows what needs him on top of any app
     Route::post('/api/device/rotate', [\App\Http\Controllers\DeviceController::class, 'rotate']);
     Route::post('/api/device/undo/{id}', [AdminController::class, 'undo'])->whereNumber('id');      // THE BIG PLAN 2.3: Undo right after Do it, in the extension too
     // THE BIG PLAN 2.1: the capture screen through the device door (phone, Chrome extension)
@@ -453,6 +454,7 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::get('sessions', [AdminController::class, 'sessions']);
         Route::get('accounts-dash', [AdminController::class, 'accounts']);
         Route::get('vat-return', [\App\Http\Controllers\FinanceExtrasController::class, 'vat']);
+        Route::post('vat-return/company', [\App\Http\Controllers\FinanceExtrasController::class, 'vatSwitch']);      // owner 24-12: a VAT switch per company
         Route::post('vat-return/book', [\App\Http\Controllers\FinanceExtrasController::class, 'vatBook']);
         Route::post('vat-return/{id}/pay', [\App\Http\Controllers\FinanceExtrasController::class, 'vatPay'])->whereNumber('id');
         Route::get('loans', [\App\Http\Controllers\FinanceExtrasController::class, 'loans']);
@@ -1137,6 +1139,7 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::post('compliance/items', [\App\Http\Controllers\InvoicesController::class, 'complianceCreate']);      // R-ACC-14
         Route::delete('compliance/{id}', [\App\Http\Controllers\InvoicesController::class, 'complianceDelete'])->whereNumber('id');
         Route::get('compliance/companies', [\App\Http\Controllers\InvoicesController::class, 'complianceCompanies']);      // R-ACC-19
+        Route::post('compliance/check', [\App\Http\Controllers\InvoicesController::class, 'complianceCheck']); Route::post('compliance/reminders', [\App\Http\Controllers\InvoicesController::class, 'complianceReminders']);      // owner 24-12: Companies House, reminders per company
         Route::get('compliance/people', [\App\Http\Controllers\InvoicesController::class, 'compliancePeople']);
         Route::get('compliance/documents', [\App\Http\Controllers\InvoicesController::class, 'complianceDocs']);      // R-ACC-15
         Route::post('compliance/documents', [\App\Http\Controllers\InvoicesController::class, 'complianceDocUpload']);

@@ -19,7 +19,7 @@ import android.widget.TextView;
 
 /** Opening the app: three presses once – Display over other apps · Photos · Start the agent. Then it stays on (also after a restart). */
 public class Start extends Activity {
-    private TextView state; private Button b1, b2, b3, b4, b5;
+    private TextView state; private Button b1, b2, b3, b4, b5, b6;
 
     static void startAgent(Context c) {
         Intent s = new Intent(c, Agent.class);
@@ -58,6 +58,10 @@ public class Start extends Activity {
         btn(l, "5. Allow files (it takes a selected PDF / Word / CSV itself)", new View.OnClickListener() { public void onClick(View v) {      // owner 11-12 02:41
             try { startActivity(new Intent("android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION", Uri.parse("package:" + getPackageName()))); }
             catch (Exception e) { try { startActivity(new Intent("android.settings.MANAGE_ALL_FILES_ACCESS_PERMISSION")); } catch (Exception e2) { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); } } } });
+        b6 = btn(l, "6. Connect this phone (messages on top, papers)", new View.OnClickListener() { public void onClick(View v) { startActivity(new Intent(Start.this, Go.class).setAction(Go.CONNECT)); } });      // owner 24-12
+        btn(l, "📄 Papers from WhatsApp Business", new View.OnClickListener() { public void onClick(View v) { startActivity(new Intent(Start.this, PaperList.class)); } });
+        final CheckBox pw = new CheckBox(this); pw.setText("Look for new papers (PDF, Excel, Word) in WhatsApp Business – they wait in the list, nothing goes by itself"); pw.setTextSize(14); pw.setChecked(Papers.on(this)); pw.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() { public void onCheckedChanged(CompoundButton b, boolean on) { getSharedPreferences("mo", 0).edit().putBoolean("papers", on).apply(); Agent.papers(Start.this); } }); l.addView(pw);
+        final CheckBox pb = new CheckBox(this); pb.setText("Also in the ordinary WhatsApp"); pb.setTextSize(14); pb.setChecked(Papers.both(this)); pb.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() { public void onCheckedChanged(CompoundButton b, boolean on) { getSharedPreferences("mo", 0).edit().putBoolean("papers_wa", on).apply(); } }); l.addView(pb);
         b4 = btn(l, "Samsung: keep it running (Battery → Unrestricted) · App info", new View.OnClickListener() { public void onClick(View v) {
             try { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); } catch (Exception e) { } } });
         btn(l, "Open the small window now", new View.OnClickListener() { public void onClick(View v) { startActivity(new Intent(Start.this, Go.class).setAction(Go.BUBBLE)); } });
@@ -81,6 +85,7 @@ public class Start extends Activity {
         b3.setText(on ? "✓ Agent is ON – press to switch it off" : "3. Start the agent");
         String acc = Settings.Secure.getString(getContentResolver(), "enabled_accessibility_services"); boolean sel = acc != null && acc.contains(getPackageName());
         b5.setText(sel ? "✓ Select words anywhere → it asks at once – on" : "4. Select words anywhere → it asks at once (Accessibility)");
+        b6.setText(Door.open(this) ? "✓ Connected" + (Door.who(this).isEmpty() ? "" : " as " + Door.who(this)) : "6. Connect this phone (messages on top, papers)");
         state.setText(!ov ? "Press 1 first – without it the bubble cannot show over other apps." : !ph ? "Without 2 the bubble works, but a screenshot is not noticed by itself." : on ? "All set. The MO bubble is on your screen; take a screenshot to try." : "Press 3 to start.");
         state.setTextColor(Color.parseColor(on && ov ? "#1F7A4D" : "#B7791F"));
         if (on && ov) startAgent(this);
@@ -126,9 +131,9 @@ public class Start extends Activity {
         boolean ov = Agent.canOverlay(this), ph = photos(), on = getSharedPreferences("mo", 0).getBoolean("on", false);
         String acc = Settings.Secure.getString(getContentResolver(), "enabled_accessibility_services"); boolean sel = acc != null && acc.contains(getPackageName());
         boolean bub = Agent.self != null && Agent.self.hasBubble();
-        String r = (ov ? "✓" : "✗") + " Display over other apps\n" + (ph ? "✓" : "✗") + " Photos\n" + (on ? "✓" : "✗") + " Agent switched on\n" + (bub ? "✓" : "✗") + " Round logo on the screen\n" + (sel ? "✓" : "✗") + " Accessibility (select words / pictures\n" + (files() ? "✓" : "✗") + " Files (a selected PDF / Word / CSV)\n…now the screen test: press \"Start now\" – the small window must open with this screen in the editor.";
+        String r = (ov ? "✓" : "✗") + " Display over other apps\n" + (ph ? "✓" : "✗") + " Photos\n" + (on ? "✓" : "✗") + " Agent switched on\n" + (bub ? "✓" : "✗") + " Round logo on the screen\n" + (sel ? "✓" : "✗") + " Accessibility (select words / pictures\n" + (files() ? "✓" : "✗") + " Files (a selected PDF / Word / CSV)\n" + (Papers.readable(this) ? "✓" : "✗") + " WhatsApp Business papers\n" + (Door.open(this) ? "✓" : "✗") + " Connected (messages on top)\n…now the screen test: press \"Start now\" – the small window must open with this screen in the editor.";
         state.setText(r); state.setTextColor(Color.parseColor("#1F2933"));
-        Log.e(this, "selftest", ov && ph && on && bub && sel, "overlay=" + ov + " photos=" + ph + " on=" + on + " bubble=" + bub + " access=" + sel + " acc_list=" + (acc == null ? "none" : acc.replaceAll("[^/:A-Za-z0-9._]", "").replaceAll(".{0,0}", "")));
+        Log.e(this, "selftest", ov && ph && on && bub && sel, "overlay=" + ov + " photos=" + ph + " on=" + on + " bubble=" + bub + " papers=" + Papers.readable(this) + " door=" + Door.open(this) + " access=" + sel + " acc_list=" + (acc == null ? "none" : acc.replaceAll("[^/:A-Za-z0-9._]", "").replaceAll(".{0,0}", "")));
         Log.flush(this);
         h.postDelayed(new Runnable() { public void run() { startActivity(new Intent(Start.this, Shot.class)); } }, 2500);
     }

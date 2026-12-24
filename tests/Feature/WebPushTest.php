@@ -47,7 +47,7 @@ class WebPushTest extends TestCase
         Notify::push($this->owner->id, 'ACCESS', 'First news', '#/mail'); Notify::push($this->owner->id, 'APPROVAL', 'Second news', '#/tasks');
         $this->assertSame(1, WebPush::run());
         $this->assertCount(1, $got); $this->assertSame('aes128gcm', $got[0][1]['Content-Encoding']); $this->assertStringStartsWith('vapid t=', $got[0][1]['Authorization']);
-        $this->assertSame(['2 new in ' . config('app.name'), 'Second news'], [$got[0][2]['title'], $got[0][2]['body']]);
+        $this->assertSame(['2 new in ' . config('app.name'), "• First news\n• Second news"], [$got[0][2]['title'], $got[0][2]['body']]);
         $this->assertSame(0, WebPush::run());
         // a phone that threw the subscription away is forgotten
         WebPush::$poster = fn () => 410; Notify::push($this->owner->id, 'SYSTEM', 'Third', null); WebPush::run();

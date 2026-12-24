@@ -206,6 +206,19 @@ class AlertRules
     }
 
     /**
+     * Owner 24-12 18:17: does this alert need the person now (it pops up), or can it wait in the bell? Now = somebody gave or sent back a task, wrote to him,
+     * is stuck on him, pressed Remind, an URGENT task, and his own morning summary once a day. Late / not seen / done / stale = one line a day.
+     */
+    public static function pops(string $code, ?string $template, ?int $taskId): bool
+    {
+        if (in_array($code, ['N6', 'N8', 'N9', 'N11', 'N17', 'MANUAL'], true)) return true;
+        if ($code === 'N13') return $template === null;
+        $t = $taskId ? DB::table('tasks')->where('id', $taskId)->first(['priority', 'source', 'assigned_by_user_id', 'owner_user_id']) : null; if (! $t) return false;
+        if ($code === 'N1') return $t->priority === 'URGENT' || ($t->source !== 'RULE' && $t->assigned_by_user_id && (int) $t->assigned_by_user_id !== (int) $t->owner_user_id);
+        return $code === 'N7' && $t->priority === 'URGENT';
+    }
+
+    /**
      * The one door for every alert: queue rule $code for one person on each of the rule's channels.
      * Returns the tm_messages ids written (empty when the rule is off, or the task is blocked for N2/N3/N5/N12).
      * $template overrides the rule's template (N13 team digest). Never twice: UNIQUE (event_key, channel).
@@ -237,7 +250,7 @@ class AlertRules
                 'status' => $ch === 'INAPP' ? 'SENT' : ($error ? 'FAILED' : 'QUEUED'), 'error' => $error, 'send_after' => $ch !== 'INAPP' && ! $error && $later ? $later[0] : null, 'note' => $ch !== 'INAPP' && ! $error && $later ? $later[1] : null, 'sent_at' => $ch === 'INAPP' ? now() : null, 'failed_at' => $error ? now() : null, 'created_at' => now()];
             if (! DB::table('tm_messages')->insertOrIgnore($row)) continue;
             $ids[] = (int) DB::table('tm_messages')->where('event_key', $key)->where('channel', $ch)->value('id');
-            if ($ch === 'INAPP') Notify::push($userId, 'TASK', $m['text'], $taskId ? '#/tasks' : null, $taskId, false);      // its own row is above
+            if ($ch === 'INAPP') Notify::push($userId, 'TASK', $m['text'], $taskId ? '#/tasks' : ($code === 'N13' && $template === null ? '#/today' : null), $taskId, false, self::pops($code, $template, $taskId) ? 'NOW' : 'DAY', $taskId && ! self::pops($code, $template, $taskId) && isset(Notify::LINES[$code]) ? $code : null);      // its own row is above
         }
         if ($ids && $taskId) DB::table('tasks')->where('id', $taskId)->update(['last_notified_at' => now()]);
         return $ids;

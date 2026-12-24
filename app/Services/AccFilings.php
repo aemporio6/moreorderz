@@ -103,6 +103,7 @@ class AccFilings
         $types = self::types($ent); $toOwner = Choices::get('ACC_REMINDERS_UNASSIGNED', $ent) !== 'NOBODY';
         $owners = DB::table('t_users')->where('fk_id_ent', $ent)->where('f_active', 1)->where('role_code', 'OWNER')->pluck('id')->map(fn ($x) => (int) $x)->all();
         $items = DB::table('acc_obligations')->where('fk_id_ent', $ent)->where('f_done', 0)->whereNotIn('status', ['FILED', 'PAID', 'NOT_REQUIRED'])
+            ->where(fn ($w) => $w->where('entity_type', '<>', 'COMPANY')->orWhereNotIn('entity_id', CompaniesHouse::off($ent) ?: [0]))
             ->where('due_date', '<=', date('Y-m-d', strtotime("$today +120 days")))->orderBy('due_date')->get()->all();
         $names = self::names($items); $by = [];
         foreach ($items as $o) {
@@ -131,6 +132,7 @@ class AccFilings
         $areas = array_values(array_filter(is_array($f['area'] ?? null) ? $f['area'] : explode(',', (string) ($f['area'] ?? ''))));
         $q = DB::table('acc_obligations as o')->leftJoin('cat_company_house as c', fn ($j) => $j->on('c.id', '=', 'o.entity_id')->where('o.entity_type', 'COMPANY'))
             ->leftJoin('t_account as a', fn ($j) => $j->on('a.id', '=', 'o.entity_id')->where('o.entity_type', 'PERSON'))->where('o.fk_id_ent', $ent)
+            ->when(empty($f['entity']) && empty($f['company']), fn ($q) => $q->where(fn ($w) => $w->where('o.entity_type', '<>', 'COMPANY')->orWhereNotIn('o.entity_id', CompaniesHouse::off($ent) ?: [0])))      // reminders off: seen only on the company itself
             ->when($areas, fn ($q) => $q->whereIn('o.area', $areas))->when(! empty($f['type']), fn ($q) => $q->where('o.type_code', $f['type']))
             ->when(($f['assigned'] ?? '') === 'none', fn ($q) => $q->where('o.fk_assigned', 0))->when(ctype_digit((string) ($f['assigned'] ?? '')), fn ($q) => $q->where('o.fk_assigned', (int) $f['assigned']))
             ->when(! empty($f['company']), fn ($q) => $q->where('o.entity_type', 'COMPANY')->where('o.entity_id', (int) $f['company']))
@@ -287,7 +289,7 @@ class AccFilings
     private static function counts(int $ent, string $et, string $today, string $soonDate): array
     {
         $out = [];
-        foreach (DB::table('acc_obligations')->where('fk_id_ent', $ent)->where('entity_type', $et)->where('f_done', 0)->orderBy('due_date')->get(['entity_id', 'due_date', 'title']) as $o) {
+        foreach (DB::table('acc_obligations')->where('fk_id_ent', $ent)->where('entity_type', $et)->when($et === 'COMPANY', fn ($q) => $q->whereNotIn('entity_id', CompaniesHouse::off($ent) ?: [0]))->where('f_done', 0)->orderBy('due_date')->get(['entity_id', 'due_date', 'title']) as $o) {
             $c = &$out[(int) $o->entity_id]; $c ??= ['overdue' => 0, 'soon' => 0, 'next_due' => null, 'next_title' => null];
             if ($o->due_date < $today) $c['overdue']++; elseif ($o->due_date <= $soonDate) $c['soon']++;
             if ($o->due_date >= $today && ! $c['next_due']) { $c['next_due'] = $o->due_date; $c['next_title'] = $o->title; }
@@ -303,10 +305,11 @@ class AccFilings
         $q = DB::table('cat_company_house as c')->leftJoin('acc_company_settings as s', fn ($j) => $j->on('s.fk_id_company', '=', 'c.id')->where('s.fk_id_ent', $ent))
             ->where(fn ($w) => $w->whereNull('c.f_active')->orWhere('c.f_active', 1));
         if (($t = trim((string) ($f['q'] ?? ''))) !== '') $q->where(fn ($w) => $w->where('c.company_name', 'like', "%$t%")->orWhere('c.registration_no', 'like', "%$t%")->orWhere('c.vat_no', 'like', "%$t%")->orWhere('c.id', ctype_digit($t) ? (int) $t : -1));
-        $rows = $q->orderBy('c.company_name')->limit(500)->get(['c.id', 'c.company_name', 'c.registration_no', 'c.vat_no', 's.f_tracked', 's.vat_registered', 's.paye_registered', 's.fk_accountant'])
+        $rows = $q->orderBy('c.company_name')->limit(500)->get(['c.id', 'c.company_name', 'c.registration_no', 'c.vat_no', 's.f_tracked', 's.vat_registered', 's.paye_registered', 's.fk_accountant', 's.ch_status', 's.ch_name', 's.ch_note', 's.ch_overdue', 's.ch_accounts_due', 's.ch_cs_due', 's.ch_checked_at'])
             ->map(fn ($c) => ['id' => (int) $c->id, 'name' => $c->company_name, 'reg_no' => $c->registration_no, 'vat_no' => $c->vat_no, 'tracked' => $c->f_tracked === null ? true : (bool) $c->f_tracked,
-                'vat' => (bool) $c->vat_registered, 'paye' => (bool) $c->paye_registered, 'accountant' => $acc[(int) $c->fk_accountant] ?? '', ] + ($cnt[(int) $c->id] ?? ['overdue' => 0, 'soon' => 0, 'next_due' => null, 'next_title' => null]));
+                'vat' => (bool) $c->vat_registered, 'paye' => (bool) $c->paye_registered, 'accountant' => $acc[(int) $c->fk_accountant] ?? '', 'ch' => $c->ch_checked_at ? ['status' => $c->ch_status, 'name' => $c->ch_name, 'note' => $c->ch_note, 'late' => (bool) $c->ch_overdue, 'gone' => CompaniesHouse::dissolved($c->ch_status), 'accounts_due' => $c->ch_accounts_due, 'cs_due' => $c->ch_cs_due, 'at' => substr((string) $c->ch_checked_at, 0, 10), 'url' => ($no = CompaniesHouse::number($c->registration_no)) ? CompaniesHouse::URL . $no : null] : null] + ($cnt[(int) $c->id] ?? ['overdue' => 0, 'soon' => 0, 'next_due' => null, 'next_title' => null]));
         if (($f['filter'] ?? '') === 'overdue') $rows = $rows->filter(fn ($r) => $r['overdue'] > 0);
+        if (($f['filter'] ?? '') === 'gone') $rows = $rows->filter(fn ($r) => $r['ch']['gone'] ?? false);
         if (($f['filter'] ?? '') === 'untracked') $rows = $rows->filter(fn ($r) => ! $r['tracked']);
         return ['rows' => $rows->values()->all()];
     }

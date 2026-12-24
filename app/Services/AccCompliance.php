@@ -94,7 +94,7 @@ class AccCompliance
     {
         $inc = self::inc($co); $fromCh = false;
         if ($s && $s->cs_review_date) $anchor = substr((string) $s->cs_review_date, 0, 10);
-        elseif (! empty($co->confirmation_statement_date)) { $anchor = substr((string) $co->confirmation_statement_date, 0, 10); if ($s && strtoupper((string) $s->cs_date_is) === 'DUE') $anchor = self::plusDays($anchor, -14); $fromCh = true; }
+        elseif (! empty($co->confirmation_statement_date)) { $anchor = substr((string) $co->confirmation_statement_date, 0, 10); if (($s && $s->cs_date_is ? strtoupper((string) $s->cs_date_is) : AccFilings::setting((int) ($co->fk_id_ent ?? 0) ?: 1, 'cs_date_is', 'REVIEW')) === 'DUE') $anchor = self::plusDays($anchor, -14); $fromCh = true; }
         elseif ($inc) $anchor = self::addMonths($inc, 12);
         else return [];
         $firstReview = $inc ? self::addMonths($inc, 12) : null; $out = [];

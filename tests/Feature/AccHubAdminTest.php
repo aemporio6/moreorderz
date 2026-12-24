@@ -107,7 +107,7 @@ class AccHubAdminTest extends TestCase
         $this->assertTrue(\App\Services\TaskEngine::isOpen('SYS_ERROR', ['acc_reminders_sender', 1]));
         $this->assertSame(0, DB::table('tm_messages')->where('rule_code', 'N17')->count(), 'nothing sent');
         Settings::set('EMAIL_SENDER_ADDRESS', 'filings@example.test', 1);
-        $co = $this->co(); DB::table('acc_company_settings')->insert(RecordService::fillNotNull('acc_company_settings', ['fk_id_ent' => 1, 'fk_id_company' => $co, 'f_tracked' => 0]));
+        $co = $this->co(); DB::table('acc_company_settings')->insert(RecordService::fillNotNull('acc_company_settings', ['fk_id_ent' => 1, 'fk_id_company' => $co, 'f_tracked' => 1, 'track_from' => '2090-01-01']));
         $this->item($co, '2026-11-29', 'CT', ['fk_assigned' => $this->owner->id]);
         $a = H::job(1, '2026-11-22'); $b = H::job(1, '2026-11-22');
         $this->assertSame(['OK', 'OK'], [$a['status'], $b['status']]);

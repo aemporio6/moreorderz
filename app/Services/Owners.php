@@ -31,12 +31,12 @@ class Owners
     }
 
     /** A task given to an Owner: the other Owners watch it and get the same bell. Returns how many were added. */
-    public static function share(int $taskId, int $ownerId, int $ent, string $title, ?string $url): int
+    public static function share(int $taskId, int $ownerId, int $ent, string $title, ?string $url, string $level = 'NOW'): int
     {
         if (! self::is($ownerId)) return 0; $n = 0;
         foreach (self::ids($ent) as $o) { if ($o === $ownerId) continue;
             DB::table('task_watchers')->insertOrIgnore(['task_id' => $taskId, 'user_id' => $o]);
-            try { Notify::push($o, 'TASK', $title, $url ?: '#/tasks', $taskId); } catch (\Throwable $e) {}
+            try { Notify::push($o, 'TASK', $title, $url ?: '#/tasks', $taskId, true, $level); } catch (\Throwable $e) {}
             $n++; }
         return $n;
     }

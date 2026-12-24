@@ -25,13 +25,19 @@ class FinanceExtrasController extends Controller
     {
         $this->can($r, 'finance.MONEY'); $ent = (int) Context::ent();
         return $this->run(function () use ($r, $ent) {
-            $periods = F::vatPeriods($ent); $from = (string) ($r->query('from') ?: $periods[1]['from']); $to = (string) ($r->query('to') ?: $periods[1]['to']);
-            $saved = DB::table('mo_vat_returns')->where(['fk_id_ent' => $ent, 'period_from' => $from, 'period_to' => $to])->first();
-            return ['periods' => $periods, 'from' => $from, 'to' => $to, 'calc' => F::vatCalc($ent, $from, $to), 'saved' => $saved, 'card' => \App\Services\VatCard::card($ent, $from, $to),
+            $V = \App\Services\VatCompany::class; $reg = $V::registered($ent); if (! $V::any($ent)) return ['none' => true, 'companies' => $V::table($ent)];
+            $co = (int) $r->query('company'); $co = isset($reg[$co]) ? $co : (int) array_key_first($reg); $periods = F::vatPeriods($ent, $co ?: null); $from = (string) ($r->query('from') ?: $periods[1]['from']); $to = (string) ($r->query('to') ?: $periods[1]['to']);
+            $saved = DB::table('mo_vat_returns')->where(['fk_id_ent' => $ent, 'fk_id_company' => $co, 'period_from' => $from, 'period_to' => $to])->first();
+            return ['company' => $co, 'registered' => array_map(fn ($x) => ['id' => (int) $x->id, 'name' => $x->company_name], array_values($reg)), 'companies' => $V::table($ent), 'periods' => $periods, 'from' => $from, 'to' => $to, 'calc' => F::vatCalc($ent, $from, $to, $co ?: null), 'saved' => $saved, 'card' => \App\Services\VatCard::card($ent, $from, $to, $co ?: null),
                 'banks' => DB::table('fin_bank_accounts')->where('company_id', $ent)->where('is_active', 1)->get(['id', DB::raw("CONCAT(bank_name, ' · ', COALESCE(account_label,'')) name"), 'currency'])];
         });
     }
-    public function vatBook(Request $r) { return $this->run(fn () => F::vatBook((int) Context::ent(), (string) $r->input('from'), (string) $r->input('to'), $r->input('reference'))); }
+    public function vatBook(Request $r) { return $this->run(fn () => F::vatBook((int) Context::ent(), (string) $r->input('from'), (string) $r->input('to'), $r->input('reference'), (int) $r->input('company') ?: null)); }
+    /** Owner 24-12: the VAT switch of ONE company – kept in the Accountancy Hub; only the switch, its date, scheme and quarters change. */
+    public function vatSwitch(Request $r)
+    {
+        \App\Services\Perm::need($r->user(), 'setup.accHub'); return $this->run(fn () => \App\Services\VatCompany::set((int) Context::ent(), (int) $r->input('company'), $r->boolean('on'), $r->only(['date', 'stagger', 'frequency', 'scheme']), $r->user()));
+    }
     public function vatPay(Request $r, int $id) { return $this->run(fn () => F::vatPay((int) Context::ent(), $id, (int) $r->input('bank'), (string) ($r->input('date') ?: date('Y-m-d')))); }
 
     public function loans(Request $r) { $this->can($r, 'finance.MONEY'); return F::loansPage((int) Context::ent()); }

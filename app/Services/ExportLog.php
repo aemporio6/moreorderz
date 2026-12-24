@@ -110,7 +110,7 @@ class ExportLog
         if ($why && ! $real) {
             $who = $u->display_name ?: $u->login_id;
             foreach (DB::table('t_users')->where('role_code', 'OWNER')->whereNull('custom_role')->where('f_active', 1)->pluck('id') as $o)
-                Notify::push((int) $o, 'ACCESS', "⬇ $who took out {$k['what']}" . ($rows !== null ? " – $rows rows" : '') . ': ' . implode(' · ', $why) . ' – ' . date('d M H:i'), '#/exports?id=' . $id);
+                Notify::push((int) $o, 'ACCESS', "⬇ $who took out {$k['what']}" . ($rows !== null ? " – $rows rows" : '') . ': ' . implode(' · ', $why) . ' – ' . date('d M H:i'), '#/exports?id=' . $id, null, true, 'DAY');
         }
         return $id;
     }

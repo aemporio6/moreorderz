@@ -90,18 +90,45 @@ class WebPush
         return \Illuminate\Support\Facades\Http::withHeaders($headers)->timeout(10)->withBody($body, 'application/octet-stream')->post((string) $sub->endpoint)->status();
     }
 
+    /**
+     * The phone agent asks "anything for me now?" (owner 24-12 18:17: seen on top of any app, not hidden at the side). Gives each message once, with its
+     * buttons; a push that came while the phone slept is not given again.
+     */
+    public static function forAgent(object $device, object $u): array
+    {
+        DB::table('sys_devices')->where('id', $device->id)->update(['now_at' => now()]);
+        $quiet = PersonChannels::quietUntil(PersonChannels::account((int) $u->id)) !== null;
+        $q = DB::table('tm_notifications')->where('user_id', $u->id)->whereNull('popped_at')->whereNull('pushed_at')->whereNull('read_at')->where('created_at', '>=', now()->subHours(12))->when(Choices::get('BELL_POPS', null) !== 'ALL', fn ($q) => $q->where('level', 'NOW'));
+        $rows = $q->orderBy('id')->limit(10)->get(['id', 'user_id', 'task_id', 'text', 'url', 'type'])->filter(fn ($x) => ! $quiet || in_array($x->type, ['ACCESS', 'APPROVAL'], true) || ($x->task_id && DB::table('tasks')->where('id', $x->task_id)->value('priority') === 'URGENT'))->values();
+        $out = [];
+        foreach ($rows as $r) {
+            if (! DB::table('tm_notifications')->where('id', $r->id)->whereNull('popped_at')->update(['popped_at' => now(), 'pushed_at' => now()])) continue;
+            $out[] = ['id' => (int) $r->id, 'title' => Notify::TYPES[$r->type] ?? (string) config('app.name'), 'text' => mb_strimwidth((string) $r->text, 0, 400, '…'), 'url' => rtrim((string) config('app.url'), '/') . '/' . ltrim((string) ($r->url ?: '#/today'), '/'),
+                'actions' => array_map(fn ($a) => ['title' => $a['title'], 'url' => rtrim((string) config('app.url'), '/') . $a['url']], PushActions::for($r))];
+        }
+        return ['items' => $out, 'to_place' => DB::table('mo_intake')->where('user_id', $u->id)->where('status', 'NEW')->count(), 'every' => 45];
+    }
+
     /** Every minute: what is new in each person's bell goes to his phones – one push per person. */
     public static function run(): int
     {
         if (! \Illuminate\Support\Facades\Schema::hasTable('push_subscriptions') || (string) Settings::get('WEB_PUSH', null, 'ON') === 'OFF') return 0;
         $users = DB::table('push_subscriptions')->distinct()->pluck('user_id'); $sent = 0;
+        $all = Choices::get('BELL_POPS', null) === 'ALL';
         foreach ($users as $uid) {
-            $new = DB::table('tm_notifications')->where('user_id', $uid)->whereNull('pushed_at')->whereNull('read_at')->where('created_at', '>=', now()->subMinutes(30))->orderBy('id')->get(['id', 'user_id', 'task_id', 'text', 'url', 'type']);
+            // owner 24-12 18:17: only what needs him (level NOW). The phone agent shows it on top of any app – while it is awake (asked in the last 3 minutes)
+            // it gets the first word; what it did not take by then goes by push, so nothing is lost and nothing comes twice.
+            $agent = DB::table('sys_devices')->where('user_id', $uid)->where('kind', 'APP')->where('status', 'ACTIVE')->where('now_at', '>=', now()->subMinutes(3))->exists();
+            $quiet = PersonChannels::quietUntil(PersonChannels::account((int) $uid)) !== null;
+            $new = DB::table('tm_notifications')->where('user_id', $uid)->whereNull('pushed_at')->whereNull('popped_at')->whereNull('read_at')->where('created_at', '>=', now()->subHours($quiet ? 12 : 10))->when(! $all, fn ($q) => $q->where('level', 'NOW'))
+                ->when($agent, fn ($q) => $q->where('created_at', '<', now()->subMinutes(3)))->orderBy('id')->limit(20)->get(['id', 'user_id', 'task_id', 'text', 'url', 'type']);
+            if ($quiet) $new = $new->filter(fn ($x) => in_array($x->type, ['ACCESS', 'APPROVAL'], true) || ($x->task_id && DB::table('tasks')->where('id', $x->task_id)->value('priority') === 'URGENT'))->values();      // the rest waits for the morning
             if ($new->isEmpty()) continue;
             DB::table('tm_notifications')->whereIn('id', $new->pluck('id'))->update(['pushed_at' => now()]);
             $f = $new->last(); $n = $new->count();
             // owner 23-12: each push is its own notification (own tag) so it pops on the screen with sound, never quietly replacing the last one
-            $msg = ['title' => $n > 1 ? "$n new in " . config('app.name') : (Notify::TYPES[$f->type] ?? config('app.name')), 'body' => mb_strimwidth((string) $f->text, 0, 180, '…'), 'url' => '/' . ltrim((string) ($n > 1 ? '#/home' : ($f->url ?: '#/home')), '/'), 'tag' => 'mo-' . $f->id];
+            $lines = $new->take(4)->map(fn ($x) => '• ' . mb_strimwidth((string) $x->text, 0, 90, '…'))->implode("\n") . ($n > 4 ? "\n… +" . ($n - 4) : '');
+            $msg = ['title' => $n > 1 ? "$n new in " . config('app.name') : (Notify::TYPES[$f->type] ?? config('app.name')), 'body' => $n > 1 ? $lines : mb_strimwidth((string) $f->text, 0, 180, '…'), 'url' => '/' . ltrim((string) ($n > 1 ? '#/home' : ($f->url ?: '#/home')), '/'), 'tag' => 'mo-' . $f->id];
             if ($n === 1 && \Illuminate\Support\Facades\Schema::hasTable('push_actions') && ($acts = PushActions::for($f))) { $msg['actions'] = $acts; $msg['tag'] = 'mo-' . $f->id; }      // owner 19-12 22:12: answer from the notification itself
             foreach (DB::table('push_subscriptions')->where('user_id', $uid)->get() as $s) {
                 try { $st = self::sendTo($s, $msg); } catch (\Throwable $e) { $st = 0; report($e); }

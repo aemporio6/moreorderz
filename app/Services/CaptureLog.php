@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\DB;
  */
 class CaptureLog
 {
-    public const FROM = ['CAPTURE' => 'Capture screen', 'PHONE' => 'Linked phone', 'CHROME' => 'Chrome extension', 'SHARE' => 'Phone share', 'SCREENSHOT' => 'Screenshot', 'UPLOAD' => 'Import anything', 'PASTE' => 'Pasted', 'DRIVE' => 'Drive link', 'LINK' => 'Link'];
+    public const FROM = ['CAPTURE' => 'Capture screen', 'PHONE' => 'Linked phone', 'PHONE_LIST' => 'WhatsApp papers (phone list)', 'CHROME' => 'Chrome extension', 'SHARE' => 'Phone share', 'SCREENSHOT' => 'Screenshot', 'UPLOAD' => 'Import anything', 'PASTE' => 'Pasted', 'DRIVE' => 'Drive link', 'LINK' => 'Link'];
     /** Records whose captured amount is about money someone has to book. */
     private const MONEY = ['t_src_po', 't_src_payments', 'fin_expenses', 't_sales', 't_src_shipments', 't_src_cycles', 't_src_suppliers', 't_sale_order_reminders'];
     public const BOOKERS = ['OWNER', 'MANAGER', 'FINANCE', 'ACCOUNTANT'];

@@ -28,6 +28,7 @@ class DeviceController extends Controller
     public function start(Request $r) { return $this->run(fn () => Devices::start((string) $r->input('kind', 'CHROME'), $r->input('name'), $r->userAgent(), $r->ip()), true); }
     public function claim(Request $r) { return $this->run(fn () => Devices::claim((string) $r->input('pair'), (string) $r->input('secret'), $r->ip()), true); }
     public function me(Request $r) { $d = $r->attributes->get('device'); return ['device' => $d->name, 'kind' => $d->kind, 'user' => Auth::user()->display_name, 'company' => (string) \DB::table('t_enterprise')->where('id', $d->fk_id_ent)->value('ent_name'), 'until' => (string) \DB::table('sys_devices')->where('id', $d->id)->value('expires_at')]; }
+    public function now(Request $r) { return \App\Services\WebPush::forAgent($r->attributes->get('device'), $r->user() ?? Auth::user()); }
     public function rotate(Request $r) { return Devices::rotate($r->attributes->get('device'), $r->ip()); }
 
     /** A linked phone opens the app without a password (only a phone key, only its person, his network rules). */
@@ -45,11 +46,13 @@ class DeviceController extends Controller
 
     // ---- the tool side (signed in) ----
     /** THE BIG PLAN 2.5: the Android app (MoreOrderz in the text menu and in Share) – built by tools/android/build.sh. */
-    public static function androidVersion(): string { return preg_match('/android:versionName="([^"]+)"/', (string) @file_get_contents(base_path('tools/android/AndroidManifest.xml')), $m) ? $m[1] : ''; }
+    /** The version of the app file that lies ready (tools/android/RELEASED) – the source may already be further; the phone is told only of a file it can really take. */
+    public static function androidReleased(): array { $t = (string) @file_get_contents(base_path('tools/android/RELEASED')); return ['code' => preg_match('/^code=(\d+)/m', $t, $m) ? (int) $m[1] : 0, 'name' => preg_match('/^name=(\S+)/m', $t, $m) ? $m[1] : '']; }
+    public static function androidVersion(): string { return self::androidReleased()['name']; }
     public function androidApp(Request $r)
     {
         $f = base_path('tools/android/MoreOrderzCapture.apk'); abort_unless(is_file($f), 404, 'The Android app is not built yet.');
-        $v = preg_match('/android:versionName="([^"]+)"/', (string) @file_get_contents(base_path('tools/android/AndroidManifest.xml')), $m) ? $m[1] : '';
+        $v = self::androidVersion();
         return response()->download($f, 'MoreOrderzCapture' . ($v !== '' ? '-v' . $v : '') . '.apk', ['Content-Type' => 'application/vnd.android.package-archive', 'Cache-Control' => 'no-store']);      // owner 04-12 22:37: the version in the file name – an old download is never opened by mistake
     }
 

@@ -46,7 +46,7 @@ class Duties
     {
         $n = 0; $own = DB::table('t_users')->where('f_active', 1)->where('role_code', 'OWNER')->whereNull('custom_role')->pluck('id');
         foreach (self::matrix() as $r) foreach ($r['pairs'] as $p) { if (! Cache::add("duty:{$r['user_id']}:{$p['key']}", 1, now()->addDays(30))) continue;
-            foreach ($own as $o) Notify::push((int) $o, 'ACCESS', "{$r['who']} {$p['text']} – one person holds both sides. Take one away on the access card, or keep it knowingly.", '#/risk-activity'); $n++; }
+            foreach ($own as $o) Notify::push((int) $o, 'ACCESS', "{$r['who']} {$p['text']} – one person holds both sides. Take one away on the access card, or keep it knowingly.", '#/risk-activity', null, true, 'DAY'); $n++; }
         return $n;
     }
 }

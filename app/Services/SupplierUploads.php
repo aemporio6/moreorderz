@@ -97,7 +97,7 @@ class SupplierUploads
         DB::table('sys_share_links')->where('id', $l->id)->increment('used_count');
         Audit::log('sys_share_links', (int) $l->id, 'UPDATE', ['use' => 'files sent', 'files' => count($made), 'ip' => $ip], 'Supplier upload link used', $ent);
         $sup = (string) DB::table('t_src_suppliers')->where('id', $sid)->value('supplier_name');
-        if ($l->created_by) Notify::push((int) $l->created_by, 'SOURCING', count($made) . " file(s) came in from $sup.", '#/supplier-inbox');
+        if ($l->created_by) Notify::push((int) $l->created_by, 'SOURCING', count($made) . " file(s) came in from $sup.", '#/supplier-inbox', null, true, 'DAY');
         return ['message' => 'Thank you – ' . count($made) . ' file(s) received. 谢谢，已收到 ' . count($made) . ' 个文件。', 'documents' => $made];
     }
 

@@ -31,7 +31,7 @@ class AccFilingsTest extends TestCase
     public function test_r12_digest_once_per_day(): void
     {
         F::saveType(1, 'CT600', ['reminder_days' => '30,14'], $this->owner);
-        $co = $this->co('Digest Test Ltd'); DB::table('acc_company_settings')->insert(RecordService::fillNotNull('acc_company_settings', ['fk_id_ent' => 1, 'fk_id_company' => $co, 'f_tracked' => 0]));
+        $co = $this->co('Digest Test Ltd'); DB::table('acc_company_settings')->insert(RecordService::fillNotNull('acc_company_settings', ['fk_id_ent' => 1, 'fk_id_company' => $co, 'f_tracked' => 1, 'track_from' => '2090-01-01']));
         $id = $this->item($co, '2026-12-06', ['fk_assigned' => $this->owner->id]);
         $this->assertSame('Digest Test Ltd: Test item – 06-12-2026 (due in 14 days)', F::line('Digest Test Ltd', 'Test item', '2026-12-06', 14));
         F::reminders(1, '2026-11-22');

@@ -121,7 +121,7 @@ class ShareLinks
                 $set = ['supplier_confirmed_at' => now(), 'supplier_change_note' => null]; if ($po->status === 'CONFIRMED') $set['status'] = 'SENT';      /* the step "Sent / confirmed" is done */
                 DB::table('t_src_po')->where('id', $po->id)->update($set); self::used($l, 'PO accepted', [], $ip);
                 TaskEngine::close('SRC_PO_CHANGE_ASKED', [$po->id], 'The supplier accepted the PO');
-                if ($owner) Notify::push($owner, 'SOURCING', "The supplier confirmed PO $no.", '#/po/' . $po->id);
+                if ($owner) Notify::push($owner, 'SOURCING', "The supplier confirmed PO $no.", '#/po/' . $po->id, null, true, 'DAY');
                 return ['message' => 'Thank you – the purchase order is confirmed.'];
             }
             if ($action === 'change') {
@@ -154,7 +154,7 @@ class ShareLinks
             }
             foreach ($made as $doc) EventBus::fire('DOC_ADDED', 't_src_documents', $doc, ['po' => (int) $po->id, 'via' => 'share link'], $ent);
             self::used($l, 'Production photos', ['photos' => count($made)], $ip);
-            if ($owner) Notify::push($owner, 'SOURCING', count($made) . " production photo(s) came in for PO $no.", '#/po/' . $po->id);
+            if ($owner) Notify::push($owner, 'SOURCING', count($made) . " production photo(s) came in for PO $no.", '#/po/' . $po->id, null, true, 'DAY');
             return ['message' => 'Thank you – ' . count($made) . ' photo(s) received.', 'documents' => $made];
         });
     }

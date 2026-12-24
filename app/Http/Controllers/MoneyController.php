@@ -146,7 +146,7 @@ class MoneyController extends Controller
         }
         foreach ($lines as $l) { $l->category = $names[$l->category_code] ?? null; $l->suggest = $l->match_status === 'UNMATCHED' ? \App\Services\BankCategoryHint::suggest($ent, $l) : null; }      // R-FIN-30: a chip, never applied by itself
         return ['filters' => $bf, 'banks' => Money::banks($ent), 'lines' => $lines, 'show' => $show, 'bank' => $bank, 'base' => Fx::base($ent), 'ledger' => $led ? ['filters' => $led, 'totals' => $totals, 'companies' => \App\Services\BankLedger::companies($r->user()), 'statuses' => \App\Services\BankLedger::STATUSES] : null, 'can_edit' => \App\Services\Perm::has($r->user(), 'money.EDIT'),
-            'vat' => \App\Services\Choices::get('VAT_REGISTERED', $ent) === '1',
+            'vat' => \App\Services\VatCompany::any($ent),
             'profiles' => DB::table('bank_statement_profiles')->whereIn('fk_id_ent', [0, $ent])->where('f_active', 1)->orderBy('id')->get(['id', 'name', 'date_format'])] + $this->lists($ent);
     }
 
@@ -377,7 +377,7 @@ class MoneyController extends Controller
         foreach ($rows as $x) $x->status = $x->approval === 'PENDING' ? 'WAITING' : ($x->approval === 'REJECTED' ? 'REJECTED' : ($x->f_active ? ($x->fk_id_bank_line ? 'ON_BANK' : 'BOOKED') : 'CANCELLED'));
         [$rows, $filters, $f] = \App\Services\ExpenseFilters::apply($rows, $r->query());
         return ['rows' => $rows, 'filters' => $filters, 'f' => $f, 'month' => $month, 'total' => round((float) $rows->whereIn('status', ['BOOKED', 'ON_BANK'])->sum('amount_gbp'), 2), 'base' => Fx::base($ent), 'limit' => Approvals::limit($ent, 'EXPENSE', 250),
-            'banks' => DB::table('fin_bank_accounts')->where('company_id', $ent)->where('is_active', 1)->get(['id', 'account_label as name', 'currency']), 'can_add' => \App\Services\Perm::has($r->user(), 'money.EXPENSE'), 'vat' => \App\Services\Choices::get('VAT_REGISTERED', $ent) === '1'] + $this->lists($ent);
+            'banks' => DB::table('fin_bank_accounts')->where('company_id', $ent)->where('is_active', 1)->get(['id', 'account_label as name', 'currency']), 'can_add' => \App\Services\Perm::has($r->user(), 'money.EXPENSE'), 'vat' => \App\Services\VatCompany::any($ent)] + $this->lists($ent);
     }
 
     public function expenseAdd(Request $r)

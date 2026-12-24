@@ -61,7 +61,8 @@ class CaptureController extends Controller
     {
         $this->may($r);
         return $this->run($r, function () use ($r) {
-            $u = $r->user(); $ent = $this->ent(); $src = $this->source($r); $out = []; $err = [];
+            $u = $r->user(); $ent = $this->ent(); $src = $r->attributes->get('device') && $r->boolean('list') ? 'PHONE_LIST' : $this->source($r);      // owner 24-12: papers of the phone's list wait for his OK
+            $out = []; $err = [];
             foreach (array_values((array) $r->file('files', [])) as $i => $f) {
                 try { $out[] = Intake::take($ent, $u, (string) file_get_contents($f->getRealPath()), (string) $f->getClientOriginalName(), $src, null, $r->input("texts.$i"), $r->input("readers.$i")); }
                 catch (\InvalidArgumentException $e) { $err[] = $e->getMessage(); }

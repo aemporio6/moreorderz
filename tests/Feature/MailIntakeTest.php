@@ -45,6 +45,10 @@ class MailIntakeTest extends TestCase
         // the same email again → one item, a copy counted
         $d = $this->row(MailIntake::ingest(1, $this->mail('eBay <ebay@ebay.co.uk>', 'Action required: your account is restricted', "Hello Zentrova Homeware,\nyour selling limits ...")));
         $this->assertSame(['DUP', (int) $w->id], [$d->status, (int) $d->dup_of]); $this->assertSame(1, (int) $this->row($w->id)->dup_count); $this->assertSame(1, DB::table('tasks')->where('rule_code', 'MAIL_ACTION')->count());
+        // good news is no warning (owner 24-12); a hard word still wins
+        $g = $this->row(MailIntake::ingest(1, $this->mail('eBay <ebay@ebay.co.uk>', 'Congratulations! Your account status is now Top Seller', 'Well done.')));
+        $this->assertNotSame('ACCOUNT_WARNING', $g->kind); $this->assertNull($g->task_id);
+        $this->assertSame('ACCOUNT_WARNING', $this->row(MailIntake::ingest(1, $this->mail('eBay <ebay@ebay.co.uk>', 'Congratulations – but your account is still restricted', 'x')))->kind);
         // a look-alike sender → suspicious, nothing made, an alarm
         $l = $this->row(MailIntake::ingest(1, $this->mail('eBay Support <help@ebay-account-security.co>', 'Your account will be suspended – verify now', 'click here')));
         $this->assertSame(['FAIL', null], [$l->trust, $l->task_id]); $this->assertStringContainsString('looks like ebay', (string) $l->why);

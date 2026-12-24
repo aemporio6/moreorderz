@@ -126,7 +126,7 @@ class TaskDigest
         $simple = [
             'APPROVALS WAITING' => \Illuminate\Support\Facades\Schema::hasTable('sys_approvals') ? DB::table('sys_approvals')->where('status', 'PENDING')->count() : 0,
             'RIGHTS REQUESTS' => \Illuminate\Support\Facades\Schema::hasTable('mo_access_requests') ? DB::table('mo_access_requests')->where('status', 'OPEN')->count() : 0,
-            'MESSAGES FAILED (24 h)' => DB::table('tm_messages')->where('status', 'FAILED')->where('failed_at', '>=', now()->subDay())->count(),
+            'MESSAGES FAILED (24 h)' => DB::table('tm_messages')->where('status', 'FAILED')->where('failed_at', '>=', now()->subDay())->where(fn ($w) => $w->whereNull('error')->orWhere('error', 'not like', '%switched off%'))->count(),
             'EVENTS FAILED' => DB::table('sys_events')->where('status', 'FAILED')->count(),
         ];
         foreach ($simple as $h => $c) if ($c) { $n += $c; $out[] = "$h ($c)"; }

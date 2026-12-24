@@ -40,6 +40,7 @@ abstract class TestCase extends BaseTestCase
         \App\Services\BackupHealth::$quiet = true; \App\Services\EasyLogin::$off = false;      // Phase 10.6 is tested on its own (BackupAlarmTest)
         DB::table('sys_settings')->updateOrInsert(['setting_key' => 'TWO_STEP_FOR', 'fk_id_ent' => 0], ['setting_value' => 'OFF']); Settings::flush();
         DB::table('sys_settings')->updateOrInsert(['setting_key' => 'LOGIN_APPROVAL', 'fk_id_ent' => 0], ['setting_value' => 'OFF']); Settings::flush();
+        DB::table('sys_settings')->updateOrInsert(['setting_key' => 'MAIL_ONE_A_DAY', 'fk_id_ent' => 0], ['setting_value' => '0']);      // owner 24-12: tested on its own (CalmBellTest)
         DB::table('sys_settings')->updateOrInsert(['setting_key' => 'OWNER_WATCH', 'fk_id_ent' => 0], ['setting_value' => 'OFF']); Settings::flush();
         DB::table('sys_settings')->updateOrInsert(['setting_key' => 'WA_ONLY_IMPORTANT', 'fk_id_ent' => 0], ['setting_value' => 'OFF']); Settings::flush();
         DB::table('sys_settings')->updateOrInsert(['setting_key' => 'WA_OWNER_ONLY', 'fk_id_ent' => 0], ['setting_value' => 'OFF']); DB::table('sys_settings')->updateOrInsert(['setting_key' => 'WA_DAILY_MAX', 'fk_id_ent' => 0], ['setting_value' => '100000']); Settings::flush();      // owner 19-12: tested on its own (WaOwnerOnlyTest)      // WaRelayTest switches it on      // OwnerWatchTest switches it on

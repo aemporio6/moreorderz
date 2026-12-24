@@ -81,7 +81,7 @@ class Intake
         $t = $text !== null && trim($text) !== '' ? $text : self::read(Storage::disk('local')->path($path), $ext);
         DB::table('mo_intake')->where('id', $id)->update(['text' => mb_substr((string) $t, 0, 200000), 'read_by' => $text !== null && trim($text) !== '' ? ($readBy ?: 'browser') : ($t !== '' ? 'server' : null)]);
         $a = self::analyse($id);
-        $a = self::autoPlace($ent, $u, $id, $a, (bool) $before);      // THE BIG PLAN 3.1: sure → put in place by itself (with Undo); fairly sure → suggested
+        if ($source !== 'PHONE_LIST') $a = self::autoPlace($ent, $u, $id, $a, (bool) $before);      // THE BIG PLAN 3.1: sure → put in place by itself (with Undo); fairly sure → suggested
         return $a;
     }
 

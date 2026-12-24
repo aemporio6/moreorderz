@@ -59,7 +59,7 @@ class AccessReview
     public static function monthly(): int
     {
         if ((int) date('j') !== 1) return 0; $l = self::list(); if (! $l['rows'] || ! Cache::add('access_review:' . date('Y-m'), 1, now()->addDays(40))) return 0;
-        foreach (DB::table('t_users')->where('f_active', 1)->where('role_code', 'OWNER')->whereNull('custom_role')->pluck('id') as $o) Notify::push((int) $o, 'ACCESS', 'Monthly access review: ' . count($l['rows']) . ' right(s) not used in 30 days – remove with one press', '#/risk-activity');
+        foreach (DB::table('t_users')->where('f_active', 1)->where('role_code', 'OWNER')->whereNull('custom_role')->pluck('id') as $o) Notify::push((int) $o, 'ACCESS', 'Monthly access review: ' . count($l['rows']) . ' right(s) not used in 30 days – remove with one press', '#/risk-activity', null, true, 'DAY');
         return count($l['rows']);
     }
 }
