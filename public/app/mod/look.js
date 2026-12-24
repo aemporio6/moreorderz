@@ -69,7 +69,7 @@
     /* numbers: the five that matter, the rest one press away */
     const kp = m.querySelector('.kpis'); if (kp) { kp.classList.add('nl-kpis'); const T5 = ['Records', 'Total sale', 'Profit before fee', 'Marketplace fee', 'Net profit']; const ks = [...kp.children]; const nm = k => (k.querySelector('.lbl') || {}).textContent.replace('?', '').trim();
       const rest = ks.filter(k => !T5.includes(nm(k))); ks.filter(k => nm(k) === 'Records').forEach(k => { const l = k.querySelector('.lbl'); l.childNodes[0].textContent = 'Orders'; }); ks.filter(k => nm(k) === 'Total sale').forEach(k => { k.querySelector('.lbl').childNodes[0].textContent = 'Sales'; });
-      if (rest.length > 1) { rest.forEach(k => k.classList.toggle('nl-hide', !K.more)); const b = document.createElement('button'); b.type = 'button'; b.className = 'nl-link'; const lab = () => { b.textContent = K.more ? 'Fewer numbers' : `${rest.length} more numbers – ${rest.map(nm).join(', ').toLowerCase()}`; }; lab(); b.onclick = () => { K.more = !K.more; rest.forEach(k => k.classList.toggle('nl-hide', !K.more)); lab(); fit(m); }; kp.after(b); }
+      if (rest.length > 1) { rest.forEach(k => k.classList.toggle('nl-hide', !K.more)); const b = document.createElement('button'); b.type = 'button'; b.className = 'nl-link'; const lab = () => { b.textContent = K.more ? 'Fewer numbers' : `${rest.length} more number${rest.length === 1 ? '' : 's'} – ${rest.map(nm).join(', ').toLowerCase()}`; }; lab(); b.onclick = () => { K.more = !K.more; rest.forEach(k => k.classList.toggle('nl-hide', !K.more)); lab(); fit(m); }; kp.after(b); }
       fit(m); setTimeout(() => fit(m), 500); }
 
     const card = $('#slMp') && $('#slMp').closest('.card');
@@ -186,8 +186,8 @@
   /* five numbers in front; a number that is wrong or urgent is never hidden */
   function numbers(m, r) {
     if (m.querySelector('.lay-bar')) return; $$('.kpis', m).forEach(k => { if (k.closest('.modal,.ov')) return; if (!k.classList.contains('nl-kpis')) k.classList.add('nl-kpis'); if (BOARD(r) || OWNHEAD(r) || k.nlDone) return; const T = [...k.children].filter(c => shown(c) && c.matches('.kpi,a,button,div')); if (T.length <= 6) return; k.nlDone = 1;
-      let n = 0; const rest = T.filter(t => t.matches('.err,.warn') || t.querySelector('.kpi.err,.kpi.warn') ? false : ++n > 5); if (rest.length < 2) return; const nm = t => ((t.querySelector('.lbl') || t).textContent || '').replace('?', '').replace(/\s+/g, ' ').trim().slice(0, 26), key = 'k' + r; const b = document.createElement('button'); b.type = 'button'; b.className = 'nl-link';
-      const lab = () => { rest.forEach(t => t.classList.toggle('nl-hide', !K[key])); b.textContent = K[key] ? 'Fewer numbers' : `${rest.length} more numbers – ${rest.slice(0, 3).map(nm).join(', ').toLowerCase()}${rest.length > 3 ? ' …' : ''}`; }; lab(); b.onclick = () => { K[key] = !K[key]; lab(); fit(m); }; k.after(b); });
+      let n = 0; const rest = T.filter(t => t.matches('.err,.warn') || t.querySelector('.kpi.err,.kpi.warn') ? false : ++n > 5); if (!rest.length) return; const nm = t => ((t.querySelector('.lbl') || t).textContent || '').replace('?', '').replace(/\s+/g, ' ').trim().slice(0, 26), key = 'k' + r; const b = document.createElement('button'); b.type = 'button'; b.className = 'nl-link';
+      const lab = () => { rest.forEach(t => t.classList.toggle('nl-hide', !K[key])); b.textContent = K[key] ? 'Fewer numbers' : `${rest.length} more number${rest.length === 1 ? '' : 's'} – ${rest.slice(0, 3).map(nm).join(', ').toLowerCase()}${rest.length > 3 ? ' …' : ''}`; }; lab(); b.onclick = () => { K[key] = !K[key]; lab(); fit(m); }; k.after(b); });
     fit(m);
   }
   /* one line of filters: the search and four in front, the rest behind one button; a filter that is on is always seen */
