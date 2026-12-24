@@ -140,6 +140,8 @@ class BuyingService
     {
         return DB::transaction(function () use ($d) {
             $ent = (int) Context::ent();
+            if (! empty($d['supplier'])) DB::table('t_src_suppliers')->where('id', (int) $d['supplier'])->lockForUpdate()->first(['id']);      // audit 24-12: the same order saved twice in one moment – the second sees the first
+            if (! empty($d['date']) && ($d['date'] < '2000-01-01' || $d['date'] > date('Y-m-d', strtotime('+1 year')))) throw new \InvalidArgumentException('Check the order date: ' . $d['date'] . '.');
             if (! empty($d['rfq'])) {
                 $q = DB::table('t_src_rfq')->where('id', $d['rfq'])->where('fk_id_ent', $ent)->first() ?? throw new \RuntimeException('Quote not found.');
                 if ($q->status !== 'ACCEPTED') throw new \RuntimeException('Accept the quote first.');
@@ -295,6 +297,7 @@ class BuyingService
             SupplierBanks::assertPayable($ent, (int) $po->fk_id_supplier);      /* SUP_BANK: payments to unapproved bank details are blocked */
             $amt = round((float) $d['amount'], 2); $tol = (float) Settings::get('SRC_MONEY_TOL', $ent, 0.009);
             if ($amt <= 0) throw new \InvalidArgumentException('The amount must be more than zero.');
+            if (($d['date'] ?? '') > date('Y-m-d', strtotime('+1 day'))) throw new \InvalidArgumentException('The payment date is in the future. A payment is entered when it is made.');
             if ($amt > $t->remaining_amount + $tol && empty($d['_overpay_ok'])) throw new \RuntimeException('This is more than the ' . number_format($t->remaining_amount, 2) . ' still open on this term.');
             $bank = DB::table('fin_bank_accounts')->where('id', $d['bank'])->where('company_id', $ent)->where('is_active', 1)->first() ?? throw new \RuntimeException('Choose a bank account of this company.');
             $cur = Fx::code($po->fk_id_currency, $ent); $date = $d['date'] ?? date('Y-m-d');
@@ -336,7 +339,7 @@ class BuyingService
     {
         CycleAlerts::touched();      // sourcing alerts run again after this save (R-B_SOURCING-26)
         return DB::transaction(function () use ($d) {
-            $po = self::po((int) $d['po']); $ent = (int) $po->fk_id_ent;
+            $po = self::po((int) $d['po'], true); $ent = (int) $po->fk_id_ent;      // audit 24-12: held – the same order pressed twice ships once
             if (! in_array($po->status, ['CONFIRMED', 'SHIPPED'], true)) throw new \RuntimeException('Confirm the PO before shipping.');
             $lines = $d['lines'] ?? DB::table('t_src_po_lines')->where('fk_id_po', $po->id)->where('f_active', 1)->where(fn ($q) => $q->whereNull('line_type')->orWhereIn('line_type', ['', 'PRODUCT']))->get()->map(fn ($l) => ['po_line' => $l->id, 'qty' => $l->qty_confirmed - self::shippedQty($l->id)])->filter(fn ($l) => $l['qty'] > 0)->values()->all();
             if (! $lines) throw new \RuntimeException('Everything on this PO is already on a shipment.');
@@ -368,10 +371,15 @@ class BuyingService
     {
         CycleAlerts::touched();      // sourcing alerts run again after this save (R-B_SOURCING-26)
         return DB::transaction(function () use ($d) {
-            $s = DB::table('t_src_shipments')->where('id', $d['shipment'])->where('fk_id_ent', Context::ent())->first() ?? throw new \RuntimeException('Shipment not found.');
+            $s = DB::table('t_src_shipments')->where('id', $d['shipment'])->where('fk_id_ent', Context::ent())->lockForUpdate()->first() ?? throw new \RuntimeException('Shipment not found.');
             $ent = (int) $s->fk_id_ent; $date = $d['date'] ?? date('Y-m-d');
+            /* audit 24-12: what an earlier receipt of this shipment already counted is not received again; the rest may come later */
+            $had = DB::table('t_src_grn_lines as l')->join('t_src_grn as g', 'g.id', '=', 'l.fk_id_grn')->where('g.fk_id_shipment', $s->id)->where('g.f_active', 1)->whereNotNull('l.fk_id_po_line')->groupBy('l.fk_id_po_line')->selectRaw('l.fk_id_po_line p, SUM(l.received_qty) q')->pluck('q', 'p')->map(fn ($q) => (float) $q)->all();
+            $before = $had ? DB::table('t_src_grn')->where('fk_id_shipment', $s->id)->where('f_active', 1)->orderByDesc('id')->first(['grn_number', 'posting_status']) : null;
+            $rest = fn ($l) => max(0.0, round((float) $l->actual_qty - ($had[$l->fk_id_po_line] ?? 0), 4));
             $links = DB::table('t_src_shipment_po_link')->where('fk_id_shipment', $s->id)->where('f_active', 1)->get()->keyBy('fk_id_po_line');
-            $in = collect($d['lines'] ?? $links->map(fn ($l) => ['po_line' => $l->fk_id_po_line, 'received' => $l->actual_qty])->values());
+            if ($before && ! $links->contains(fn ($l) => $rest($l) > 0) && ! collect($d['lines'] ?? [])->contains(fn ($l) => empty($l['po_line']))) throw new \RuntimeException("This shipment is already received on {$before->grn_number}" . ($before->posting_status === 'POSTED' ? '.' : ' – that receipt is still a draft: check it and post it.'));
+            $in = collect($d['lines'] ?? $links->filter(fn ($l) => ! $before || $rest($l) > 0)->map(fn ($l) => ['po_line' => $l->fk_id_po_line, 'received' => $rest($l)])->values());
             $gid = DB::table('t_src_grn')->insertGetId(['fk_id_ent' => $ent, 'grn_code' => ($no = Numbering::next('GRN', $ent, $date)), 'grn_number' => $no, 'fk_id_cycle' => $s->fk_id_cycle, 'fk_id_shipment' => $s->id, 'fk_id_warehouse' => $d['location'],
                 'arrival_date' => $date, 'grn_date' => $date, 'received_by' => (string) Context::userId(), 'posting_status' => 'DRAFT', 'status' => 'DRAFT', 'created_by' => Context::userId(), 'f_active' => 1, 'created_at' => now(), 'grn_source' => 'PO']);
             $exp = 0; $rec = 0; $dmg = 0; $mis = 0;
@@ -385,13 +393,16 @@ class BuyingService
                     $rec += $r; $wrong[] = "$r × {$p->SKU_VENDOR}"; continue;
                 }
                 $link = $links[$l['po_line']] ?? throw new \RuntimeException('A GRN line must be on this shipment.');
-                $r = (float) $l['received']; $dg = (float) ($l['damaged'] ?? 0); $ms = (float) ($l['missing'] ?? max(0, $link->actual_qty - $r));
+                $r = (float) $l['received']; $dg = (float) ($l['damaged'] ?? 0); $due = $rest($link); $ms = (float) ($l['missing'] ?? max(0, $due - $r));
+                if ($before && $r > $due + 0.0001) throw new \InvalidArgumentException(DB::table('t_product_vendors')->where('id', $link->fk_id_product)->value('SKU_VENDOR') . ': ' . (float) ($had[$l['po_line']] ?? 0) . ' of ' . (float) $link->actual_qty . " are already received on {$before->grn_number}, so only $due can still come.");
+                if (floor($r) != $r || floor($dg) != $dg || $r > 1000000) throw new \InvalidArgumentException('Received and damaged are whole units (up to 1,000,000).');
+                if ($r > $due + 0.0001) $wrong[] = ($r - $due) . ' × ' . DB::table('t_product_vendors')->where('id', $link->fk_id_product)->value('SKU_VENDOR') . ' more than was shipped';
                 if ($r < 0 || $dg < 0 || $dg > $r) throw new \InvalidArgumentException('Received and damaged quantities do not fit.');
                 DB::table('t_src_grn_lines')->insert(['fk_id_grn' => $gid, 'fk_id_po_line' => $l['po_line'], 'fk_id_product' => $link->fk_id_product, 'sku' => DB::table('t_product_vendors')->where('id', $link->fk_id_product)->value('SKU_VENDOR'),
-                    'expected_qty' => $link->actual_qty, 'received_qty' => $r, 'accepted_qty' => $r - $dg, 'damaged_qty' => $dg, 'missing_qty' => $ms, 'fk_id_location' => self::grnLoc($ent, $l['location'] ?? null) ?? $d['location'], 'created_by' => Context::userId(), 'created_at' => now()]);
-                $exp += $link->actual_qty; $rec += $r; $dmg += $dg; $mis += $ms;
+                    'expected_qty' => $before ? $due : $link->actual_qty, 'received_qty' => $r, 'accepted_qty' => $r - $dg, 'damaged_qty' => $dg, 'missing_qty' => $ms, 'fk_id_location' => self::grnLoc($ent, $l['location'] ?? null) ?? $d['location'], 'created_by' => Context::userId(), 'created_at' => now()]);
+                $exp += $before ? $due : $link->actual_qty; $rec += $r; $dmg += $dg; $mis += $ms;
             }
-            if ($wrong) TaskEngine::open('SRC_QTY_MISMATCH', ['GRN' . $gid], "GRN $no: wrong item(s) not on the PO – " . implode(', ', $wrong) . ' – check with the supplier', ['ent' => $ent, 'module' => 't_src_grn', 'record_id' => (int) $gid]);
+            if ($wrong) TaskEngine::open('SRC_QTY_MISMATCH', ['GRN' . $gid], "GRN $no: not as ordered – " . implode(', ', $wrong) . ' – check with the supplier', ['ent' => $ent, 'module' => 't_src_grn', 'record_id' => (int) $gid]);
             DB::table('t_src_grn')->where('id', $gid)->update(['expected_units' => $exp, 'units_received' => $rec, 'damaged_units' => $dmg, 'missing_units' => $mis, 'shortage_qty' => $mis, 'damage_pct' => $rec > 0 ? round($dmg / $rec * 100, 2) : 0]);
             return (int) $gid;
         });
@@ -573,6 +584,7 @@ class BuyingService
                 'products' => array_map(fn ($r) => ['unit' => $r['unit'], 'total' => $r['total'], 'loss' => $r['loss'], 'formula' => $r['formula'], 'shares' => $r['shares'], 'value' => $r['value'], 'units' => $r['units']], $calc['products'])];
             if ($loss === 'WRITE_OFF') foreach ($grnIds as $gid) { $cl = 0.0; foreach (DB::table('t_src_grn_lines')->where('fk_id_grn', $gid)->get() as $g) $cl += ((float) $g->damaged_qty + (float) $g->missing_qty) * (float) ($calc['products'][(int) $g->fk_id_product]['unit'] ?? 0);
                 DB::table('t_src_grn')->where('id', $gid)->whereNull('claim_status')->update(['claim_base_amount' => round($cl, 2)]); }      // once the claim section is used, it keeps its own figures (R-56)      // the written-off cost goes onto the supplier claim of the GRN
+            foreach (array_unique(array_map('intval', array_keys($missBy + $prevMissBy))) as $sid) if ($sid && round(($missBy[$sid] ?? 0) - (float) ($prevMissBy[$sid] ?? 0), 2) >= 0.01) self::applyAdvances($ent, $sid);      // audit 24-12: missing units raised what is owed – money paid ahead to the same supplier covers it
             foreach (array_keys($calc['products']) as $pid) DB::table('t_product_vendors')->where('id', $pid)->update(['landing_price' => round((float) DB::table('fin_lots')->where('fk_id_product', $pid)->where('source', '<>', 'DAMAGED')->orderByDesc('received_date')->orderByDesc('id')->value('unit_cost_gbp'), 4)]);
             EventBus::fire($final ? 'LANDED_FINAL' : 'LANDED_PROVISIONAL', 't_src_po', $poId, ['run' => $lc, 'to_stock' => $toStock, 'to_cost_of_sale' => $toCogs], $ent);
             return ['run' => (int) $lc, 'version' => $ver, 'status' => $final ? 'FINAL' : 'PROVISIONAL', 'applied' => true, 'to_stock' => $toStock, 'to_cost_of_sale' => $toCogs, 'loss' => $lossTot, 'unit_cost' => $accAll > 0 ? round($totAll / $accAll, 4) : 0.0, 'lots' => $n, 'warnings' => $calc['warnings'],

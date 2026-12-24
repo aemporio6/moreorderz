@@ -53,7 +53,7 @@ class DirectPo
         }
         try {
             return DB::transaction(function () use ($ent, $d, $lines) {
-                $s = DB::table('t_src_suppliers')->where('id', (int) $d['supplier'])->where('fk_id_ent', $ent)->first() ?? throw new \InvalidArgumentException('Select the Supplier');
+                $s = DB::table('t_src_suppliers')->where('id', (int) $d['supplier'])->where('fk_id_ent', $ent)->lockForUpdate()->first() ?? throw new \InvalidArgumentException('Select the Supplier');
                 $cur = strtoupper((string) ($d['currency'] ?? '')) ?: ($s->fk_id_currency ? Fx::code($s->fk_id_currency, $ent) : Fx::base($ent));
                 $full = ! empty($d['paid_in_full']); $dep = $full ? 100 : (($d['deposit_pct'] ?? '') === '' || $d['deposit_pct'] === null ? 0 : max(0, min(100, (float) $d['deposit_pct'])));      /* R-B_SOURCING-3 empty Deposit % → no terms */
                 $first = DB::table('t_product_vendors')->where('id', (int) $lines[0]['product'])->first();

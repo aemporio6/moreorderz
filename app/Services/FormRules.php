@@ -297,6 +297,10 @@ class FormRules
     /** HS code typed (digits only, 6–10, R-G_CORE-91) and carton CBM worked out (L × W × H ÷ 1,000,000, 4 dp). */
     private static function productCodes(array &$data, array $old): array
     {
+        /* audit 24-12: a price, a weight, a size or a quantity is never less than 0 (raw price may be: a rebate) */
+        foreach (['sale_price', 'list_price', 'sale_price_with_vat', 'landing_price', 'exact_landed_cost', 'ebay_fee', 'moq', 'min_level', 'lead_time_days', 'production_lead_days', 'shipping_lead_days', 'safety_days', 'reorder_point', 'reorder_qty', 'weight', 'unit_net_weight', 'unit_gross_weight', 'dim_l', 'dim_w', 'dim_h',
+            'pack_l_mm', 'pack_w_mm', 'pack_h_mm', 'pack_weight_g', 'units_per_carton', 'carton_l', 'carton_w', 'carton_h', 'carton_gross_weight', 'carton_cbm'] as $c)
+            if (isset($data[$c]) && is_numeric($data[$c]) && (float) $data[$c] < 0 && (float) ($old[$c] ?? 0) !== (float) $data[$c]) return [$c => ucfirst(str_replace('_', ' ', $c)) . ' cannot be less than 0.'];
         $e = [];
         if (isset($data['hs_code']) && is_string($data['hs_code']) && trim($data['hs_code']) !== '') { $hs = preg_replace('/[\s.\-]+/', '', $data['hs_code']); $data['hs_code'] = $hs;
             if (self::typedStrict() && ! preg_match('/^\d{6,10}$/', $hs)) $e['hs_code'] = 'HS code must be 6 to 10 digits (dots and spaces are removed), for example 3924.90.00.'; }

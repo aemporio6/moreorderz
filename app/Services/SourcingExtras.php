@@ -227,7 +227,7 @@ class SourcingExtras
         self::can(['OWNER', 'MANAGER', 'SOURCING']);
         if (! empty($d['bank']) && ! in_array(Context::role(), ['OWNER', 'FINANCE'], true)) throw new \InvalidArgumentException('Only the Owner or Finance pays from the bank. Save the quick buy without a bank account; Finance pays it from the purchase order.');
         return DB::transaction(function () use ($ent, $d) {
-            $sup = DB::table('t_src_suppliers')->where('id', $d['supplier'] ?? 0)->first() ?? throw new \InvalidArgumentException('Choose the supplier.');
+            $sup = DB::table('t_src_suppliers')->where('id', $d['supplier'] ?? 0)->lockForUpdate()->first() ?? throw new \InvalidArgumentException('Choose the supplier.');
             $loc = DB::table('cat_inventory_locations')->where('id', $d['location'] ?? 0)->where('fk_id_ent', $ent)->where('f_active', 1)->first() ?? throw new \InvalidArgumentException('Choose where the goods are put.');
             $lines = array_values(array_filter((array) ($d['lines'] ?? []), fn ($l) => ! empty($l['product']) || trim((string) ($l['sku'] ?? '')) !== ''));
             if (! $lines) throw new \InvalidArgumentException('Add at least one product line.');

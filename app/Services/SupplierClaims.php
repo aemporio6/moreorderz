@@ -89,6 +89,7 @@ class SupplierClaims
             $g = DB::table('t_src_grn')->where('id', $grnId)->where('fk_id_ent', $ent)->lockForUpdate()->first() ?? throw new \InvalidArgumentException('GRN not found.');
             $status = strtoupper($status); $reason = trim((string) ($d['reason'] ?? ''));
             if (! in_array($status, self::STATUSES, true)) throw new \InvalidArgumentException('Choose Open, Agreed, Settled, Rejected or No claim.');
+            if ($g->claim_status === 'SETTLED' && $status === 'SETTLED') throw new \InvalidArgumentException('This claim is already settled (' . strtolower(str_replace('_', ' ', (string) $g->claim_settled_as)) . '); its credit is in the books once.');      // audit 24-12: pressed again it was credited again
             if ($g->claim_status === 'SETTLED' && $status !== 'SETTLED') throw new \InvalidArgumentException('A settled claim stays settled (its credit is in the books).');
             if (in_array($status, ['NO_CLAIM', 'REJECTED'], true) && $reason === '') throw new \InvalidArgumentException('Give the reason for "' . ($status === 'NO_CLAIM' ? 'no claim' : 'rejected') . '".');
             $as = strtoupper((string) ($d['settled_as'] ?? ''));

@@ -299,6 +299,14 @@ class Intake
 
     public static function decide(int $ent, int $id, array $in, object $u, bool $auto = false): array
     {
+        return DB::transaction(function () use ($ent, $id, $in, $u, $auto) {      // audit 24-12: the paper is held – two people placing it make one document
+            DB::table('mo_intake')->where('id', $id)->where('fk_id_ent', $ent)->lockForUpdate()->first(['id']);
+            return self::place($ent, $id, $in, $u, $auto);
+        });
+    }
+
+    private static function place(int $ent, int $id, array $in, object $u, bool $auto): array
+    {
         if (! $auto) Confidence::byHand($ent, 'file', 'intake:' . $id, (int) $u->id);      // THE BIG PLAN 3.1: a person placed it
         $r = DB::table('mo_intake')->where('id', $id)->where('fk_id_ent', $ent)->first() ?? throw new \InvalidArgumentException('Not found.');
         $act = (string) ($in['action'] ?? ''); if (! $auto && $r->kind && in_array($act, ['open', 'attach', 'vault', 'keep'], true)) Learn::note($ent, 'intake', (string) $r->kind, self::sig($in));

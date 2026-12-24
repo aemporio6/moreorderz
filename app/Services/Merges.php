@@ -88,6 +88,10 @@ class Merges
             if (DB::table('t_sales')->where('fk_product_id', $sourceId)->whereIn('status', ['Pending'])->where('f_locked', 0)->exists()) throw new \InvalidArgumentException('The product to fold in has order lines not confirmed yet. Confirm or cancel them first.');
         }
         return DB::transaction(function () use ($e, $table, $mapEntity, $m, $s, $reason) {
+            $now = DB::table($table)->whereIn('id', [$m->id, $s->id])->orderBy('id')->lockForUpdate()->pluck('f_active', 'id');      // audit 24-12: two people merging the same pair the other way round
+            if (! (int) $now[$m->id]) throw new \InvalidArgumentException(self::label($e, $m) . ' is switched off or already folded into another record. Keep an active one.');
+            if (DB::table('sys_merge_map')->where('source_table', $table)->where('source_id', $s->id)->where('status', 'CONFIRMED')->lockForUpdate()->exists()) throw new \InvalidArgumentException(self::label($e, $s) . ' is already folded into another record.');
+            DB::table('sys_merge_map')->where('source_table', $table)->where('source_id', $s->id)->delete();      // a pair that was undone or only suggested may be merged now
             $mid = DB::table('sys_merge_map')->insertGetId(['entity' => $mapEntity, 'source_table' => $table, 'source_id' => $s->id, 'master_table' => $table, 'master_id' => $m->id, 'match_score' => 100, 'status' => 'CONFIRMED', 'decided_by' => Context::userId(), 'decided_at' => now()]);
             $moved = 0; $tables = [];
             foreach (self::links($e) as [$t, $c]) {
@@ -96,6 +100,9 @@ class Merges
                 catch (\Illuminate\Database\QueryException $x) { throw new \InvalidArgumentException("Both records have a row in $t that may exist only once (column $c). Remove the repeat there first, then merge."); }
                 foreach (array_chunk($ids, 500) as $ch) DB::table('mo_merge_moves')->insert(array_map(fn ($id) => ['fk_id_merge' => $mid, 'table_name' => $t, 'column_name' => $c, 'row_id' => $id], $ch));
                 $moved += count($ids); $tables[$t] = ($tables[$t] ?? 0) + count($ids);
+            }
+            foreach (self::ledgerLines($e, (int) $s->id) as $ch) {      // audit 24-12: his open balance goes along – else money paid ahead to the folded record never meets the bills of the kept one
+                DB::table('gl_lines')->whereIn('id', $ch)->update(['ref_id' => $m->id]); DB::table('mo_merge_moves')->insert(array_map(fn ($id) => ['fk_id_merge' => $mid, 'table_name' => 'gl_lines', 'column_name' => 'ref_id', 'row_id' => $id], $ch)); $moved += count($ch); $tables['gl_lines'] = ($tables['gl_lines'] ?? 0) + count($ch);
             }
             $set = ['f_active' => 0];
             if (DB::getSchemaBuilder()->hasColumn($table, 'notes')) $set['notes'] = mb_substr(trim(($s->notes ?? '') . " Merged into #{$m->id}: $reason"), 0, 1000);
@@ -106,6 +113,17 @@ class Merges
         });
     }
 
+    /** The ledger lines that carry this supplier / person as their party (amounts and accounts never change, only whose they are). Loans keep their own number unless the loan is his. */
+    private static function ledgerLines(string $e, int $id): array
+    {
+        if ($e === 'PRODUCT') return [];
+        $q = DB::table('gl_lines as l')->join('gl_accounts as a', 'a.id', '=', 'l.account_id')->join('gl_journals as j', 'j.id', '=', 'l.journal_id')->where('l.ref_id', $id);
+        if ($e === 'SUPPLIER') $q->whereIn('a.code', ['1300', '2000']);
+        else { $loans = DB::table('fin_loans')->whereIn('id', DB::table('mo_merge_moves')->where('table_name', 'fin_loans')->where('column_name', 'fk_id_account')->pluck('row_id'))->pluck('id')->all(); $pays = DB::table('fin_loan_payments')->whereIn('fk_id_loan', $loans ?: [0])->pluck('id')->all();
+            $q->where(fn ($w) => $w->whereIn('a.code', ['2100', '2150', '2300', '7000'])->orWhere(fn ($x) => $x->whereIn('a.code', ['1150', '2400'])->where(fn ($y) => $y->where(fn ($z) => $z->where('j.source_type', 'LOAN_START')->whereIn('j.source_id', $loans ?: [0]))->orWhere(fn ($z) => $z->where('j.source_type', 'LOAN_PAYMENT')->whereIn('j.source_id', $pays ?: [0]))))); }
+        return array_chunk($q->pluck('l.id')->map(fn ($x) => (int) $x)->all(), 500);
+    }
+
     public static function undo(int $mergeId): array
     {
         if (! in_array(Context::role(), ['OWNER', 'MANAGER'], true)) throw new \InvalidArgumentException('Only the Owner or a Manager undoes a merge.');
@@ -113,6 +131,7 @@ class Merges
         $hand = in_array($mm->entity, ['PARTY', 'SUPPLIER', 'PRODUCT'], true) && (float) $mm->match_score === 100.0 && $mm->source_table === $mm->master_table;
         if ($mm->status !== 'CONFIRMED' || ! $hand) throw new \InvalidArgumentException('Only a merge made by hand can be undone here (merges made while the old data came in stay).');
         return DB::transaction(function () use ($mm, $mergeId) {
+            if (DB::table('sys_merge_map')->where('id', $mergeId)->lockForUpdate()->value('status') !== 'CONFIRMED') throw new \InvalidArgumentException('This merge was already undone.');
             $n = 0;
             foreach (DB::table('mo_merge_moves')->where('fk_id_merge', $mergeId)->get()->groupBy(fn ($x) => $x->table_name . '.' . $x->column_name) as $rows) {
                 $f = $rows->first(); DB::table($f->table_name)->whereIn('id', $rows->pluck('row_id'))->where($f->column_name, $mm->master_id)->update([$f->column_name => $mm->source_id]); $n += $rows->count();

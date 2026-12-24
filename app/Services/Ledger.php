@@ -76,6 +76,7 @@ class Ledger
         if ($dr !== $cr) {
             throw new \InvalidArgumentException(sprintf('Journal does not balance: debit %.2f, credit %.2f.', $dr / 100, $cr / 100));
         }
+        if ($date < '2000-01-01' || $date > date('Y-m-d', strtotime('+1 year'))) throw new \InvalidArgumentException('Check the date: ' . $date . '. Nothing was booked.');      // audit 24-12
         $period = substr($date, 0, 7);
         if (self::periodLocked($ent, $period) && empty($opt['allow_locked'])) {
             throw new \RuntimeException("Month $period is locked. Post in the open month or ask the Owner to unlock.");

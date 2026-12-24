@@ -42,7 +42,11 @@ class ErrorPages
     /** audit 24-12: a number larger than its column can hold is the person's typing, not our fault – say it in words. */
     public static function tooBig(\Throwable $e): ?\Illuminate\Http\JsonResponse
     {
-        if (! $e instanceof \Illuminate\Database\QueryException || ! in_array((int) ($e->errorInfo[1] ?? 0), [1264, 1690], true)) return null;
+        if (! $e instanceof \Illuminate\Database\QueryException) return null;
+        $n = (int) ($e->errorInfo[1] ?? 0);
+        if (in_array($n, [1213, 1205], true)) return response()->json(['message' => 'Someone else saved the same thing in this moment. Nothing was saved here – press again.'], 422);
+        if ($n === 1062) { report($e); return response()->json(['message' => 'This is already there (the same number, code or name), so it was not saved a second time. Open the list and look.'], 422); }
+        if (! in_array($n, [1264, 1690], true)) return null;
         return response()->json(['message' => 'A number is too big. Check the quantity and the amounts. Nothing was saved.'], 422);
     }
 

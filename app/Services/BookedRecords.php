@@ -35,7 +35,60 @@ class BookedRecords
             if (($old['match_status'] ?? '') !== 'UNMATCHED' && ($c = self::changed($data, $old, self::BANK_LINE))) return [$c[0] => 'This bank line is in the books already. Undo its match on Money › Bank first.'];
         }
         if ($table === 'fin_expenses' && $id && ! empty($old['fk_id_bank_line']) && ($c = self::changed($data, $old, self::EXPENSE))) return [$c[0] => 'This expense is matched to a bank line. Undo the match on Money › Bank first.'];
+        if ($id && ($why = self::buying($table, $data, $old, $id))) return $why;
+        if (! $id && $table === 't_src_grn' && strtoupper((string) ($data['posting_status'] ?? '')) === 'POSTED') return ['posting_status' => 'A receipt is posted with the "Post" button – then the stock and the books follow.'];
         return [];
+    }
+
+    private static function booked(string $source, int $id): bool { return DB::table('gl_journals')->where('source_type', $source)->where('source_id', $id)->whereNull('reverses_id')->whereNull('reversed_by_id')->exists(); }
+    /** A receipt whose units are in the stock (or that was posted by the tool). */
+    private static function posted(int $grn): bool { return DB::table('t_src_grn')->where('id', $grn)->where('posting_status', 'POSTED')->exists() && (DB::table('fin_lots')->where('source', 'GRN')->where('source_id', $grn)->exists() || DB::table('t_src_grn')->where('id', $grn)->whereNotNull('approved_at')->exists()); }
+
+    private const PAY = ['payment_amount', 'base_amount', 'exchange_rate', 'fk_id_currency', 'payment_date', 'fk_id_supplier', 'f_active', 'status'];
+    private const GRN = ['posting_status', 'status', 'f_active', 'fk_id_shipment', 'fk_id_cycle', 'expected_units', 'units_received', 'damaged_units', 'missing_units', 'shortage_qty', 'claim_status'];
+    private const GRN_LINE = ['fk_id_grn', 'fk_id_product', 'fk_id_po_line', 'expected_qty', 'accepted_qty', 'received_qty', 'damaged_qty', 'missing_qty', 'f_active'];
+
+    /** audit 24-12: orders, shipments, receipts and payments that are already in the stock or in the books. */
+    private static function buying(string $t, array $data, array $old, int $id): array
+    {
+        if ($t === 't_src_payments' && ! empty($old['fk_id_bank_line']) && ($c = self::changed($data, $old, self::PAY))) return [$c[0] => 'This payment is matched to a bank line. Undo the match on Money › Bank first.'];
+        if ($t === 't_src_grn') {
+            if (self::posted($id) && ($c = self::changed($data, $old, self::GRN))) return [$c[0] => 'This receipt is posted: its units are in the stock. Correct units with "Adjust stock", missing or damaged goods with the claim.'];
+            if (strtoupper((string) ($data['posting_status'] ?? '')) === 'POSTED' && strtoupper((string) ($old['posting_status'] ?? '')) !== 'POSTED') return ['posting_status' => 'A receipt is posted with the "Post" button – then the stock and the books follow.'];
+        }
+        if ($t === 't_src_grn_lines' && self::posted((int) ($old['fk_id_grn'] ?? 0)) && ($c = self::changed($data, $old, self::GRN_LINE))) return [$c[0] => 'This receipt is posted: its units are in the stock. Correct units with "Adjust stock", missing or damaged goods with the claim.'];
+        if ($t === 't_src_shipment_po_link' && DB::table('t_src_grn')->where('fk_id_shipment', (int) ($old['fk_id_shipment'] ?? 0))->where('f_active', 1)->exists() && ($c = self::changed($data, $old, ['fk_id_shipment', 'fk_id_po', 'fk_id_po_line', 'fk_id_product', 'actual_qty', 'f_active']))) return [$c[0] => 'This shipment is already received (GRN): what was on it cannot change.'];
+        if ($t === 't_src_shipments' && ($c = self::changed($data, $old, ['f_active', 'fk_id_po', 'fk_id_supplier'])) && DB::table('t_src_grn')->where('fk_id_shipment', $id)->where('f_active', 1)->exists()) return [$c[0] => 'This shipment is already received (GRN): its order and supplier stay, and it cannot be switched off.'];
+        if ($t === 't_src_payment_terms' && self::changed($data, $old, ['f_active']) && DB::table('t_src_payments')->where('fk_id_term', $id)->where('f_active', 1)->exists()) return ['f_active' => 'A payment stands on this stage, so it cannot be switched off.'];
+        if ($t === 't_src_po' && ($c = self::changed($data, $old, ['f_active', 'fk_id_supplier', 'fk_id_currency'])) && ($w = self::poUsed($id))) return [$c[0] => "This order already has $w, so its supplier and currency stay and it cannot be switched off."];
+        if ($t === 't_src_po_lines') {
+            $in = (float) DB::table('t_src_grn_lines as l')->join('t_src_grn as g', 'g.id', '=', 'l.fk_id_grn')->where('l.fk_id_po_line', $id)->where('g.f_active', 1)->sum('l.received_qty'); if ($in <= 0) return [];
+            if ($c = self::changed($data, $old, ['f_active', 'fk_id_product', 'fk_id_po', 'line_type'])) return [$c[0] => 'Goods of this line are already received, so its product stays and it cannot be switched off.'];
+            foreach (['qty_ordered', 'qty_confirmed'] as $k) if (self::changed($data, $old, [$k]) && (float) $data[$k] < min($in, (float) ($old[$k] ?? 0)) - 0.0001) return [$k => "$in unit(s) of this line are already received – the quantity cannot be less."];
+        }
+        return [];
+    }
+
+    private static function poUsed(int $po): ?string
+    {
+        foreach (DB::table('t_src_payments')->where('fk_id_po', $po)->where('f_active', 1)->pluck('id') as $p) if (self::booked('PAYMENT', (int) $p)) return 'a payment in the books';
+        foreach (DB::table('t_src_grn as g')->join('t_src_shipments as s', 's.id', '=', 'g.fk_id_shipment')->where('s.fk_id_po', $po)->where('g.f_active', 1)->pluck('g.id') as $g) if (self::posted((int) $g)) return 'received goods in the stock';
+        return null;
+    }
+
+    /** A booked supplier payment changed on its form: the old entry is taken back and the right one is written (same day, same bank). */
+    private static function payment(int $id, bool $worth): void
+    {
+        $j = DB::table('gl_journals')->where('source_type', 'PAYMENT')->where('source_id', $id)->whereNull('reverses_id')->whereNull('reversed_by_id')->orderByDesc('id')->first(['id', 'memo']); if (! $j) return;      // not in the books: nothing to follow
+        $p = DB::table('t_src_payments')->where('id', $id)->first(); $ent = (int) $p->fk_id_ent;
+        $bank = (int) DB::table('gl_lines as l')->join('gl_accounts as a', 'a.id', '=', 'l.account_id')->where('l.journal_id', $j->id)->where('a.code', '1000')->value('l.ref_id'); if (! $bank) return;
+        $cur = Fx::code((int) $p->fk_id_currency ?: null, $ent); $amt = round((float) $p->payment_amount, 2);
+        if ($worth) { $rate = (float) $p->exchange_rate > 0 ? (float) $p->exchange_rate : Fx::rate($cur, (string) $p->payment_date, $ent); if ($cur === Fx::base($ent)) $rate = 1.0; $p->base_amount = round($amt * $rate, 2); DB::table('t_src_payments')->where('id', $id)->update(['base_amount' => $p->base_amount, 'exchange_rate' => $rate]); }
+        self::takeBack('PAYMENT', $id, 'Supplier payment corrected'); $base = round((float) $p->base_amount, 2);
+        if (! (int) $p->f_active || in_array(strtoupper((string) $p->status), ['CANCELLED', 'REJECTED'], true) || $base <= 0 || $amt <= 0) return;
+        if (! $p->payment_date) throw new \RuntimeException('This payment is in the books – it needs its date.');
+        Ledger::post($ent, (string) $p->payment_date, 'PAYMENT', $id, [['account' => '1300', 'debit' => $base, 'ref_id' => (int) $p->fk_id_supplier, 'amount_cur' => $amt], ['account' => '1000', 'credit' => $base, 'ref_id' => $bank, 'amount_cur' => -$amt]], ['memo' => $j->memo, 'currency' => $cur, 'fx_rate' => round($base / $amt, 6)]);
+        BuyingService::applyAdvances($ent, (int) $p->fk_id_supplier);
     }
 
     /** After the save, in the same transaction: the books follow. */
@@ -43,6 +96,7 @@ class BookedRecords
     {
         try {
             if ($table === 'fin_expenses' && ($created || self::changed($data, $old, self::EXPENSE))) self::expense($id, $created || (bool) self::changed($data, $old, ['amount', 'fk_id_currency', 'd_expense']));
+            if ($table === 't_src_payments' && ! $created && self::changed($data, $old, self::PAY)) self::payment($id, (bool) self::changed($data, $old, ['payment_amount', 'exchange_rate', 'fk_id_currency', 'payment_date']) && ! self::changed($data, $old, ['base_amount']));
             if ($table === 'fin_bank_accounts' && ($created || self::changed($data, $old, ['opening_balance', 'opening_date', 'currency']))) self::opening($id);
         } catch (\RuntimeException $e) { throw new \InvalidArgumentException($e->getMessage()); }      // a locked month or a missing rate: said plainly, nothing is saved
     }
