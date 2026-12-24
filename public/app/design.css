@@ -604,6 +604,7 @@ input:not([type=checkbox]):not([type=radio]):focus,select:focus,textarea:focus,.
 .card + .card{margin-top:14px}
 /* audit 24-12: cards side by side start at one height (the first of a row stood 14 px higher) */
 .kpis > .card + .card, [style*="display:grid"] > .card + .card, [style*="display: grid"] > .card + .card, [style*="display:flex"] > .card + .card, [style*="display: flex"] > .card + .card { margin-top: 0; }
+#main [style*="display:grid"] > *, #main [style*="display: grid"] > * { min-width: 0; }      /* a wide table scrolls in its own part, not the whole page */
 
 /* access cards – owner 26-11 21:31 (MY TOOL style, easier) */
 .ac-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:16px}
