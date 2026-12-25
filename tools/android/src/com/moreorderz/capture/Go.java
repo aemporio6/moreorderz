@@ -66,12 +66,15 @@ public class Go extends Activity {
         } catch (Exception e) { return null; }
     }
 
+    /** This window is only once on the phone. Opened again while it still stands behind: the new thing, never the one from before (26-12). */
+    private static boolean fresh; @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); fresh = true; recreate(); }
     @Override
     protected void onCreate(Bundle b) {
-        super.onCreate(b);
+        super.onCreate(b); boolean turned = b != null && !fresh; fresh = false;
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         base = getString(R.string.base_url);
         Intent in = getIntent(); String act = in == null ? null : in.getAction(); String type = in == null ? null : in.getType();
+        if (PICK.equals(act) && turned) return;      // only the phone was turned: the file list is open already
         if (PICK.equals(act)) {      /* owner 11-12 16:07: the file could not be taken by itself – the phone's own picker (Recent first), never the share list */
             Intent p = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type != null && !type.isEmpty() ? type : "*/*");
             String nm = in.getStringExtra(Intent.EXTRA_TITLE); Log.e(this, "pick_open", true, "type=" + type);

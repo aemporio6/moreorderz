@@ -90,7 +90,7 @@ sh('am start -n com.moreorderz.fakechat/.Chat'); time.sleep(6); ok('a chat with 
 hold = lambda p: sh(f'input swipe {p[0]} {p[1]} {p[0]} {p[1]} 1100')
 hold(fp); ok('a file held down lights the sign', wait(lambda: 'hint 📄' in log(), 12), log()[-200:]); time.sleep(1); pic('3_file'); logo(); pic('4_menu_file'); ok('the logo opens the menu', 'menu_open true' in log())
 sh('am force-stop com.moreorderz.fakechat'); time.sleep(17); sh('am start -n com.moreorderz.fakechat/.Chat'); time.sleep(4); clear()
-hold(tp); ok('selected words light the sign', wait(lambda: 'hint 📝' in log(), 12), log()[-200:]); time.sleep(2); sh('input keyevent 120'); wait(lambda: 'hint 🖼' in log(), 15); time.sleep(1); logo(); pic('4_menu_words'); m = re.findall(r'menu things (\d+)', log()); ok('words AND screenshot stand in the menu', bool(m) and int(m[-1]) >= 2, str(m)); ok('no bar was shown', 'strip' not in log())
+hold(tp); ok('selected words light the sign', wait(lambda: 'hint 📝' in log(), 12), log()[-200:]); time.sleep(2); sh('input keyevent 120'); wait(lambda: 'hint 🖼' in log(), 15); time.sleep(1); logo(); pic('4_menu_words'); m = re.findall(r'menu things (.*)', log()); ok('words AND screenshot stand in the menu', bool(m) and '📝' in m[-1] and '🖼' in m[-1], str(m)); ok('no bar was shown', 'strip' not in log())
 sh('am force-stop com.moreorderz.fakechat'); sh('input keyevent HOME'); time.sleep(16)
 
 # no internet: Send once -> kept -> goes by itself (not joined to MY TOOL yet)
@@ -151,8 +151,13 @@ ok('an Excel invoice: goods, amount, cartons, pieces', 'Invoice · Enamel campin
 for _ in range(12): sh('input swipe 540 700 540 1700 200')
 time.sleep(1); x = ui(); ok('the list says where each could go', 'suggested' in x and at(x, 'Both') is not None); ok('Not business', press('Not business')); ok('and back again', press('Put it back')); [sh('input swipe 540 700 540 1700 200') for _ in range(12)]; ok('Look opens', press('Look')); time.sleep(3); pic('17_look'); sh('input keyevent BACK')
 press('What I sent'); pic('16_what_I_sent'); sh('input keyevent HOME')
+# words, then a screenshot over them: the words are still there and go in
+sh(f'am force-stop com.moreorderz.fakechat'); sh('settings put secure enabled_accessibility_services ' + P + '/' + P + '.Seen'); time.sleep(3); sh('am start -n com.moreorderz.fakechat/.Chat'); time.sleep(5); clear(); hold(tp); wait(lambda: 'hint 📝' in log(), 12); time.sleep(1); sh('input keyevent 120'); wait(lambda: 'hint 🖼' in log(), 15); time.sleep(8); logo(); pic('18_menu_joined'); m = re.findall(r'menu things (.*)', log())
+fr = [tuple(map(int, q)) for q in re.findall(r'frame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]', '\n'.join(b for b in re.split(r'\n(?=  Window #)', sh('dumpsys window windows')) if P in b.split('\n')[0]))]; fr = [r for r in fr if r[2] - r[0] > 500 and r[3] - r[1] > 900]; k = m[-1].split().index('📝') if m and '📝' in m[-1] else 0; print('menu', m, fr, k)
+if fr: sh(f'input tap 540 {int(fr[0][1] + (12 + 24 + 58 + 5 + 24 + 53 * k) * 2.625)}')
+time.sleep(4); pic('18_words_in'); x = ui(); ok('the words are still there after a screenshot', 'OrderNumber77' in x and 'Both' in x); sh('input keyevent BACK'); sh('am force-stop com.moreorderz.fakechat'); sh('input keyevent HOME')
 # Choose a file: the phone's own list, then the same window
-sh(f"am start -n {P}/.Go -a com.moreorderz.capture.PICK -t '*/*' --ez many true"); time.sleep(6); pic('19_choose'); x = ui(); f = next((t for t in ('Invoice_953.pdf', 'Packing_big.pdf', 'zebra_talk.pdf', 'yak_talk.pdf') if at(x, t)), ''); print('picker', f); tap(x, f or 'zzz'); time.sleep(5); pic('20_chosen'); x = ui(); ok('a chosen file opens the window with the three buttons', bool(f) and f in x and 'Both' in x, f); sh('input keyevent BACK'); sh('input keyevent HOME')
+sh(f"am start -n {P}/.Go -a com.moreorderz.capture.PICK -t '*/*' --ez many true"); time.sleep(9); pic('19_choose'); x = ui(); f = next((t for t in ('Invoice_953.pdf', 'Packing_big.pdf', 'zebra_talk.pdf', 'yak_talk.pdf') if at(x, t)), ''); print('picker', f); tap(x, f or 'zzz'); time.sleep(5); pic('20_chosen'); x = ui(); ok('a chosen file opens the window with the three buttons', bool(f) and f in x and 'Both' in x, f); sh('input keyevent BACK'); sh('input keyevent HOME')
 ok('never a crash', P not in sh('logcat -d -b crash')); print(sh('logcat -d -b crash')[-1500:]); pic('99_end'); print(log()[-3000:])
 for f in sorted(os.listdir(PICS)):      # small copies in the log, all of it made up
     try:

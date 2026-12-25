@@ -128,8 +128,8 @@ public class Agent extends Service {
         android.util.Log.i("MOAgent", "hint " + sign); a.h.removeCallbacks(a.dim); a.h.postDelayed(a.dim, LIT); }
     private void unlit() { h.removeCallbacks(dim); if (!lit) return; lit = false; if (tip != null) tip.setVisibility(View.GONE); if (bubble != null && (Look.hidden(this) || covered())) bubble.setVisibility(View.GONE); }
     private java.util.List<Got> fresh() { java.util.List<Got> l = new java.util.ArrayList<Got>(); for (java.util.Iterator<Got> i = gots.iterator(); i.hasNext(); ) { Got g = i.next(); if (System.currentTimeMillis() - g.at > KEEP) i.remove(); else l.add(g); } return l; }
-    /** The other app let go of what was held down: what can only be taken from there goes; words and files already known stay. */
-    static void unhint() { Agent a = self; if (a == null) return; boolean any = false; for (java.util.Iterator<Got> i = a.gots.iterator(); i.hasNext(); ) if (i.next().live) { i.remove(); any = true; } if (any && a.gots.isEmpty()) a.unlit(); }
+    /** The other app's Copy menu went away. A screenshot alone does that, so the line stays its two minutes; if it can really not be taken any more, the press says so. */
+    static void unhint() { Agent a = self; if (a != null) a.unlit(); }
     /** "Where to" pressed in the menu before the thing itself: it holds for the next window only. */
     private static int want; private static long wantAt; static int want() { int w = System.currentTimeMillis() - wantAt < 180000 ? want : 0; want = 0; return w; } static void want(int d) { want = d; wantAt = System.currentTimeMillis(); }
 
@@ -218,13 +218,14 @@ public class Agent extends Service {
     /** Owner 05-12 03:18: tap MO → a small menu right there – 📸 This screen · 📋 What I copied · 🖼 Last picture – nothing depends on another app's buttons. */
     private void showMenu() {
         Log.e(this, "menu_open", true, fresh().size() + " things"); unlit(); menu(0); }
+    private static String signs(java.util.List<Got> l) { StringBuilder b = new StringBuilder(); for (Got g : l) b.append(g.text.split(" ")[0]).append(' '); return b.toString(); }
     private void menu(final int to) {
         if (wm == null) wm = (WindowManager) getSystemService(WINDOW_SERVICE); removeCard();
         LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL); box.setPadding(dp(12), dp(12), dp(12), dp(12));
         GradientDrawable g = new GradientDrawable(); g.setCornerRadius(dp(18)); g.setColor(Color.WHITE); g.setStroke(dp(2), Color.parseColor("#0F766E")); box.setBackground(g); final boolean two = MyTool.open(this);
         TextView t = new TextView(this); t.setText(two ? "Where to? Press now, or choose later" : "MoreOrderz – send to the tool"); t.setTextColor(Color.parseColor("#0F766E")); t.setTextSize(15); t.getPaint().setFakeBoldText(true); t.setPadding(dp(4), 0, 0, 0); box.addView(t);
         if (two) SendTo.three(box, to, 0, true, new SendTo.Pick() { public void pick(int d) { menu(d == to ? 0 : d); } });
-        final java.util.List<Got> got = fresh(); android.util.Log.i("MOAgent", "menu things " + got.size()); java.util.List<String[]> items = new java.util.ArrayList<String[]>(); String app = null; for (int k = 0; k < got.size() && k < 3; k++) { items.add(new String[] { got.get(k).text, "got" + k }); if (app == null) app = got.get(k).app; } final String ha = app;
+        final java.util.List<Got> got = fresh(); android.util.Log.i("MOAgent", "menu things " + signs(got)); java.util.List<String[]> items = new java.util.ArrayList<String[]>(); String app = null; for (int k = 0; k < got.size() && k < 3; k++) { items.add(new String[] { got.get(k).text, "got" + k }); if (app == null) app = got.get(k).app; } final String ha = app;
         for (String[] q : new String[][] { { "📸  This screen", "shot" }, { "📁  Choose a file", "file" }, { "📋  What I copied", "clip" }, { "🖼  Last picture / screenshot", "last" }, { "📄  Papers" + (waits > 0 ? " (" + waits + ")" : "") + " and what I sent", "papers" }, { "⚙  Settings", "set" } }) items.add(q);
         if (ha != null) items.add(new String[] { "🔕  Never in " + Look.app(this, ha), "never" }); items.add(new String[] { "✕  Close", "x" });
         for (final String[] it : items) { Button bt = new Button(this); bt.setText(it[0]); bt.setAllCaps(false); bt.setTextSize(16); bt.setGravity(Gravity.START | Gravity.CENTER_VERTICAL); final boolean mine = it[1].startsWith("got");

@@ -71,6 +71,7 @@ public class Seen extends AccessibilityService {
         if (System.currentTimeMillis() < quietUntil) return;
         String pkg = String.valueOf(e.getPackageName()); if (getPackageName().equals(pkg) || e.isPassword() || Look.never(this, pkg)) return; if (!"android".equals(pkg) && !"com.android.systemui".equals(pkg)) lastPkg = pkg;
         int type = e.getEventType();
+        if (type == AccessibilityEvent.TYPE_VIEW_LONG_CLICKED) { String w = longest(e.getSource(), 0); if (w.isEmpty() && e.getText() != null) for (CharSequence c : e.getText()) if (c != null && c.length() > w.length()) w = c.toString().trim(); held = w.length() >= 2 ? w.length() > 3000 ? w.substring(0, 3000) : w : null; heldAt = System.currentTimeMillis(); }
         if (type == AccessibilityEvent.TYPE_VIEW_CLICKED && e.getSource() != null && isCopy(e.getSource())) {      // he pressed Copy himself
             show("You copied it – send it to MoreOrderz?", null, null, "copied"); return; }
         if (type == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED) {      // words selected in a box: the words themselves
@@ -80,17 +81,20 @@ public class Seen extends AccessibilityService {
         later(new Runnable() { public void run() { lookForCopyMenu(); } }, 350);      // the Copy menu of any app (selection toolbar, WhatsApp's top bar)
     }
 
+    /** The words of the thing he held down (the longest text in it) – looked at only then. */
+    private String held; private long heldAt;
+    private static String longest(AccessibilityNodeInfo n, int d) { if (n == null || d > 8 || n.isPassword()) return ""; String w = n.getText() == null ? "" : n.getText().toString().trim(); for (int i = 0; i < n.getChildCount() && i < 40; i++) { String k = longest(n.getChild(i), d + 1); if (k.length() > w.length()) w = k; } return w; }
     private void later(Runnable r, int ms) { if (scan != null) h.removeCallbacks(scan); scan = r; h.postDelayed(r, ms); }
 
     private void lookForCopyMenu() {
         AccessibilityNodeInfo found = null, copyImg = null, share = null, more = null; boolean selMode = false, picked = false, chat = false; String selected = null, fileName = null;
         try {
             List<AccessibilityWindowInfo> ws = getWindows(); int seen = 0;
-            for (int i = 0; ws != null && i < ws.size() && i < 8 && found == null; i++) {
+            for (int i = 0; ws != null && i < ws.size() && i < 8; i++) {
                 AccessibilityNodeInfo root = ws.get(i).getRoot(); if (root == null || getPackageName().equals(String.valueOf(root.getPackageName()))) continue;
                 if (isChat(String.valueOf(root.getPackageName()))) chat = true; ArrayDeque<AccessibilityNodeInfo> q = new ArrayDeque<AccessibilityNodeInfo>(); q.add(root);
                 while (!q.isEmpty() && seen < 900) { AccessibilityNodeInfo n = q.poll(); seen++;
-                    if (n.isVisibleToUser() && isCopy(n)) { found = n.isClickable() ? n : (n.getParent() != null && n.getParent().isClickable() ? n.getParent() : n); break; }
+                    if (found == null && n.isVisibleToUser() && isCopy(n)) { found = n.isClickable() ? n : (n.getParent() != null && n.getParent().isClickable() ? n.getParent() : n); }
                     if (n.isVisibleToUser()) { if (copyImg == null && isCopyImage(n)) copyImg = clickable(n); if (share == null && isShare(n)) share = clickable(n); if (!selMode && isSelectMode(n)) selMode = true; if (!picked) { String w = said(n); picked = w.equals("delete") || w.matches("\\d+ selected"); } if (more == null && isMore(n)) more = clickable(n); }
                     if (fileName == null && n.isVisibleToUser() && n.getText() != null && n.getText().toString().trim().matches("(?i).{1,120}\\.(pdf|docx?|xlsx?|csv|txt|jpe?g|png|heic|webp)")) fileName = n.getText().toString().trim();      /* 17.2: the file's own name on the screen says what it is */
                     if (selected == null && n.getText() != null) { int s = n.getTextSelectionStart(), t = n.getTextSelectionEnd(); if (s >= 0 && t > s && t <= n.getText().length()) selected = n.getText().subSequence(s, t).toString().trim(); }
@@ -106,6 +110,7 @@ public class Seen extends AccessibilityService {
             String key = "more:" + more.getWindowId() + ":" + fileName; if (card == null && !key.equals(shownKey)) { lastFile = fileName; showItem(askFor(fileName), more, true, key); } return; }
         if (found == null && selMode && !"nomatch".equals(shownKey)) { shownKey = "nomatch"; Log.e(this, "select_no_match", false, "share=" + (share != null) + " more=" + (more != null) + " copyImg=" + (copyImg != null)); }
         if (found == null) { copyBtn = null; if (shownKey.startsWith("menu:") || shownKey.startsWith("img:") || shownKey.startsWith("share:") || shownKey.startsWith("more:")) Agent.unhint(); if (!"nomatch".equals(shownKey)) shownKey = ""; return; }      // the menu went away – next time it asks again
+        if (selected == null && System.currentTimeMillis() - heldAt < 6000) selected = held;      // a message held down in a chat: its own words, so they are there also when the Copy button has gone
         copyBtn = found; String key = "menu:" + (selected != null ? selected : String.valueOf(found.getWindowId()));
         if (card == null && !key.equals(shownKey)) show(null, selected, found, key);
     }
