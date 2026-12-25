@@ -83,6 +83,6 @@ final class MyTool {
         HttpURLConnection h = (HttpURLConnection) new URL(c.getString(R.string.mytool_url) + "/gw").openConnection(); h.setInstanceFollowRedirects(false); h.setConnectTimeout(15000); h.setReadTimeout(90000); h.setRequestMethod("POST"); h.setDoOutput(true); h.setRequestProperty("Content-Type", "text/plain;charset=utf-8");
         byte[] x = b.toString().getBytes("UTF-8"); h.setFixedLengthStreamingMode(x.length); OutputStream o = h.getOutputStream(); o.write(x); o.close(); int code = h.getResponseCode();
         InputStream in = code >= 400 ? h.getErrorStream() : h.getInputStream(); ByteArrayOutputStream bo = new ByteArrayOutputStream(); byte[] buf = new byte[8192]; int n; if (in != null) while ((n = in.read(buf)) > 0) bo.write(buf, 0, n); h.disconnect();
-        try { return new JSONObject(new String(bo.toByteArray(), "UTF-8")); } catch (JSONException e) { throw new IOException("MY TOOL answered with a page (" + code + ")"); }
+        try { return new JSONObject(new String(bo.toByteArray(), "UTF-8")); } catch (JSONException e) { throw new Out.Busy("it answered with a page, " + code); }
     }
 }

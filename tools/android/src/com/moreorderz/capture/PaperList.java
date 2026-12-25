@@ -58,7 +58,8 @@ public class PaperList extends Activity {
         }
         if (ps.size() > show.size()) text("… and " + (ps.size() - show.size()) + " more – they come up when these are done.", 14, "#52606D", false);
         final List<Papers.P> go = new ArrayList<Papers.P>(); int[] n = new int[4]; for (Papers.P p : show) if (!off.contains(p.id())) { go.add(p); n[to(p)]++; }
-        if (!show.isEmpty() && !asked) { Button b = btn(go.isEmpty() ? "Tick what should go" : "Send " + go.size() + (two ? "" : " to MoreOrderz"), true, new View.OnClickListener() { public void onClick(View v) { asked = true; draw(); } }); b.setEnabled(!go.isEmpty() && (two || Door.open(this))); }
+        if (busy) text("Taking the papers…", 16, "#0F766E", true);
+        if (!show.isEmpty() && !asked && !busy) { Button b = btn(go.isEmpty() ? "Tick what should go" : "Send " + go.size() + (two ? "" : " to MoreOrderz"), true, new View.OnClickListener() { public void onClick(View v) { asked = true; draw(); } }); b.setEnabled(!go.isEmpty() && (two || Door.open(this))); }
         if (!show.isEmpty() && asked && !go.isEmpty()) { StringBuilder s = new StringBuilder("Sure? "); if (n[3] > 0) s.append(n[3]).append(" to both tools"); if (n[1] > 0) s.append(n[3] > 0 ? ", " : "").append(n[1]).append(" to MoreOrderz"); if (n[2] > 0) s.append(n[3] + n[1] > 0 ? ", " : "").append(n[2]).append(" to MY TOOL"); text(s + ".", 17, "#1F2933", true);
             btn("Yes, send", true, new View.OnClickListener() { public void onClick(View v) { send(go); } }); btn("No", false, new View.OnClickListener() { public void onClick(View v) { asked = false; draw(); } }); }
         if (!moving) sent(false);
@@ -79,8 +80,14 @@ public class PaperList extends Activity {
         if (i.arrived() || i.open()) { Button b = small("↩ Take it back", "#1F2933"); b.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { List<String> x = new ArrayList<String>(); x.add(i.id); SendTo.back(PaperList.this, x, new Runnable() { public void run() { draw(); } }); } }); r.addView(b); }
         else { Button b = small("Take it off this list", "#1F2933"); b.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { Out.forget(PaperList.this, i.id); } }); r.addView(b); } l.addView(r); }
 
-    private void send(List<Papers.P> go) {
-        asked = false; int bad = 0; for (Papers.P p : go) try { java.io.File f = Out.copy(this, new java.io.FileInputStream(p.path), p.name()); Papers.mark(this, p.id(), 'S'); int d = to(p); Out.learn(this, p.name(), d); Out.add(this, f, p.name(), Papers.mime(p.name()), "", d, MyTool.KINDS[Out.kind(p.name())], "", "", p.id()); } catch (Exception e) { bad++; Log.e(this, "paper_send", false, e.getClass().getSimpleName()); }
-        if (bad > 0) android.widget.Toast.makeText(this, bad + " could not be read from the phone", android.widget.Toast.LENGTH_LONG).show(); Agent.papers(this); draw();
+    private void send(final List<Papers.P> go) {
+        if (busy) return; busy = true; asked = false; final java.util.Map<String, Integer> where = new java.util.HashMap<String, Integer>(); for (Papers.P p : go) where.put(p.id(), to(p)); draw();
+        new Thread(new Runnable() { public void run() { final int bad = pack(go, where); h.post(new Runnable() { public void run() { busy = false; if (bad > 0) android.widget.Toast.makeText(getApplicationContext(), bad + " could not be read from the phone – still in the list", android.widget.Toast.LENGTH_LONG).show(); Agent.papers(PaperList.this); if (seen) draw(); } }); } }).start();
+    }
+    private volatile boolean busy;
+    /** Each gets its own copy first, then it counts as taken – never the other way round. */
+    private int pack(List<Papers.P> go, java.util.Map<String, Integer> where) {
+        int bad = 0; for (Papers.P p : go) try { java.io.File f = Out.copy(this, new java.io.FileInputStream(p.path), p.name()); int d = where.get(p.id()); Out.learn(this, p.name(), d); Out.add(this, f, p.name(), Papers.mime(p.name()), "", d, MyTool.KINDS[Out.kind(p.name())], "", "", p.id()); Papers.mark(this, p.id(), 'S'); } catch (Exception e) { bad++; Log.e(this, "paper_send", false, e.getClass().getSimpleName()); }
+        return bad;
     }
 }

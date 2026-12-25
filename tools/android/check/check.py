@@ -1,7 +1,7 @@
 """The phone agent on an emulator: quiet (no bar), the sign on the logo, the paper list, no internet -> goes by itself, one reminder a day.
 Everything is made up; the 'tool' is the small server below. Run by .github/workflows/agent.yml."""
 import base64, hashlib, http.server, json, os, re, subprocess, sys, threading, time
-P = 'com.moreorderz.capture'; TOK = 'made_up_link_' + 'b' * 24; PARTS = {}; PICS = '/tmp/pics'; os.makedirs(PICS, exist_ok=True); GOT = []; MT = []; BACK = []; TXT = []; SAY = {'mt': True}; SRV = [None]; bad = []
+P = 'com.moreorderz.capture'; TOK = 'made_up_link_' + 'b' * 24; PARTS = {}; PICS = '/tmp/pics'; os.makedirs(PICS, exist_ok=True); GOT = []; MT = []; BACK = []; TXT = []; SAY = {'mt': True, 'mo': ''}; IDS = {}; SRV = [None]; bad = []
 
 class H(http.server.BaseHTTPRequestHandler):
     def _a(self, o): b = json.dumps(o).encode(); self.send_response(200); self.send_header('Content-Type', 'application/json'); self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b)
@@ -9,7 +9,12 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         b = self.rfile.read(int(self.headers.get('Content-Length', 0)))
         if self.path == '/api/device/capture':
-            if b'filename="' in b: GOT.append(re.findall(rb'filename="([^"]*)"', b)[0].decode())
+            if SAY['mo'] == 'busy': SAY['mo'] = ''; self.send_response(503); self.send_header('Content-Length', '0'); self.end_headers(); BACK.append(('503', 0)); return
+            if b'filename="' in b:
+                n = re.findall(rb'filename="([^"]*)"', b)[0].decode()
+                if n in IDS: print('MO again', n, flush=True); return self._a({'items': [{'id': IDS[n], 'was': 'NEW', 'again': 'Already here'}]})
+                GOT.append(n)
+                if SAY['mo'] == 'cut': SAY['mo'] = ''; IDS[n] = 777; BACK.append(('cut', 0)); self.connection.shutdown(2); self.close_connection = True; return      # it arrived, the answer never came
             else: TXT.append(json.loads(b)['text'])
             return self._a({'items': [{'id': 100 + len(GOT) + len(TXT)}]})
         m = re.match(r'/api/device/capture/(\d+)/back', self.path)
@@ -115,6 +120,11 @@ lst(); ok('Try again', press('Try again')); ok('only the missing one goes, in pi
 share('/sdcard/Download/cat_story.pdf'); x = ui(); press('MY TOOL'); press('Send to MY TOOL'); press('Yes, send'); press('Send now'); ok('only MY TOOL', wait(lambda: len(MT) == 3, 30) and len(GOT) == n + 1); sh('input keyevent BACK')
 share('/sdcard/Download/cat_story.pdf'); ok('next time it knows his choice for such a name', 'Send to MY TOOL' in ui()); sh('input keyevent BACK')
 sh(f"am start -W -n {P}/.SendTo -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT 'Order-number-77'"); time.sleep(3); press('MoreOrderz'); press('Send to MoreOrderz'); press('Yes, send'); press('Send now'); ok('words go too', wait(lambda: TXT == ['Order-number-77'], 30), str(TXT)); sh('input keyevent BACK')
+# found on the second look (25-12 night): the tool is busy, the line breaks after it arrived, our own settings are nobody's paper
+SAY['mo'] = 'busy'; n = len(GOT); sh('echo busy > /sdcard/Download/busy_day.pdf'); share('/sdcard/Download/busy_day.pdf'); press('MoreOrderz'); press('Send to MoreOrderz'); press('Yes, send'); press('Send now'); ok('busy tool: tried again by itself', wait(lambda: ('503', 0) in BACK and len(GOT) == n + 1, 150), str(BACK[-2:])); sh('input keyevent BACK')
+SAY['mo'] = 'cut'; n = len(GOT); sh('echo cut > /sdcard/Download/cut_line.pdf'); share('/sdcard/Download/cut_line.pdf'); press('MoreOrderz'); press('Send to MoreOrderz'); press('Yes, send'); press('Send now')
+ok('line broke after it arrived: no second copy, and it is known', wait(lambda: 'waits in' in ui(), 60), str(GOT[n:])); ok('and it can still be taken back', press('Take it back') and press('Yes, take it back') and wait(lambda: ('MO', 777) in BACK, 20), str(BACK[-2:])); press('OK'); sh('input keyevent BACK')
+share(f'/data/data/{P}/shared_prefs/mo.xml', 'text/xml'); ok('its own settings are never sent', 'cannot be sent' in ui()); sh('input keyevent BACK')
 sh(f'cp /sdcard/Download/cat_story.pdf "{W}/Packing list 9.pdf"'); time.sleep(12); lst(); pic('15_list_two_tools'); x = ui(); ok('the list says where each goes', at(x, 'Both') is not None); press('What I sent'); pic('16_what_I_sent'); sh('input keyevent HOME')
 ok('never a crash', P not in sh('logcat -d -b crash')); print(sh('logcat -d -b crash')[-1500:]); pic('99_end'); print(log()[-3000:])
 for f in sorted(os.listdir(PICS)):      # small copies in the log, all of it made up

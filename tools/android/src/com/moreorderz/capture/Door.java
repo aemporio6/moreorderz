@@ -27,7 +27,7 @@ final class Door {
     private static String read(HttpURLConnection h) throws Exception {
         int code = h.getResponseCode(); InputStream in = code < 400 ? h.getInputStream() : h.getErrorStream(); String s = "";
         if (in != null) { java.util.Scanner sc = new java.util.Scanner(in, "UTF-8").useDelimiter("\\A"); s = sc.hasNext() ? sc.next() : ""; sc.close(); }
-        h.disconnect(); if (code == 401) throw new SecurityException("401"); if (code >= 400) throw new RuntimeException(code + " " + (s.length() > 400 ? s.substring(0, 400) : s)); return s;
+        h.disconnect(); if (code == 401) throw new SecurityException("401"); if (code >= 500 || code == 429) throw new Out.Busy(String.valueOf(code)); if (code >= 400) throw new RuntimeException(code + " " + (s.length() > 400 ? s.substring(0, 400) : s)); return s;
     }
 
     static String get(Context c, String path) throws Exception { return read(to(c, path)); }

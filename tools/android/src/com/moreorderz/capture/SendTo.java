@@ -51,29 +51,36 @@ public class SendTo extends Activity {
         l = new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL); l.setPadding(dp(18), dp(16), dp(18), dp(18)); l.setBackgroundColor(Color.WHITE); ScrollView s = new ScrollView(this); s.setBackgroundColor(Color.WHITE); s.addView(l); setContentView(s);
         getWindow().setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.96), android.view.WindowManager.LayoutParams.WRAP_CONTENT); getWindow().setGravity(Gravity.BOTTOM); setFinishOnTouchOutside(false);
         if ("android.intent.action.PROCESS_TEXT".equals(act)) { CharSequence w = in.getCharSequenceExtra("android.intent.extra.PROCESS_TEXT"); text = w == null ? "" : w.toString(); }
-        else if (Intent.ACTION_SEND_MULTIPLE.equals(act)) { ArrayList<Uri> us = in.getParcelableArrayListExtra(Intent.EXTRA_STREAM); if (us != null) for (Uri u : us) take(u, null); }
-        else if (Intent.ACTION_SEND.equals(act) && in.getParcelableExtra(Intent.EXTRA_STREAM) != null) take((Uri) in.getParcelableExtra(Intent.EXTRA_STREAM), in.getType());
+        else if (Intent.ACTION_SEND_MULTIPLE.equals(act)) { ArrayList<Uri> us = in.getParcelableArrayListExtra(Intent.EXTRA_STREAM); load(us == null ? new ArrayList<Uri>() : us, null); return; }
+        else if (Intent.ACTION_SEND.equals(act) && in.getParcelableExtra(Intent.EXTRA_STREAM) != null) { load(just((Uri) in.getParcelableExtra(Intent.EXTRA_STREAM)), in.getType()); return; }
         else if (Intent.ACTION_SEND.equals(act)) { CharSequence w = in.getCharSequenceExtra(Intent.EXTRA_TEXT); text = w == null ? "" : w.toString(); }
-        else if (Go.SHOT.equals(act)) take(in.getData(), null);
-        else if (Go.LAST.equals(act)) { Uri u = Go.latestPicture(this); if (u != null) take(u, null); else problem = "No picture was found on the phone."; }
+        else if (Go.SHOT.equals(act)) { load(just(in.getData()), null); return; }
+        else if (Go.LAST.equals(act)) { Uri u = Go.latestPicture(this); if (u != null) { load(just(u), null); return; } problem = "No picture was found on the phone."; }
         else { clip = true; text(l, "One moment…", 16, INK, false); return; }      // the copied words are read once this window has the focus (Android's rule)
         ready();
     }
     /** Not connected to MY TOOL: nothing to choose – the MoreOrderz window, as he knows it. */
     private void old() { Intent g = new Intent(getIntent()).setClass(this, Go.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_GRANT_READ_URI_PERMISSION); startActivity(g); finish(); }
     @Override public void onWindowFocusChanged(boolean has) { super.onWindowFocusChanged(has); if (!has || !clip) return; clip = false;
-        try { ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE); ClipData cd = cm.getPrimaryClip(); if (cd != null && cd.getItemCount() > 0) { ClipData.Item it = cd.getItemAt(0); if (it.getUri() != null && String.valueOf(getContentResolver().getType(it.getUri())).startsWith("image/")) take(it.getUri(), null); else { CharSequence w = it.coerceToText(this); text = w == null ? "" : w.toString(); } } } catch (Exception e) { }
+        try { ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE); ClipData cd = cm.getPrimaryClip(); if (cd != null && cd.getItemCount() > 0) { ClipData.Item it = cd.getItemAt(0); if (it.getUri() != null && String.valueOf(getContentResolver().getType(it.getUri())).startsWith("image/")) { load(just(it.getUri()), null); return; } else { CharSequence w = it.coerceToText(this); text = w == null ? "" : w.toString(); } } } catch (Exception e) { }
         if (text.trim().isEmpty() && files.isEmpty() && getIntent().getStringExtra(Intent.EXTRA_TEXT) != null) text = getIntent().getStringExtra(Intent.EXTRA_TEXT);
         if (text.startsWith("mytoolbasket://")) text = "";      // the connect code is a key, never something to send
         if (text.trim().isEmpty() && files.isEmpty()) problem = "Nothing is copied yet."; ready(); }
 
+    private static ArrayList<Uri> just(Uri u) { ArrayList<Uri> l = new ArrayList<Uri>(); if (u != null) l.add(u); return l; }
+    /** Copied in the background: a big file, or one that Drive has to fetch first, must not freeze the window. */
+    private void load(final List<Uri> us, final String type) { l.removeAllViews(); text(l, us.size() > 1 ? "Taking " + us.size() + " files…" : "One moment…", 16, INK, false); btn(l, "✕ Not now", false, new View.OnClickListener() { public void onClick(View v) { finish(); } });
+        new Thread(new Runnable() { public void run() { for (Uri u : us) { if (gone) break; take(u, type); } h.post(new Runnable() { public void run() { if (gone) { for (File f : files) Out.drop(f); return; } ready(); } }); } }).start(); }
+    private volatile boolean gone;
     private void take(Uri u, String type) {
-        if (u == null) return; try { String n = null, m = "file".equals(u.getScheme()) ? null : getContentResolver().getType(u); if ("file".equals(u.getScheme())) n = u.getLastPathSegment(); else { android.database.Cursor c = getContentResolver().query(u, new String[] { "_display_name" }, null, null, null); if (c != null) { if (c.moveToFirst()) n = c.getString(0); c.close(); } }
+        if (u == null) return; try { if ("file".equals(u.getScheme())) { String p = new File(String.valueOf(u.getPath())).getCanonicalPath(), own = new File(getApplicationInfo().dataDir).getCanonicalPath(); if (p.startsWith(own) && !p.startsWith(getCacheDir().getCanonicalPath())) { problem = "This file cannot be sent."; return; } }      // our own settings are nobody's paper
+             String n = null, m = "file".equals(u.getScheme()) ? null : getContentResolver().getType(u); if ("file".equals(u.getScheme())) n = u.getLastPathSegment(); else { android.database.Cursor c = getContentResolver().query(u, new String[] { "_display_name" }, null, null, null); if (c != null) { if (c.moveToFirst()) n = c.getString(0); c.close(); } }
             if (n == null || n.isEmpty()) n = "from the phone"; if (m == null) m = type != null && type.indexOf('*') < 0 ? type : Seen.mimeOf(n.indexOf('.') < 0 ? n + "." : n); if (n.lastIndexOf('.') < 1) { String e = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(m); if (e != null) n += "." + e; }
             InputStream in = getContentResolver().openInputStream(u); File f = Out.copy(this, in, n); if (f.length() == 0) { Out.drop(f); problem = "\"" + n + "\" is empty."; return; } files.add(f); names.add(n); mimes.add(m);
         } catch (Exception e) { problem = "A file could not be opened."; Log.e(this, "sendto_take", false, e.getClass().getSimpleName()); }
     }
-    private void ready() { String n = names.isEmpty() ? "" : names.get(0); dest = files.isEmpty() ? Out.dest(this, "words", text) : Out.dest(this, n, ""); kind = Out.kind(n.isEmpty() ? text : n); if (n.isEmpty() && kind == 0) kind = 9; draw(); Log.e(this, "sendto", true, files.size() + " files " + (text.isEmpty() ? "" : "words"));
+    private boolean shown;
+    private void ready() { shown = true; String n = names.isEmpty() ? "" : names.get(0); dest = files.isEmpty() ? Out.dest(this, "words", text) : Out.dest(this, n, ""); kind = Out.kind(n.isEmpty() ? text : n); if (n.isEmpty() && kind == 0) kind = 9; draw(); Log.e(this, "sendto", true, files.size() + " files " + (text.isEmpty() ? "" : "words"));
         new Thread(new Runnable() { public void run() { MyTool.fresh(SendTo.this); } }).start(); }
 
     static TextView text(LinearLayout l, String t, int size, String col, boolean bold) { TextView v = new TextView(l.getContext()); v.setText(t); v.setTextSize(size); v.setTextColor(Color.parseColor(col)); v.getPaint().setFakeBoldText(bold); int p = (int) (4 * l.getResources().getDisplayMetrics().density); v.setPadding(0, p, 0, p); l.addView(v); return v; }
@@ -134,7 +141,7 @@ public class SendTo extends Activity {
     }
     private static boolean waits(List<Out.I> is) { for (Out.I i : is) if (!i.moErr.isEmpty() || !i.mtErr.isEmpty()) return true; return false; }
     /** One line for each tool. */
-    static String status(Out.I i) { StringBuilder b = new StringBuilder(); if (!i.mo.equals("-")) b.append(i.mo.equals("S") ? "✓ MoreOrderz – waits in “To place”" : i.mo.equals("B") ? "↩ MoreOrderz – taken back" : i.mo.equals("E") ? "✗ " + i.moErr : "⏳ MoreOrderz" + (i.moErr.isEmpty() ? "" : " – " + i.moErr));
+    static String status(Out.I i) { StringBuilder b = new StringBuilder(); if (!i.mo.equals("-")) b.append(i.mo.equals("S") ? i.again ? "✓ MoreOrderz – it had this one already" : "✓ MoreOrderz – waits in “To place”" : i.mo.equals("B") ? "↩ MoreOrderz – taken back" : i.mo.equals("E") ? "✗ " + i.moErr : "⏳ MoreOrderz" + (i.moErr.isEmpty() ? "" : " – " + i.moErr));
         if (!i.mt.equals("-")) { if (b.length() > 0) b.append('\n'); b.append(i.mt.equals("S") ? "✓ MY TOOL – " + (i.placed.isEmpty() ? "in the Inbox" : "on " + i.placed.substring(i.placed.indexOf(':') + 1)) + (i.look.isEmpty() ? "" : " (" + i.look + ")") : i.mt.equals("B") ? "↩ MY TOOL – taken back" : i.mt.equals("E") ? "✗ " + i.mtErr : "⏳ MY TOOL" + (i.mtErr.isEmpty() ? "" : " – " + i.mtErr)); } return b.toString(); }
     /** Asks, takes back from every tool it reached, says plainly what stayed. */
     static void back(final Activity a, final List<String> ids, final Runnable after) { new AlertDialog.Builder(a).setTitle("Take it back?").setMessage("It goes out of the tools it reached. What somebody has already worked on there stays.").setNegativeButton("No", null).setPositiveButton("Yes, take it back", new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int w) { new Thread(new Runnable() { public void run() {
@@ -144,5 +151,5 @@ public class SendTo extends Activity {
     private void mark() { Intent g = new Intent(this, Go.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP).setAction(Intent.ACTION_SEND); if (files.isEmpty()) g.setType("text/plain").putExtra(Intent.EXTRA_TEXT, text); else { kept = true; g.setType(mimes.get(0)).putExtra(Intent.EXTRA_STREAM, Uri.fromFile(files.get(0))); } startActivity(g); finish(); }
     @Override protected void onResume() { super.onResume(); Agent.cover(SendTo.this, true); }
     @Override protected void onPause() { Agent.cover(SendTo.this, false); super.onPause(); }
-    @Override protected void onDestroy() { Out.watch.remove(again); h.removeCallbacksAndMessages(null); if (!kept) for (File f : files) Out.drop(f); super.onDestroy(); }
+    @Override protected void onDestroy() { boolean loading = l != null && phase.equals("choose") && !shown; gone = true; Out.watch.remove(again); if (!loading) h.removeCallbacksAndMessages(null); if (!kept && !loading) for (File f : files) Out.drop(f); super.onDestroy(); }
 }
