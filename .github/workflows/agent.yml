@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build a test copy (it talks to a made-up tool on this machine, signed with a throw-away key)
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq android-sdk-platform-23 aapt dalvik-exchange zipalign apksigner >/dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq android-sdk-platform-23 aapt dalvik-exchange zipalign apksigner python3-pil >/dev/null
           cp -r tools/android /tmp/agent && rm -f /tmp/agent/*.apk*
           sed -i 's|<application |<application android:usesCleartextTraffic="true" |' /tmp/agent/AndroidManifest.xml
           sh /tmp/agent/build.sh http://10.0.2.2:8099 /tmp/keys
@@ -25,7 +25,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          script: python3 tools/android/check/check.py /tmp/agent/MoreOrderzCapture.apk
+          script: /usr/bin/python3 tools/android/check/check.py /tmp/agent/MoreOrderzCapture.apk
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: pictures, path: /tmp/pics, if-no-files-found: ignore }

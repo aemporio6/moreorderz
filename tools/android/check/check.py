@@ -58,7 +58,8 @@ sh("am start -a android.intent.action.INSERT -t vnd.android.cursor.dir/contact -
 if p: sh(f'input swipe {p[0]} {p[1]} {p[0]} {p[1]} 1100')
 ok('selected words light the sign', wait(lambda: 'hint' in log(), 12), f'{p} ' + log()[-200:]); pic('3_words'); time.sleep(1)
 ok('no bar was shown', 'strip' not in log())
-b = sh(f"cat /data/data/{P}/shared_prefs/mo.xml"); d = int(re.findall(r'\d+', sh('wm density'))[-1]) / 160; X = int((re.search(r'"bx" value="(\d+)"', b) or [0, 8 * d])[1]) + 27 * d; Y = int((re.search(r'"by" value="(\d+)"', b) or [0, 220 * d])[1]) + 27 * d
+print([l for l in log().splitlines() if 'hint' in l]); f = [tuple(map(int, m)) for m in re.findall(r'frame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]', '\n'.join(b for b in re.split(r'\n(?=  Window #)', sh('dumpsys window windows')) if P in b.split('\n')[0]))]; print('our windows', f)
+f = [r for r in f if 0 < r[2] - r[0] < 300] or [(0, 0, 0, 0)]; X, Y = (f[0][0] + f[0][2]) / 2, (f[0][1] + f[0][3]) / 2
 sh(f'input tap {int(X)} {int(Y)}'); time.sleep(2); pic('4_menu'); ok('the logo opens the menu', 'menu_open true' in log())
 time.sleep(1); sh('input keyevent BACK'); sh('input keyevent HOME'); time.sleep(14)
 
@@ -69,4 +70,8 @@ sh(f'rm "{W}/Made up invoice 1.pdf"'); sh('input keyevent HOME'); server(True)
 ok('internet back: both went by themselves', wait(lambda: len(GOT) >= 2, 120), str(GOT)); time.sleep(50); ok('each only once', len(GOT) == 2, str(GOT))
 ok('the name is safe for the host', all(not re.search("[';=\"]", g) for g in GOT))
 ok('never a crash', P not in sh('logcat -d -b crash')); print(sh('logcat -d -b crash')[-1500:]); pic('7_end'); print(log()[-3000:])
+for f in sorted(os.listdir(PICS)):      # small copies in the log, all of it made up
+    try:
+        import base64, io; from PIL import Image; o = io.BytesIO(); Image.open(f'{PICS}/{f}').convert('RGB').resize((432, 960)).save(o, 'JPEG', quality=55); print('PIC ' + f + ' ' + base64.b64encode(o.getvalue()).decode())
+    except Exception as e: print('no copy', f, e)
 print('FAILED: ' + ', '.join(bad) if bad else 'ALL OK'); sys.exit(1 if bad else 0)
