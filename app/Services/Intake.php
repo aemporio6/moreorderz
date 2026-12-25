@@ -71,7 +71,7 @@ class Intake
             if (($c = self::ctx($ctx)) && empty($before->ctx_entity)) { $upd['ctx_entity'] = $c[0]; $upd['ctx_id'] = $c[1]; }
             DB::table('mo_intake')->where('id', $before->id)->update($upd);
             $a = ! empty($upd['ctx_entity']) ? self::analyse((int) $before->id) : self::row(DB::table('mo_intake')->where('id', $before->id)->first());
-            return $a + ['again' => 'Already here – the same file came in on ' . substr((string) $before->created_at, 0, 16) . (in_array($before->status, ['NEW', 'SKIPPED'], true) ? ' and waits to be placed' : ' and was ' . strtolower((string) $before->status)) . '. No second copy was made.', 'same_as' => (int) $before->id];
+            return $a + ['was' => $before->status, 'again' => 'Already here – the same file came in on ' . substr((string) $before->created_at, 0, 16) . (in_array($before->status, ['NEW', 'SKIPPED'], true) ? ' and waits to be placed' : ' and was ' . strtolower((string) $before->status)) . '. No second copy was made.', 'same_as' => (int) $before->id];
         }
         $path = 'intake/' . $ent . '/' . date('Ym') . '/' . bin2hex(random_bytes(8)) . '.' . $ext;
         Storage::disk('local')->put($path, $bytes);

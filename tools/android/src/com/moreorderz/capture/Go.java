@@ -129,9 +129,10 @@ public class Go extends Activity {
             Log.e(this, "clipboard", w != null && w.length() > 0 || image != null, (w != null ? "words " + w.length() : "no words") + (image != null ? " + picture" : "")); load(w); }
     }
 
-    private Uri latestPicture() {
+    private Uri latestPicture() { return latestPicture(this); }
+    static Uri latestPicture(android.content.Context x) {
         android.database.Cursor c = null;
-        try { c = getContentResolver().query(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, new String[] { "_id" }, null, null, "date_added DESC");
+        try { c = x.getContentResolver().query(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, new String[] { "_id" }, null, null, "date_added DESC");
             if (c != null && c.moveToFirst()) return Uri.withAppendedPath(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, String.valueOf(c.getLong(0)));
         } catch (Exception e) { } finally { if (c != null) c.close(); }
         return null;
@@ -148,7 +149,7 @@ public class Go extends Activity {
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
         if (req == 7) { Uri u = res == RESULT_OK && data != null ? data.getData() : null; Log.e(this, "pick_done", u != null, "");
-            if (u != null) startActivity(new Intent(this, Go.class).setAction(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, u).setType(getContentResolver().getType(u)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+            if (u != null) startActivity(new Intent(this, SendTo.class).setAction(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, u).setType(getContentResolver().getType(u)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
             finish(); return; }
                 if (req == 5 && pick != null) { pick.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data)); pick = null; } else super.onActivityResult(req, res, data);
     }

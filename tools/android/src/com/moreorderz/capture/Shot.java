@@ -60,7 +60,7 @@ public class Shot extends Activity {
     private void finishWith(final Uri u) {
         h.post(new Runnable() { public void run() {
             try { if (vd != null) vd.release(); if (mp != null) mp.stop(); if (ir != null) ir.close(); } catch (Exception e) { }
-            if (u != null) startActivity(new Intent(Shot.this, Go.class).setAction(Go.SHOT).setData(u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            if (u != null) startActivity(new Intent(Shot.this, SendTo.class).setAction(Go.SHOT).setData(u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             else Agent.bubbleVisible(true);
             finish(); } });
     }

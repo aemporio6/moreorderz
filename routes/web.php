@@ -82,6 +82,7 @@ Route::middleware([\App\Http\Middleware\DeviceAuth::class, 'throttle:240,1,dv-do
     // THE BIG PLAN 2.1: the capture screen through the device door (phone, Chrome extension)
     Route::get('/api/device/capture/kinds', [\App\Http\Controllers\CaptureController::class, 'kinds']); Route::get('/api/device/capture/find', [\App\Http\Controllers\CaptureController::class, 'find']); Route::get('/api/device/capture/docs', [\App\Http\Controllers\CaptureController::class, 'docs']);
     Route::post('/api/device/capture', [\App\Http\Controllers\CaptureController::class, 'take']); Route::post('/api/device/capture/{id}/text', [\App\Http\Controllers\CaptureController::class, 'text'])->whereNumber('id');
+    Route::post('/api/device/capture/{id}/back', [\App\Http\Controllers\CaptureController::class, 'back'])->whereNumber('id');      // owner 25-12: sent by mistake
     Route::post('/api/device/capture/{id}/place', [\App\Http\Controllers\CaptureController::class, 'place'])->whereNumber('id'); Route::post('/api/device/capture/{id}/add', [\App\Http\Controllers\CaptureController::class, 'add'])->whereNumber('id');
 });
 Route::post('/wa/inbound', [ConnectController::class, 'waInbound'])->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class])->middleware('throttle:120,1');

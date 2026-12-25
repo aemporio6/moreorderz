@@ -4,7 +4,7 @@
 set -e
 BASE="${1:?the tool address, e.g. https://app.moreorderz.com}"; KEYS="${2:-$HOME/.moreorderz-android}"; HERE="$(cd "$(dirname "$0")" && pwd)"
 JAR=/usr/lib/android-sdk/platforms/android-23/android.jar; W="$(mktemp -d)"
-cp -r "$HERE/res" "$W/res"; sed -i "s|__BASE__|$BASE|" "$W/res/values/strings.xml"
+cp -r "$HERE/res" "$W/res"; sed -i "s|__BASE__|$BASE|;s|__MYTOOL__|${MYTOOL:-https://mytool.vartleaves.com}|" "$W/res/values/strings.xml"
 mkdir -p "$W/gen" "$W/classes"
 aapt package -f -m -J "$W/gen" -M "$HERE/AndroidManifest.xml" -S "$W/res" -I "$JAR"
 javac --release 8 -nowarn -classpath "$JAR" -d "$W/classes" "$W/gen/com/moreorderz/capture/R.java" "$HERE"/src/com/moreorderz/capture/*.java 2>&1 | grep -v "^warning\|^Note" || true

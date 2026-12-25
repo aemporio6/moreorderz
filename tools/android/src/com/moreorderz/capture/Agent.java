@@ -67,7 +67,7 @@ public class Agent extends Service {
     private void ask() {
         if (asking) return; asking = true;
         new Thread(new Runnable() { public void run() {
-            try { if (Papers.flush(Agent.this) > 0) h.post(new Runnable() { public void run() { foreground(); } }); final int w = Papers.scan(Agent.this); remind(w); if (w != waits) { waits = w; h.post(new Runnable() { public void run() { foreground(); badge(); } }); }
+            try { Out.run(Agent.this); MyTool.fresh(Agent.this); if (Papers.flush(Agent.this) > 0) h.post(new Runnable() { public void run() { foreground(); } }); final int w = Papers.scan(Agent.this); remind(w); if (w != waits) { waits = w; h.post(new Runnable() { public void run() { foreground(); badge(); } }); }
                 if (Door.open(Agent.this)) { org.json.JSONObject j = new org.json.JSONObject(Door.get(Agent.this, "/api/device/now")); every = Math.max(20, j.optInt("every", 45)) * 1000L; org.json.JSONArray a = j.optJSONArray("items"); for (int k = 0; a != null && k < a.length(); k++) pop(a.getJSONObject(k)); }
             } catch (SecurityException e) { Door.set(Agent.this, "", ""); Log.e(Agent.this, "door", false, "key refused – connect again"); }
             catch (Exception e) { } finally { asking = false; }
@@ -206,9 +206,9 @@ public class Agent extends Service {
         if (wm == null) wm = (WindowManager) getSystemService(WINDOW_SERVICE); removeCard();
         LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL); box.setPadding(dp(12), dp(12), dp(12), dp(12));
         GradientDrawable g = new GradientDrawable(); g.setCornerRadius(dp(18)); g.setColor(Color.WHITE); g.setStroke(dp(2), Color.parseColor("#0F766E")); box.setBackground(g);
-        TextView t = new TextView(this); t.setText("MoreOrderz – send to the tool"); t.setTextColor(Color.parseColor("#0F766E")); t.setTextSize(15); t.getPaint().setFakeBoldText(true); t.setPadding(dp(4), 0, 0, dp(6)); box.addView(t);
+        TextView t = new TextView(this); t.setText(MyTool.open(this) ? "Send to MoreOrderz or MY TOOL" : "MoreOrderz – send to the tool"); t.setTextColor(Color.parseColor("#0F766E")); t.setTextSize(15); t.getPaint().setFakeBoldText(true); t.setPadding(dp(4), 0, 0, dp(6)); box.addView(t);
         final Runnable hg = hintGo; final String hl = hintText, ha = hintApp; h.removeCallbacks(dim); unhint(); java.util.List<String[]> items = new java.util.ArrayList<String[]>(); if (hg != null) items.add(new String[] { hl, "hint" });
-        for (String[] q : new String[][] { { "📸  This screen", "shot" }, { "📋  What I copied", "clip" }, { "🖼  Last picture / screenshot", "last" }, { "📄  Papers from WhatsApp" + (waits > 0 ? " (" + waits + ")" : ""), "papers" }, { "⚙  Settings", "set" } }) items.add(q);
+        for (String[] q : new String[][] { { "📸  This screen", "shot" }, { "📋  What I copied", "clip" }, { "🖼  Last picture / screenshot", "last" }, { "📄  Papers from WhatsApp" + (waits > 0 ? " (" + waits + ")" : "") + " · what I sent", "papers" }, { "⚙  Settings", "set" } }) items.add(q);
         if (hg != null && ha != null) items.add(new String[] { "🔕  Never in " + Look.app(this, ha), "never" }); items.add(new String[] { "✕  Close", "x" });
         for (final String[] it : items) { Button bt = new Button(this); bt.setText(it[0]); bt.setAllCaps(false); bt.setTextSize(16); bt.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
             if (hg != null) { bt.setSingleLine(true); bt.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE); }
@@ -218,7 +218,7 @@ public class Agent extends Service {
                 else if ("never".equals(it[1])) { Look.never(Agent.this, ha, true); android.widget.Toast.makeText(Agent.this, "MoreOrderz does not look in " + Look.app(Agent.this, ha) + " any more. Settings brings it back.", android.widget.Toast.LENGTH_LONG).show(); }
                 else if ("shot".equals(it[1])) startActivity(new Intent(Agent.this, Shot.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                 else if ("clip".equals(it[1])) openWindow(Go.BUBBLE, null);
-                else if ("last".equals(it[1])) startActivity(new Intent(Agent.this, Go.class).setAction(Go.LAST).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                else if ("last".equals(it[1])) startActivity(new Intent(Agent.this, SendTo.class).setAction(Go.LAST).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                 else if ("papers".equals(it[1])) startActivity(new Intent(Agent.this, PaperList.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP));
                 else if ("set".equals(it[1])) startActivity(new Intent(Agent.this, Start.class).putExtra("look", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP)); } });
             LinearLayout.LayoutParams lpb = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)); lpb.topMargin = dp(6); box.addView(bt, lpb); }
@@ -228,7 +228,7 @@ public class Agent extends Service {
     }
 
     private void openWindow(String action, Uri data) {
-        Intent g = new Intent(this, Go.class).setAction(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        Intent g = new Intent(this, SendTo.class).setAction(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         if (data != null) g.setData(data).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         startActivity(g);
     }

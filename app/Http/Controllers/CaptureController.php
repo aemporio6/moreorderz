@@ -86,6 +86,19 @@ class CaptureController extends Controller
         return $this->wrap(response()->json(Intake::analyse($id)), $r);
     }
 
+    /** Owner 25-12 16:35: sent by mistake – the phone takes back what this person sent, only while it still waits in "To place" (set aside, never destroyed). */
+    public function back(Request $r, int $id)
+    {
+        $this->may($r); $this->own($r, $id);
+        return $this->run($r, function () use ($r, $id) {
+            $x = DB::table('mo_intake')->where('id', $id)->first(['status', 'user_id']);
+            if ((int) $x->user_id !== (int) $r->user()->id) throw new \InvalidArgumentException('Somebody else brought this in – it stays.');
+            if ($x->status === 'SKIPPED') return ['message' => 'Set aside.'];
+            if ($x->status !== 'NEW') throw new \InvalidArgumentException('It was already placed in MoreOrderz, so it stays there. Take it off in MoreOrderz if it is wrong.');
+            return Intake::decide($this->ent(), $id, ['action' => 'skip'], $r->user());
+        });
+    }
+
     /** Search the records of one kind (or of every kind) – as the person may see them. */
     /** The documents already on a record (for "replace") – names and dates only. */
     public function docs(Request $r)

@@ -1,15 +1,36 @@
 """The phone agent on an emulator: quiet (no bar), the sign on the logo, the paper list, no internet -> goes by itself, one reminder a day.
 Everything is made up; the 'tool' is the small server below. Run by .github/workflows/agent.yml."""
-import http.server, json, os, re, subprocess, sys, threading, time
-P = 'com.moreorderz.capture'; PICS = '/tmp/pics'; os.makedirs(PICS, exist_ok=True); GOT = []; SRV = [None]; bad = []
+import base64, hashlib, http.server, json, os, re, subprocess, sys, threading, time
+P = 'com.moreorderz.capture'; TOK = 'made_up_link_' + 'b' * 24; PARTS = {}; PICS = '/tmp/pics'; os.makedirs(PICS, exist_ok=True); GOT = []; MT = []; BACK = []; TXT = []; SAY = {'mt': True}; SRV = [None]; bad = []
 
 class H(http.server.BaseHTTPRequestHandler):
     def _a(self, o): b = json.dumps(o).encode(); self.send_response(200); self.send_header('Content-Type', 'application/json'); self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b)
     def do_GET(self): self._a({'every': 20, 'items': [], 'code': 1, 'name': '0'})
     def do_POST(self):
         b = self.rfile.read(int(self.headers.get('Content-Length', 0)))
-        if self.path == '/api/device/capture': GOT.append(re.findall(rb'filename="([^"]*)"', b)[0].decode())
+        if self.path == '/api/device/capture':
+            if b'filename="' in b: GOT.append(re.findall(rb'filename="([^"]*)"', b)[0].decode())
+            else: TXT.append(json.loads(b)['text'])
+            return self._a({'items': [{'id': 100 + len(GOT) + len(TXT)}]})
+        m = re.match(r'/api/device/capture/(\d+)/back', self.path)
+        if m: BACK.append(('MO', int(m[1]))); return self._a({'message': 'Set aside.'})
+        if self.path == '/gw': return self._a(self.mytool(json.loads(b)))      # the same words MY TOOL's own server uses
         self._a({'items': []})
+    def mytool(self, j):
+        print('GW ' + json.dumps({k: (v if k != 'b64' else len(v)) for k, v in j.items()}, ensure_ascii=False), flush=True)
+        if j.get('tok') != TOK: return {'ok': False, 'error': 'This upload link is not active. Please ask for a new one.'}
+        if j['op'] == 'supplierInfo': return {'ok': True, 'name': 'My phone', 'orders': [], 'brief': {'orders': [{'t': '953 · made up brush'}, {'t': '954 · made up bowl'}]}}
+        if not SAY['mt']: return {'ok': False, 'error': 'made-up refusal'}
+        if j['op'] == 'supplierUpload':
+            d = base64.b64decode(j['b64']); assert hashlib.sha256(d).hexdigest() == j['sha']; MT.append(j); return {'ok': True, 'sha': j['sha'], 'name': j['name'], 'placed': 'purchases:PO-26-0953' if j['note'].startswith('For 953') else ''}
+        if j['op'] == 'supplierPart':
+            if j.get('ask'): return {'ok': True, 'have': sorted(PARTS)}
+            if j.get('end'):
+                d = b''.join(PARTS[i] for i in range(j['n'])); PARTS.clear(); good = len(d) == j['size'] and hashlib.sha256(d).hexdigest() == j['sha']; MT.append(j) if good else None; return {'ok': good, 'sha': j['sha'], 'placed': ''}
+            d = base64.b64decode(j['b64']); assert hashlib.sha256(d).hexdigest() == j['ph']; PARTS[j['i']] = d; return {'ok': True, 'have': sorted(PARTS)}
+        if j['op'] == 'supplierBack':
+            hit = [x for x in MT if x['once'] == j['once'] and x['sha'] == j['sha'] and x['note'] == j['note'] and x['kind'] == j['kind']]; BACK.append(('MT', len(hit))); return {'ok': bool(hit)} if hit else {'ok': False, 'error': 'MY TOOL does not know this sending'}
+        return {'ok': False, 'error': '?'}
     def log_message(self, *a): pass
 def server(on):
     if on and not SRV[0]:
@@ -65,13 +86,37 @@ sh('am force-stop com.moreorderz.fakechat'); time.sleep(17); sh('am start -n com
 hold(tp); ok('selected words light the sign', wait(lambda: 'hint 📝' in log(), 12), log()[-200:]); time.sleep(1); logo(); pic('4_menu_words'); ok('no bar was shown', 'strip' not in log())
 sh('am force-stop com.moreorderz.fakechat'); sh('input keyevent HOME'); time.sleep(16)
 
-# no internet: Send once -> kept -> goes by itself
-server(False); clear(); sh(f'am start -n {P}/.PaperList'); time.sleep(4); pic('5_list'); x = ui(); ok('Send is offered', tap(x, 'Send 2'))
-ok('no internet: kept', wait(lambda: 'paper_send false' in log(), 40)); time.sleep(3); pic('6_kept'); ok('said in plain words', 'by itself' in ui()); ok('nothing arrived yet', not GOT)
+# no internet: Send once -> kept -> goes by itself (not joined to MY TOOL yet)
+def scr(t, up=1):
+    x = ui()
+    for _ in range(5):
+        if at(x, t): return x
+        sh('input swipe 540 1700 540 900 300' if up else 'input swipe 540 900 540 1700 300'); time.sleep(1); x = ui()
+    return x
+def press(t, up=1): r = tap(scr(t, up), t); time.sleep(1.5); return r
+def lst(): sh(f'am force-stop com.moreorderz.fakechat; am start -n {P}/.PaperList'); time.sleep(4)
+server(False); clear(); lst(); pic('5_list'); ok('Send is offered', press('Send 2')); ok('it asks once more', press('Yes, send')); time.sleep(1); pic('6_ten_seconds'); ok('10 seconds: Undo is there', at(ui(), 'Undo') is not None)
+time.sleep(14); x = ui(); pic('7_kept'); ok('no internet: kept, in plain words', 'it goes by itself' in x); ok('nothing arrived yet', not GOT)
 sh(f'rm "{W}/Made up invoice 1.pdf"'); sh('input keyevent HOME'); server(True)
-ok('internet back: both went by themselves', wait(lambda: len(GOT) >= 2, 120), str(GOT)); time.sleep(50); ok('each only once', len(GOT) == 2, str(GOT))
-ok('the name is safe for the host', all(not re.search("[';=\"]", g) for g in GOT))
-ok('never a crash', P not in sh('logcat -d -b crash')); print(sh('logcat -d -b crash')[-1500:]); pic('7_end'); print(log()[-3000:])
+ok('internet back: both went by themselves', wait(lambda: len(GOT) >= 2, 150), str(GOT)); time.sleep(50); ok('each only once', len(GOT) == 2, str(GOT))
+ok('the name is safe for the host', all(not re.search("[';=\"]", g) for g in GOT)); ok('MY TOOL got nothing (not joined)', not MT)
+
+# joined to MY TOOL: both, undo, take back, one tool down
+def share(p, mt='application/pdf'): sh(f'am start -W -n {P}/.SendTo -a android.intent.action.SEND -t {mt} --eu android.intent.extra.STREAM "file://{p}"'); time.sleep(4)
+sh(f'am force-stop {P}'); time.sleep(2); x = sh(f'cat /data/data/{P}/shared_prefs/mo.xml'); x = x.replace('</map>', f'<string name="mt_tok">{TOK}</string></map>'); open('/tmp/mo.xml', 'w').write(x); adb('push', '/tmp/mo.xml', f'/data/data/{P}/shared_prefs/mo.xml'); sh(f'chown {own}:{own} /data/data/{P}/shared_prefs/mo.xml; restorecon -R /data/data/{P}')
+sh('settings put secure enabled_accessibility_services ' + P + '/' + P + '.Seen'); sh(f'am start -n {P}/.Start'); time.sleep(6); sh('mkdir -p /sdcard/Download'); sh('echo one > "/sdcard/Download/Invoice_953.pdf"'); sh('echo two > "/sdcard/Download/cat_story.pdf"'); sh('dd if=/dev/urandom of=/sdcard/Download/Packing_big.pdf bs=1024 count=1500'); g0 = len(GOT)
+share('/sdcard/Download/Invoice_953.pdf'); pic('8_where'); x = ui(); ok('three choices', all(at(x, t) for t in ('MoreOrderz', 'MY TOOL', 'Both'))); ok('an invoice: both is chosen by itself', 'Send to MoreOrderz and MY TOOL' in x)
+ok('the order list of MY TOOL', press('Order: none')); pic('9_orders'); ok('order chosen', press('953 · made')); ok('Send', press('Send to MoreOrderz and')); pic('10_sure'); ok('sure', press('Yes, send')); time.sleep(1); ok('Undo pressed', press('Undo')); time.sleep(14); ok('undone: nobody got it', len(GOT) == g0 and not MT, str(MT))
+share('/sdcard/Download/Invoice_953.pdf'); press('Order: none'); press('953 · made'); press('Send to MoreOrderz and'); press('Yes, send'); pic('11_goes_in'); ok('both arrived', wait(lambda: len(GOT) == g0 + 1 and len(MT) == 1, 40), f'{len(GOT) - g0} {len(MT)}'); time.sleep(3); pic('12_done')
+ok('MY TOOL knows the order and the kind', bool(MT) and MT[0]['note'].startswith('For 953 · Invoice / PI') and MT[0]['kind'] == 'Invoice / PI', str(MT and MT[0]['note'])); x = ui(); ok('says where it is in each tool', 'on PO-26-0953' in x and 'To place' in x)
+ok('Take it back', press('Take it back')); time.sleep(1); ok('asks first', press('Yes, take it back')); ok('taken back from both', wait(lambda: ('MT', 1) in BACK and any(b[0] == 'MO' for b in BACK), 20), str(BACK)); time.sleep(2); pic('13_taken_back'); press('OK'); sh('input keyevent BACK')
+SAY['mt'] = False; n = len(GOT); share('/sdcard/Download/Packing_big.pdf'); press('Send to MoreOrderz and'); press('Yes, send'); press('Send now'); ok('one tool says no: the other has it', wait(lambda: len(GOT) == n + 1, 40)); time.sleep(4); pic('14_one_says_no'); ok('the reason is shown', 'made-up refusal' in ui()); sh('input keyevent BACK'); SAY['mt'] = True
+lst(); ok('Try again', press('Try again')); ok('only the missing one goes, in pieces, whole', wait(lambda: len(MT) == 2 and len(GOT) == n + 1, 60), f'{len(MT)} {len(GOT) - n}')
+share('/sdcard/Download/cat_story.pdf'); x = ui(); press('MY TOOL'); press('Send to MY TOOL'); press('Yes, send'); press('Send now'); ok('only MY TOOL', wait(lambda: len(MT) == 3, 30) and len(GOT) == n + 1); sh('input keyevent BACK')
+share('/sdcard/Download/cat_story.pdf'); ok('next time it knows his choice for such a name', 'Send to MY TOOL' in ui()); sh('input keyevent BACK')
+sh(f"am start -W -n {P}/.SendTo -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT 'Order-number-77'"); time.sleep(3); press('MoreOrderz'); press('Send to MoreOrderz'); press('Yes, send'); press('Send now'); ok('words go too', wait(lambda: TXT == ['Order-number-77'], 30), str(TXT)); sh('input keyevent BACK')
+sh(f'cp /sdcard/Download/cat_story.pdf "{W}/Packing list 9.pdf"'); time.sleep(12); lst(); pic('15_list_two_tools'); x = ui(); ok('the list says where each goes', at(x, 'Both') is not None); press('What I sent'); pic('16_what_I_sent'); sh('input keyevent HOME')
+ok('never a crash', P not in sh('logcat -d -b crash')); print(sh('logcat -d -b crash')[-1500:]); pic('99_end'); print(log()[-3000:])
 for f in sorted(os.listdir(PICS)):      # small copies in the log, all of it made up
     try:
         import base64, io; from PIL import Image; o = io.BytesIO(); Image.open(f'{PICS}/{f}').convert('RGB').resize((432, 960)).save(o, 'JPEG', quality=55); print('PIC ' + f + ' ' + base64.b64encode(o.getvalue()).decode())

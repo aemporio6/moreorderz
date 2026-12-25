@@ -82,6 +82,13 @@ class CalmBellTest extends TestCase
         $f = \Illuminate\Http\UploadedFile::fake()->createWithContent('invoice 7.csv', "item,qty\nBowl,3\n");
         $j = $this->withHeaders(['Authorization' => 'Device ' . $key])->post('/api/device/capture', ['list' => '1', 'files' => [$f]])->assertOk()->json();
         $r = DB::table('mo_intake')->where('id', $j['items'][0]['id'])->first(); $this->assertSame(['PHONE_LIST', 'NEW'], [$r->source, $r->status]);
+        /* owner 25-12: sent by mistake – taken back while it waits; sent again it waits again; once placed it stays */
+        $id = (int) $r->id; $back = fn () => $this->withHeaders(['Authorization' => 'Device ' . $key])->postJson("/api/device/capture/$id/back"); $st = fn () => DB::table('mo_intake')->where('id', $id)->value('status');
+        $back()->assertOk(); $this->assertSame('SKIPPED', $st()); $back()->assertOk();
+        $j2 = $this->withHeaders(['Authorization' => 'Device ' . $key])->post('/api/device/capture', ['list' => '1', 'files' => [\Illuminate\Http\UploadedFile::fake()->createWithContent('invoice 7.csv', "item,qty\nBowl,3\n")]])->assertOk()->json();
+        $this->assertSame([$id, 'SKIPPED', 'NEW'], [$j2['items'][0]['id'], $j2['items'][0]['was'], $st()], 'the same paper, no second copy, and the phone knows it was its own taken-back one');
+        DB::table('mo_intake')->where('id', $id)->update(['status' => 'DONE']); $back()->assertStatus(422); $this->assertSame('DONE', $st());
+        DB::table('mo_intake')->where('id', $id)->update(['status' => 'NEW', 'user_id' => $this->makeUser('VA')->id]); $back()->assertStatus(422); $this->assertSame('NEW', $st(), 'what somebody else brought in stays');
         $v = $this->getJson('/android-version')->assertOk()->json(); $this->assertSame(['code', 'name'], array_keys($v)); $this->assertGreaterThan(0, $v['code']);
     }
 }

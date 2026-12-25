@@ -115,9 +115,9 @@ public class Seen extends AccessibilityService {
     private String lastPkg; private static String cut(String w) { w = w.replace('\n', ' '); return w.length() > 34 ? w.substring(0, 34) + "…" : w; }
     /** Words: taken straight in, or that app's own Copy is pressed for him and the window reads it. */
     private void takeWords(final String words, final AccessibilityNodeInfo copy) { hide(); quietUntil = System.currentTimeMillis() + 3000;
-        if (words != null && copy == null) { open(new Intent(Seen.this, Go.class).setAction(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, words)); return; }
+        if (words != null && copy == null) { open(new Intent(Seen.this, SendTo.class).setAction(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, words)); return; }
         if (copy != null) { try { copy.performAction(AccessibilityNodeInfo.ACTION_CLICK); } catch (Exception x) { } }
-        h.postDelayed(new Runnable() { public void run() { Intent g2 = new Intent(Seen.this, Go.class).setAction(Go.BUBBLE); if (words != null) g2.putExtra(Intent.EXTRA_TEXT, words); open(g2); } }, 350); }
+        h.postDelayed(new Runnable() { public void run() { Intent g2 = new Intent(Seen.this, SendTo.class).setAction(Go.BUBBLE); if (words != null) g2.putExtra(Intent.EXTRA_TEXT, words); open(g2); } }, 350); }
 
     private void show(String title, final String words, final AccessibilityNodeInfo copy, String key) {
         if (Look.quiet(this)) { shownKey = key; Agent.hint("📝", words != null ? "“" + cut(words) + "”" : "copied".equals(key) ? "What you copied" : "The selected words", lastPkg, new Runnable() { public void run() { takeWords(words, copy); } }); return; }
@@ -154,13 +154,13 @@ public class Seen extends AccessibilityService {
                Downloads, Documents, pictures) and handed straight to the window; the app's own Share is only the second way */
             if (viaShare && lastFile != null) { File f = findFile(lastFile); android.net.Uri mu = f == null ? fromStore(Seen.this, lastFile) : null;
                 Log.e(Seen.this, "file_direct", f != null || mu != null, lastFile.replaceAll("[^A-Za-z0-9._-]", "_") + " " + lastLook + " store=" + (mu != null) + " near=" + near);
-                if (f != null || mu != null) { final android.net.Uri u = f != null ? android.net.Uri.fromFile(f) : mu; final String mt = mimeOf(lastFile); h.postDelayed(new Runnable() { public void run() { open(new Intent(Seen.this, Go.class).setAction(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, u).setType(mt).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)); } }, 300); return; }
+                if (f != null || mu != null) { final android.net.Uri u = f != null ? android.net.Uri.fromFile(f) : mu; final String mt = mimeOf(lastFile); h.postDelayed(new Runnable() { public void run() { open(new Intent(Seen.this, SendTo.class).setAction(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, u).setType(mt).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)); } }, 300); return; }
                 /* owner 11-12 16:07: never the share list – when the file cannot be taken by itself, the MoreOrderz window opens with the phone's own file picker (Recent first), the file named on top */
                 final String nm = lastFile; h.postDelayed(new Runnable() { public void run() { open(new Intent(Seen.this, Go.class).setAction(Go.PICK).putExtra(Intent.EXTRA_TITLE, nm).setType(mimeOf(nm))); } }, 250); return; }
             if (viaShare) { h.postDelayed(new Runnable() { public void run() { open(new Intent(Seen.this, Go.class).setAction(Go.PICK).setType("*/*")); } }, 250); return; }      // owner 11-12 16:07: never another app's Share / share list
             try { btn.performAction(AccessibilityNodeInfo.ACTION_CLICK); } catch (Exception x) { }
             if (viaShare) { menuLogged = false; scrolls = 0; viaMenu = isMore(btn) || said(btn).isEmpty(); autoPickUntil = System.currentTimeMillis() + 12000; h.postDelayed(new Runnable() { public void run() { if (autoPickUntil > 0 && pickMoreOrderz()) autoPickUntil = 0; } }, 900); }
-            else h.postDelayed(new Runnable() { public void run() { open(new Intent(Seen.this, Go.class).setAction(Go.BUBBLE)); } }, 400);
+            else h.postDelayed(new Runnable() { public void run() { open(new Intent(Seen.this, SendTo.class).setAction(Go.BUBBLE)); } }, 400);
     }
 
     private String lastFile;

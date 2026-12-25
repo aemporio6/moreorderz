@@ -3,7 +3,7 @@
      a screenshot → "send it to MoreOrderz?" at once; copied words → tap MO; selected words → MoreOrderz in the menu; Share → MoreOrderz.
      All of them open a small MoreOrderz window over the same screen (what it is, where it goes, Do it / Keep it) and close back.
      Asked once: Display over other apps (the bubble), Photos (to notice a screenshot), notifications (Android shows the agent is on). -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.moreorderz.capture" android:versionCode="19" android:versionName="11.0">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.moreorderz.capture" android:versionCode="20" android:versionName="12.0">
     <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="28" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
@@ -22,6 +22,9 @@
             </intent-filter>
         </activity>
         <activity android:name=".Go" android:exported="true" android:label="@string/app_name" android:theme="@android:style/Theme.DeviceDefault.Light.Dialog.NoActionBar" android:excludeFromRecents="true" android:taskAffinity="" android:launchMode="singleInstance" android:windowSoftInputMode="adjustResize">
+        </activity>
+        <!-- owner 25-12: one agent for MoreOrderz and MY TOOL – where should it go? -->
+        <activity android:name=".SendTo" android:exported="true" android:label="@string/app_name" android:theme="@android:style/Theme.DeviceDefault.Light.Dialog.NoActionBar" android:excludeFromRecents="true" android:taskAffinity="" android:configChanges="orientation|screenSize|keyboardHidden" android:windowSoftInputMode="adjustResize">
             <intent-filter android:label="@string/menu_label">
                 <action android:name="android.intent.action.PROCESS_TEXT" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -41,7 +44,9 @@
                 <data android:mimeType="text/csv" />
                 <data android:mimeType="text/comma-separated-values" />
             </intent-filter>
+            <intent-filter android:label="@string/share_label"><action android:name="android.intent.action.SEND_MULTIPLE" /><category android:name="android.intent.category.DEFAULT" /><data android:mimeType="*/*" /></intent-filter>
         </activity>
+        <activity android:name=".Link" android:exported="false" android:label="@string/link_label" />
         <activity android:name=".Shot" android:exported="false" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true" android:taskAffinity="" />
         <activity android:name=".PaperList" android:exported="false" android:label="@string/papers_label" />
         <service android:name=".Agent" android:exported="false" />
