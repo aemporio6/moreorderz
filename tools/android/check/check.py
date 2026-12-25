@@ -71,6 +71,7 @@ sh("date"); hour = int(sh('date +%H').strip() or 0)
 sh(f'mkdir -p /data/data/{P}/shared_prefs'); xml = f'<map><boolean name="on" value="true" /><string name="door">mod_{"a" * 64}</string><int name="rem_hour" value="{hour}" /></map>'
 sh(f"echo '{xml}' > /data/data/{P}/shared_prefs/mo.xml"); own = sh(f'stat -c %u /data/data/{P}').strip(); sh(f'chown -R {own}:{own} /data/data/{P}/shared_prefs; restorecon -R /data/data/{P}')
 sh(f'am start -n {P}/.Start'); time.sleep(6); print('old version', sh(f'dumpsys package {P} | grep versionName')); print(adb('install', '-r', sys.argv[1])); x = sh(f'cat /data/data/{P}/shared_prefs/mo.xml'); ok('installed over the old one, his connection is kept', 'mod_' in x and 'versionName=12' in sh(f'dumpsys package {P} | grep versionName'), sh(f'dumpsys package {P} | grep versionName').strip())
+sh(f"sed -i '/rem_day/d' /data/data/{P}/shared_prefs/mo.xml")      # the old agent has reminded today already – once a day is right; here a new day begins
 time.sleep(3); clear(); sh(f'am start -n {P}/.Start'); time.sleep(6); pic('1_app')
 ok('agent runs and the logo is on the screen', 'bubble true' in log(), log()[-200:])
 ok('two papers found', wait(lambda: log().count('paper_new true') >= 2)); ok('one reminder of the day', wait(lambda: 'remind true' in log()))
@@ -137,7 +138,7 @@ sh('echo z > /sdcard/Download/zebra_talk.pdf'); share('/sdcard/Download/zebra_ta
 # the phone kills the app inside the 10 seconds
 n = len(GOT); share('/sdcard/Download/zebra_talk.pdf'); press('MoreOrderz'); press('Send to MoreOrderz'); press('Yes, send'); sh(f'kill -9 $(pidof {P})'); ok('app killed inside the 10 seconds: it still goes, once', wait(lambda: len(GOT) == n + 1, 150)); time.sleep(5); ok('really once', len(GOT) == n + 1)
 # refused after the window was closed: he is told, quietly
-SAY['mt'] = False; sh('echo y > /sdcard/Download/yak_talk.pdf'); share('/sdcard/Download/yak_talk.pdf'); press('MY TOOL'); press('Send to MY TOOL'); press('Yes, send'); press('Close (it'); sh('input keyevent HOME'); ok('refused later: one quiet line says so', wait(lambda: 'did not arrive' in sh('dumpsys notification --noredact'), 40)); pic('17_refused_later'); SAY['mt'] = True; n = len(MT)
+SAY['mt'] = False; sh('echo y > /sdcard/Download/yak_talk.pdf'); share('/sdcard/Download/yak_talk.pdf'); press('MY TOOL'); press('Send to MY TOOL'); press('Yes, send'); press('Close .it goes'); sh('input keyevent HOME'); ok('refused later: one quiet line says so', wait(lambda: 'did not arrive' in sh('dumpsys notification --noredact'), 40)); pic('17_refused_later'); SAY['mt'] = True; n = len(MT)
 lst(); press('Try again'); ok('then it goes, and the line is gone', wait(lambda: len(MT) == n + 1, 40) and wait(lambda: '1 thing did not arrive' not in sh('dumpsys notification --noredact | grep -A60 NotificationRecord.*' + P), 20)); sh('input keyevent HOME')
 # marking window
 share('/sdcard/Download/zebra_talk.pdf'); clear(); press('Mark it'); time.sleep(4); ok('the marking window opens', P + '/.Go' in sh('dumpsys activity activities | grep -i resumed')); pic('18_mark'); sh('input keyevent HOME')
