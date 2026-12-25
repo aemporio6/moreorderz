@@ -63,7 +63,8 @@ final class Papers {
             if (!on(c)) return 0;
             android.content.SharedPreferences sp = c.getSharedPreferences("mo", 0); long since = sp.getLong("papers_from", 0), now = System.currentTimeMillis(); if (since == 0) { since = now - 3L * 86400000L; sp.edit().putLong("papers_from", since).apply(); } long rest = sp.getLong("places_from", 0); if (rest == 0) { rest = now - 3L * 86400000L; sp.edit().putLong("places_from", rest).apply(); }
             List<P> l = all(c); Map<String, P> by = new HashMap<String, P>(); for (P p : l) by.put(p.id(), p); boolean chg = false;
-            for (File d : folders(c)) { long dm = d.lastModified(); Long was = SEEN.get(d.getPath()); if (was != null && was == dm && now - dm > 60000) continue; File[] fs = d.listFiles(); if (fs == null) continue; SEEN.put(d.getPath(), dm); long from = d.getPath().contains("com.whatsapp.w4b") || d.getPath().contains("WhatsApp Business") ? since : rest;
+            for (File d : folders(c)) { long dm = d.lastModified(); Long was = SEEN.get(d.getPath()); if (was != null && was == dm && now - dm > 60000) continue; File[] fs = d.listFiles(); if (fs == null) continue; SEEN.put(d.getPath(), dm); if (was != null && was != dm) treeAt = 0;      // something came or went here, perhaps a folder: the folders are looked up anew next time
+                long from = d.getPath().contains("com.whatsapp.w4b") || d.getPath().contains("WhatsApp Business") ? since : rest;
                 for (File f : fs) { long at = f.lastModified(), z = f.length(); if (at < from || now - at < 8000 || z == 0 || z > 15L * 1024 * 1024 || !f.isFile() || !wanted(f.getName())) continue;
                     P p = new P('W', f.getPath(), z, at); if (!by.containsKey(p.id())) { by.put(p.id(), p); l.add(p); chg = true; Log.e(c, "paper_new", true, f.getName().substring(f.getName().lastIndexOf('.') + 1)); } } }
             int w = 0; for (int i = l.size() - 1; i >= 0; i--) { P p = l.get(i); if (p.st != 'W') continue; if (new File(p.path).exists()) { if (shown(c, p)) w++; } else { l.remove(i); chg = true; } }      // taken away on the phone: not waiting any more
@@ -93,5 +94,7 @@ final class Papers {
             catch (Exception e) { mark(c, p.id(), 'W'); Log.e(c, "paper_later", false, String.valueOf(e.getMessage())); } }
         } finally { sending = false; } if (n > 0) Log.e(c, "paper_later", true, n + " went"); return n;
     }
+    /** The paper of the list that is this very file (taken from Share or by its name): it leaves the list, so nothing stands there twice. */
+    static String same(Context c, String name, long size) { for (P p : all(c)) if (p.st == 'W' && p.size == size && p.name().equals(name)) return p.id(); return ""; }
     static void mark(Context c, String id, char st) { synchronized (LOCK) { List<P> l = all(c); for (P p : l) if (p.id().equals(id)) p.st = st; keep(c, l); } }
 }
