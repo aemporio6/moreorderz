@@ -14,7 +14,7 @@ use PhpOffice\PhpSpreadsheet\Shared\Date as XDate;
 class PaperRead
 {
     /** Goes up when the reading gets better: a paper still waiting is read again when it is opened. */
-    public const VERSION = 4;
+    public const VERSION = 5;      // 5: the final total may stand far right of its label – else the fee was missed
 
     /** Where the last value was found: [row, column] of the sheet, from 0. */
     private static ?array $hit = null;
@@ -103,12 +103,12 @@ class PaperRead
     }
 
     /** The value right of a label (or behind it in the same cell). */
-    private static function right(array $g, string $re, callable $as): mixed
+    private static function right(array $g, string $re, callable $as, int $far = 5): mixed
     {
         self::$hit = null;
         foreach ($g as $i => $r) foreach ($r as $j => $c) { if (! is_string($c) || mb_strlen($c) >= 90) continue; $t = trim($c); if (! preg_match('~' . $re . '~iu', $t, $m)) continue;
             $in = trim(mb_substr($t, mb_strlen($m[0])), " \t:：#"); if ($in !== '' && preg_match('/[:：]/u', $t) && ($v = $as($in)) !== null) { self::$hit = [$i, $j]; return $v; }
-            foreach (array_slice($r, $j + 1, 5) as $z => $d) { if ($d === null) continue; if (($v = $as($d)) !== null) { self::$hit = [$i, $j + 1 + $z]; return $v; } if (is_string($d) && mb_strlen($d) > 1) break; } }
+            foreach (array_slice($r, $j + 1, $far) as $z => $d) { if ($d === null) continue; if (($v = $as($d)) !== null) { self::$hit = [$i, $j + 1 + $z]; return $v; } if (is_string($d) && mb_strlen($d) > 1) break; } }
         return null;
     }
 
@@ -153,7 +153,7 @@ class PaperRead
         $col = []; if (isset($m['amount'])) foreach ($g as $r) if (($r[$m['amount']] ?? null) !== null) $col[] = (string) $r[$m['amount']];
         $money = (bool) array_filter($L, fn ($l) => $l['ok']) || (bool) preg_grep('/[\$¥￥£€]|RMB|USD|GBP|CNY|EUR|元/u', $col); $bad = (bool) array_filter($L, fn ($l) => $l['ok'] === false);
         $sum = array_sum(array_map(fn ($l) => (float) $l['raw'], $L)); $total = null; $why = null; $level = 'NONE';
-        $num = fn ($x) => self::num($x); $final = self::right($g, '^(total invoice value|grand total|invoice total|total amount (?:due|payable)|amount due)[^:：]*[:：]?', $num); $atFinal = self::$hit; $at = [];
+        $num = fn ($x) => self::num($x); $final = self::right($g, '^(total invoice value|grand total|invoice total|total amount (?:due|payable)|amount due)[^:：]*[:：]?', $num, 40); $atFinal = self::$hit; $at = [];
         if ($goods !== null && $L && $money && ! $bad && self::near($sum, $goods)) { $total = $goods; $why = 'the lines add up to it'; }
         if ($total !== null && $final !== null && ! self::near($final, $total)) { $fee = false; foreach (array_slice($g, $stop + 1) as $r) foreach ($r as $c) if (($x = self::num($c)) !== null && self::near($total + $x, $final)) $fee = true; if ($fee) { $total = $final; $why = 'the lines add up to the goods, and the goods plus the fee are the total'; } else { $total = null; $why = null; } }
         if ($total !== null) $level = 'SURE';

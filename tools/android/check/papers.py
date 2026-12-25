@@ -1,0 +1,27 @@
+"""Made-up supplier papers for the emulator check and for brief.test.js – every name and figure is invented."""
+import os, shutil, sys, zipfile
+from xml.sax.saxutils import escape
+INV = [['COMMERCIAL INVOICE'], ['SUPPLIER (Seller)', None, None, None, None, 'INVOICE DETAILS'], ['Company', 'Sample Kettle Factory', None, None, None, 'Invoice No.', 'TST-20260101001'], ['Address', 'Road 1', None, None, None, 'Invoice Date', '2026-05-12'], ['BUYER (Bill To)'], ['Company', 'Test Buyer Limited', None, None, None, 'Currency', 'RMB'],
+       ['Carton No.', 'ASIN', 'Product Title', 'Colour', 'Cartons', 'Units / Carton', 'Total Units', 'Unit Price', 'Amount'], [1, 'B0TEST0001', 'Enamel camping mug - pack of 1', 'White', 2, 60, 120, 8, 960], [2, 'B0TEST0002', 'Enamel camping mug - pack of 2', 'Blue', 1, 36, 36, 15, 540],
+       ['GOODS SUBTOTAL', None, None, None, 3, None, 156, None, 1500], ['Service Fee %', None, None, None, None, None, None, 0.04, 60], ['TOTAL INVOICE VALUE (RMB)', None, None, None, None, None, None, None, 1560]]
+def col(i): return chr(65 + i)
+def xlsx(p, rows):
+    c = lambda i, j, v: '' if v is None else f'<c r="{col(j)}{i}"><v>{v}</v></c>' if isinstance(v, (int, float)) else f'<c r="{col(j)}{i}" t="inlineStr"><is><t>{escape(v)}</t></is></c>'
+    z = zipfile.ZipFile(p, 'w', zipfile.ZIP_DEFLATED); z.writestr('[Content_Types].xml', '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>')
+    R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'; z.writestr('_rels/.rels', f'<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Type="{R}/officeDocument" Target="xl/workbook.xml"/></Relationships>')
+    z.writestr('xl/workbook.xml', f'<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="{R}"><sheets><sheet name="Sheet1" sheetId="1" r:id="r1"/></sheets></workbook>'); z.writestr('xl/_rels/workbook.xml.rels', f'<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Type="{R}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>')
+    z.writestr('xl/worksheets/sheet1.xml', '<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>' + ''.join(f'<row r="{i}">' + ''.join(c(i, j, v) for j, v in enumerate(r)) + '</row>' for i, r in enumerate(rows, 1)) + '</sheetData></worksheet>'); z.close()
+def pdf(p, words, chinese=False):
+    """words: (x, y, text). chinese = a font that is not inside the file, named the way Chinese offices do (needs the reader's own sign tables)."""
+    s = ''.join(f'BT /F1 10 Tf {x} {y} Td ' + ('<' + t.encode('utf-16-be').hex() + '>' if chinese else '(' + t.replace('(', '\\(').replace(')', '\\)') + ')') + ' Tj ET\n' for x, y, t in words).encode()
+    f = b'<< /Type /Font /Subtype /Type0 /BaseFont /STSong-Light /Encoding /UniGB-UCS2-H /DescendantFonts [6 0 R] >>' if chinese else b'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'
+    o = [b'<< /Type /Catalog /Pages 2 0 R >>', b'<< /Type /Pages /Kids [3 0 R] /Count 1 >>', b'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>', b'<< /Length %d >>\nstream\n' % len(s) + s + b'\nendstream', f]
+    if chinese: o += [b'<< /Type /Font /Subtype /CIDFontType0 /BaseFont /STSong-Light /CIDSystemInfo << /Registry (Adobe) /Ordering (GB1) /Supplement 2 >> /DW 1000 /FontDescriptor 7 0 R >>', b'<< /Type /FontDescriptor /FontName /STSong-Light /Flags 6 /FontBBox [-25 -254 1000 880] /ItalicAngle 0 /Ascent 880 /Descent -120 /CapHeight 880 /StemV 93 >>']
+    b = b'%PDF-1.4\n'; at = []
+    for i, x in enumerate(o, 1): at.append(len(b)); b += b'%d 0 obj\n' % i + x + b'\nendobj\n'
+    n = len(b); b += b'xref\n0 %d\n0000000000 65535 f \n' % (len(o) + 1) + b''.join(b'%010d 00000 n \n' % a for a in at) + b'trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n' % (len(o) + 1, n); open(p, 'wb').write(b)
+def make(d):
+    os.makedirs(d, exist_ok=True); xlsx(d + '/IMG 2001.xlsx', INV); shutil.copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'kettle.xls'), d + '/Book1.xls')
+    pdf(d + '/scan 77.pdf', [(200, 800, 'COMMERCIAL INVOICE (FREIGHT)'), (50, 780, 'All prices in USD'), (50, 760, 'Name'), (150, 760, 'Type'), (230, 760, 'BOX'), (290, 760, 'Billing weight'), (390, 760, 'Price/KG'), (470, 760, 'Total prices'), (50, 740, 'Kettle'), (150, 740, 'Air DDP'), (230, 740, '5'), (290, 740, '50.00'), (390, 740, '6.00'), (470, 740, '300.00'), (390, 720, 'Total:'), (470, 720, '300.00')])
+    pdf(d + '/doc 5.pdf', [(250, 800, '商业发票'), (50, 780, '币种：人民币 元'), (50, 750, '品名'), (200, 750, '数量'), (300, 750, '单价'), (400, 750, '金额'), (50, 730, '塑料收纳盒'), (200, 730, '40'), (300, 730, '16'), (400, 730, '640'), (50, 710, '合计'), (400, 710, '640')], True)
+if __name__ == '__main__': make(sys.argv[1])

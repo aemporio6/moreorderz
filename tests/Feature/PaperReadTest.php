@@ -63,6 +63,32 @@ class PaperReadTest extends TestCase
         $this->assertSame([300.00, 'SURE'], array_values(array_intersect_key(PaperRead::of('', 'pdf', $t), ['total' => 1, 'level' => 1])));
     }
 
+    /** 26-12: the total stood nine columns right of its label – the goods without the fee were called sure. */
+    public function test_the_final_total_is_found_far_right_of_its_label(): void
+    {
+        $r = $this->invoice(); $r[11] = ['Service Fee %', null, null, null, null, null, null, 0.04, 60]; $r[12] = ['TOTAL INVOICE VALUE (RMB)', null, null, null, null, null, null, null, 1560]; unset($r[10]);
+        $p = PaperRead::of($this->book(array_values($r)), 'xlsx', ''); $this->assertSame([1560.0, 'SURE'], [$p['total'], $p['level']]);
+    }
+
+    /** Owner 26-12 02:20: the phone says one line about every file. Its reader (assets/brief.js) must give what the tool's reader gives. */
+    public function test_the_phone_reads_like_the_tool(): void
+    {
+        if (! trim((string) shell_exec('command -v node 2>/dev/null'))) $this->markTestSkipped('node is not here'); $js = base_path('tools/android/assets/brief.js');
+        $run = function (array $in) use ($js): array { $f = tempnam(sys_get_temp_dir(), 'bj'); file_put_contents($f, json_encode($in, JSON_UNESCAPED_UNICODE));
+            $o = shell_exec('node -e ' . escapeshellarg('require(process.argv[1]);const i=JSON.parse(require("fs").readFileSync(process.argv[2]));const s=i.xml?MoBrief.xlsx(n=>i.xml[n]||null):null;const t=i.text||"";const g=s?s[0][1]:null;const p=s?MoBrief.table(g,s[0][0]):(MoBrief.receipt(t)||MoBrief.table(MoBrief.layout(t),""));console.log(JSON.stringify({p,b:MoBrief.brief({name:i.name,text:t,sheets:s})}))') . ' ' . escapeshellarg($js) . ' ' . escapeshellarg($f)); unlink($f); return json_decode((string) $o, true) ?? []; };
+        $xml = function (string $f): array { $z = new \ZipArchive; $z->open($f); $o = []; for ($i = 0; $i < $z->numFiles; $i++) { $n = $z->getNameIndex($i); if (preg_match('/\.(xml|rels)$/', $n)) $o[$n] = $z->getFromIndex($i); } return $o; };
+        $kg = [['COMMERCIAL INVOICE (Freight)'], ['Invoice No.', 'SQ-1'], ['Product Title', 'Cartons', 'Units / Carton', 'Total Units', 'Billing Weight (kg)', 'Amount'], ['Mug', 3, 60, 180, 18.5, 55.5], ['Jug', 2, 60, 120, 18.5, 37], ['TOTAL', 5, null, 300, null, 92.5]];
+        $odd = [['ACME LOGISTICS'], ['Destination', 'Shipping Way', 'Goods Details', 'Total Price'], ['UK', 'air', 'sample goods', '$500'], [null, null, 'Other goods 20kgs', '$120.50'], ['Total', null, '$500', null], ['Date:14th ,Sept.2025']];
+        $pl = [['PACKING LIST'], ['Product Name', 'CTNS', 'PCS/CTN', 'COLOR'], ['Steel kettle', 1, 40, 'RED'], ['Steel kettle', 2, 30, 'BLUE'], ['TOTAL', 3, 100]]; $say = [];
+        foreach (['ci' => $this->invoice(), 'kg' => $kg, 'odd' => $odd, 'pl' => $pl] as $n => $rows) { $f = $this->book($rows, 'x', $n === 'ci' ? ['G4' => '2026-05-12'] : []); $a = PaperRead::of($f, 'xlsx', ''); $j = $run(['name' => "$n.xlsx", 'xml' => $xml($f)]); $say[$n] = $j['b'];
+            foreach (['kind', 'no', 'date', 'cur', 'total', 'level', 'buyer', 'seller'] as $k) $this->assertEquals($a[$k] ?? null, $j['p'][$k] ?? null, "$n $k"); $this->assertCount(count($a['lines']), $j['p']['lines']); $this->assertEquals([$a['pack']['ctns'] ?? null, $a['pack']['pcs'] ?? null, $a['pack']['ok'] ?? null], [$j['p']['pack']['ctns'] ?? null, $j['p']['pack']['pcs'] ?? null, $j['p']['pack']['ok'] ?? null], $n); }
+        $this->assertSame('Invoice · Enamel camping mug - pack of 1', $say['ci']['line']); $this->assertStringStartsWith('CNY 1,560.00 · 3 cartons · 156 pcs · Sample Kettle Factory', $say['ci']['facts']); $this->assertSame('Packing list · Steel kettle', $say['pl']['line']); $this->assertSame('3 cartons · 100 pcs', $say['pl']['facts']);
+        $this->assertStringNotContainsString('92.5', $say['kg']['facts'], 'cartons × kg is a weight, never money'); $this->assertStringNotContainsString('500', $say['odd']['facts'], 'not proved: left out');
+        foreach (["Payment booked\nYou send 5,250.40 CNH\nPayee receives 5,250.40 CNH", "Payment successful\nAmount GBP 1,200.30\nSave US\$10 on every US\$100 spent", "Payment summary\nPay in USD USD 309.00\nBy clicking [Pay now] you confirm", "付款 人 开户 行 : 某 银行\n金额 : CNY3, 150. 20\n可 单 编号 贷 记 业务",
+            "        commercial invoice\n  name      type      BOX     Billing weight    Price/KG    total prices\n  Kettle    Air DDP    5          50.00            6.00         300.00\n                                                  Total:        300.00\n From Shenzhen freight to the door"] as $t) { $a = PaperRead::of('', 'pdf', $t); $j = $run(['name' => 'x.pdf', 'text' => $t]); $this->assertEquals([$a['kind'], $a['total'], $a['cur'], $a['level']], [$j['p']['kind'], $j['p']['total'], $j['p']['cur'], $j['p']['level']], mb_substr($t, 0, 30)); $say[] = $j['b']; }
+        $this->assertStringContainsString('309.00 – not paid yet', $say[2]['facts']); $this->assertSame('', $run(['name' => 'x.pdf', 'text' => ''])['b']['line']);
+    }
+
     public function test_receipts_are_read_by_their_label(): void
     {
         $r = fn (string $t) => PaperRead::of('', 'jpg', $t);

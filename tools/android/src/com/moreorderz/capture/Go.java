@@ -75,6 +75,7 @@ public class Go extends Activity {
         if (PICK.equals(act)) {      /* owner 11-12 16:07: the file could not be taken by itself – the phone's own picker (Recent first), never the share list */
             Intent p = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type != null && !type.isEmpty() ? type : "*/*");
             String nm = in.getStringExtra(Intent.EXTRA_TITLE); Log.e(this, "pick_open", true, "type=" + type);
+            if (in.getBooleanExtra("many", false)) p.putExtra("android.intent.extra.ALLOW_MULTIPLE", true); if (in.getBooleanExtra("again", false)) android.widget.Toast.makeText(this, "That app does not say which file it is – choose it here (Recent)", android.widget.Toast.LENGTH_LONG).show();
             if (nm != null) android.widget.Toast.makeText(this, "MoreOrderz: choose \"" + nm + "\" (Recent)", android.widget.Toast.LENGTH_LONG).show();
             try { startActivityForResult(p, 7); return; } catch (Exception x) { Log.e(this, "pick_open", false, x.getClass().getSimpleName()); }
         }
@@ -148,8 +149,9 @@ public class Go extends Activity {
     }
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
-        if (req == 7) { Uri u = res == RESULT_OK && data != null ? data.getData() : null; Log.e(this, "pick_done", u != null, "");
-            if (u != null) startActivity(new Intent(this, SendTo.class).setAction(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, u).setType(getContentResolver().getType(u)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+        if (req == 7) { ClipData cd = res == RESULT_OK && data != null ? data.getClipData() : null; Uri u = cd != null && cd.getItemCount() == 1 ? cd.getItemAt(0).getUri() : res == RESULT_OK && data != null ? data.getData() : null; boolean many = cd != null && cd.getItemCount() > 1; Log.e(this, "pick_done", u != null || many, many ? cd.getItemCount() + " files" : "");
+            if (many) { java.util.ArrayList<Uri> us = new java.util.ArrayList<Uri>(); for (int i = 0; i < cd.getItemCount() && i < 20; i++) us.add(cd.getItemAt(i).getUri()); startActivity(new Intent(this, SendTo.class).setAction(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, us).setType("*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)); finish(); return; }
+            if (u == null) Agent.want(0); else startActivity(new Intent(this, SendTo.class).setAction(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, u).setType(getContentResolver().getType(u)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
             finish(); return; }
                 if (req == 5 && pick != null) { pick.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data)); pick = null; } else super.onActivityResult(req, res, data);
     }

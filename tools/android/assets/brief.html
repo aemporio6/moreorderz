@@ -1,0 +1,17 @@
+<!doctype html><meta charset="utf-8"><title>brief</title><script src="brief.js"></script><script>
+/* a page nobody sees, inside the agent, without internet: it reads one paper and gives back one line (owner 26-12) */
+var b64 = function (s) { var t = atob(s), a = new Uint8Array(t.length); for (var i = 0; i < t.length; i++) a[i] = t.charCodeAt(i); return a; };
+function load(src) { return new Promise(function (ok, no) { var s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
+function bytes() { var n = MoA.size(), a = new Uint8Array(n); for (var o = 0; o < n;) { var p = b64(MoA.part(o)); if (!p.length) break; a.set(p, o); o += p.length; } return a; }
+function Maps() { } Maps.prototype.fetch = function (q) { return new Promise(function (ok, no) { var d = MoA.cmap(q.name); if (d) ok({ cMapData: b64(d), compressionType: 1 }); else no(new Error('no ' + q.name)); }); };
+async function go(id, ext, name) {
+  var out = { line: '', facts: '', look: '' };
+  try { var M = window.MoBrief, x = { name: name, text: '' };
+    if (ext === 'xlsx') x.sheets = M.xlsx(function (n) { return MoA.xml(n) || null; }); else if (ext === 'xls') { var b = bytes(); x.sheets = b[0] === 0x50 ? M.xlsx(function (n) { return MoA.xml(n) || null; }) : M.xls(b); } else if (ext === 'csv') x.sheets = M.csv(bytes());
+    else if (ext === 'docx') x.text = M.docx(MoA.xml('word/document.xml') || ''); else if (ext === 'txt') x.text = new TextDecoder().decode(bytes());
+    else if (ext === 'pdf') { if (!window.pdfjsLib) await load('pdf.min.js'); if (!window.pdfjsWorker) await load('pdf.worker.min.js'); x.text = await M.pdf(bytes(), window.pdfjsLib, Maps); if (x.text.replace(/\s/g, '').length < 20) out.look = 'scan'; }
+    if (x.sheets && !x.sheets.length) x.sheets = null; var r = M.brief(x); if (out.look === 'scan') { r.look = ''; r.line = r.line || 'Scanned paper – no words in it'; } out = r;
+  } catch (e) { out.err = String(e && e.message || e).slice(0, 120); }
+  MoA.done(id, JSON.stringify(out));
+}
+</script>

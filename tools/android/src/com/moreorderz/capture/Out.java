@@ -101,6 +101,8 @@ final class Out {
     static int dest(Context c, String name, String text) { if (!MyTool.open(c)) return MO; String k = like(name); int d = k.isEmpty() ? 0 : c.getSharedPreferences("dest", 0).getInt(k, 0); if (d > 0) return d; return kind(name + " " + (text == null ? "" : text)) > 0 || (name + text).matches("(?s).*[\\u4e00-\\u9fff]{2,}.*") ? MO | MT : c.getSharedPreferences("mo", 0).getInt("dest_last", MO); }
     static void learn(Context c, String name, int dest) { String k = like(name); if (!k.isEmpty()) c.getSharedPreferences("dest", 0).edit().putInt(k, dest).apply(); }
     /** The place in MyTool.KINDS. */
+    /** The file's own name first; a name that says nothing ("IMG_123.pdf") → what the phone read in it. */
+    static int kind(String name, String read) { int k = kind(name); return k > 0 ? k : kind(read); }
     static int kind(String s) { s = s.toLowerCase(); return s.matches("(?s).*(packing|装箱).*") ? 3 : s.matches("(?s).*(inspection|\\bqc\\b|验货).*") ? 4 : s.matches("(?s).*(freight|shipping|shipment|tracking|booking|\\bbl\\b|waybill|\\bcbm\\b|运单|物流|货物).*") ? 5 : s.matches("(?s).*(receipt|\\btt\\b|payment|paid|swift|水单).*") ? 1 : s.matches("(?s).*(invoice|proforma|\\bpi\\b|\\bci\\b|发票).*") ? 2 : s.matches("(?s).*(quotation|quote|price list|报价).*") ? 7 : s.matches("(?s).*(specification|product info).*") ? 6 : 0; }
     static String to(int d) { return d == 3 ? "MoreOrderz and MY TOOL" : d == 2 ? "MY TOOL" : "MoreOrderz"; }
 }

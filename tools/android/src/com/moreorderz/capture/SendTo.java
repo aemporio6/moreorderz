@@ -38,7 +38,7 @@ import java.util.List;
  */
 public class SendTo extends Activity {
     private static final String GREEN = "#0F766E", INK = "#1F2933", MUTED = "#52606D", AMBER = "#8A5A00";
-    private final List<File> files = new ArrayList<File>(); private final List<String> names = new ArrayList<String>(), mimes = new ArrayList<String>(); private String text = "", problem = ""; private boolean clip, kept; private int dest, kind; private boolean picked;      // picked: he chose the kind himself; else each file is named by its own name
+    private final List<File> files = new ArrayList<File>(); private final List<String> names = new ArrayList<String>(), mimes = new ArrayList<String>(); private String text = "", problem = ""; private boolean clip, kept; private int dest, hint, kind; private boolean picked;      // picked: he chose the kind himself; else each file is named by its own name
     private String order = "", note = "", phase = "choose"; private final List<String> ids = new ArrayList<String>();
     private LinearLayout l; private final Handler h = new Handler(); private final Runnable again = new Runnable() { public void run() { if (!phase.equals("going")) return; String n = sig(); if (n.equals(sig) && clock != null) { clock.setText(secs()); h.removeCallbacks(this); h.postDelayed(this, 500); } else draw(); } };
     /* the screen is built anew only when something really changed – a button under his finger must not be swapped every half second */
@@ -81,7 +81,7 @@ public class SendTo extends Activity {
         } catch (Exception e) { problem = "A file could not be opened."; Log.e(this, "sendto_take", false, e.getClass().getSimpleName()); }
     }
     private boolean shown;
-    private void ready() { shown = true; String n = names.isEmpty() ? "" : names.get(0); dest = files.isEmpty() ? Out.dest(this, "words", text) : Out.dest(this, n, ""); kind = Out.kind(n.isEmpty() ? text : n); if (n.isEmpty() && kind == 0) kind = 9; draw(); Log.e(this, "sendto", true, files.size() + " files " + (text.isEmpty() ? "" : "words"));
+    private void ready() { shown = true; String n = names.isEmpty() ? "" : names.get(0); hint = files.isEmpty() ? Out.dest(this, "words", text) : Out.dest(this, n, ""); dest = MyTool.open(this) ? 0 : Out.MO; int w = Agent.want(); if (w > 0 && MyTool.open(this)) { dest = w; phase = "sure"; } Brief.watch.add(read); for (int i = 0; i < files.size(); i++) Brief.want(this, "s|" + files.get(i).getPath(), files.get(i), names.get(i)); kind = Out.kind(n.isEmpty() ? text : n); if (n.isEmpty() && kind == 0) kind = 9; draw(); Log.e(this, "sendto", true, files.size() + " files " + (text.isEmpty() ? "" : "words"));
         new Thread(new Runnable() { public void run() { MyTool.fresh(SendTo.this); } }).start(); }
 
     static TextView text(LinearLayout l, String t, int size, String col, boolean bold) { TextView v = new TextView(l.getContext()); v.setText(t); v.setTextSize(size); v.setTextColor(Color.parseColor(col)); v.getPaint().setFakeBoldText(bold); int p = (int) (4 * l.getResources().getDisplayMetrics().density); v.setPadding(0, p, 0, p); l.addView(v); return v; }
@@ -89,27 +89,28 @@ public class SendTo extends Activity {
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT); p.topMargin = (int) (8 * d); l.addView(b, p); return b; }
     /** MoreOrderz · MY TOOL · Both */
     interface Pick { void pick(int d); }
-    static void three(LinearLayout l, int now, final Pick on) { LinearLayout r = new LinearLayout(l.getContext()); float d = l.getResources().getDisplayMetrics().density; String[] n = { "MoreOrderz", "MY TOOL", "Both" }; for (int i = 0; i < 3; i++) { final int k = i + 1; LinearLayout h = new LinearLayout(l.getContext()); h.setOrientation(LinearLayout.VERTICAL); Button b = btn(h, n[i], now == k, new View.OnClickListener() { public void onClick(View v) { on.pick(k); } }); b.setTextSize(15); b.setSingleLine(true); b.setPadding(0, 0, 0, 0); b.setContentDescription(n[i] + (now == k ? ", chosen" : "")); LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, i == 0 ? 1.25f : 1); if (i < 2) p.rightMargin = (int) (6 * d); r.addView(h, p); } l.addView(r); }
+    /** One row of buttons. now: chosen (green) · hint: my suggestion (green border) · two: MY TOOL is connected. */
+    static void three(LinearLayout l, int now, int hint, boolean two, final Pick on) { LinearLayout r = new LinearLayout(l.getContext()); float d = l.getResources().getDisplayMetrics().density; String[] n = { "MoreOrderz", "MY TOOL", "Both" }; for (int i = 0; i < (two ? 3 : 1); i++) { final int k = i + 1; LinearLayout h = new LinearLayout(l.getContext()); h.setOrientation(LinearLayout.VERTICAL); Button b = btn(h, n[i], now == k, new View.OnClickListener() { public void onClick(View v) { on.pick(k); } }); b.setTextSize(15); b.setSingleLine(true); b.setPadding(0, 0, 0, 0); b.setContentDescription(n[i] + (now == k ? ", chosen" : hint == k ? ", suggested" : "")); if (hint == k && now != k) { GradientDrawable g = new GradientDrawable(); g.setCornerRadius(12 * d); g.setColor(Color.WHITE); g.setStroke((int) (2 * d), Color.parseColor(GREEN)); b.setBackground(g); b.setTextColor(Color.parseColor(GREEN)); } LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, i == 0 ? 1.25f : 1); if (two && i < 2) p.rightMargin = (int) (6 * d); r.addView(h, p); } l.addView(r); }
 
     private String title() { return files.size() > 1 ? files.size() + " files" : files.size() == 1 ? names.get(0) : "“" + (text.length() > 120 ? text.substring(0, 120) + "…" : text) + "”"; }
     private void draw() {
         l.removeAllViews(); if (phase.equals("going")) { going(); return; }
         if (files.isEmpty() && text.trim().isEmpty()) { text(l, problem.isEmpty() ? "There is nothing to send." : problem, 17, INK, true); btn(l, "Close", false, new View.OnClickListener() { public void onClick(View v) { finish(); } }); return; }
         text(l, phase.equals("sure") ? "Send it?" : "Where should it go?", 20, GREEN, true); TextView t = text(l, title(), 16, INK, true); t.setMaxLines(3);
-        if (files.size() > 1) { StringBuilder b = new StringBuilder(); for (String n : names) b.append("• ").append(n).append('\n'); text(l, b.toString().trim(), 14, MUTED, false).setMaxLines(6); }
+        if (files.size() == 1) says(l, "s|" + files.get(0).getPath());
+        if (files.size() > 1) { StringBuilder b = new StringBuilder(); for (int i = 0; i < names.size(); i++) { String[] g = Brief.got(this, "s|" + files.get(i).getPath()); b.append("• ").append(names.get(i)); if (g != null && !g[0].isEmpty()) b.append("\n   ").append(g[0]).append(g[1].isEmpty() ? "" : " · " + g[1]); b.append('\n'); } text(l, b.toString().trim(), 14, MUTED, false).setMaxLines(12); }
         if (!problem.isEmpty()) text(l, problem, 14, AMBER, false);
         if (phase.equals("sure")) { sure(); return; }
         if (files.size() == 1 && mimes.get(0).startsWith("image/")) try { BitmapFactory.Options o = new BitmapFactory.Options(); o.inJustDecodeBounds = true; BitmapFactory.decodeFile(files.get(0).getPath(), o); o.inSampleSize = Math.max(1, Math.max(o.outWidth, o.outHeight) / 500); o.inJustDecodeBounds = false; Bitmap m = BitmapFactory.decodeFile(files.get(0).getPath(), o); ImageView i = new ImageView(this); i.setImageBitmap(m); i.setAdjustViewBounds(true); i.setMaxHeight(dp(170)); i.setScaleType(ImageView.ScaleType.FIT_START); l.addView(i); } catch (Throwable e) { }
-        if (MyTool.open(this)) three(l, dest, new Pick() { public void pick(int d) { dest = d; draw(); } });
-        if ((dest & Out.MT) != 0) { text(l, "In MY TOOL", 14, MUTED, true);
-            btn(l, order.isEmpty() ? "Order: none – it waits in its Inbox" : "Order: " + order, false, new View.OnClickListener() { public void onClick(View v) { orders(SendTo.this, new Text() { public void got(String s) { order = s; draw(); } }); } });
-            btn(l, "What it is: " + what(), false, new View.OnClickListener() { public void onClick(View v) { new AlertDialog.Builder(SendTo.this).setTitle("What is it?").setItems(MyTool.KINDS, new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int i) { kind = i; picked = true; draw(); } }).show(); } });
-            btn(l, note.isEmpty() ? "Add a note" : "Note: " + note, false, new View.OnClickListener() { public void onClick(View v) { final EditText e = new EditText(SendTo.this); e.setText(note); new AlertDialog.Builder(SendTo.this).setTitle("Note for MY TOOL").setView(e).setPositiveButton("OK", new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int i) { note = e.getText().toString().replaceAll("\\s+", " ").trim(); if (note.length() > 160) note = note.substring(0, 160); draw(); } }).show(); } }); }
-        btn(l, "Send to " + Out.to(dest), true, new View.OnClickListener() { public void onClick(View v) { phase = "sure"; draw(); } });
+        if (MyTool.open(this)) three(l, 0, hint, true, new Pick() { public void pick(int d) { dest = d; phase = "sure"; draw(); } });      // one press says where, the next one says yes
+        else btn(l, "Send to MoreOrderz", true, new View.OnClickListener() { public void onClick(View v) { dest = Out.MO; phase = "sure"; draw(); } });
         if (files.size() < 2) btn(l, "✏ Mark it or place it myself (MoreOrderz)", false, new View.OnClickListener() { public void onClick(View v) { mark(); } });
         btn(l, "✕ Not now", false, new View.OnClickListener() { public void onClick(View v) { finish(); } });
     }
-    private String what() { return files.size() > 1 && !picked ? "read from each file's name" : MyTool.KINDS[kind]; }
+    private String what() { return files.size() > 1 && !picked ? "read from each file" : MyTool.KINDS[kind]; }
+    /** What the phone read in it: the kind and the goods, under it amount · cartons · pieces. */
+    private void says(LinearLayout l, String id) { String[] g = Brief.got(this, id); if (g == null) { if (Brief.can(names.get(0), files.get(0).length())) text(l, "Reading it…", 14, MUTED, false); return; } if (!g[0].isEmpty()) text(l, g[0], 15, GREEN, true).setMaxLines(3); if (!g[1].isEmpty()) text(l, g[1], 14, INK, false).setMaxLines(3); }
+    private final Runnable read = new Runnable() { public void run() { if (gone || isFinishing() || !shown || phase.equals("going")) return; if (files.size() == 1 && !picked && kind == 0) kind = Out.kind(names.get(0), Brief.kind(SendTo.this, "s|" + files.get(0).getPath())); if (hint == Out.MO && files.size() == 1 && MyTool.open(SendTo.this) && !Brief.kind(SendTo.this, "s|" + files.get(0).getPath()).isEmpty()) hint = Out.dest(SendTo.this, names.get(0), Brief.kind(SendTo.this, "s|" + files.get(0).getPath())); draw(); } };
     interface Text { void got(String s); }
     /** His open orders by their number and his own names; a box to search. */
     static void orders(final Activity a, final Text on) { final List<String> all = MyTool.orders(a), show = new ArrayList<String>(); LinearLayout v = new LinearLayout(a); v.setOrientation(LinearLayout.VERTICAL); final EditText q = new EditText(a); q.setHint("Search: number or name"); q.setSingleLine(true); v.addView(q); ListView w = new ListView(a); final ArrayAdapter<String> ad = new ArrayAdapter<String>(a, android.R.layout.simple_list_item_1, show); w.setAdapter(ad); v.addView(w, new LinearLayout.LayoutParams(-1, (int) (340 * a.getResources().getDisplayMetrics().density)));
@@ -121,12 +122,17 @@ public class SendTo extends Activity {
     private void sure() {
         text(l, "→ " + Out.to(dest), 18, GREEN, true); if ((dest & Out.MO) != 0) text(l, "MoreOrderz: it waits in “To place” for your OK.", 14, MUTED, false);
         if ((dest & Out.MT) != 0) text(l, "MY TOOL: " + (order.isEmpty() ? "it waits in the Inbox" : "on order " + order) + " · " + what(), 14, MUTED, false);
-        btn(l, "Yes, send", true, new View.OnClickListener() { public void onClick(View v) { go(); } }); btn(l, "No, go back", false, new View.OnClickListener() { public void onClick(View v) { phase = "choose"; draw(); } });
+        btn(l, "Yes, send", true, new View.OnClickListener() { public void onClick(View v) { go(); } });
+        if ((dest & Out.MT) != 0) { text(l, "Only if you want – for MY TOOL:", 14, MUTED, true);
+            btn(l, order.isEmpty() ? "Order: none – it waits in its Inbox" : "Order: " + order, false, new View.OnClickListener() { public void onClick(View v) { orders(SendTo.this, new Text() { public void got(String s) { order = s; draw(); } }); } });
+            btn(l, "What it is: " + what(), false, new View.OnClickListener() { public void onClick(View v) { new AlertDialog.Builder(SendTo.this).setTitle("What is it?").setItems(MyTool.KINDS, new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int i) { kind = i; picked = true; draw(); } }).show(); } });
+            btn(l, note.isEmpty() ? "Add a note" : "Note: " + note, false, new View.OnClickListener() { public void onClick(View v) { final EditText e = new EditText(SendTo.this); e.setText(note); new AlertDialog.Builder(SendTo.this).setTitle("Note for MY TOOL").setView(e).setPositiveButton("OK", new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int i) { note = e.getText().toString().replaceAll("\\s+", " ").trim(); if (note.length() > 160) note = note.substring(0, 160); draw(); } }).show(); } }); }
+        btn(l, "No, go back", false, new View.OnClickListener() { public void onClick(View v) { phase = "choose"; draw(); } });
     }
     private void go() {
         if (kept) return; kept = true; String k = MyTool.KINDS[kind];
         if (files.isEmpty()) ids.add(Out.add(this, null, "Words", "text/plain", text, dest, k, order, note, "").id);
-        for (int i = 0; i < files.size(); i++) { ids.add(Out.add(this, files.get(i), names.get(i), mimes.get(i), "", dest, files.size() > 1 && !picked ? MyTool.KINDS[Out.kind(names.get(i))] : k, order, note, "").id); }
+        for (int i = 0; i < files.size(); i++) { ids.add(Out.add(this, files.get(i), names.get(i), mimes.get(i), "", dest, files.size() > 1 && !picked ? MyTool.KINDS[Out.kind(names.get(i), Brief.kind(this, "s|" + files.get(i).getPath()))] : k, order, note, "").id); }
         phase = "going"; Out.watch.add(again); draw();
     }
     private void going() {
@@ -153,5 +159,5 @@ public class SendTo extends Activity {
     private void mark() { Intent g = new Intent(this, Go.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP).setAction(Intent.ACTION_SEND); if (files.isEmpty()) g.setType("text/plain").putExtra(Intent.EXTRA_TEXT, text); else { kept = true; g.setType(mimes.get(0)).putExtra(Intent.EXTRA_STREAM, Uri.fromFile(files.get(0))); } startActivity(g); finish(); }
     @Override protected void onResume() { super.onResume(); Agent.cover(SendTo.this, true); }
     @Override protected void onPause() { Agent.cover(SendTo.this, false); super.onPause(); }
-    @Override protected void onDestroy() { boolean loading = l != null && phase.equals("choose") && !shown; gone = true; Out.watch.remove(again); if (!loading) h.removeCallbacksAndMessages(null); if (!kept && !loading) for (File f : files) Out.drop(f); super.onDestroy(); }
+    @Override protected void onDestroy() { boolean loading = l != null && !shown; gone = true; Out.watch.remove(again); Brief.watch.remove(read); if (!loading) h.removeCallbacksAndMessages(null); if (!kept && !loading) for (File f : files) Out.drop(f); super.onDestroy(); }
 }
