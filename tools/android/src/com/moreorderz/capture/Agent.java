@@ -36,9 +36,9 @@ import android.widget.TextView;
  * Needs once: "Display over other apps" and Photos (to notice a new screenshot). A notification says the agent is on.
  */
 public class Agent extends Service {
-    static Agent self;
+    static Agent self; private boolean covered;      // one of our own windows is open: the logo stays away
     boolean hasBubble() { return bubble != null; }      // the small window hides the bubble while it is open
-    static void bubbleVisible(boolean on) { Agent a = self; if (a != null && a.bubble != null) { a.bubble.setVisibility(on && !Look.hidden(a) ? View.VISIBLE : View.GONE); if (on) a.awake(); } }
+    static void bubbleVisible(boolean on) { Agent a = self; if (a != null) a.covered = !on; if (a != null && a.bubble != null) { a.bubble.setVisibility(on && !Look.hidden(a) ? View.VISIBLE : View.GONE); if (on) a.awake(); } }
     private WindowManager wm; private View bubble; private View card; private ContentObserver shots; private long lastShot = -1;
     private final Handler h = new Handler(Looper.getMainLooper());
 
@@ -114,9 +114,9 @@ public class Agent extends Service {
     private TextView tip; private String hintText, hintApp; private Runnable hintGo;
     private final Runnable dim = new Runnable() { public void run() { unhint(); } };
     static void hint(final String sign, final String label, final String pkg, final Runnable go) { final Agent a = self; if (a == null || a.bubble == null || a.tip == null) return;
-        a.hintText = sign + "  " + label; a.hintApp = pkg; a.hintGo = go; a.tip.setText(sign); a.tip.setVisibility(View.VISIBLE); a.bubble.setVisibility(View.VISIBLE); a.h.removeCallbacks(a.dull); a.bubble.animate().cancel(); a.bubble.setAlpha(1f);
+        a.hintText = sign + "  " + label; a.hintApp = pkg; a.hintGo = go; a.tip.setText(sign); a.tip.setVisibility(View.VISIBLE); if (!a.covered) a.bubble.setVisibility(View.VISIBLE); a.h.removeCallbacks(a.dull); a.bubble.animate().cancel(); a.bubble.setAlpha(1f);
         android.util.Log.i("MOAgent", "hint " + sign); a.h.removeCallbacks(a.dim); a.h.postDelayed(a.dim, 20000); }
-    static void unhint() { Agent a = self; if (a == null || a.hintGo == null) return; a.h.removeCallbacks(a.dim); a.hintGo = null; a.hintText = a.hintApp = null; if (a.tip != null) a.tip.setVisibility(View.GONE); if (a.bubble != null) { if (Look.hidden(a)) a.bubble.setVisibility(View.GONE); a.awake(); } }
+    static void unhint() { Agent a = self; if (a == null || a.hintGo == null) return; a.h.removeCallbacks(a.dim); a.hintGo = null; a.hintText = a.hintApp = null; if (a.tip != null) a.tip.setVisibility(View.GONE); if (a.bubble != null) { if (Look.hidden(a) || a.covered) a.bubble.setVisibility(View.GONE); a.awake(); } }
 
     /** The number of waiting papers on the round logo. */
     private TextView dot;

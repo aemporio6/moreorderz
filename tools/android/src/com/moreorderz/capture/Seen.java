@@ -39,7 +39,10 @@ public class Seen extends AccessibilityService {
     private static boolean isCopyImage(AccessibilityNodeInfo n) { String s = said(n); return s.equals("copy image") || s.equals("copy photo") || s.equals("copy picture"); }
     private static boolean isShare(AccessibilityNodeInfo n) { String s = said(n); return s.equals("share") || s.equals("share image") || s.equals("share photo") || s.equals("share file"); }
     private static boolean isMore(AccessibilityNodeInfo n) { String s = said(n); return s.equals("more options") || s.equals("more") || s.equals("menu"); }
-    private static boolean isSelectMode(AccessibilityNodeInfo n) { String s = said(n); return s.equals("delete") || s.equals("forward") || s.equals("move to trash") || s.equals("select all") || s.matches("\\d+ selected") || s.equals("reply"); }
+    private static boolean isSelectMode(AccessibilityNodeInfo n) { String s = said(n); return s.equals("delete") || s.equals("forward") || s.equals("move to trash") || s.matches("\\d+ selected"); }
+    /** Owner 25-12 (28 questions, 1 used): in a chat every file line carries its own "Forward" all the time and ⋮ always stands on top, so that was never proof of a
+        selection. The bar on top has "Delete" only while something is really held down. */
+    private static boolean isChat(String pkg) { return pkg.contains("whatsapp") || pkg.contains("telegram") || pkg.equals("com.tencent.mm") || pkg.endsWith(".fakechat"); }
     private static AccessibilityNodeInfo clickable(AccessibilityNodeInfo n) { for (int i = 0; n != null && i < 6; i++) { if (n.isClickable()) return n; n = n.getParent(); } return null; }
     private boolean menuLogged; private int scrolls;
     private static AccessibilityNodeInfo scrollable(AccessibilityNodeInfo n, int d) { if (n == null || d > 14) return null; if (n.isScrollable() && n.isVisibleToUser()) return n; for (int i = 0; i < n.getChildCount(); i++) { AccessibilityNodeInfo f = scrollable(n.getChild(i), d + 1); if (f != null) return f; } return null; }
@@ -80,25 +83,26 @@ public class Seen extends AccessibilityService {
     private void later(Runnable r, int ms) { if (scan != null) h.removeCallbacks(scan); scan = r; h.postDelayed(r, ms); }
 
     private void lookForCopyMenu() {
-        AccessibilityNodeInfo found = null, copyImg = null, share = null, more = null; boolean selMode = false; String selected = null, fileName = null;
+        AccessibilityNodeInfo found = null, copyImg = null, share = null, more = null; boolean selMode = false, picked = false, chat = false; String selected = null, fileName = null;
         try {
             List<AccessibilityWindowInfo> ws = getWindows(); int seen = 0;
             for (int i = 0; ws != null && i < ws.size() && i < 8 && found == null; i++) {
                 AccessibilityNodeInfo root = ws.get(i).getRoot(); if (root == null || getPackageName().equals(String.valueOf(root.getPackageName()))) continue;
-                ArrayDeque<AccessibilityNodeInfo> q = new ArrayDeque<AccessibilityNodeInfo>(); q.add(root);
+                if (isChat(String.valueOf(root.getPackageName()))) chat = true; ArrayDeque<AccessibilityNodeInfo> q = new ArrayDeque<AccessibilityNodeInfo>(); q.add(root);
                 while (!q.isEmpty() && seen < 900) { AccessibilityNodeInfo n = q.poll(); seen++;
                     if (n.isVisibleToUser() && isCopy(n)) { found = n.isClickable() ? n : (n.getParent() != null && n.getParent().isClickable() ? n.getParent() : n); break; }
-                    if (n.isVisibleToUser()) { if (copyImg == null && isCopyImage(n)) copyImg = clickable(n); if (share == null && isShare(n)) share = clickable(n); if (!selMode && isSelectMode(n)) selMode = true; if (more == null && isMore(n)) more = clickable(n); }
+                    if (n.isVisibleToUser()) { if (copyImg == null && isCopyImage(n)) copyImg = clickable(n); if (share == null && isShare(n)) share = clickable(n); if (!selMode && isSelectMode(n)) selMode = true; if (!picked) { String w = said(n); picked = w.equals("delete") || w.matches("\\d+ selected"); } if (more == null && isMore(n)) more = clickable(n); }
                     if (fileName == null && n.isVisibleToUser() && n.getText() != null && n.getText().toString().trim().matches("(?i).{1,120}\\.(pdf|docx?|xlsx?|csv|txt|jpe?g|png|heic|webp)")) fileName = n.getText().toString().trim();      /* 17.2: the file's own name on the screen says what it is */
                     if (selected == null && n.getText() != null) { int s = n.getTextSelectionStart(), t = n.getTextSelectionEnd(); if (s >= 0 && t > s && t <= n.getText().length()) selected = n.getText().subSequence(s, t).toString().trim(); }
                     for (int c = 0; c < n.getChildCount(); c++) { AccessibilityNodeInfo k = n.getChild(c); if (k != null) q.add(k); } }
             }
         } catch (Exception x) { return; }
+        if (chat && !picked) selMode = false;      // nothing is held down in the chat
         if (found == null && copyImg != null) {      // a picture held down (Chrome, Gmail…): "Copy image" → the window takes the picture from the clipboard
             String key = "img:" + copyImg.getWindowId(); if (card == null && !key.equals(shownKey)) showItem("Picture – send it to MoreOrderz?", copyImg, false, key); return; }
         if (found == null && share != null && selMode) {      // something selected that has no Copy – a photo, a PDF, a file, a WhatsApp picture or document: the agent shares it into MoreOrderz itself
             String key = "share:" + share.getWindowId() + ":" + fileName; if (card == null && !key.equals(shownKey)) { lastFile = fileName; showItem(askFor(fileName), share, true, key); } return; }
-        if (found == null && share == null && selMode && more != null) {      // WhatsApp: a picture / PDF / document held down – Share sits inside ⋮; the agent opens ⋮ and presses Share for him
+        if (found == null && share == null && selMode && picked && chat && more != null) {      // WhatsApp: a picture / PDF / document held down – Share sits inside ⋮; the agent opens ⋮ and presses Share for him
             String key = "more:" + more.getWindowId() + ":" + fileName; if (card == null && !key.equals(shownKey)) { lastFile = fileName; showItem(askFor(fileName), more, true, key); } return; }
         if (found == null && selMode && !"nomatch".equals(shownKey)) { shownKey = "nomatch"; Log.e(this, "select_no_match", false, "share=" + (share != null) + " more=" + (more != null) + " copyImg=" + (copyImg != null)); }
         if (found == null) { copyBtn = null; if (shownKey.startsWith("menu:") || shownKey.startsWith("img:") || shownKey.startsWith("share:") || shownKey.startsWith("more:")) Agent.unhint(); if (!"nomatch".equals(shownKey)) shownKey = ""; return; }      // the menu went away – next time it asks again

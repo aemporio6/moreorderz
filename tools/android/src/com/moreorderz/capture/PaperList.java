@@ -27,8 +27,9 @@ public class PaperList extends Activity {
     private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density + 0.5f); }
 
     @Override protected void onCreate(Bundle b) { super.onCreate(b); l = new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL); l.setPadding(dp(16), dp(20), dp(16), dp(28)); l.setBackgroundColor(Color.WHITE); ScrollView s = new ScrollView(this); s.setBackgroundColor(Color.WHITE); s.addView(l); setContentView(s); }
-    @Override protected void onResume() { super.onResume(); if (!busy) { Papers.scan(this); draw(); } }
+    @Override protected void onResume() { super.onResume(); Agent.bubbleVisible(false); if (!busy) { Papers.scan(this); draw(); } }
 
+    @Override protected void onPause() { Agent.bubbleVisible(true); super.onPause(); }
     private TextView text(String t, int size, String col, boolean bold) { TextView v = new TextView(this); v.setText(t); v.setTextSize(size); v.setTextColor(Color.parseColor(col)); v.getPaint().setFakeBoldText(bold); v.setPadding(0, dp(4), 0, dp(4)); l.addView(v); return v; }
     private Button btn(String t, boolean main, View.OnClickListener on) { Button b = new Button(this); b.setText(t); b.setAllCaps(false); b.setTextSize(16); b.setOnClickListener(on); if (main) { b.setTextColor(Color.WHITE); b.setBackgroundColor(Color.parseColor("#0F766E")); }
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT); p.topMargin = dp(10); l.addView(b, p); return b; }
@@ -39,7 +40,7 @@ public class PaperList extends Activity {
         if (!Papers.on(this)) { text("Looking for papers is switched off.", 15, "#52606D", false); btn("Switch it on", true, new View.OnClickListener() { public void onClick(View v) { getSharedPreferences("mo", 0).edit().putBoolean("papers", true).apply(); Papers.scan(PaperList.this); draw(); } }); return; }
         if (!Papers.readable(this)) text("The WhatsApp Business folder cannot be read. In the MoreOrderz agent press 5 \"Allow files\". In WhatsApp Business: Settings › Storage and data › Media auto-download › Documents.", 15, "#B7791F", false);
         text(ps.isEmpty() ? "Nothing new. A PDF, Excel, Word or CSV that comes in WhatsApp Business will stand here by itself." : "Nothing has left the phone yet. Take the tick off what should not go, then press Send.", 15, "#52606D", false);
-        int q = Papers.queued(this).size(); if (q > 0) text("⏳ " + q + (q == 1 ? " paper goes" : " papers go") + " by itself as soon as there is internet.", 15, "#0F766E", true);
+        int q = Papers.queued(this).size(); if (q > 0) text("⏳ " + q + (q == 1 ? " paper goes by itself" : " papers go by themselves") + " as soon as there is internet.", 15, "#0F766E", true);
         SimpleDateFormat df = new SimpleDateFormat("d MMM HH:mm", Locale.ENGLISH); final List<Papers.P> show = ps.size() > 60 ? new ArrayList<Papers.P>(ps.subList(0, 60)) : ps; shown = show.size();
         final Button[] go = new Button[1];
         for (final Papers.P p : show) {
@@ -65,7 +66,7 @@ public class PaperList extends Activity {
                 catch (SecurityException e) { err = "This phone is not connected any more – connect it again."; Door.set(PaperList.this, "", ""); break; }
                 catch (java.io.IOException e) { Papers.queue(PaperList.this, p); later++; Log.e(PaperList.this, "paper_send", false, "no internet – kept, goes by itself"); }
                 catch (Exception e) { err = "MoreOrderz did not take \"" + p.name() + "\" (" + String.valueOf(e.getMessage()).split(" ")[0] + ") – it stays in the list."; Log.e(PaperList.this, "paper_send", false, String.valueOf(e.getMessage())); } }
-            if (later > 0) err = "No internet now: " + later + (later == 1 ? " is kept and goes" : " are kept and go") + " by itself. No need to send again." + (err == null ? "" : " " + err);
+            if (later > 0) err = "No internet now: " + later + (later == 1 ? " is kept and goes by itself" : " are kept and go by themselves") + ". No need to send again." + (err == null ? "" : " " + err);
             Papers.sending = false; final int n = ok; final String m = err; Log.e(PaperList.this, "paper_send", m == null, n + " of " + ps.size());
             h.post(new Runnable() { public void run() { busy = false; draw(); say.setText((n > 0 ? n + " sent – they wait for your OK in Capture › To place. " : "") + (m == null ? "" : m)); Agent.papers(PaperList.this); } });
         } }).start();

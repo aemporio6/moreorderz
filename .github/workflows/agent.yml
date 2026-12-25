@@ -16,6 +16,7 @@ jobs:
           cp -r tools/android /tmp/agent && rm -f /tmp/agent/*.apk*
           sed -i 's|<application |<application android:usesCleartextTraffic="true" |' /tmp/agent/AndroidManifest.xml
           sh /tmp/agent/build.sh http://10.0.2.2:8099 /tmp/keys
+          cp /tmp/agent/build.sh tools/android/check/chat/ && sed -i 's|gen/com/moreorderz/capture|gen/com/moreorderz/fakechat|;s|src/com/moreorderz/capture|src/com/moreorderz/fakechat|' tools/android/check/chat/build.sh && sh tools/android/check/chat/build.sh http://none /tmp/keys
       - name: KVM
         run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
@@ -25,7 +26,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          script: /usr/bin/python3 tools/android/check/check.py /tmp/agent/MoreOrderzCapture.apk
+          script: /usr/bin/python3 tools/android/check/check.py /tmp/agent/MoreOrderzCapture.apk tools/android/check/chat/MoreOrderzCapture.apk
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: pictures, path: /tmp/pics, if-no-files-found: ignore }

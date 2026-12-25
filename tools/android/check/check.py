@@ -36,7 +36,7 @@ def wait(f, s=40):
     return False
 def windows(): return sh('dumpsys window windows | grep -c "Window{.*' + P + '"').strip()
 
-adb('root'); time.sleep(4); adb('wait-for-device'); print(adb('install', '-r', '-g', sys.argv[1]))
+adb('root'); time.sleep(4); adb('wait-for-device'); print(adb('install', '-r', '-g', sys.argv[1]), adb('install', '-r', sys.argv[2]))
 for c in ('SYSTEM_ALERT_WINDOW', 'MANAGE_EXTERNAL_STORAGE'): sh(f'appops set {P} {c} allow')
 sh(f'pm grant {P} android.permission.POST_NOTIFICATIONS'); server(True)
 W = '/sdcard/Android/media/com.whatsapp.w4b/WhatsApp Business/Media/WhatsApp Business Documents'
@@ -53,15 +53,17 @@ n = sh('dumpsys notification --noredact'); ok('the reminder says how many', '2 p
 sh('settings put secure enabled_accessibility_services ' + P + '/' + P + '.Seen'); sh('settings put secure accessibility_enabled 1'); sh('input keyevent HOME'); time.sleep(3); clear()
 sh('input keyevent 120'); ok('a screenshot lights the sign', wait(lambda: 'hint' in log(), 15), log()[-200:]); time.sleep(4); pic('2_sign_after_screenshot')
 
-# quiet: selected words light the sign; the menu shows them first
-sh("am start -a android.intent.action.INSERT -t vnd.android.cursor.dir/contact -e name Invoice"); time.sleep(6); x = ui(); p = at(x, 'Invoice'); time.sleep(4); clear()
-if p: sh(f'input swipe {p[0]} {p[1]} {p[0]} {p[1]} 1100')
-ok('selected words light the sign', wait(lambda: 'hint' in log(), 12), f'{p} ' + log()[-200:]); pic('3_words'); time.sleep(1)
-ok('no bar was shown', 'strip' not in log())
-print([l for l in log().splitlines() if 'hint' in l]); f = [tuple(map(int, m)) for m in re.findall(r'frame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]', '\n'.join(b for b in re.split(r'\n(?=  Window #)', sh('dumpsys window windows')) if P in b.split('\n')[0]))]; print('our windows', f)
-f = [r for r in f if 0 < r[2] - r[0] < 300] or [(0, 0, 0, 0)]; X, Y = (f[0][0] + f[0][2]) / 2, (f[0][1] + f[0][3]) / 2
-sh(f'input tap {int(X)} {int(Y)}'); time.sleep(2); pic('4_menu'); ok('the logo opens the menu', 'menu_open true' in log())
-time.sleep(1); sh('input keyevent BACK'); sh('input keyevent HOME'); time.sleep(14)
+# quiet: a chat with a file on the screen, nothing held down -> no sign at all; held down -> sign with its name; words -> sign
+def logo():
+    f = [tuple(map(int, m)) for m in re.findall(r'frame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]', '\n'.join(b for b in re.split(r'\n(?=  Window #)', sh('dumpsys window windows')) if P in b.split('\n')[0]))]
+    f = [r for r in f if 0 < r[2] - r[0] < 300] or [(0, 0, 0, 0)]; print('logo', f); sh(f'input tap {(f[0][0] + f[0][2]) // 2} {(f[0][1] + f[0][3]) // 2}'); time.sleep(2)
+time.sleep(20); sh('am start -n com.moreorderz.fakechat/.Chat'); time.sleep(5); x = ui(); fp, tp = at(x, 'invoice 1.pdf'), at(x, 'OrderNumber77'); print(fp, tp); time.sleep(6); sh('am force-stop com.moreorderz.fakechat'); time.sleep(3); clear()
+sh('am start -n com.moreorderz.fakechat/.Chat'); time.sleep(6); ok('a chat with a file, nothing held down: no sign', 'hint' not in log(), log()[-200:]); clear()
+hold = lambda p: sh(f'input swipe {p[0]} {p[1]} {p[0]} {p[1]} 1100')
+hold(fp); ok('a file held down lights the sign', wait(lambda: 'hint 📄' in log(), 12), log()[-200:]); time.sleep(1); pic('3_file'); logo(); pic('4_menu_file'); ok('the logo opens the menu', 'menu_open true' in log())
+sh('am force-stop com.moreorderz.fakechat'); time.sleep(17); sh('am start -n com.moreorderz.fakechat/.Chat'); time.sleep(4); clear()
+hold(tp); ok('selected words light the sign', wait(lambda: 'hint 📝' in log(), 12), log()[-200:]); time.sleep(1); logo(); pic('4_menu_words'); ok('no bar was shown', 'strip' not in log())
+sh('am force-stop com.moreorderz.fakechat'); sh('input keyevent HOME'); time.sleep(16)
 
 # no internet: Send once -> kept -> goes by itself
 server(False); clear(); sh(f'am start -n {P}/.PaperList'); time.sleep(4); pic('5_list'); x = ui(); ok('Send is offered', tap(x, 'Send 2'))
