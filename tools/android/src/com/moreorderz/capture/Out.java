@@ -67,10 +67,14 @@ final class Out {
                     catch (java.io.FileNotFoundException e) { i.mtTry = was; i.mt = "E"; i.mtErr = "The file is no longer on the phone."; }
                     catch (IOException e) { if (noLine(e)) i.mtTry = was; i.mtErr = "No internet – it goes by itself."; mtOff = true; Log.e(c, "out_mt", false, "io " + e.getClass().getSimpleName()); }
                     catch (Exception e) { i.mt = "E"; i.mtErr = "MY TOOL did not take it."; Log.e(c, "out_mt", false, String.valueOf(e)); } if (f != null && i.path.isEmpty()) f.delete(); save(c, i); }
+                if (!i.open() && i.arrived()) { int d = (i.mo.equals("-") ? 0 : MO) | (i.mt.equals("-") ? 0 : MT); learn(c, i.path.isEmpty() ? "words" : i.name, d); c.getSharedPreferences("mo", 0).edit().putInt("dest_last", d).apply(); }      // only what really arrived teaches – an Undo never does
+                Agent.missed(c, i.mo.equals("E") || i.mt.equals("E"));
             }
             tidy(c);
         }
     }
+    /** Things a tool did not take: they show on the logo and in one quiet line until he looked after them. */
+    static int bad(Context c) { int n = 0; for (I i : all(c)) if (i.mo.equals("E") || i.mt.equals("E")) n++; return n; }
     /** The tool answered, but not now (maintenance, too many at once): tried a few times by itself, then said plainly. */
     static final class Busy extends IOException { Busy(String m) { super(m); } }
     /** The line was never there, so nothing can have arrived. */
@@ -85,7 +89,7 @@ final class Out {
             if (i.mt.equals("W")) { try { JSONObject r = MyTool.back(c, i.sha, i.kind, MyTool.head(i.order, i.kind, i.note), i.id); if (!r.optBoolean("ok") && !r.optBoolean("unknown")) s.append("MY TOOL: ").append(r.optString("error", "it stays")).append(' '); } catch (Exception e) { s.append("MY TOOL: the line broke while it was going – please look in its Inbox whether it is there. "); } i.mt = "-"; }
             if (i.mo.equals("S")) { if (i.again) s.append("MoreOrderz had this file already before, so it stays there. "); else try { Door.back(c, i.moId); i.mo = "B"; } catch (IOException e) { s.append("MoreOrderz: no internet – try again. "); } catch (Exception e) { s.append("MoreOrderz: ").append(Door.why(e)).append(' '); } }
             if (i.mt.equals("S")) { try { JSONObject r = MyTool.back(c, i.sha, i.kind, MyTool.head(i.order, i.kind, i.note), i.id); if (r.optBoolean("ok")) i.mt = "B"; else s.append("MY TOOL: ").append(r.optString("error", "it stays")).append(' '); } catch (IOException e) { s.append("MY TOOL: no internet – try again. "); } catch (Exception e) { s.append("MY TOOL: it stays. "); } }
-            i.due = 0; if (!i.arrived() && !i.src.isEmpty()) Papers.mark(c, i.src, 'W'); put(c, i); Log.e(c, "out_back", s.length() == 0, s.toString()); return s.toString().trim(); }
+            i.due = 0; if (!i.arrived()) { c.getSharedPreferences("dest", 0).edit().remove(like(i.name)).apply(); if (!i.src.isEmpty()) Papers.mark(c, i.src, 'W'); } put(c, i); Log.e(c, "out_back", s.length() == 0, s.toString()); return s.toString().trim(); }
     }
     /** What is finished goes from the phone after 7 days (the original in WhatsApp is never touched). */
     private static void tidy(Context c) { synchronized (LOCK) { List<I> l = all(c); boolean ch = false; for (int k = l.size() - 1; k >= 0; k--) { I i = l.get(k); if (i.open() || System.currentTimeMillis() - i.at < (i.mo.equals("E") || i.mt.equals("E") ? 90 : 7) * 86400000L) continue; l.remove(k); ch = true; if (!i.path.isEmpty()) drop(new File(i.path)); } if (ch) keep(c, l);

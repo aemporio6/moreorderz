@@ -22,11 +22,11 @@ import java.util.Set;
 
 /** The list on the phone (owner 24-12 18:17): new papers of WhatsApp Business. Tick → Send → they stand in Capture › To place. "Not business" takes a paper off the list. */
 public class PaperList extends Activity {
-    private LinearLayout l; private final Set<String> off = new HashSet<String>(); private final Handler h = new Handler();
+    private LinearLayout l; private ScrollView s; private final Set<String> off = new HashSet<String>(); private final Handler h = new Handler();
     private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density + 0.5f); }
 
-    @Override protected void onCreate(Bundle b) { super.onCreate(b); l = new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL); l.setPadding(dp(16), dp(20), dp(16), dp(28)); l.setBackgroundColor(Color.WHITE); ScrollView s = new ScrollView(this); s.setBackgroundColor(Color.WHITE); s.addView(l); setContentView(s); }
-    @Override protected void onResume() { super.onResume(); seen = true; Agent.cover(PaperList.this, true); Out.watch.add(tick); Papers.scan(this); draw(); }
+    @Override protected void onCreate(Bundle b) { super.onCreate(b); l = new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL); l.setPadding(dp(16), dp(20), dp(16), dp(28)); l.setBackgroundColor(Color.WHITE); s = new ScrollView(this); s.setBackgroundColor(Color.WHITE); s.addView(l); setContentView(s); }
+    @Override protected void onResume() { super.onResume(); seen = true; Agent.cover(PaperList.this, true); Out.watch.add(tick); Papers.scan(this); Out.soon(this, 0); draw(); Agent.papers(this); }
 
     @Override protected void onPause() { seen = false; Out.watch.remove(tick); h.removeCallbacks(tick); Agent.cover(PaperList.this, false); super.onPause(); }
     private TextView text(String t, int size, String col, boolean bold) { TextView v = new TextView(this); v.setText(t); v.setTextSize(size); v.setTextColor(Color.parseColor(col)); v.getPaint().setFakeBoldText(bold); v.setPadding(0, dp(4), 0, dp(4)); l.addView(v); return v; }
@@ -39,7 +39,8 @@ public class PaperList extends Activity {
     private int to(Papers.P p) { Integer d = dest.get(p.id()); if (d == null) { d = Out.dest(this, p.name(), ""); dest.put(p.id(), d); } return d; }
 
     private void draw() {
-        h.removeCallbacks(tick); clock = null; sig = sig(); l.removeAllViews(); final List<Papers.P> ps = Papers.waiting(this); final boolean two = MyTool.open(this); text("Papers from WhatsApp Business", 22, "#0F766E", true);
+        h.removeCallbacks(tick); final int y = s.getScrollY(); s.post(new Runnable() { public void run() { s.scrollTo(0, y); } }); clock = null; sig = sig(); l.removeAllViews();      // the list stays where he was reading
+        final List<Papers.P> ps = Papers.waiting(this); final boolean two = MyTool.open(this); text("Papers from WhatsApp Business", 22, "#0F766E", true);
         if (!Door.open(this)) { text("This phone is not connected to MoreOrderz yet. Press the button, sign in once in the small window, then come back.", 15, "#B7791F", false); btn("Connect this phone", true, new View.OnClickListener() { public void onClick(View v) { startActivity(new Intent(PaperList.this, Go.class).setAction(Go.CONNECT)); } }); }
         boolean moving = sent(true); 
         if (!Papers.on(this)) { text("Looking for papers is switched off.", 15, "#52606D", false); btn("Switch it on", true, new View.OnClickListener() { public void onClick(View v) { getSharedPreferences("mo", 0).edit().putBoolean("papers", true).apply(); Papers.scan(PaperList.this); draw(); } }); }
@@ -78,7 +79,7 @@ public class PaperList extends Activity {
     private void row(final Out.I i) { text(i.text.isEmpty() ? i.name : "“" + (i.text.length() > 60 ? i.text.substring(0, 60) + "…" : i.text) + "”", 15, "#1F2933", true); text(SendTo.status(i), 14, "#52606D", false); LinearLayout r = new LinearLayout(this);
         if (i.mo.equals("E") || i.mt.equals("E")) { Button b = small("Try again", "#0F766E"); b.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { Out.again(PaperList.this, i.id); draw(); } }); r.addView(b); }
         if (i.arrived() || i.open()) { Button b = small("↩ Take it back", "#1F2933"); b.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { List<String> x = new ArrayList<String>(); x.add(i.id); SendTo.back(PaperList.this, x, new Runnable() { public void run() { draw(); } }); } }); r.addView(b); }
-        else { Button b = small("Take it off this list", "#1F2933"); b.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { Out.forget(PaperList.this, i.id); } }); r.addView(b); } l.addView(r); }
+        else { Button b = small("Take it off this list", "#1F2933"); b.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { Out.forget(PaperList.this, i.id); Agent.papers(PaperList.this); } }); r.addView(b); } l.addView(r); }
 
     private void send(final List<Papers.P> go) {
         if (busy) return; busy = true; asked = false; final java.util.Map<String, Integer> where = new java.util.HashMap<String, Integer>(); for (Papers.P p : go) where.put(p.id(), to(p)); draw();
@@ -87,7 +88,7 @@ public class PaperList extends Activity {
     private volatile boolean busy;
     /** Each gets its own copy first, then it counts as taken – never the other way round. */
     private int pack(List<Papers.P> go, java.util.Map<String, Integer> where) {
-        int bad = 0; for (Papers.P p : go) try { java.io.File f = Out.copy(this, new java.io.FileInputStream(p.path), p.name()); int d = where.get(p.id()); Out.learn(this, p.name(), d); Out.add(this, f, p.name(), Papers.mime(p.name()), "", d, MyTool.KINDS[Out.kind(p.name())], "", "", p.id()); Papers.mark(this, p.id(), 'S'); } catch (Exception e) { bad++; Log.e(this, "paper_send", false, e.getClass().getSimpleName()); }
+        int bad = 0; for (Papers.P p : go) try { java.io.File f = Out.copy(this, new java.io.FileInputStream(p.path), p.name()); int d = where.get(p.id()); Out.add(this, f, p.name(), Papers.mime(p.name()), "", d, MyTool.KINDS[Out.kind(p.name())], "", "", p.id()); Papers.mark(this, p.id(), 'S'); } catch (Exception e) { bad++; Log.e(this, "paper_send", false, e.getClass().getSimpleName()); }
         return bad;
     }
 }

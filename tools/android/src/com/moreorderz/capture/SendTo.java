@@ -38,16 +38,17 @@ import java.util.List;
  */
 public class SendTo extends Activity {
     private static final String GREEN = "#0F766E", INK = "#1F2933", MUTED = "#52606D", AMBER = "#8A5A00";
-    private final List<File> files = new ArrayList<File>(); private final List<String> names = new ArrayList<String>(), mimes = new ArrayList<String>(); private String text = "", problem = ""; private boolean clip, kept; private int dest, kind; private String order = "", note = "", phase = "choose"; private final List<String> ids = new ArrayList<String>();
+    private final List<File> files = new ArrayList<File>(); private final List<String> names = new ArrayList<String>(), mimes = new ArrayList<String>(); private String text = "", problem = ""; private boolean clip, kept; private int dest, kind; private boolean picked;      // picked: he chose the kind himself; else each file is named by its own name
+    private String order = "", note = "", phase = "choose"; private final List<String> ids = new ArrayList<String>();
     private LinearLayout l; private final Handler h = new Handler(); private final Runnable again = new Runnable() { public void run() { if (!phase.equals("going")) return; String n = sig(); if (n.equals(sig) && clock != null) { clock.setText(secs()); h.removeCallbacks(this); h.postDelayed(this, 500); } else draw(); } };
     /* the screen is built anew only when something really changed – a button under his finger must not be swapped every half second */
-    private TextView clock; private String sig = ""; private String sig() { StringBuilder b = new StringBuilder(); for (String id : ids) { Out.I i = Out.one(this, id); if (i != null) b.append(i.id).append(i.due > 0).append(SendTo.status(i)); } return b.toString(); }
-    private String secs() { long left = 0; for (String id : ids) { Out.I i = Out.one(this, id); if (i != null && i.due > 0) left = Math.max(left, i.due - System.currentTimeMillis()); } return "Goes in " + (Math.max(0, left) + 999) / 1000 + " seconds"; }
+    private TextView clock; private String sig = ""; private String sig() { StringBuilder b = new StringBuilder(); for (Out.I i : Out.all(this)) if (ids.contains(i.id)) b.append(i.id).append(i.due > 0).append(SendTo.status(i)); return b.toString(); }
+    private String secs() { long left = 0; for (Out.I i : Out.all(this)) if (ids.contains(i.id) && i.due > 0) { left = Math.max(left, i.due - System.currentTimeMillis()); } return "Goes in " + (Math.max(0, left) + 999) / 1000 + " seconds"; }
     private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density + 0.5f); }
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b); requestWindowFeature(Window.FEATURE_NO_TITLE); Intent in = getIntent(); String act = in == null ? "" : String.valueOf(in.getAction());
-        if (!MyTool.open(this)) { old(); return; }
+        if (!MyTool.open(this) && !Intent.ACTION_SEND_MULTIPLE.equals(act)) { old(); return; }      // several files at once: this window takes them, also for MoreOrderz alone
         l = new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL); l.setPadding(dp(18), dp(16), dp(18), dp(18)); l.setBackgroundColor(Color.WHITE); ScrollView s = new ScrollView(this); s.setBackgroundColor(Color.WHITE); s.addView(l); setContentView(s);
         getWindow().setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.96), android.view.WindowManager.LayoutParams.WRAP_CONTENT); getWindow().setGravity(Gravity.BOTTOM); setFinishOnTouchOutside(false);
         if ("android.intent.action.PROCESS_TEXT".equals(act)) { CharSequence w = in.getCharSequenceExtra("android.intent.extra.PROCESS_TEXT"); text = w == null ? "" : w.toString(); }
@@ -99,15 +100,16 @@ public class SendTo extends Activity {
         if (!problem.isEmpty()) text(l, problem, 14, AMBER, false);
         if (phase.equals("sure")) { sure(); return; }
         if (files.size() == 1 && mimes.get(0).startsWith("image/")) try { BitmapFactory.Options o = new BitmapFactory.Options(); o.inJustDecodeBounds = true; BitmapFactory.decodeFile(files.get(0).getPath(), o); o.inSampleSize = Math.max(1, Math.max(o.outWidth, o.outHeight) / 500); o.inJustDecodeBounds = false; Bitmap m = BitmapFactory.decodeFile(files.get(0).getPath(), o); ImageView i = new ImageView(this); i.setImageBitmap(m); i.setAdjustViewBounds(true); i.setMaxHeight(dp(170)); i.setScaleType(ImageView.ScaleType.FIT_START); l.addView(i); } catch (Throwable e) { }
-        three(l, dest, new Pick() { public void pick(int d) { dest = d; draw(); } });
+        if (MyTool.open(this)) three(l, dest, new Pick() { public void pick(int d) { dest = d; draw(); } });
         if ((dest & Out.MT) != 0) { text(l, "In MY TOOL", 14, MUTED, true);
             btn(l, order.isEmpty() ? "Order: none – it waits in its Inbox" : "Order: " + order, false, new View.OnClickListener() { public void onClick(View v) { orders(SendTo.this, new Text() { public void got(String s) { order = s; draw(); } }); } });
-            btn(l, "What it is: " + MyTool.KINDS[kind], false, new View.OnClickListener() { public void onClick(View v) { new AlertDialog.Builder(SendTo.this).setTitle("What is it?").setItems(MyTool.KINDS, new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int i) { kind = i; draw(); } }).show(); } });
+            btn(l, "What it is: " + what(), false, new View.OnClickListener() { public void onClick(View v) { new AlertDialog.Builder(SendTo.this).setTitle("What is it?").setItems(MyTool.KINDS, new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int i) { kind = i; picked = true; draw(); } }).show(); } });
             btn(l, note.isEmpty() ? "Add a note" : "Note: " + note, false, new View.OnClickListener() { public void onClick(View v) { final EditText e = new EditText(SendTo.this); e.setText(note); new AlertDialog.Builder(SendTo.this).setTitle("Note for MY TOOL").setView(e).setPositiveButton("OK", new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int i) { note = e.getText().toString().replaceAll("\\s+", " ").trim(); if (note.length() > 160) note = note.substring(0, 160); draw(); } }).show(); } }); }
         btn(l, "Send to " + Out.to(dest), true, new View.OnClickListener() { public void onClick(View v) { phase = "sure"; draw(); } });
         if (files.size() < 2) btn(l, "✏ Mark it or place it myself (MoreOrderz)", false, new View.OnClickListener() { public void onClick(View v) { mark(); } });
         btn(l, "✕ Not now", false, new View.OnClickListener() { public void onClick(View v) { finish(); } });
     }
+    private String what() { return files.size() > 1 && !picked ? "read from each file's name" : MyTool.KINDS[kind]; }
     interface Text { void got(String s); }
     /** His open orders by their number and his own names; a box to search. */
     static void orders(final Activity a, final Text on) { final List<String> all = MyTool.orders(a), show = new ArrayList<String>(); LinearLayout v = new LinearLayout(a); v.setOrientation(LinearLayout.VERTICAL); final EditText q = new EditText(a); q.setHint("Search: number or name"); q.setSingleLine(true); v.addView(q); ListView w = new ListView(a); final ArrayAdapter<String> ad = new ArrayAdapter<String>(a, android.R.layout.simple_list_item_1, show); w.setAdapter(ad); v.addView(w, new LinearLayout.LayoutParams(-1, (int) (340 * a.getResources().getDisplayMetrics().density)));
@@ -118,13 +120,13 @@ public class SendTo extends Activity {
     /** Asked once more, in plain words. */
     private void sure() {
         text(l, "→ " + Out.to(dest), 18, GREEN, true); if ((dest & Out.MO) != 0) text(l, "MoreOrderz: it waits in “To place” for your OK.", 14, MUTED, false);
-        if ((dest & Out.MT) != 0) text(l, "MY TOOL: " + (order.isEmpty() ? "it waits in the Inbox" : "on order " + order) + " · " + MyTool.KINDS[kind], 14, MUTED, false);
+        if ((dest & Out.MT) != 0) text(l, "MY TOOL: " + (order.isEmpty() ? "it waits in the Inbox" : "on order " + order) + " · " + what(), 14, MUTED, false);
         btn(l, "Yes, send", true, new View.OnClickListener() { public void onClick(View v) { go(); } }); btn(l, "No, go back", false, new View.OnClickListener() { public void onClick(View v) { phase = "choose"; draw(); } });
     }
     private void go() {
-        if (kept) return; kept = true; String k = MyTool.KINDS[kind]; getSharedPreferences("mo", 0).edit().putInt("dest_last", dest).apply();
+        if (kept) return; kept = true; String k = MyTool.KINDS[kind];
         if (files.isEmpty()) ids.add(Out.add(this, null, "Words", "text/plain", text, dest, k, order, note, "").id);
-        for (int i = 0; i < files.size(); i++) { Out.learn(this, names.get(i), dest); ids.add(Out.add(this, files.get(i), names.get(i), mimes.get(i), "", dest, k, order, note, "").id); }
+        for (int i = 0; i < files.size(); i++) { ids.add(Out.add(this, files.get(i), names.get(i), mimes.get(i), "", dest, files.size() > 1 && !picked ? MyTool.KINDS[Out.kind(names.get(i))] : k, order, note, "").id); }
         phase = "going"; Out.watch.add(again); draw();
     }
     private void going() {
@@ -144,8 +146,8 @@ public class SendTo extends Activity {
     static String status(Out.I i) { StringBuilder b = new StringBuilder(); if (!i.mo.equals("-")) b.append(i.mo.equals("S") ? i.again ? "✓ MoreOrderz – it had this one already" : "✓ MoreOrderz – waits in “To place”" : i.mo.equals("B") ? "↩ MoreOrderz – taken back" : i.mo.equals("E") ? "✗ " + i.moErr : "⏳ MoreOrderz" + (i.moErr.isEmpty() ? "" : " – " + i.moErr));
         if (!i.mt.equals("-")) { if (b.length() > 0) b.append('\n'); b.append(i.mt.equals("S") ? "✓ MY TOOL – " + (i.placed.isEmpty() ? "in the Inbox" : "on " + i.placed.substring(i.placed.indexOf(':') + 1)) + (i.look.isEmpty() ? "" : " (" + i.look + ")") : i.mt.equals("B") ? "↩ MY TOOL – taken back" : i.mt.equals("E") ? "✗ " + i.mtErr : "⏳ MY TOOL" + (i.mtErr.isEmpty() ? "" : " – " + i.mtErr)); } return b.toString(); }
     /** Asks, takes back from every tool it reached, says plainly what stayed. */
-    static void back(final Activity a, final List<String> ids, final Runnable after) { new AlertDialog.Builder(a).setTitle("Take it back?").setMessage("It goes out of the tools it reached. What somebody has already worked on there stays.").setNegativeButton("No", null).setPositiveButton("Yes, take it back", new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int w) { new Thread(new Runnable() { public void run() {
-        final StringBuilder s = new StringBuilder(); for (String id : ids) { String x = Out.back(a.getApplicationContext(), id); if (!x.isEmpty()) s.append(x).append('\n'); } new Handler(android.os.Looper.getMainLooper()).post(new Runnable() { public void run() { if (a.isFinishing()) { android.widget.Toast.makeText(a.getApplicationContext(), s.length() == 0 ? "Taken back." : s.toString().trim(), android.widget.Toast.LENGTH_LONG).show(); return; } new AlertDialog.Builder(a).setTitle(s.length() == 0 ? "Taken back" : "Not everything came back").setMessage(s.length() == 0 ? "It is no longer in the tools." : s.toString().trim()).setPositiveButton("OK", null).show(); if (after != null) after.run(); } }); } }).start(); } }).show(); }
+    static void back(final Activity a, final List<String> ids, final Runnable after) { new AlertDialog.Builder(a).setTitle("Take it back?").setMessage("It goes out of the tools it reached. What somebody has already worked on there stays.").setNegativeButton("No", null).setPositiveButton("Yes, take it back", new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int w) { android.widget.Toast.makeText(a, "Taking it back…", android.widget.Toast.LENGTH_SHORT).show(); new Thread(new Runnable() { public void run() {
+        final StringBuilder s = new StringBuilder(); for (String id : ids) { String x = Out.back(a.getApplicationContext(), id); if (!x.isEmpty()) s.append(x).append('\n'); } new Handler(android.os.Looper.getMainLooper()).post(new Runnable() { public void run() { if (a.isFinishing()) { android.widget.Toast.makeText(a.getApplicationContext(), s.length() == 0 ? "Taken back." : s.toString().trim(), android.widget.Toast.LENGTH_LONG).show(); return; } new AlertDialog.Builder(a).setTitle(s.length() == 0 ? "Taken back" : "Not everything came back").setMessage(s.length() == 0 ? "It is no longer in the tools." : s.toString().trim()).setPositiveButton("OK", null).show(); if (after != null) after.run(); Agent.papers(a.getApplicationContext()); } }); } }).start(); } }).show(); }
 
     /** The MoreOrderz window with the picture tools and "Where does it go?" – as before. */
     private void mark() { Intent g = new Intent(this, Go.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP).setAction(Intent.ACTION_SEND); if (files.isEmpty()) g.setType("text/plain").putExtra(Intent.EXTRA_TEXT, text); else { kept = true; g.setType(mimes.get(0)).putExtra(Intent.EXTRA_STREAM, Uri.fromFile(files.get(0))); } startActivity(g); finish(); }

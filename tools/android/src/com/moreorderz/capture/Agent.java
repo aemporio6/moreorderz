@@ -76,7 +76,10 @@ public class Agent extends Service {
         } }).start();
     }
     /** After the list was worked through. */
-    static void papers(Context c) { final Agent a = self; if (a == null) return; a.waits = Papers.waiting(c).size(); a.foreground(); a.badge(); }
+    /** A tool said no after the window was closed: one quiet line, and the number on the logo. */
+    static void missed(Context c, final boolean fresh) { final Agent a = self; if (a == null) return; a.h.post(new Runnable() { public void run() { a.foreground(); a.badge(); int n = Out.bad(a); if (n == 0) try { ((NotificationManager) a.getSystemService(NOTIFICATION_SERVICE)).cancel(10); } catch (Exception e) { } if (n == 0 || !fresh || covered()) return;
+        try { Notification.Builder nb = a.channel("mo_day", "Once a day: papers that wait", 2); nb.setContentTitle(n + (n == 1 ? " thing did not arrive" : " things did not arrive")).setContentText("Nothing is lost – tap to see why and try again.").setSmallIcon(R.mipmap.ic_launcher).setAutoCancel(true).setContentIntent(PendingIntent.getActivity(a, 4, new Intent(a, PaperList.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), 0x04000000)); ((NotificationManager) a.getSystemService(NOTIFICATION_SERVICE)).notify(10, nb.build()); } catch (Exception e) { } } }); }
+    static void papers(Context c) { final Agent a = self; if (a == null) return; if (Out.bad(c) == 0) try { ((NotificationManager) a.getSystemService(NOTIFICATION_SERVICE)).cancel(10); } catch (Exception e) { } a.waits = Papers.waiting(c).size(); a.foreground(); a.badge(); }
 
     private Notification.Builder channel(String id, String name, int importance) throws Exception {
         if (Build.VERSION.SDK_INT < 26) return new Notification.Builder(this);
@@ -122,7 +125,7 @@ public class Agent extends Service {
 
     /** The number of waiting papers on the round logo. */
     private TextView dot;
-    private void badge() { if (dot == null) return; int n = Math.max(0, waits); dot.setText(n > 9 ? "9+" : String.valueOf(n)); dot.setVisibility(n > 0 ? View.VISIBLE : View.GONE); }
+    private void badge() { if (dot == null) return; int n = Math.max(0, waits) + Out.bad(this); dot.setText(n > 9 ? "9+" : String.valueOf(n)); dot.setVisibility(n > 0 ? View.VISIBLE : View.GONE); }
 
     private void foreground() {
         try {
@@ -220,13 +223,13 @@ public class Agent extends Service {
                 else if ("never".equals(it[1])) { Look.never(Agent.this, ha, true); android.widget.Toast.makeText(Agent.this, "MoreOrderz does not look in " + Look.app(Agent.this, ha) + " any more. Settings brings it back.", android.widget.Toast.LENGTH_LONG).show(); }
                 else if ("shot".equals(it[1])) startActivity(new Intent(Agent.this, Shot.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                 else if ("clip".equals(it[1])) openWindow(Go.BUBBLE, null);
-                else if ("last".equals(it[1])) startActivity(new Intent(Agent.this, SendTo.class).setAction(Go.LAST).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                else if ("last".equals(it[1])) startActivity(new Intent(Agent.this, SendTo.class).setAction(Go.LAST).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP));
                 else if ("papers".equals(it[1])) startActivity(new Intent(Agent.this, PaperList.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP));
                 else if ("set".equals(it[1])) startActivity(new Intent(Agent.this, Start.class).putExtra("look", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP)); } });
             LinearLayout.LayoutParams lpb = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)); lpb.topMargin = dp(6); box.addView(bt, lpb); }
         WindowManager.LayoutParams p = lp(Math.min(getResources().getDisplayMetrics().widthPixels - dp(40), dp(330)), WindowManager.LayoutParams.WRAP_CONTENT);
-        p.gravity = Gravity.CENTER; card = box; try { wm.addView(box, p); } catch (Exception e) { card = null; }
-        h.postDelayed(new Runnable() { public void run() { removeCard(); } }, 15000);
+        p.gravity = Gravity.CENTER; card = box; final View mine = box; try { wm.addView(box, p); } catch (Exception e) { card = null; }
+        h.postDelayed(new Runnable() { public void run() { if (card == mine) removeCard(); } }, 15000);
     }
 
     private void openWindow(String action, Uri data) {

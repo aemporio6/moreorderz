@@ -62,7 +62,7 @@ def wait(f, s=40):
     return False
 def windows(): return sh('dumpsys window windows | grep -c "Window{.*' + P + '"').strip()
 
-adb('root'); time.sleep(4); adb('wait-for-device'); print(adb('install', '-r', '-g', sys.argv[1]), adb('install', '-r', sys.argv[2]))
+adb('root'); time.sleep(4); adb('wait-for-device'); print(adb('install', '-r', '-g', sys.argv[3]), adb('install', '-r', sys.argv[2]))      # first the OLD agent, as on his phone
 for c in ('SYSTEM_ALERT_WINDOW', 'MANAGE_EXTERNAL_STORAGE'): sh(f'appops set {P} {c} allow')
 sh(f'pm grant {P} android.permission.POST_NOTIFICATIONS'); server(True)
 W = '/sdcard/Android/media/com.whatsapp.w4b/WhatsApp Business/Media/WhatsApp Business Documents'
@@ -70,7 +70,8 @@ sh(f'mkdir -p "{W}"'); sh(f'echo invoice > "{W}/Made up invoice 1.pdf"'); sh(f'e
 sh("date"); hour = int(sh('date +%H').strip() or 0)
 sh(f'mkdir -p /data/data/{P}/shared_prefs'); xml = f'<map><boolean name="on" value="true" /><string name="door">mod_{"a" * 64}</string><int name="rem_hour" value="{hour}" /></map>'
 sh(f"echo '{xml}' > /data/data/{P}/shared_prefs/mo.xml"); own = sh(f'stat -c %u /data/data/{P}').strip(); sh(f'chown -R {own}:{own} /data/data/{P}/shared_prefs; restorecon -R /data/data/{P}')
-time.sleep(9); clear(); sh(f'am start -n {P}/.Start'); time.sleep(6); pic('1_app')
+sh(f'am start -n {P}/.Start'); time.sleep(6); print('old version', sh(f'dumpsys package {P} | grep versionName')); print(adb('install', '-r', sys.argv[1])); x = sh(f'cat /data/data/{P}/shared_prefs/mo.xml'); ok('installed over the old one, his connection is kept', 'mod_' in x and 'versionName=12' in sh(f'dumpsys package {P} | grep versionName'), sh(f'dumpsys package {P} | grep versionName').strip())
+time.sleep(3); clear(); sh(f'am start -n {P}/.Start'); time.sleep(6); pic('1_app')
 ok('agent runs and the logo is on the screen', 'bubble true' in log(), log()[-200:])
 ok('two papers found', wait(lambda: log().count('paper_new true') >= 2)); ok('one reminder of the day', wait(lambda: 'remind true' in log()))
 n = sh('dumpsys notification --noredact'); ok('the reminder says how many', '2 papers wait' in n); ok('it makes no sound (low)', 'mo_day' in n)
@@ -106,6 +107,11 @@ sh(f'rm "{W}/Made up invoice 1.pdf"'); sh('input keyevent HOME'); server(True)
 ok('internet back: both went by themselves', wait(lambda: len(GOT) >= 2, 150), str(GOT)); time.sleep(50); ok('each only once', len(GOT) == 2, str(GOT))
 ok('the name is safe for the host', all(not re.search("[';=\"]", g) for g in GOT)); ok('MY TOOL got nothing (not joined)', not MT)
 
+# several files at once, without MY TOOL; the inner window for marking opens
+def two(a, b): sh('am force-stop com.moreorderz.fakechat'); sh(f"am start -n com.moreorderz.fakechat/.Chat -e two '{a}|{b}'"); time.sleep(5)
+sh('mkdir -p /sdcard/Download; echo q1 > /sdcard/Download/Alpha_quote.pdf; echo q2 > /sdcard/Download/Beta_packing.pdf; echo q3 > /sdcard/Download/Gamma_invoice.pdf; echo q4 > /sdcard/Download/Delta_packing.pdf')
+n = len(GOT); two('/sdcard/Download/Alpha_quote.pdf', '/sdcard/Download/Beta_packing.pdf'); x = ui(); pic('7b_two_files'); ok('two files at once, only MoreOrderz offered', '2 files' in x and 'Send to MoreOrderz' in x and 'MY TOOL' not in x); press('Send to MoreOrderz'); press('Yes, send'); press('Send now'); ok('both files went', wait(lambda: len(GOT) == n + 2, 30), str(GOT[n:])); press('Close'); sh('input keyevent HOME')
+
 # joined to MY TOOL: both, undo, take back, one tool down
 def share(p, mt='application/pdf'): sh(f'am start -W -n {P}/.SendTo -a android.intent.action.SEND -t {mt} --eu android.intent.extra.STREAM "file://{p}"'); time.sleep(4)
 sh(f'am force-stop {P}'); time.sleep(2); x = sh(f'cat /data/data/{P}/shared_prefs/mo.xml'); x = x.replace('</map>', f'<string name="mt_tok">{TOK}</string></map>'); open('/tmp/mo.xml', 'w').write(x); adb('push', '/tmp/mo.xml', f'/data/data/{P}/shared_prefs/mo.xml'); sh(f'chown {own}:{own} /data/data/{P}/shared_prefs/mo.xml; restorecon -R /data/data/{P}')
@@ -125,6 +131,16 @@ SAY['mo'] = 'busy'; n = len(GOT); sh('echo busy > /sdcard/Download/busy_day.pdf'
 SAY['mo'] = 'cut'; n = len(GOT); sh('echo cut > /sdcard/Download/cut_line.pdf'); share('/sdcard/Download/cut_line.pdf'); press('MoreOrderz'); press('Send to MoreOrderz'); press('Yes, send'); press('Send now')
 ok('line broke after it arrived: no second copy, and it is known', wait(lambda: 'waits in' in ui(), 60), str(GOT[n:])); ok('and it can still be taken back', press('Take it back') and press('Yes, take it back') and wait(lambda: ('MO', 777) in BACK, 20), str(BACK[-2:])); press('OK'); sh('input keyevent BACK')
 share(f'/data/data/{P}/shared_prefs/mo.xml', 'text/xml'); ok('its own settings are never sent', 'cannot be sent' in ui()); sh('input keyevent BACK')
+n = len(MT); two('/sdcard/Download/Gamma_invoice.pdf', '/sdcard/Download/Delta_packing.pdf'); press('Send to MoreOrderz and'); press('Yes, send'); press('Send now'); ok('two files at once: each with its own kind', wait(lambda: len(MT) == n + 2, 40) and sorted(j['kind'] for j in MT[n:]) == ['Invoice / PI', 'Packing list'], str([j['kind'] for j in MT[n:]])); sh('input keyevent BACK')
+# an Undo teaches nothing
+sh('echo z > /sdcard/Download/zebra_talk.pdf'); share('/sdcard/Download/zebra_talk.pdf'); x = ui(); d0 = re.search('Send to [^"]*', x)[0]; other = 'MY TOOL' if d0 == 'Send to MoreOrderz' else 'MoreOrderz'; press(other); press('Send to ' + other); press('Yes, send'); press('Undo'); time.sleep(1); share('/sdcard/Download/zebra_talk.pdf'); ok('an Undo is not learned as his choice', d0 + '"' in ui(), d0); sh('input keyevent BACK')
+# the phone kills the app inside the 10 seconds
+n = len(GOT); share('/sdcard/Download/zebra_talk.pdf'); press('MoreOrderz'); press('Send to MoreOrderz'); press('Yes, send'); sh(f'kill -9 $(pidof {P})'); ok('app killed inside the 10 seconds: it still goes, once', wait(lambda: len(GOT) == n + 1, 150)); time.sleep(5); ok('really once', len(GOT) == n + 1)
+# refused after the window was closed: he is told, quietly
+SAY['mt'] = False; sh('echo y > /sdcard/Download/yak_talk.pdf'); share('/sdcard/Download/yak_talk.pdf'); press('MY TOOL'); press('Send to MY TOOL'); press('Yes, send'); press('Close (it'); sh('input keyevent HOME'); ok('refused later: one quiet line says so', wait(lambda: 'did not arrive' in sh('dumpsys notification --noredact'), 40)); pic('17_refused_later'); SAY['mt'] = True; n = len(MT)
+lst(); press('Try again'); ok('then it goes, and the line is gone', wait(lambda: len(MT) == n + 1, 40) and wait(lambda: '1 thing did not arrive' not in sh('dumpsys notification --noredact | grep -A60 NotificationRecord.*' + P), 20)); sh('input keyevent HOME')
+# marking window
+share('/sdcard/Download/zebra_talk.pdf'); clear(); press('Mark it'); time.sleep(4); ok('the marking window opens', P + '/.Go' in sh('dumpsys activity activities | grep -i resumed')); pic('18_mark'); sh('input keyevent HOME')
 sh(f'cp /sdcard/Download/cat_story.pdf "{W}/Packing list 9.pdf"'); time.sleep(12); lst(); pic('15_list_two_tools'); x = ui(); ok('the list says where each goes', at(x, 'Both') is not None); press('What I sent'); pic('16_what_I_sent'); sh('input keyevent HOME')
 ok('never a crash', P not in sh('logcat -d -b crash')); print(sh('logcat -d -b crash')[-1500:]); pic('99_end'); print(log()[-3000:])
 for f in sorted(os.listdir(PICS)):      # small copies in the log, all of it made up
