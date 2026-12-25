@@ -153,8 +153,8 @@ public class Go extends Activity {
             finish(); return; }
                 if (req == 5 && pick != null) { pick.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data)); pick = null; } else super.onActivityResult(req, res, data);
     }
-    @Override protected void onResume() { super.onResume(); Agent.bubbleVisible(false); }
-    @Override protected void onPause() { Agent.bubbleVisible(true); super.onPause(); }
+    @Override protected void onResume() { super.onResume(); Agent.cover(Go.this, true); }
+    @Override protected void onPause() { Agent.cover(Go.this, false); super.onPause(); }
     @Override public void onBackPressed() { if (web != null && web.canGoBack()) web.goBack(); else finish(); }
     @Override protected void onDestroy() { if (web != null) { web.destroy(); web = null; } super.onDestroy(); }
 }

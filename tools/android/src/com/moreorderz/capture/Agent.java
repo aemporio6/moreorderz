@@ -36,9 +36,11 @@ import android.widget.TextView;
  * Needs once: "Display over other apps" and Photos (to notice a new screenshot). A notification says the agent is on.
  */
 public class Agent extends Service {
-    static Agent self; private boolean covered;      // one of our own windows is open: the logo stays away
+    static Agent self;
     boolean hasBubble() { return bubble != null; }      // the small window hides the bubble while it is open
-    static void bubbleVisible(boolean on) { Agent a = self; if (a != null) a.covered = !on; if (a != null && a.bubble != null) { a.bubble.setVisibility(on && !Look.hidden(a) ? View.VISIBLE : View.GONE); if (on) a.awake(); } }
+    /** One of our own windows is open: the logo stays away until the last of them is gone (they may overlap for a moment). */
+    private static final java.util.Set<Integer> over = new java.util.HashSet<Integer>(); private static boolean covered() { return !over.isEmpty(); }
+    static void cover(Object who, boolean on) { if (on) over.add(System.identityHashCode(who)); else over.remove(System.identityHashCode(who)); Agent a = self; if (a != null && a.bubble != null) { a.bubble.setVisibility(!covered() && !Look.hidden(a) ? View.VISIBLE : View.GONE); if (!covered()) a.awake(); } }
     private WindowManager wm; private View bubble; private View card; private ContentObserver shots; private long lastShot = -1;
     private final Handler h = new Handler(Looper.getMainLooper());
 
@@ -114,9 +116,9 @@ public class Agent extends Service {
     private TextView tip; private String hintText, hintApp; private Runnable hintGo;
     private final Runnable dim = new Runnable() { public void run() { unhint(); } };
     static void hint(final String sign, final String label, final String pkg, final Runnable go) { final Agent a = self; if (a == null || a.bubble == null || a.tip == null) return;
-        a.hintText = sign + "  " + label; a.hintApp = pkg; a.hintGo = go; a.tip.setText(sign); a.tip.setVisibility(View.VISIBLE); if (!a.covered) a.bubble.setVisibility(View.VISIBLE); a.h.removeCallbacks(a.dull); a.bubble.animate().cancel(); a.bubble.setAlpha(1f);
+        a.hintText = sign + "  " + label; a.hintApp = pkg; a.hintGo = go; a.tip.setText(sign); a.tip.setVisibility(View.VISIBLE); if (!covered()) a.bubble.setVisibility(View.VISIBLE); a.h.removeCallbacks(a.dull); a.bubble.animate().cancel(); a.bubble.setAlpha(1f);
         android.util.Log.i("MOAgent", "hint " + sign); a.h.removeCallbacks(a.dim); a.h.postDelayed(a.dim, 20000); }
-    static void unhint() { Agent a = self; if (a == null || a.hintGo == null) return; a.h.removeCallbacks(a.dim); a.hintGo = null; a.hintText = a.hintApp = null; if (a.tip != null) a.tip.setVisibility(View.GONE); if (a.bubble != null) { if (Look.hidden(a) || a.covered) a.bubble.setVisibility(View.GONE); a.awake(); } }
+    static void unhint() { Agent a = self; if (a == null || a.hintGo == null) return; a.h.removeCallbacks(a.dim); a.hintGo = null; a.hintText = a.hintApp = null; if (a.tip != null) a.tip.setVisibility(View.GONE); if (a.bubble != null) { if (Look.hidden(a) || covered()) a.bubble.setVisibility(View.GONE); a.awake(); } }
 
     /** The number of waiting papers on the round logo. */
     private TextView dot;
@@ -194,7 +196,7 @@ public class Agent extends Service {
             }
         });
         bubble = b; try { wm.addView(b, p); Log.e(this, "bubble", true, "shown"); } catch (Exception e) { bubble = null; Log.e(this, "bubble", false, String.valueOf(e)); }
-        if (bubble != null) { if (Look.hidden(this)) bubble.setVisibility(View.GONE); awake(); }
+        if (bubble != null) { if (Look.hidden(this) || covered()) bubble.setVisibility(View.GONE); awake(); }
     }
 
     /** One bar exactly as he set it – so he sees the change while he moves the sliders. */
@@ -208,7 +210,7 @@ public class Agent extends Service {
         GradientDrawable g = new GradientDrawable(); g.setCornerRadius(dp(18)); g.setColor(Color.WHITE); g.setStroke(dp(2), Color.parseColor("#0F766E")); box.setBackground(g);
         TextView t = new TextView(this); t.setText(MyTool.open(this) ? "Send to MoreOrderz or MY TOOL" : "MoreOrderz – send to the tool"); t.setTextColor(Color.parseColor("#0F766E")); t.setTextSize(15); t.getPaint().setFakeBoldText(true); t.setPadding(dp(4), 0, 0, dp(6)); box.addView(t);
         final Runnable hg = hintGo; final String hl = hintText, ha = hintApp; h.removeCallbacks(dim); unhint(); java.util.List<String[]> items = new java.util.ArrayList<String[]>(); if (hg != null) items.add(new String[] { hl, "hint" });
-        for (String[] q : new String[][] { { "📸  This screen", "shot" }, { "📋  What I copied", "clip" }, { "🖼  Last picture / screenshot", "last" }, { "📄  Papers from WhatsApp" + (waits > 0 ? " (" + waits + ")" : "") + " · what I sent", "papers" }, { "⚙  Settings", "set" } }) items.add(q);
+        for (String[] q : new String[][] { { "📸  This screen", "shot" }, { "📋  What I copied", "clip" }, { "🖼  Last picture / screenshot", "last" }, { "📄  Papers" + (waits > 0 ? " (" + waits + ")" : "") + " and what I sent", "papers" }, { "⚙  Settings", "set" } }) items.add(q);
         if (hg != null && ha != null) items.add(new String[] { "🔕  Never in " + Look.app(this, ha), "never" }); items.add(new String[] { "✕  Close", "x" });
         for (final String[] it : items) { Button bt = new Button(this); bt.setText(it[0]); bt.setAllCaps(false); bt.setTextSize(16); bt.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
             if (hg != null) { bt.setSingleLine(true); bt.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE); }

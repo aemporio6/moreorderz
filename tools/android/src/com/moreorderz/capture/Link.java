@@ -24,6 +24,6 @@ public class Link extends Activity {
         SendTo.btn(l, "I copied it", true, new View.OnClickListener() { public void onClick(View v) { paste(); } }); say = SendTo.text(l, "", 15, "#8A5A00", false); }
     private void paste() { if (busy) return; String t = ""; final ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE); try { t = String.valueOf(cm.getPrimaryClip().getItemAt(0).coerceToText(this)); } catch (Exception e) { } final String code = t; busy = true; say.setText("Checking…");
         new Thread(new Runnable() { public void run() { final String err = MyTool.connect(Link.this, code); Log.e(Link.this, "mytool_connect", err == null, err == null ? "" : err); runOnUiThread(new Runnable() { public void run() { busy = false; if (err != null) { say.setText(err); return; } try { cm.setPrimaryClip(ClipData.newPlainText("", "")); } catch (Exception e) { } draw(); } }); } }).start(); }
-    @Override protected void onResume() { super.onResume(); Agent.bubbleVisible(false); }
-    @Override protected void onPause() { Agent.bubbleVisible(true); super.onPause(); }
+    @Override protected void onResume() { super.onResume(); Agent.cover(Link.this, true); }
+    @Override protected void onPause() { Agent.cover(Link.this, false); super.onPause(); }
 }

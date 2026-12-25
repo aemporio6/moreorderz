@@ -39,7 +39,10 @@ import java.util.List;
 public class SendTo extends Activity {
     private static final String GREEN = "#0F766E", INK = "#1F2933", MUTED = "#52606D", AMBER = "#8A5A00";
     private final List<File> files = new ArrayList<File>(); private final List<String> names = new ArrayList<String>(), mimes = new ArrayList<String>(); private String text = "", problem = ""; private boolean clip, kept; private int dest, kind; private String order = "", note = "", phase = "choose"; private final List<String> ids = new ArrayList<String>();
-    private LinearLayout l; private final Handler h = new Handler(); private final Runnable again = new Runnable() { public void run() { if (phase.equals("going")) draw(); } };
+    private LinearLayout l; private final Handler h = new Handler(); private final Runnable again = new Runnable() { public void run() { if (!phase.equals("going")) return; String n = sig(); if (n.equals(sig) && clock != null) { clock.setText(secs()); h.removeCallbacks(this); h.postDelayed(this, 500); } else draw(); } };
+    /* the screen is built anew only when something really changed – a button under his finger must not be swapped every half second */
+    private TextView clock; private String sig = ""; private String sig() { StringBuilder b = new StringBuilder(); for (String id : ids) { Out.I i = Out.one(this, id); if (i != null) b.append(i.id).append(i.due > 0).append(SendTo.status(i)); } return b.toString(); }
+    private String secs() { long left = 0; for (String id : ids) { Out.I i = Out.one(this, id); if (i != null && i.due > 0) left = Math.max(left, i.due - System.currentTimeMillis()); } return "Goes in " + (Math.max(0, left) + 999) / 1000 + " seconds"; }
     private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density + 0.5f); }
 
     @Override protected void onCreate(Bundle b) {
@@ -78,7 +81,7 @@ public class SendTo extends Activity {
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT); p.topMargin = (int) (8 * d); l.addView(b, p); return b; }
     /** MoreOrderz · MY TOOL · Both */
     interface Pick { void pick(int d); }
-    static void three(LinearLayout l, int now, final Pick on) { LinearLayout r = new LinearLayout(l.getContext()); float d = l.getResources().getDisplayMetrics().density; String[] n = { "MoreOrderz", "MY TOOL", "Both" }; for (int i = 0; i < 3; i++) { final int k = i + 1; LinearLayout h = new LinearLayout(l.getContext()); h.setOrientation(LinearLayout.VERTICAL); Button b = btn(h, n[i], now == k, new View.OnClickListener() { public void onClick(View v) { on.pick(k); } }); b.setContentDescription(n[i] + (now == k ? ", chosen" : "")); LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1); if (i < 2) p.rightMargin = (int) (6 * d); r.addView(h, p); } l.addView(r); }
+    static void three(LinearLayout l, int now, final Pick on) { LinearLayout r = new LinearLayout(l.getContext()); float d = l.getResources().getDisplayMetrics().density; String[] n = { "MoreOrderz", "MY TOOL", "Both" }; for (int i = 0; i < 3; i++) { final int k = i + 1; LinearLayout h = new LinearLayout(l.getContext()); h.setOrientation(LinearLayout.VERTICAL); Button b = btn(h, n[i], now == k, new View.OnClickListener() { public void onClick(View v) { on.pick(k); } }); b.setTextSize(15); b.setSingleLine(true); b.setPadding(0, 0, 0, 0); b.setContentDescription(n[i] + (now == k ? ", chosen" : "")); LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, i == 0 ? 1.25f : 1); if (i < 2) p.rightMargin = (int) (6 * d); r.addView(h, p); } l.addView(r); }
 
     private String title() { return files.size() > 1 ? files.size() + " files" : files.size() == 1 ? names.get(0) : "“" + (text.length() > 120 ? text.substring(0, 120) + "…" : text) + "”"; }
     private void draw() {
@@ -118,14 +121,15 @@ public class SendTo extends Activity {
         phase = "going"; Out.watch.add(again); draw();
     }
     private void going() {
-        List<Out.I> is = new ArrayList<Out.I>(); for (String id : ids) { Out.I i = Out.one(this, id); if (i != null) is.add(i); } if (is.isEmpty()) { finish(); return; }
-        long left = 0; boolean open = false, bad = false, hold = false; for (Out.I i : is) { if (i.due > 0) { hold = true; left = Math.max(left, i.due - System.currentTimeMillis()); } open |= i.open(); bad |= i.mo.equals("E") || i.mt.equals("E"); }
+        List<Out.I> is = new ArrayList<Out.I>(); for (String id : ids) { Out.I i = Out.one(this, id); if (i != null) is.add(i); } if (is.isEmpty()) { finish(); return; } clock = null; sig = sig();
+        boolean gone = true, open = false, bad = false, hold = false; for (Out.I i : is) { if (i.due > 0) hold = true; gone &= !i.arrived() && !i.open() && (i.mo.equals("B") || i.mt.equals("B")); open |= i.open(); bad |= i.mo.equals("E") || i.mt.equals("E"); }
         h.removeCallbacks(again);
-        if (hold) { text(l, "Goes in " + (Math.max(0, left) + 999) / 1000 + " seconds", 20, GREEN, true); text(l, title() + "\n→ " + Out.to(dest), 15, INK, false).setMaxLines(4);
+        if (hold) { clock = text(l, secs(), 20, GREEN, true); clock.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO); text(l, title() + "\n→ " + Out.to(dest), 15, INK, false).setMaxLines(4);
             btn(l, "↩ Undo – do not send", true, new View.OnClickListener() { public void onClick(View v) { int n = 0; for (String id : ids) if (Out.undo(SendTo.this, id)) n++; android.widget.Toast.makeText(SendTo.this, n == ids.size() ? "Nothing was sent." : "It was already on its way – take it back in the list.", android.widget.Toast.LENGTH_LONG).show(); finish(); } });
             btn(l, "Send now", false, new View.OnClickListener() { public void onClick(View v) { for (String id : ids) Out.now(SendTo.this, id); } }); btn(l, "Close (it goes by itself)", false, new View.OnClickListener() { public void onClick(View v) { finish(); } }); h.postDelayed(again, 500); return; }
-        text(l, open ? "On its way" : bad ? "Not everywhere" : "Done", 20, bad ? AMBER : GREEN, true); int n = 0; for (Out.I i : is) { if (n++ >= 6) break; if (is.size() > 1) text(l, i.name, 14, INK, true).setMaxLines(1); text(l, status(i), 15, INK, false); }
-        if (!open || waits(is)) btn(l, "↩ Take it back", false, new View.OnClickListener() { public void onClick(View v) { back(SendTo.this, ids, null); } });
+        text(l, gone ? "Taken back" : open ? "On its way" : bad ? "Not everywhere" : "Done", 20, bad ? AMBER : GREEN, true); int n = 0; for (Out.I i : is) { if (n++ >= 6) break; if (is.size() > 1) text(l, i.name, 14, INK, true).setMaxLines(1); text(l, status(i), 15, INK, false); }
+        if (bad) btn(l, "Try again", false, new View.OnClickListener() { public void onClick(View v) { for (String id : ids) Out.again(SendTo.this, id); } });
+        if (!gone && (!open || waits(is))) btn(l, "↩ Take it back", false, new View.OnClickListener() { public void onClick(View v) { back(SendTo.this, ids, null); } });
         btn(l, "Close", true, new View.OnClickListener() { public void onClick(View v) { finish(); } }); if (open) h.postDelayed(again, 1500);
     }
     private static boolean waits(List<Out.I> is) { for (Out.I i : is) if (!i.moErr.isEmpty() || !i.mtErr.isEmpty()) return true; return false; }
@@ -138,7 +142,7 @@ public class SendTo extends Activity {
 
     /** The MoreOrderz window with the picture tools and "Where does it go?" – as before. */
     private void mark() { Intent g = new Intent(this, Go.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP).setAction(Intent.ACTION_SEND); if (files.isEmpty()) g.setType("text/plain").putExtra(Intent.EXTRA_TEXT, text); else { kept = true; g.setType(mimes.get(0)).putExtra(Intent.EXTRA_STREAM, Uri.fromFile(files.get(0))); } startActivity(g); finish(); }
-    @Override protected void onResume() { super.onResume(); Agent.bubbleVisible(false); }
-    @Override protected void onPause() { Agent.bubbleVisible(true); super.onPause(); }
+    @Override protected void onResume() { super.onResume(); Agent.cover(SendTo.this, true); }
+    @Override protected void onPause() { Agent.cover(SendTo.this, false); super.onPause(); }
     @Override protected void onDestroy() { Out.watch.remove(again); h.removeCallbacksAndMessages(null); if (!kept) for (File f : files) Out.drop(f); super.onDestroy(); }
 }

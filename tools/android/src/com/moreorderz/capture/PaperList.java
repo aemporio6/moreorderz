@@ -26,18 +26,20 @@ public class PaperList extends Activity {
     private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density + 0.5f); }
 
     @Override protected void onCreate(Bundle b) { super.onCreate(b); l = new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL); l.setPadding(dp(16), dp(20), dp(16), dp(28)); l.setBackgroundColor(Color.WHITE); ScrollView s = new ScrollView(this); s.setBackgroundColor(Color.WHITE); s.addView(l); setContentView(s); }
-    @Override protected void onResume() { super.onResume(); seen = true; Agent.bubbleVisible(false); Out.watch.add(tick); Papers.scan(this); draw(); }
+    @Override protected void onResume() { super.onResume(); seen = true; Agent.cover(PaperList.this, true); Out.watch.add(tick); Papers.scan(this); draw(); }
 
-    @Override protected void onPause() { seen = false; Out.watch.remove(tick); h.removeCallbacks(tick); Agent.bubbleVisible(true); super.onPause(); }
+    @Override protected void onPause() { seen = false; Out.watch.remove(tick); h.removeCallbacks(tick); Agent.cover(PaperList.this, false); super.onPause(); }
     private TextView text(String t, int size, String col, boolean bold) { TextView v = new TextView(this); v.setText(t); v.setTextSize(size); v.setTextColor(Color.parseColor(col)); v.getPaint().setFakeBoldText(bold); v.setPadding(0, dp(4), 0, dp(4)); l.addView(v); return v; }
     private Button btn(String t, boolean main, View.OnClickListener on) { Button b = new Button(this); b.setText(t); b.setAllCaps(false); b.setTextSize(16); b.setOnClickListener(on); if (main) { b.setTextColor(Color.WHITE); b.setBackgroundColor(Color.parseColor("#0F766E")); }
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT); p.topMargin = dp(10); l.addView(b, p); return b; }
 
-    private final java.util.Map<String, Integer> dest = new java.util.HashMap<String, Integer>(); private boolean asked, showSent; private final Runnable tick = new Runnable() { public void run() { if (!isFinishing() && seen) draw(); } }; private boolean seen;
+    private final java.util.Map<String, Integer> dest = new java.util.HashMap<String, Integer>(); private boolean asked, showSent; private final Runnable tick = new Runnable() { public void run() { if (isFinishing() || !seen) return; if (clock != null && sig().equals(sig)) { clock.setText(secs()); h.removeCallbacks(this); h.postDelayed(this, 1000); } else if (clock == null && sig().equals(sig)) h.postDelayed(this, 3000); else draw(); } };
+    private TextView clock; private String sig = ""; private String sig() { StringBuilder b = new StringBuilder(); for (Out.I i : Out.all(this)) b.append(i.id).append(i.due > 0).append(SendTo.status(i)); return b.append(Papers.waiting(this).size()).toString(); }      // built anew only when something changed
+    private String secs() { long left = 0; int n = 0; for (Out.I i : Out.all(this)) if (i.due > 0 && i.open()) { n++; left = Math.max(left, i.due - System.currentTimeMillis()); } return n + (n == 1 ? " goes in " : " go in ") + (Math.max(0, left) + 999) / 1000 + " seconds"; } private boolean seen;
     private int to(Papers.P p) { Integer d = dest.get(p.id()); if (d == null) { d = Out.dest(this, p.name(), ""); dest.put(p.id(), d); } return d; }
 
     private void draw() {
-        h.removeCallbacks(tick); l.removeAllViews(); final List<Papers.P> ps = Papers.waiting(this); final boolean two = MyTool.open(this); text("Papers from WhatsApp Business", 22, "#0F766E", true);
+        h.removeCallbacks(tick); clock = null; sig = sig(); l.removeAllViews(); final List<Papers.P> ps = Papers.waiting(this); final boolean two = MyTool.open(this); text("Papers from WhatsApp Business", 22, "#0F766E", true);
         if (!Door.open(this)) { text("This phone is not connected to MoreOrderz yet. Press the button, sign in once in the small window, then come back.", 15, "#B7791F", false); btn("Connect this phone", true, new View.OnClickListener() { public void onClick(View v) { startActivity(new Intent(PaperList.this, Go.class).setAction(Go.CONNECT)); } }); }
         boolean moving = sent(true); 
         if (!Papers.on(this)) { text("Looking for papers is switched off.", 15, "#52606D", false); btn("Switch it on", true, new View.OnClickListener() { public void onClick(View v) { getSharedPreferences("mo", 0).edit().putBoolean("papers", true).apply(); Papers.scan(PaperList.this); draw(); } }); }
@@ -67,8 +69,8 @@ public class PaperList extends Activity {
     /** What is on its way (Undo while the 10 seconds run) on top; what arrived folded below, each with Take it back. */
     private boolean sent(boolean top) {
         List<Out.I> a = Out.all(this), s = new ArrayList<Out.I>(); for (int i = a.size() - 1; i >= 0; i--) if ((a.get(i).open() || a.get(i).mo.equals("E") || a.get(i).mt.equals("E")) == top) s.add(a.get(i)); if (s.isEmpty()) return false;
-        if (top) { long left = 0; final List<String> hold = new ArrayList<String>(); for (Out.I i : s) if (i.due > 0) { left = Math.max(left, i.due - System.currentTimeMillis()); hold.add(i.id); }
-            if (!hold.isEmpty()) { text(hold.size() + (hold.size() == 1 ? " goes in " : " go in ") + (Math.max(0, left) + 999) / 1000 + " seconds", 18, "#0F766E", true); btn("↩ Undo – do not send", true, new View.OnClickListener() { public void onClick(View v) { for (String id : hold) Out.undo(PaperList.this, id); Agent.papers(PaperList.this); draw(); } }); }
+        if (top) { final List<String> hold = new ArrayList<String>(); for (Out.I i : s) if (i.due > 0) hold.add(i.id);
+            if (!hold.isEmpty()) { clock = text(secs(), 18, "#0F766E", true); clock.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO); btn("↩ Undo – do not send", true, new View.OnClickListener() { public void onClick(View v) { for (String id : hold) Out.undo(PaperList.this, id); Agent.papers(PaperList.this); draw(); } }); }
             for (Out.I i : s) if (i.due == 0) row(i); boolean mv = false; for (Out.I i : s) mv |= i.open(); return mv; }
         btn("What I sent · " + s.size() + (showSent ? "  ▴" : "  ▾"), false, new View.OnClickListener() { public void onClick(View v) { showSent = !showSent; draw(); } }); if (showSent) for (int k = 0; k < Math.min(40, s.size()); k++) row(s.get(k)); return false;
     }

@@ -29,13 +29,13 @@ public class Shot extends Activity {
     private final Handler h = new Handler(Looper.getMainLooper());
 
     @Override protected void onCreate(Bundle b) {
-        super.onCreate(b); Agent.bubbleVisible(false);
+        super.onCreate(b); Agent.cover(Shot.this, true);
         MediaProjectionManager m = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
         Log.e(this, "shot_ask", true, ""); startActivityForResult(m.createScreenCaptureIntent(), 9);
     }
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
-        if (req != 9 || res != RESULT_OK || data == null) { Log.e(this, "shot_result", false, "Start now not pressed (result " + res + ")"); Agent.bubbleVisible(true); finish(); return; }
+        if (req != 9 || res != RESULT_OK || data == null) { Log.e(this, "shot_result", false, "Start now not pressed (result " + res + ")"); Agent.cover(Shot.this, false); finish(); return; }
         final MediaProjectionManager m = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
         try { mp = m.getMediaProjection(res, data); } catch (Exception e) { Log.e(this, "shot_result", false, "projection: " + e); finishWith(null); return; }
         final DisplayMetrics dm = new DisplayMetrics(); getWindowManager().getDefaultDisplay().getRealMetrics(dm);
@@ -61,7 +61,7 @@ public class Shot extends Activity {
         h.post(new Runnable() { public void run() {
             try { if (vd != null) vd.release(); if (mp != null) mp.stop(); if (ir != null) ir.close(); } catch (Exception e) { }
             if (u != null) startActivity(new Intent(Shot.this, SendTo.class).setAction(Go.SHOT).setData(u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            else Agent.bubbleVisible(true);
+            else Agent.cover(Shot.this, false);
             finish(); } });
     }
 }
