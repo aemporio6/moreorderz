@@ -22,6 +22,17 @@ final class Look {
     static int secs(Context c) { return in(sp(c).getInt("lk_bs", SECS), 4, 40); }
     static int text(Context c) { return in(sp(c).getInt("lk_bt", TEXT), 12, 22); }               // sp
 
+    /** Owner 25-12 16:35: quiet is the normal way – the agent never asks, only a small sign lights up on the round logo. Off = the bar asks as before. */
+    static boolean quiet(Context c) { return sp(c).getBoolean("quiet", true); }
+    static void quiet(Context c, boolean on) { sp(c).edit().putBoolean("quiet", on).apply(); }
+    /** Apps where it never looks (his own choice, from the logo's menu). */
+    static boolean never(Context c, String pkg) { return (" " + sp(c).getString("never", "") + " ").contains(" " + pkg + " "); }
+    static void never(Context c, String pkg, boolean on) { String s = (" " + sp(c).getString("never", "") + " ").replace(" " + pkg + " ", " ").trim(); sp(c).edit().putString("never", on ? (s + " " + pkg).trim() : s).apply(); }
+    static String nevers(Context c) { return sp(c).getString("never", "").trim(); }
+    static String app(Context c, String pkg) { try { return String.valueOf(c.getPackageManager().getApplicationLabel(c.getPackageManager().getApplicationInfo(pkg, 0))); } catch (Exception e) { return pkg; } }
+    /** The one reminder of the day: from this hour on, only when papers wait. */
+    static int hour(Context c) { return in(sp(c).getInt("rem_hour", 19), 0, 23); }
+
     static void set(Context c, String key, int v) { sp(c).edit().putInt(key, v).apply(); }
     static void hide(Context c, boolean on) { sp(c).edit().putBoolean("lk_hide", on).apply(); }
     static void normal(Context c) { sp(c).edit().remove("lk_size").remove("lk_idle").remove("lk_hide").remove("lk_bpos").remove("lk_bw").remove("lk_bs").remove("lk_bt").remove("bx").remove("by").apply(); }

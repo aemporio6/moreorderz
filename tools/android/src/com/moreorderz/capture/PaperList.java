@@ -39,6 +39,7 @@ public class PaperList extends Activity {
         if (!Papers.on(this)) { text("Looking for papers is switched off.", 15, "#52606D", false); btn("Switch it on", true, new View.OnClickListener() { public void onClick(View v) { getSharedPreferences("mo", 0).edit().putBoolean("papers", true).apply(); Papers.scan(PaperList.this); draw(); } }); return; }
         if (!Papers.readable(this)) text("The WhatsApp Business folder cannot be read. In the MoreOrderz agent press 5 \"Allow files\". In WhatsApp Business: Settings › Storage and data › Media auto-download › Documents.", 15, "#B7791F", false);
         text(ps.isEmpty() ? "Nothing new. A PDF, Excel, Word or CSV that comes in WhatsApp Business will stand here by itself." : "Nothing has left the phone yet. Take the tick off what should not go, then press Send.", 15, "#52606D", false);
+        int q = Papers.queued(this).size(); if (q > 0) text("⏳ " + q + (q == 1 ? " paper goes" : " papers go") + " by itself as soon as there is internet.", 15, "#0F766E", true);
         SimpleDateFormat df = new SimpleDateFormat("d MMM HH:mm", Locale.ENGLISH); final List<Papers.P> show = ps.size() > 60 ? new ArrayList<Papers.P>(ps.subList(0, 60)) : ps; shown = show.size();
         final Button[] go = new Button[1];
         for (final Papers.P p : show) {
@@ -57,13 +58,15 @@ public class PaperList extends Activity {
     private void label(Button b, List<Papers.P> ps) { int n = ticked(ps); b.setText(n == 0 ? "Tick what should go" : "Send " + n + " to MoreOrderz"); b.setEnabled(n > 0 && Door.open(this)); }
 
     private void send(List<Papers.P> show, final Button b) {
-        if (busy) return; busy = true; b.setEnabled(false); final List<Papers.P> ps = new ArrayList<Papers.P>(); for (Papers.P p : show) if (!off.contains(p.id())) ps.add(p);
-        new Thread(new Runnable() { public void run() { int ok = 0; String err = null;
+        if (busy) return; if (Papers.sending) { say.setText("One moment – what waited for the internet is going now. Press Send again."); return; } busy = true; Papers.sending = true; b.setEnabled(false); final List<Papers.P> ps = new ArrayList<Papers.P>(); for (Papers.P p : show) if (!off.contains(p.id())) ps.add(p);
+        new Thread(new Runnable() { public void run() { int ok = 0, later = 0; String err = null;
             for (int i = 0; i < ps.size(); i++) { final int k = i + 1; final Papers.P p = ps.get(i); h.post(new Runnable() { public void run() { if (say != null) say.setText("Sending " + k + " of " + ps.size() + " – " + p.name()); } });
-                try { Door.send(PaperList.this, new File(p.path), Papers.mime(p.name())); Papers.mark(PaperList.this, p.id(), 'S'); ok++; }
+                try { if (later > 0) { Papers.queue(PaperList.this, p); later++; continue; } Door.send(PaperList.this, new File(p.path), Papers.mime(p.name())); Papers.sent(PaperList.this, p); ok++; }
                 catch (SecurityException e) { err = "This phone is not connected any more – connect it again."; Door.set(PaperList.this, "", ""); break; }
-                catch (Exception e) { err = e instanceof java.io.IOException ? "Some could not go (no internet?) – they stay in the list." : "MoreOrderz did not take \"" + p.name() + "\" (" + String.valueOf(e.getMessage()).split(" ")[0] + ") – it stays in the list."; Log.e(PaperList.this, "paper_send", false, String.valueOf(e.getMessage())); } }
-            final int n = ok; final String m = err; Log.e(PaperList.this, "paper_send", m == null, n + " of " + ps.size());
+                catch (java.io.IOException e) { Papers.queue(PaperList.this, p); later++; Log.e(PaperList.this, "paper_send", false, "no internet – kept, goes by itself"); }
+                catch (Exception e) { err = "MoreOrderz did not take \"" + p.name() + "\" (" + String.valueOf(e.getMessage()).split(" ")[0] + ") – it stays in the list."; Log.e(PaperList.this, "paper_send", false, String.valueOf(e.getMessage())); } }
+            if (later > 0) err = "No internet now: " + later + (later == 1 ? " is kept and goes" : " are kept and go") + " by itself. No need to send again." + (err == null ? "" : " " + err);
+            Papers.sending = false; final int n = ok; final String m = err; Log.e(PaperList.this, "paper_send", m == null, n + " of " + ps.size());
             h.post(new Runnable() { public void run() { busy = false; draw(); say.setText((n > 0 ? n + " sent – they wait for your OK in Capture › To place. " : "") + (m == null ? "" : m)); Agent.papers(PaperList.this); } });
         } }).start();
     }

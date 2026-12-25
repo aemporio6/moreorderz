@@ -67,7 +67,7 @@ public class Agent extends Service {
     private void ask() {
         if (asking) return; asking = true;
         new Thread(new Runnable() { public void run() {
-            try { final int w = Papers.scan(Agent.this); if (w != waits) { waits = w; h.post(new Runnable() { public void run() { foreground(); badge(); } }); }
+            try { if (Papers.flush(Agent.this) > 0) h.post(new Runnable() { public void run() { foreground(); } }); final int w = Papers.scan(Agent.this); remind(w); if (w != waits) { waits = w; h.post(new Runnable() { public void run() { foreground(); badge(); } }); }
                 if (Door.open(Agent.this)) { org.json.JSONObject j = new org.json.JSONObject(Door.get(Agent.this, "/api/device/now")); every = Math.max(20, j.optInt("every", 45)) * 1000L; org.json.JSONArray a = j.optJSONArray("items"); for (int k = 0; a != null && k < a.length(); k++) pop(a.getJSONObject(k)); }
             } catch (SecurityException e) { Door.set(Agent.this, "", ""); Log.e(Agent.this, "door", false, "key refused – connect again"); }
             catch (Exception e) { } finally { asking = false; }
@@ -100,6 +100,23 @@ public class Agent extends Service {
         new Thread(new Runnable() { public void run() { String s; try { s = new org.json.JSONObject(Door.press(Agent.this, String.valueOf(url))).optString("message", "Done"); } catch (Exception e) { s = "It did not go – open MoreOrderz."; Log.e(Agent.this, "press", false, String.valueOf(e.getMessage())); }
             final String t = s; h.post(new Runnable() { public void run() { ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).cancel(nid); android.widget.Toast.makeText(Agent.this, "MoreOrderz: " + t, android.widget.Toast.LENGTH_LONG).show(); } }); } }).start();
     }
+
+    /** Owner 25-12 15:48: one line a day (19:00, his to change), only when something waits; no sound. */
+    private void remind(int w) {
+        java.util.Calendar k = java.util.Calendar.getInstance(); if (k.get(java.util.Calendar.HOUR_OF_DAY) < Look.hour(this)) return; android.content.SharedPreferences sp = getSharedPreferences("mo", 0);
+        String day = k.get(java.util.Calendar.YEAR) + "-" + k.get(java.util.Calendar.DAY_OF_YEAR); if (day.equals(sp.getString("rem_day", ""))) return; sp.edit().putString("rem_day", day).apply(); if (w <= 0) return;
+        try { Notification.Builder nb = channel("mo_day", "Once a day: papers that wait", 2); Intent o = new Intent(this, PaperList.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            nb.setContentTitle(w + (w == 1 ? " paper waits" : " papers wait") + " for you").setContentText("From WhatsApp – tap to look, send or set aside.").setSmallIcon(R.mipmap.ic_launcher).setAutoCancel(true).setContentIntent(PendingIntent.getActivity(this, 3, o, 0x04000000));
+            ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).notify(9, nb.build()); Log.e(this, "remind", true, String.valueOf(w)); } catch (Exception e) { Log.e(this, "remind", false, String.valueOf(e)); }
+    }
+
+    // ---------- owner 25-12 16:35: quiet – nothing asks; a small sign on the logo says "I have it", one tap on the logo puts it first in the menu ----------
+    private TextView tip; private String hintText, hintApp; private Runnable hintGo;
+    private final Runnable dim = new Runnable() { public void run() { unhint(); } };
+    static void hint(final String sign, final String label, final String pkg, final Runnable go) { final Agent a = self; if (a == null || a.bubble == null || a.tip == null) return;
+        a.hintText = sign + "  " + label; a.hintApp = pkg; a.hintGo = go; a.tip.setText(sign); a.tip.setVisibility(View.VISIBLE); a.bubble.setVisibility(View.VISIBLE); a.h.removeCallbacks(a.dull); a.bubble.animate().cancel(); a.bubble.setAlpha(1f);
+        android.util.Log.i("MOAgent", "hint " + sign); a.h.removeCallbacks(a.dim); a.h.postDelayed(a.dim, 20000); }
+    static void unhint() { Agent a = self; if (a == null || a.hintGo == null) return; a.h.removeCallbacks(a.dim); a.hintGo = null; a.hintText = a.hintApp = null; if (a.tip != null) a.tip.setVisibility(View.GONE); if (a.bubble != null) { if (Look.hidden(a)) a.bubble.setVisibility(View.GONE); a.awake(); } }
 
     /** The number of waiting papers on the round logo. */
     private TextView dot;
@@ -159,6 +176,8 @@ public class Agent extends Service {
         android.widget.FrameLayout b = new android.widget.FrameLayout(this); b.setContentDescription("MoreOrderz"); b.addView(im, new android.widget.FrameLayout.LayoutParams(-1, -1));
         dot = new TextView(this); dot.setTextSize(11); dot.setTextColor(Color.WHITE); dot.setGravity(Gravity.CENTER); dot.getPaint().setFakeBoldText(true); GradientDrawable dg = new GradientDrawable(); dg.setShape(GradientDrawable.OVAL); dg.setColor(Color.parseColor("#B42318")); dot.setBackground(dg);
         b.addView(dot, new android.widget.FrameLayout.LayoutParams(dp(18), dp(18), Gravity.TOP | Gravity.END)); badge();
+        tip = new TextView(this); tip.setTextSize(13); tip.setGravity(Gravity.CENTER); GradientDrawable tg = new GradientDrawable(); tg.setShape(GradientDrawable.OVAL); tg.setColor(Color.WHITE); tg.setStroke(dp(2), Color.parseColor("#1F7A4D")); tip.setBackground(tg); tip.setVisibility(View.GONE);
+        b.addView(tip, new android.widget.FrameLayout.LayoutParams(dp(26), dp(26), Gravity.BOTTOM | Gravity.START));
         final WindowManager.LayoutParams p = lp(dp(Look.size(this)), dp(Look.size(this))); p.x = getSharedPreferences("mo", 0).getInt("bx", dp(8)); p.y = getSharedPreferences("mo", 0).getInt("by", dp(220)); bp = p;
         b.setOnTouchListener(new View.OnTouchListener() {
             int sx, sy; float tx, ty; boolean moved;
@@ -188,11 +207,16 @@ public class Agent extends Service {
         LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL); box.setPadding(dp(12), dp(12), dp(12), dp(12));
         GradientDrawable g = new GradientDrawable(); g.setCornerRadius(dp(18)); g.setColor(Color.WHITE); g.setStroke(dp(2), Color.parseColor("#0F766E")); box.setBackground(g);
         TextView t = new TextView(this); t.setText("MoreOrderz – send to the tool"); t.setTextColor(Color.parseColor("#0F766E")); t.setTextSize(15); t.getPaint().setFakeBoldText(true); t.setPadding(dp(4), 0, 0, dp(6)); box.addView(t);
-        String[][] items = { { "📸  This screen", "shot" }, { "📋  What I copied", "clip" }, { "🖼  Last picture / screenshot", "last" }, { "📄  Papers from WhatsApp" + (waits > 0 ? " (" + waits + ")" : ""), "papers" }, { "⚙  Settings – size · dull · hide · bar", "set" }, { "✕  Close", "x" } };
+        final Runnable hg = hintGo; final String hl = hintText, ha = hintApp; h.removeCallbacks(dim); unhint(); java.util.List<String[]> items = new java.util.ArrayList<String[]>(); if (hg != null) items.add(new String[] { hl, "hint" });
+        for (String[] q : new String[][] { { "📸  This screen", "shot" }, { "📋  What I copied", "clip" }, { "🖼  Last picture / screenshot", "last" }, { "📄  Papers from WhatsApp" + (waits > 0 ? " (" + waits + ")" : ""), "papers" }, { "⚙  Settings", "set" } }) items.add(q);
+        if (hg != null && ha != null) items.add(new String[] { "🔕  Never in " + Look.app(this, ha), "never" }); items.add(new String[] { "✕  Close", "x" });
         for (final String[] it : items) { Button bt = new Button(this); bt.setText(it[0]); bt.setAllCaps(false); bt.setTextSize(16); bt.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-            if ("shot".equals(it[1])) { bt.setTextColor(Color.WHITE); bt.setBackgroundColor(Color.parseColor("#0F766E")); }
+            if (hg != null) { bt.setSingleLine(true); bt.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE); }
+            if ((hg != null ? "hint" : "shot").equals(it[1])) { bt.setTextColor(Color.WHITE); bt.setBackgroundColor(Color.parseColor("#0F766E")); }
             bt.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { removeCard(); Log.e(Agent.this, "menu_pick", true, it[1]);
-                if ("shot".equals(it[1])) startActivity(new Intent(Agent.this, Shot.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                if ("hint".equals(it[1])) hg.run();
+                else if ("never".equals(it[1])) { Look.never(Agent.this, ha, true); android.widget.Toast.makeText(Agent.this, "MoreOrderz does not look in " + Look.app(Agent.this, ha) + " any more. Settings brings it back.", android.widget.Toast.LENGTH_LONG).show(); }
+                else if ("shot".equals(it[1])) startActivity(new Intent(Agent.this, Shot.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                 else if ("clip".equals(it[1])) openWindow(Go.BUBBLE, null);
                 else if ("last".equals(it[1])) startActivity(new Intent(Agent.this, Go.class).setAction(Go.LAST).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                 else if ("papers".equals(it[1])) startActivity(new Intent(Agent.this, PaperList.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP));
@@ -224,7 +248,9 @@ public class Agent extends Service {
             if (id == lastShot || System.currentTimeMillis() / 1000 - added > 20) return;      // owner 21:28: every new picture – a screenshot, a photo, one saved from WhatsApp or a page
             String where = path.toLowerCase(); boolean shotPic = where.contains("screenshot");
             if (!shotPic && (where.contains("whatsapp") || where.contains("telegram") || where.contains("/android/media/") || where.contains("/.")) ) { lastShot = id; return; }      // owner 24-12: pictures that only arrived in a chat never ask – he was asked for every one of them
-            lastShot = id; Log.e(this, "new_picture", true, path.toLowerCase().contains("screenshot") ? "screenshot" : "picture"); showShotCard(Uri.withAppendedPath(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, String.valueOf(id)), path.toLowerCase().contains("screenshot") ? "Screenshot" : "New picture");
+            lastShot = id; Log.e(this, "new_picture", true, path.toLowerCase().contains("screenshot") ? "screenshot" : "picture"); final Uri pic = Uri.withAppendedPath(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, String.valueOf(id));
+            if (Look.quiet(this)) { hint("🖼", shotPic ? "This screenshot" : "This new picture", null, new Runnable() { public void run() { openWindow(Go.SHOT, pic); } }); return; }
+            showShotCard(pic, path.toLowerCase().contains("screenshot") ? "Screenshot" : "New picture");
         } catch (Exception e) { Log.e(this, "new_picture", false, String.valueOf(e)); } finally { if (c != null) c.close(); }
     }
 

@@ -21,6 +21,7 @@ public final class Log {
     static String install(Context c) { SharedPreferences p = c.getSharedPreferences("mo", 0); String id = p.getString("install", null); if (id == null) { id = UUID.randomUUID().toString().substring(0, 12); p.edit().putString("install", id).apply(); } return id; }
 
     public static void e(final Context c, String event, boolean ok, String detail) {
+        android.util.Log.i("MOAgent", event + " " + ok);
         long now = System.currentTimeMillis(); if (now - hourStart > 3600000) { hourStart = now; inHour = 0; } if (++inHour > 400) return;
         synchronized (q) { q.add("{\"event\":\"" + esc(event) + "\",\"ok\":" + ok + ",\"detail\":\"" + esc(detail) + "\"}"); }
         if (!ok || q.size() >= 15 || now - sent > 20000) flush(c);

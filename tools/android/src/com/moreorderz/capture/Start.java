@@ -39,8 +39,8 @@ public class Start extends Activity {
         String ver = ""; try { ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception e) { }
         TextView h = new TextView(this); h.setText("MoreOrderz agent  v" + ver); h.setTextSize(24); h.setTextColor(Color.parseColor("#0F766E")); h.getPaint().setFakeBoldText(true); l.addView(h);
         TextView t = new TextView(this); t.setTextSize(15); t.setTextColor(Color.parseColor("#1F2933")); t.setPadding(0, dp(8), 0, dp(4));
-        t.setText("Stays on your screen as the small round MoreOrderz logo (dull when you are not using it).\n\n• Select words anywhere → it asks at once: send them to MoreOrderz? (button 4)\n• Take a screenshot → it asks at once: send it to MoreOrderz?\n• Tap the logo → what you copied, or your latest screenshot, is already in.\n• Share a picture → MoreOrderz.\n\nA small window says what it is and where it goes – Do it / Keep it – and you are back where you were.\n\nPress these once:");
-        l.addView(t);
+        t.setText("Stays on your screen as the small round MoreOrderz logo (dull when you are not using it).\n\nIt does not ask. When you select words or a file, or take a screenshot, a small sign lights up on the logo: 📝 words, 📄 file, 🖼 picture. Tap the logo and it is the first line. Leave it, and the sign goes out by itself.\n\n• Papers from WhatsApp Business gather in one list, with one quiet reminder a day.\n• No internet? Press Send once – it goes by itself later.\n• Share a picture → MoreOrderz.\n\nA small window says what it is and where it goes – Do it / Keep it – and you are back where you were.\n\nPress these once:");
+        l.addView(t); int top = l.getChildCount();
         b1 = btn(l, "1. Allow \"Display over other apps\"", new View.OnClickListener() { public void onClick(View v) {
             try { startActivity(new Intent("android.settings.action.MANAGE_OVERLAY_PERMISSION", Uri.parse("package:" + getPackageName()))); } catch (Exception e) { startActivity(new Intent(Settings.ACTION_SETTINGS)); } } });
         b2 = btn(l, "2. Allow photos (to notice a screenshot)", new View.OnClickListener() { public void onClick(View v) {
@@ -50,7 +50,7 @@ public class Start extends Activity {
             getSharedPreferences("mo", 0).edit().putBoolean("on", on).apply();
             if (on) startAgent(Start.this); else startService(new Intent(Start.this, Agent.class).setAction("stop"));
             refresh(); } });
-        b5 = btn(l, "4. Select words anywhere → it asks at once (Accessibility)", new View.OnClickListener() { public void onClick(View v) {
+        b5 = btn(l, "4. Let it see what I select (Accessibility)", new View.OnClickListener() { public void onClick(View v) {
             try { startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); } catch (Exception e) { } } });
         TextView h5 = new TextView(this); h5.setTextSize(13); h5.setTextColor(Color.parseColor("#52606D")); h5.setPadding(dp(4), dp(4), dp(4), 0);
         h5.setText("In Accessibility: Installed apps → \"MoreOrderz agent – see what I select\" → On. If it is grey: open \"App info\" (button below) → ⋮ top right → \"Allow restricted settings\", then try again. It looks only at the words you select – nothing is sent until you press Send.");
@@ -68,6 +68,8 @@ public class Start extends Activity {
         btn(l, "🧪 Test everything (sends a report to the developer)", new View.OnClickListener() { public void onClick(View v) { selfTest(); } });
         Log.e(this, "app_open", true, "");
         state = new TextView(this); state.setTextSize(14); state.setPadding(0, dp(14), 0, 0); l.addView(state);
+        final CheckBox qt = new CheckBox(this); qt.setText("Quiet – never ask, only a small sign on the logo (off = the bar asks every time, as before)"); qt.setTextSize(15); qt.setChecked(Look.quiet(this)); qt.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() { public void onCheckedChanged(CompoundButton b, boolean on) { Look.quiet(Start.this, on); } }); l.addView(qt, top);
+        for (final String pkg : Look.nevers(this).split(" ")) if (!pkg.isEmpty()) btn(l, "🔔 Look in " + Look.app(this, pkg) + " again", new View.OnClickListener() { public void onClick(View v) { Look.never(Start.this, pkg, false); v.setVisibility(View.GONE); } });
         final View lookTop = look(l);
         final ScrollView sv = new ScrollView(this); sv.addView(l); setContentView(sv);
         if (getIntent() != null && getIntent().getBooleanExtra("look", false)) sv.post(new Runnable() { public void run() { sv.smoothScrollTo(0, lookTop.getTop()); } });
@@ -84,7 +86,7 @@ public class Start extends Activity {
         b1.setText((ov ? "✓ " : "1. ") + "Display over other apps" + (ov ? " – allowed" : " – allow")); b2.setText((ph ? "✓ " : "2. ") + "Photos" + (ph ? " – allowed" : " – allow (to notice a screenshot)"));
         b3.setText(on ? "✓ Agent is ON – press to switch it off" : "3. Start the agent");
         String acc = Settings.Secure.getString(getContentResolver(), "enabled_accessibility_services"); boolean sel = acc != null && acc.contains(getPackageName());
-        b5.setText(sel ? "✓ Select words anywhere → it asks at once – on" : "4. Select words anywhere → it asks at once (Accessibility)");
+        b5.setText(sel ? "✓ Sees what I select – on" : "4. Let it see what I select (Accessibility)");
         b6.setText(Door.open(this) ? "✓ Connected" + (Door.who(this).isEmpty() ? "" : " as " + Door.who(this)) : "6. Connect this phone (messages on top, papers)");
         state.setText(!ov ? "Press 1 first – without it the bubble cannot show over other apps." : !ph ? "Without 2 the bubble works, but a screenshot is not noticed by itself." : on ? "All set. The MO bubble is on your screen; take a screenshot to try." : "Press 3 to start.");
         state.setTextColor(Color.parseColor(on && ov ? "#1F7A4D" : "#B7791F"));
@@ -98,9 +100,10 @@ public class Start extends Activity {
         sub(l, "The round logo");
         slide(l, "Size", "lk_size", 32, 96, Look.size(this), "", false);
         slide(l, "How much it shows when not in use", "lk_idle", 10, 100, Look.idle(this), "%", false);
-        final CheckBox hide = new CheckBox(this); hide.setText("Hide the round logo (a screenshot or selected words still ask; open this app to show it again)"); hide.setTextSize(15); hide.setChecked(Look.hidden(this));
+        final CheckBox hide = new CheckBox(this); hide.setText("Hide the round logo (it comes up only for a moment when it has something; open this app to show it again)"); hide.setTextSize(15); hide.setChecked(Look.hidden(this));
         hide.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() { public void onCheckedChanged(CompoundButton b, boolean on) { Look.hide(Start.this, on); Agent.applyLook(); } }); l.addView(hide);
-        sub(l, "The asking bar (“send it to MoreOrderz?”)");
+        sub(l, "The reminder once a day"); slide(l, "From what hour", "rem_hour", 0, 23, Look.hour(this), ":00", false);
+        sub(l, "The asking bar (only when Quiet is off)");
         final TextView pl = new TextView(this); pl.setTextSize(15); pl.setTextColor(Color.parseColor("#1F2933")); pl.setText("Where it shows"); l.addView(pl);
         LinearLayout row = new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL); final Button[] at = new Button[3]; final String[] names = { "Top", "Middle", "Bottom" };
         for (int i = 0; i < 3; i++) { final int k = i; Button b = new Button(this); b.setAllCaps(false); b.setText(names[i]); at[i] = b;

@@ -17,7 +17,7 @@ import java.util.Map;
 /**
  * Owner 24-12 18:17: the papers that come in WhatsApp Business (PDF, Excel, Word, CSV) are noticed by the agent quietly and stand in ONE list on the phone.
  * Nothing leaves the phone until he presses Send there. Only the documents WhatsApp itself saved on the phone are looked at – no chat, no picture, no contact.
- * States: W waits for his yes · S sent · N not business. The list is a small file inside the app.
+ * States: W waits for his yes · Q he pressed Send, there was no internet: it goes by itself · S sent · N not business. The list is a small file inside the app.
  */
 final class Papers {
     static final class P { char st; String path; long size, at; P(char s, String p, long z, long a) { st = s; path = p; size = z; at = a; } String id() { return path + "|" + size + "|" + at; } String name() { return new File(path).getName(); } }
@@ -69,5 +69,25 @@ final class Papers {
     }
 
     static List<P> waiting(Context c) { List<P> o = new ArrayList<P>(); for (P p : all(c)) if (p.st == 'W' && new File(p.path).exists()) o.add(p); Collections.sort(o, new Comparator<P>() { public int compare(P a, P b) { return a.at < b.at ? 1 : a.at > b.at ? -1 : 0; } }); return o; }
+    // ---------- owner 25-12 16:35: pressed once is enough – without internet it is kept here (its own copy, WhatsApp may tidy up) and goes by itself ----------
+    static List<P> queued(Context c) { List<P> o = new ArrayList<P>(); for (P p : all(c)) if (p.st == 'Q') o.add(p); return o; }
+    private static File copyOf(Context c, P p) { return new File(new File(new File(c.getFilesDir(), "out"), Integer.toHexString(p.id().hashCode())), p.name()); }
+    static File file(Context c, P p) { File k = copyOf(c, p); return k.exists() ? k : new File(p.path); }
+    static void queue(Context c, P p) {
+        File k = copyOf(c, p); try { if (!k.exists()) { k.getParentFile().mkdirs(); File t = new File(k.getParentFile(), "part"); FileInputStream in = new FileInputStream(p.path); FileOutputStream o = new FileOutputStream(t); byte[] b = new byte[65536]; int n; while ((n = in.read(b)) > 0) o.write(b, 0, n); in.close(); o.close(); t.renameTo(k); } } catch (Exception e) { }
+        mark(c, p.id(), 'Q');
+    }
+    static void sent(Context c, P p) { mark(c, p.id(), 'S'); File k = copyOf(c, p); if (k.exists()) { k.delete(); k.getParentFile().delete(); } }
+    static volatile boolean sending;
+    /** What he already said yes to and could not go. Called while the phone is in use; stops at the first sign of no internet. Returns how many went. */
+    static int flush(Context c) {
+        if (sending || !Door.open(c)) return 0; List<P> q = queued(c); if (q.isEmpty()) return 0; sending = true; int n = 0;
+        try { for (P p : q) { File f = file(c, p); if (!f.exists()) { mark(c, p.id(), 'N'); Log.e(c, "paper_later", false, "gone from the phone"); continue; }
+            try { Door.send(c, f, mime(p.name())); sent(c, p); n++; }
+            catch (SecurityException e) { Door.set(c, "", ""); break; }
+            catch (java.io.IOException e) { break; }
+            catch (Exception e) { mark(c, p.id(), 'W'); Log.e(c, "paper_later", false, String.valueOf(e.getMessage())); } }
+        } finally { sending = false; } if (n > 0) Log.e(c, "paper_later", true, n + " went"); return n;
+    }
     static void mark(Context c, String id, char st) { synchronized (LOCK) { List<P> l = all(c); for (P p : l) if (p.id().equals(id)) p.st = st; keep(c, l); } }
 }
