@@ -60,7 +60,8 @@ public class Shot extends Activity {
     private void finishWith(final Uri u) {
         h.post(new Runnable() { public void run() {
             try { if (vd != null) vd.release(); if (mp != null) mp.stop(); if (ir != null) ir.close(); } catch (Exception e) { }
-            if (u != null) startActivity(new Intent(Shot.this, SendTo.class).setAction(Go.SHOT).setData(u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            if (u != null && getIntent().getBooleanExtra("tray", false)) { Agent.cover(Shot.this, false); Tray.take(Shot.this, u, "Screen " + new java.text.SimpleDateFormat("dd-MM-yyyy HH.mm.ss", java.util.Locale.ENGLISH).format(new java.util.Date()) + ".jpg", "image/jpeg", "Screen", "", null); }
+            else if (u != null) startActivity(new Intent(Shot.this, SendTo.class).setAction(Go.SHOT).setData(u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             else Agent.cover(Shot.this, false);
             finish(); } });
     }

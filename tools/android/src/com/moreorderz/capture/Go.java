@@ -77,8 +77,9 @@ public class Go extends Activity {
         if (PICK.equals(act) && turned) return;      // only the phone was turned: the file list is open already
         if (PICK.equals(act)) {      /* owner 11-12 16:07: the file could not be taken by itself – the phone's own picker (Recent first), never the share list */
             Intent p = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type != null && !type.isEmpty() ? type : "*/*");
+            if ("image/*".equals(type) && android.os.Build.VERSION.SDK_INT >= 33) p = new Intent("android.provider.action.PICK_IMAGES").setType("image/*").putExtra("android.provider.extra.PICK_IMAGES_MAX", 50);      // the grid he knows from every chat app
             String nm = in.getStringExtra(Intent.EXTRA_TITLE); Log.e(this, "pick_open", true, "type=" + type);
-            if (in.getBooleanExtra("many", false)) p.putExtra("android.intent.extra.ALLOW_MULTIPLE", true); if (in.getBooleanExtra("again", false)) android.widget.Toast.makeText(this, "That app does not say which file it is – choose it here (Recent)", android.widget.Toast.LENGTH_LONG).show();
+            if (in.getBooleanExtra("many", false) && !"android.provider.action.PICK_IMAGES".equals(p.getAction())) p.putExtra("android.intent.extra.ALLOW_MULTIPLE", true); if (in.getBooleanExtra("again", false)) android.widget.Toast.makeText(this, "That app does not say which file it is – choose it here (Recent)", android.widget.Toast.LENGTH_LONG).show();
             if (nm != null) android.widget.Toast.makeText(this, "MoreOrderz: choose \"" + nm + "\" (Recent)", android.widget.Toast.LENGTH_LONG).show();
             try { startActivityForResult(p, 7); return; } catch (Exception x) { Log.e(this, "pick_open", false, x.getClass().getSimpleName()); }
         }
@@ -151,8 +152,11 @@ public class Go extends Activity {
         return null;
     }
 
+    private Intent in0() { return getIntent() == null ? new Intent() : getIntent(); }
     @Override protected void onActivityResult(int req, int res, Intent data) {
         if (req == 7) { ClipData cd = res == RESULT_OK && data != null ? data.getClipData() : null; Uri u = cd != null && cd.getItemCount() == 1 ? cd.getItemAt(0).getUri() : res == RESULT_OK && data != null ? data.getData() : null; boolean many = cd != null && cd.getItemCount() > 1; Log.e(this, "pick_done", u != null || many, many ? cd.getItemCount() + " files" : "");
+            if (in0().getBooleanExtra("tray", false)) { Agent.want(0); java.util.List<Uri> us = new java.util.ArrayList<Uri>(); if (cd != null) for (int i = 0; i < cd.getItemCount(); i++) us.add(cd.getItemAt(i).getUri()); else if (u != null) us.add(u); if (us.isEmpty()) { finish(); return; }
+                android.widget.TextView t = new android.widget.TextView(this); t.setText(us.size() > 1 ? "Taking " + us.size() + " files…" : "One moment…"); t.setTextSize(16); t.setPadding(60, 50, 60, 50); setContentView(t); Tray.many(this, us, in0().getStringExtra("from") == null ? "Files" : in0().getStringExtra("from"), new Runnable() { public void run() { finish(); } }); return; }      // read while this window still holds the right to them
             if (many) { java.util.ArrayList<Uri> us = new java.util.ArrayList<Uri>(); for (int i = 0; i < cd.getItemCount() && i < 20; i++) us.add(cd.getItemAt(i).getUri()); startActivity(new Intent(this, SendTo.class).setAction(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, us).setType("*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)); finish(); return; }
             if (u == null) Agent.want(0); else startActivity(new Intent(this, SendTo.class).setAction(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, u).setType(getContentResolver().getType(u)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
             finish(); return; }

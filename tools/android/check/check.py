@@ -51,6 +51,12 @@ def clear(): adb('logcat', '-c')
 def ui(): sh('uiautomator dump /sdcard/u.xml'); return sh('cat /sdcard/u.xml')
 def at(x, text):
     m = re.search(r'<node [^>]*text="[^"]*' + text + r'[^"]*"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', x); return ((int(m[1]) + int(m[3])) // 2, (int(m[2]) + int(m[4])) // 2) if m else None
+def exact(x, t):
+    m = re.search(r'<node [^>]*text="' + re.escape(t) + r'"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', x); return ((int(m[1]) + int(m[3])) // 2, (int(m[2]) + int(m[4])) // 2) if m else None
+def only(t):
+    p = exact(ui(), t)
+    if p: sh(f'input tap {p[0]} {p[1]}'); time.sleep(1.5)
+    return bool(p)
 def tap(x, text):
     p = at(x, text)
     if p: sh(f'input tap {p[0]} {p[1]}')
@@ -68,29 +74,29 @@ sh(f'pm grant {P} android.permission.POST_NOTIFICATIONS'); server(True)
 W = '/sdcard/Android/media/com.whatsapp.w4b/WhatsApp Business/Media/WhatsApp Business Documents'
 sh(f'mkdir -p "{W}"'); sh(f'echo invoice > "{W}/Made up invoice 1.pdf"'); sh(f'echo list > "{W}/Packing list \\\'A\\\' = 2.xlsx"')
 sh("date"); hour = int(sh('date +%H').strip() or 0)
-sh(f'mkdir -p /data/data/{P}/shared_prefs'); xml = f'<map><boolean name="on" value="true" /><string name="door">mod_{"a" * 64}</string><int name="rem_hour" value="{hour}" /></map>'
+sh(f'mkdir -p /data/data/{P}/shared_prefs'); xml = f'<map><boolean name="on" value="true" /><boolean name="guide" value="true" /><string name="door">mod_{"a" * 64}</string><int name="rem_hour" value="{hour}" /></map>'
 sh(f"echo '{xml}' > /data/data/{P}/shared_prefs/mo.xml"); own = sh(f'stat -c %u /data/data/{P}').strip(); sh(f'chown -R {own}:{own} /data/data/{P}/shared_prefs; restorecon -R /data/data/{P}')
-sh(f'am start -n {P}/.Start'); time.sleep(6); print('old version', sh(f'dumpsys package {P} | grep versionName')); print(adb('install', '-r', sys.argv[1])); x = sh(f'cat /data/data/{P}/shared_prefs/mo.xml'); ok('installed over the old one, his connection is kept', 'mod_' in x and 'versionName=13' in sh(f'dumpsys package {P} | grep versionName'), sh(f'dumpsys package {P} | grep versionName').strip())
+sh(f'am start -n {P}/.Start'); time.sleep(6); print('old version', sh(f'dumpsys package {P} | grep versionName')); print(adb('install', '-r', sys.argv[1])); x = sh(f'cat /data/data/{P}/shared_prefs/mo.xml'); ok('installed over the old one, his connection is kept', 'mod_' in x and 'versionName=14' in sh(f'dumpsys package {P} | grep versionName'), sh(f'dumpsys package {P} | grep versionName').strip())
 sh(f"sed -i '/rem_day/d' /data/data/{P}/shared_prefs/mo.xml")      # the old agent has reminded today already – once a day is right; here a new day begins
 time.sleep(3); clear(); sh(f'am start -n {P}/.Start'); time.sleep(6); pic('1_app')
 ok('agent runs and the logo is on the screen', 'bubble true' in log(), log()[-200:])
 ok('two papers found', wait(lambda: log().count('paper_new true') >= 2)); ok('one reminder of the day', wait(lambda: 'remind true' in log()))
-n = sh('dumpsys notification --noredact'); ok('the reminder says how many', '2 papers wait' in n); ok('it makes no sound (low)', 'mo_day' in n)
+n = sh('dumpsys notification --noredact'); ok('the reminder says how many', '2 new files on this phone' in n); ok('it makes no sound (low)', 'mo_day' in n)
 
 # quiet: a screenshot lights the sign, no bar
 sh('settings put secure enabled_accessibility_services ' + P + '/' + P + '.Seen'); sh('settings put secure accessibility_enabled 1'); sh('input keyevent HOME'); time.sleep(3); clear()
 sh('input keyevent 120'); ok('a screenshot lights the sign', wait(lambda: 'hint' in log(), 15), log()[-200:]); time.sleep(4); pic('2_sign_after_screenshot')
 
 # quiet: a chat with a file on the screen, nothing held down -> no sign at all; held down -> sign with its name; words -> sign
-def logo():
+def logo(menu=False):
     f = [tuple(map(int, m)) for m in re.findall(r'frame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]', '\n'.join(b for b in re.split(r'\n(?=  Window #)', sh('dumpsys window windows')) if P in b.split('\n')[0]))]
-    f = [r for r in f if 0 < r[2] - r[0] < 300] or [(0, 0, 0, 0)]; print('logo', f); sh(f'input tap {(f[0][0] + f[0][2]) // 2} {(f[0][1] + f[0][3]) // 2}'); time.sleep(2)
+    f = [r for r in f if 0 < r[2] - r[0] < 300] or [(0, 0, 0, 0)]; print('logo', f); x, y = (f[0][0] + f[0][2]) // 2, (f[0][1] + f[0][3]) // 2; sh(f'input swipe {x} {y} {x} {y} 1000' if menu else f'input tap {x} {y}'); time.sleep(2)
 time.sleep(20); sh('am start -n com.moreorderz.fakechat/.Chat'); time.sleep(5); x = ui(); fp, tp = at(x, 'invoice 1.pdf'), at(x, 'OrderNumber77'); print(fp, tp); time.sleep(6); sh('am force-stop com.moreorderz.fakechat'); time.sleep(3); clear()
 sh('am start -n com.moreorderz.fakechat/.Chat'); time.sleep(6); ok('a chat with a file, nothing held down: no sign', 'hint' not in log(), log()[-200:]); clear()
 hold = lambda p: sh(f'input swipe {p[0]} {p[1]} {p[0]} {p[1]} 1100')
-hold(fp); ok('a file held down lights the sign', wait(lambda: 'hint 📄' in log(), 12), log()[-200:]); time.sleep(1); pic('3_file'); logo(); pic('4_menu_file'); ok('the logo opens the menu', 'menu_open true' in log())
+hold(fp); ok('a file held down lights the sign', wait(lambda: 'hint 📄' in log(), 12), log()[-200:]); time.sleep(1); pic('3_file'); clear(); logo(); pic('4_one_tap'); ok('one tap: the file lies in the basket, nothing opened', wait(lambda: 'take true' in log(), 10) and 'fakechat' in sh('dumpsys activity activities | grep -i resumed'), log()[-200:])
 sh('am force-stop com.moreorderz.fakechat'); time.sleep(17); sh('am start -n com.moreorderz.fakechat/.Chat'); time.sleep(4); clear()
-hold(tp); ok('selected words light the sign', wait(lambda: 'hint 📝' in log(), 12), log()[-200:]); time.sleep(2); sh('input keyevent 120'); wait(lambda: 'hint 🖼' in log(), 15); time.sleep(1); logo(); pic('4_menu_words'); m = re.findall(r'menu things (.*)', log()); ok('words AND screenshot stand in the menu', bool(m) and '📝' in m[-1] and '🖼' in m[-1], str(m)); ok('no bar was shown', 'strip' not in log())
+hold(tp); ok('selected words light the sign', wait(lambda: 'hint 📝' in log(), 12), log()[-200:]); time.sleep(1); clear(); logo(); ok('one tap: the words lie in the basket', wait(lambda: 'take true' in log(), 10), log()[-200:]); clear(); sh('input keyevent 120'); wait(lambda: 'hint 🖼' in log(), 15); time.sleep(1); clear(); logo(); ok('one tap: the screenshot too', wait(lambda: 'take true' in log(), 10), log()[-200:]); time.sleep(9); clear(); logo(True); pic('4_menu'); ok('holding the logo: the old menu', 'menu_open true' in log()); ok('no bar was shown', 'strip' not in log())
 sh('am force-stop com.moreorderz.fakechat'); sh('input keyevent HOME'); time.sleep(16)
 
 # no internet: Send once -> kept -> goes by itself (not joined to MY TOOL yet)
@@ -101,8 +107,10 @@ def scr(t, up=1):
         sh('input swipe 540 1700 540 900 300' if up else 'input swipe 540 900 540 1700 300'); time.sleep(1); x = ui()
     return x
 def press(t, up=1): r = tap(scr(t, up), t); time.sleep(1.5); return r
-def lst(): sh(f'am force-stop com.moreorderz.fakechat; am start -n {P}/.PaperList'); time.sleep(4)
-server(False); clear(); lst(); pic('5_list'); ok('nothing is chosen for him', at(ui(), 'Send 2') is None and at(ui(), 'Send 1') is None); press('MoreOrderz'); ok('Send is offered', press('Send 2')); ok('it asks once more', press('Yes, send')); time.sleep(1); pic('6_ten_seconds'); ok('10 seconds: Undo is there', at(ui(), 'Undo') is not None)
+def lst(): sh(f'am force-stop com.moreorderz.fakechat; am start -n {P}/.Basket'); time.sleep(4)
+sh(f'kill -9 $(pidof {P})'); time.sleep(3); sh(f'am start -n {P}/.Start'); time.sleep(4); lst(); pic('5_basket'); x = ui(); ok('after a crash all three are still in the basket', 'Basket · 3 things' in x, re.findall('Basket[^"]*', x)[:1]); ok('it says what they are', 'Screenshot' in x and 'OrderNumber77' in x)
+for _ in range(3): press('✕'); press('Take it out')
+lst(); ok('taken out: the basket is empty', 'Basket is empty' in ui()); server(False); clear(); ok('+ Take', press('+ Take')); time.sleep(3); ok('+ Take the second', press('+ Take')); time.sleep(3); lst(); ok('Send is offered', only('MoreOrderz')); ok('it asks once more', press('Yes, send')); time.sleep(1); pic('6_ten_seconds'); ok('10 seconds: Undo is there', at(ui(), 'Undo') is not None); press('Undo'); time.sleep(1); ok('Undo: both lie in the basket again', 'Basket · 2 things' in ui()); only('MoreOrderz'); press('Yes, send')
 time.sleep(14); x = ui(); pic('7_kept'); ok('no internet: kept, in plain words', 'it goes by itself' in x); ok('nothing arrived yet', not GOT)
 sh(f'rm "{W}/Made up invoice 1.pdf"'); sh('input keyevent HOME'); server(True)
 ok('internet back: both went by themselves', wait(lambda: len(GOT) >= 2, 150), str(GOT)); time.sleep(50); ok('each only once', len(GOT) == 2, str(GOT))
@@ -118,7 +126,7 @@ def share(p, mt='application/pdf'): sh(f'am start -W -n {P}/.SendTo -a android.i
 sh(f'am force-stop {P}'); time.sleep(2); x = sh(f'cat /data/data/{P}/shared_prefs/mo.xml'); x = x.replace('</map>', f'<string name="mt_tok">{TOK}</string></map>'); open('/tmp/mo.xml', 'w').write(x); adb('push', '/tmp/mo.xml', f'/data/data/{P}/shared_prefs/mo.xml'); sh(f'chown {own}:{own} /data/data/{P}/shared_prefs/mo.xml; restorecon -R /data/data/{P}')
 sh('settings put secure enabled_accessibility_services ' + P + '/' + P + '.Seen'); sh(f'am start -n {P}/.Start'); time.sleep(6); sh('mkdir -p /sdcard/Download'); sh('echo one > "/sdcard/Download/Invoice_953.pdf"'); sh('echo two > "/sdcard/Download/cat_story.pdf"'); sh('dd if=/dev/urandom of=/sdcard/Download/Packing_big.pdf bs=1024 count=1500'); g0 = len(GOT)
 share('/sdcard/Download/Invoice_953.pdf'); pic('8_where'); x = ui(); ok('three choices', all(at(x, t) for t in ('MoreOrderz', 'MY TOOL', 'Both'))); ok('an invoice: both is suggested', 'Both, suggested' in x)
-ok('Both pressed', press('Both')); ok('the order list of MY TOOL', press('Order: none')); pic('9_orders'); ok('order chosen', press('953 · made')); pic('10_sure'); ok('sure', press('Yes, send')); time.sleep(1); ok('Undo pressed', press('Undo')); time.sleep(14); ok('undone: nobody got it', len(GOT) == g0 and not MT, str(MT))
+ok('Both pressed', press('Both')); ok('the order list of MY TOOL', press('Order: none')); pic('9_orders'); ok('order chosen', press('953 · made')); pic('10_sure'); ok('sure', press('Yes, send')); time.sleep(1); ok('Undo pressed', press('Undo')); time.sleep(14); ok('undone: nobody got it', len(GOT) == g0 and not MT, str(MT)); lst(); ok('undone: it lies in the basket', 'Invoice_953.pdf' in ui()); sh('input keyevent HOME')
 share('/sdcard/Download/Invoice_953.pdf'); press('Both'); press('Order: none'); press('953 · made'); press('Yes, send'); pic('11_goes_in'); ok('both arrived', wait(lambda: len(GOT) == g0 + 1 and len(MT) == 1, 40), f'{len(GOT) - g0} {len(MT)}'); time.sleep(3); pic('12_done')
 ok('MY TOOL knows the order and the kind', bool(MT) and MT[0]['note'].startswith('For 953 · Invoice / PI') and MT[0]['kind'] == 'Invoice / PI', str(MT and MT[0]['note'])); x = ui(); ok('says where it is in each tool', 'on PO-26-0953' in x and 'To place' in x)
 ok('Take it back', press('Take it back')); time.sleep(1); ok('asks first', press('Yes, take it back')); ok('taken back from both', wait(lambda: ('MT', 1) in BACK and any(b[0] == 'MO' for b in BACK), 20), str(BACK)); time.sleep(2); pic('13_taken_back'); press('OK'); sh('input keyevent BACK')
@@ -149,16 +157,22 @@ for _ in range(9): seen += ui(); sh('input swipe 540 1600 540 900 400'); time.sl
 pic('16_list_down'); print('READ', [t for t in dict.fromkeys(re.findall(r'text="([^"]{12,220})"', seen)) if '·' in t], log()[-600:])
 ok('an Excel invoice: goods, amount, cartons, pieces', 'Invoice · Enamel camping mug' in seen and 'CNY 1,560.00 · 3 cartons · 156 pcs' in seen); ok('an old Excel too', 'Packing list · Steel kettle' in seen and '5 cartons · 110 pcs' in seen); ok('a PDF bill with its amount', 'USD 300.00' in seen); ok('a Chinese PDF', 'CNY 640.00' in seen); ok('a broken PDF: its name, no crash', 'Packing list 9.pdf' in seen)
 for _ in range(12): sh('input swipe 540 700 540 1700 200')
-time.sleep(1); x = ui(); ok('the list says where each could go', 'suggested' in x and at(x, 'Both') is not None); ok('Not business', press('Not business')); ok('and back again', press('Put it back')); [sh('input swipe 540 700 540 1700 200') for _ in range(12)]; ok('Look opens', press('Look')); time.sleep(3); pic('17_look'); sh('input keyevent BACK')
+time.sleep(1); x = ui(); ok('Not business', press('Not business')); ok('and back again', press('Put it back')); [sh('input swipe 540 700 540 1700 200') for _ in range(12)]; ok('Look opens', press('Look')); time.sleep(3); pic('17_look'); sh('input keyevent BACK')
 press('What I sent'); pic('16_what_I_sent'); sh('input keyevent HOME')
-# words, then a screenshot over them: the words are still there and go in
-sh(f'am force-stop com.moreorderz.fakechat'); sh('settings put secure enabled_accessibility_services ' + P + '/' + P + '.Seen'); time.sleep(3); sh('am start -n com.moreorderz.fakechat/.Chat'); time.sleep(5); clear(); hold(tp); wait(lambda: 'hint 📝' in log(), 12); time.sleep(1); sh('input keyevent 120'); wait(lambda: 'hint 🖼' in log(), 15); time.sleep(8); logo(); pic('18_menu_joined'); m = re.findall(r'menu things (.*)', log())
-fr = [tuple(map(int, q)) for q in re.findall(r'frame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]', '\n'.join(b for b in re.split(r'\n(?=  Window #)', sh('dumpsys window windows')) if P in b.split('\n')[0]))]; fr = [r for r in fr if r[2] - r[0] > 500 and r[3] - r[1] > 900]; k = m[-1].split().index('📝') if m and '📝' in m[-1] else 0; print('menu', m, fr, k)
-if fr: sh(f'input tap 540 {int(fr[0][1] + (12 + 24 + 58 + 5 + 24 + 53 * k) * 2.625)}')
-time.sleep(4); pic('18_words_in'); x = ui(); ok('the words are still there after a screenshot', 'OrderNumber77' in x and 'Both' in x); sh('input keyevent BACK'); sh('am force-stop com.moreorderz.fakechat'); sh('input keyevent HOME')
+# the whole phone, every way in, one Send for all to both tools
+sh(f'am force-stop {P}'); sh(f'rm -f /data/data/{P}/files/tray.json'); sh('settings put secure enabled_accessibility_services ' + P + '/' + P + '.Seen'); sh(f'am start -n {P}/.Start'); time.sleep(4); clear(); n, m, k = len(GOT), len(MT), len(TXT)
+def clip(a): sh(f'am start -W -n {P}/.Clip ' + a); time.sleep(3)
+sh('mkdir -p /sdcard/Download/WeiXin; echo a1 > /sdcard/Download/WeiXin/Moon_invoice.pdf; echo a2 > /sdcard/Download/Star_label.pdf; echo a3 > /sdcard/Download/Sun_photo.jpg')
+clip('-a android.intent.action.SEND -t application/pdf --eu android.intent.extra.STREAM "file:///sdcard/Download/Star_label.pdf"'); clip('-a android.intent.action.SEND -t application/pdf --eu android.intent.extra.STREAM "file:///sdcard/Download/Star_label.pdf"'); clip('-a android.intent.action.SEND -t image/jpeg --eu android.intent.extra.STREAM "file:///sdcard/Download/Sun_photo.jpg"'); clip("-a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT 'Your-parcel RR473124829GB is-on-its-way'"); clip(f'-a android.intent.action.SEND -t text/xml --eu android.intent.extra.STREAM "file:///data/data/{P}/shared_prefs/mo.xml"')
+lst(); pic('18_basket'); x = ui(); ok('from Share: two files and a message, the same one only once, never its own settings', 'Basket · 3 things' in x, re.findall('Basket[^"]*', x)[:1]); ok('a tracking number is called by its name', 'Tracking number · Royal Mail · RR473124829GB' in x)
+sn = ''
+for _ in range(8): sn += ui(); sh('input swipe 540 1500 540 700 400'); time.sleep(1)
+ok('a file in Downloads › WeiXin stands under New on this phone', 'Moon_invoice.pdf' in sn and 'Downloads' in sn); [sh('input swipe 540 700 540 1700 200') for _ in range(12)]
+p = re.search(r'content-desc="Goes: Sun_photo.jpg"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', ui()); sh(f'input tap {(int(p[1]) + int(p[3])) // 2} {(int(p[2]) + int(p[4])) // 2}') if p else None; time.sleep(1.5); ok('one may stay', 'Send 2 things to' in ui()); ok('one Send for all', only('Both') and press('Yes, send')); pic('18_sending')
+ok('all of them arrived in both tools', wait(lambda: len(GOT) == n + 1 and len(TXT) == k + 1 and len(MT) == m + 2, 60), f'{len(GOT) - n} {len(TXT) - k} {len(MT) - m}'); ok('MY TOOL is told it is a tracking number', any(j['kind'] == 'Freight / tracking number' for j in MT[m:]), str([j['kind'] for j in MT[m:]])); time.sleep(3); lst(); ok('what should stay is still there', 'Basket · 1 thing' in ui()); press('?'); pic('18_guide'); sh('input keyevent BACK')
 # Choose a file: the phone's own list, then the same window
 sh(f"am start -n {P}/.Go -a com.moreorderz.capture.PICK -t '*/*' --ez many true"); time.sleep(9); pic('19_choose'); x = ui(); fs = re.findall(r'text="(Screenshot_[^"]+png)"', x); print('picker', fs); tap(x, fs[0] if fs else 'zzz'); time.sleep(5); pic('20_chosen'); x = ui(); ok('a chosen file opens the window with the three buttons', bool(fs) and fs[0] in x and 'Both' in x); sh('input keyevent BACK'); sh('input keyevent HOME')
-sh(f"am start -n {P}/.Go -a com.moreorderz.capture.PICK -t '*/*' --ez many true"); time.sleep(6); x = ui(); hold(at(x, fs[0]) or (540, 700)); time.sleep(2); tap(ui(), fs[1]); time.sleep(2); pic('21_two_chosen'); x = ui(); (tap(x, 'SELECT') or tap(x, 'Select') or tap(x, 'OPEN') or tap(x, 'Open')); time.sleep(5); pic('22_two_in'); ok('two files chosen at once', '2 files' in ui()); sh('input keyevent BACK'); sh('input keyevent HOME')
+sh(f"am start -n {P}/.Go -a com.moreorderz.capture.PICK -t '*/*' --ez many true"); time.sleep(6); x = ui(); hold(at(x, fs[0]) or (540, 700)); time.sleep(2); tap(ui(), fs[1]); time.sleep(2); pic('21_two_chosen'); x = ui(); (tap(x, 'SELECT') or tap(x, 'Select') or tap(x, 'OPEN') or tap(x, 'Open')); time.sleep(5); pic('22_two_in'); ok('two files chosen at once', '2 files' in ui()); sh('input keyevent BACK'); lst(); ok('Files in the basket', press('Files')); time.sleep(5); x = ui(); g = re.findall(r'text="(Screenshot_[^"]+png)"', x); tap(x, g[0] if g else 'zzz'); time.sleep(5); pic('23_from_files'); ok('chosen: it lies in the basket', 'Basket · 2 things' in ui(), re.findall('Basket[^"]*', ui())[:1]); ok('Pictures', press('Pictures')); time.sleep(5); pic('24_pictures'); sh('input keyevent BACK'); sh('input keyevent HOME')
 ok('never a crash', P not in sh('logcat -d -b crash')); print(sh('logcat -d -b crash')[-1500:]); pic('99_end'); print(log()[-3000:])
 for f in sorted(os.listdir(PICS)):      # small copies in the log, all of it made up
     try:

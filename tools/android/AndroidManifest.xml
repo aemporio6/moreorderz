@@ -3,7 +3,7 @@
      a screenshot → "send it to MoreOrderz?" at once; copied words → tap MO; selected words → MoreOrderz in the menu; Share → MoreOrderz.
      All of them open a small MoreOrderz window over the same screen (what it is, where it goes, Do it / Keep it) and close back.
      Asked once: Display over other apps (the bubble), Photos (to notice a screenshot), notifications (Android shows the agent is on). -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.moreorderz.capture" android:versionCode="22" android:versionName="13.0">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.moreorderz.capture" android:versionCode="23" android:versionName="14.0">
     <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="28" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
@@ -48,7 +48,13 @@
         </activity>
         <activity android:name=".Link" android:exported="false" android:label="@string/link_label" />
         <activity android:name=".Shot" android:exported="false" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true" android:taskAffinity="" />
-        <activity android:name=".PaperList" android:exported="false" android:label="@string/papers_label" />
+        <activity android:name=".Basket" android:exported="false" android:label="@string/basket_label" android:configChanges="orientation|screenSize|keyboardHidden" />
+        <!-- owner 26-12: one press puts it into the basket, no window – from Share (one or many) and from the selection menu of any app -->
+        <activity android:name=".Clip" android:exported="true" android:label="@string/basket_share" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true" android:taskAffinity="" android:configChanges="orientation|screenSize|keyboardHidden">
+            <intent-filter android:label="@string/basket_menu"><action android:name="android.intent.action.PROCESS_TEXT" /><category android:name="android.intent.category.DEFAULT" /><data android:mimeType="text/plain" /></intent-filter>
+            <intent-filter android:label="@string/basket_share"><action android:name="android.intent.action.SEND" /><category android:name="android.intent.category.DEFAULT" /><data android:mimeType="*/*" /></intent-filter>
+            <intent-filter android:label="@string/basket_share"><action android:name="android.intent.action.SEND_MULTIPLE" /><category android:name="android.intent.category.DEFAULT" /><data android:mimeType="*/*" /></intent-filter>
+        </activity>
         <service android:name=".Agent" android:exported="false" />
         <!-- owner 04-12 21:13: select words anywhere → the agent asks at once -->
         <service android:name=".Seen" android:exported="true" android:label="@string/access_label" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">

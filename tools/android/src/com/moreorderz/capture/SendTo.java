@@ -105,8 +105,10 @@ public class SendTo extends Activity {
         if (MyTool.open(this)) three(l, 0, hint, true, new Pick() { public void pick(int d) { dest = d; phase = "sure"; draw(); } });      // one press says where, the next one says yes
         else btn(l, "Send to MoreOrderz", true, new View.OnClickListener() { public void onClick(View v) { dest = Out.MO; phase = "sure"; draw(); } });
         if (files.size() < 2) btn(l, "✏ Mark it or place it myself (MoreOrderz)", false, new View.OnClickListener() { public void onClick(View v) { mark(); } });
+        btn(l, "🧺 Keep it in the basket", false, new View.OnClickListener() { public void onClick(View v) { basket(); } });
         btn(l, "✕ Not now", false, new View.OnClickListener() { public void onClick(View v) { finish(); } });
     }
+    private void basket() { if (kept) return; kept = true; if (files.isEmpty()) { Tray.words(this, text, "Share"); finish(); return; } final List<Uri> us = new ArrayList<Uri>(); for (File f : files) us.add(Uri.fromFile(f)); final android.content.Context c = getApplicationContext(); Tray.many(c, us, "Share", new Runnable() { public void run() { for (File f : files) Out.drop(f); } }); finish(); }
     private String what() { return files.size() > 1 && !picked ? "read from each file" : MyTool.KINDS[kind]; }
     /** What the phone read in it: the kind and the goods, under it amount · cartons · pieces. */
     private void says(LinearLayout l, String id) { String[] g = Brief.got(this, id); if (g == null) { if (Brief.can(names.get(0), files.get(0).length())) text(l, "Reading it…", 14, MUTED, false); return; } if (!g[0].isEmpty()) text(l, g[0], 15, GREEN, true).setMaxLines(3); if (!g[1].isEmpty()) text(l, g[1], 14, INK, false).setMaxLines(3); }
@@ -140,7 +142,7 @@ public class SendTo extends Activity {
         boolean gone = true, open = false, bad = false, hold = false; for (Out.I i : is) { if (i.due > 0) hold = true; gone &= !i.arrived() && !i.open() && (i.mo.equals("B") || i.mt.equals("B")); open |= i.open(); bad |= i.mo.equals("E") || i.mt.equals("E"); }
         h.removeCallbacks(again);
         if (hold) { clock = text(l, secs(), 20, GREEN, true); clock.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO); text(l, title() + "\n→ " + Out.to(dest), 15, INK, false).setMaxLines(4);
-            btn(l, "↩ Undo – do not send", true, new View.OnClickListener() { public void onClick(View v) { int n = 0; for (String id : ids) if (Out.undo(SendTo.this, id)) n++; android.widget.Toast.makeText(SendTo.this, n == ids.size() ? "Nothing was sent." : "It was already on its way – take it back in the list.", android.widget.Toast.LENGTH_LONG).show(); finish(); } });
+            btn(l, "↩ Undo – do not send", true, new View.OnClickListener() { public void onClick(View v) { int n = 0; for (String id : ids) if (Out.undo(SendTo.this, id)) n++; android.widget.Toast.makeText(SendTo.this, n == ids.size() ? "Nothing was sent – it lies in the basket." : "It was already on its way – take it back in the list.", android.widget.Toast.LENGTH_LONG).show(); finish(); } });
             btn(l, "Send now", false, new View.OnClickListener() { public void onClick(View v) { for (String id : ids) Out.now(SendTo.this, id); } }); btn(l, "Close (it goes by itself)", false, new View.OnClickListener() { public void onClick(View v) { finish(); } }); h.postDelayed(again, 500); return; }
         text(l, gone ? "Taken back" : open ? "On its way" : bad ? "Not everywhere" : "Done", 20, bad ? AMBER : GREEN, true); int n = 0; for (Out.I i : is) { if (n++ >= 6) break; if (is.size() > 1) text(l, i.name, 14, INK, true).setMaxLines(1); text(l, status(i), 15, INK, false); }
         if (bad) btn(l, "Try again", false, new View.OnClickListener() { public void onClick(View v) { for (String id : ids) Out.again(SendTo.this, id); } });

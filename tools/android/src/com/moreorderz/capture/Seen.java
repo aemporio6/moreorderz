@@ -108,7 +108,7 @@ public class Seen extends AccessibilityService {
             String key = "share:" + share.getWindowId() + ":" + fileName; if (card == null && !key.equals(shownKey)) { lastFile = fileName; showItem(askFor(fileName), share, true, key); } return; }
         if (found == null && share == null && selMode && picked && chat && more != null) {      // WhatsApp: a picture / PDF / document held down – Share sits inside ⋮; the agent opens ⋮ and presses Share for him
             String key = "more:" + more.getWindowId() + ":" + fileName; if (card == null && !key.equals(shownKey)) { lastFile = fileName; showItem(askFor(fileName), more, true, key); } return; }
-        if (found == null && selMode && !"nomatch".equals(shownKey)) { shownKey = "nomatch"; Log.e(this, "select_no_match", false, "share=" + (share != null) + " more=" + (more != null) + " copyImg=" + (copyImg != null)); }
+        if (found == null && selMode && !"nomatch".equals(shownKey)) { shownKey = "nomatch"; Log.e(this, "select_no_match", false, lastPkg + " share=" + (share != null) + " more=" + (more != null) + " copyImg=" + (copyImg != null)); }
         if (found == null) { copyBtn = null; if (shownKey.startsWith("menu:") || shownKey.startsWith("img:") || shownKey.startsWith("share:") || shownKey.startsWith("more:")) Agent.unhint(); if (!"nomatch".equals(shownKey)) shownKey = ""; return; }      // the menu went away – next time it asks again
         if (selected == null && System.currentTimeMillis() - heldAt < 6000) selected = held;      // a message held down in a chat: its own words, so they are there also when the Copy button has gone
         copyBtn = found; String key = "menu:" + (selected != null ? selected : String.valueOf(found.getWindowId()));
@@ -125,8 +125,15 @@ public class Seen extends AccessibilityService {
         if (words != null && !took) { open(new Intent(Seen.this, SendTo.class).setAction(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, words)); return; }
         h.postDelayed(new Runnable() { public void run() { Intent g2 = new Intent(Seen.this, SendTo.class).setAction(Go.BUBBLE); if (words != null) g2.putExtra(Intent.EXTRA_TEXT, words); open(g2); } }, 350); }
 
-    private void show(String title, final String words, final AccessibilityNodeInfo copy, String key) {
-        if (Look.quiet(this)) { shownKey = key; Agent.hint("📝", words != null ? "“" + cut(words) + "”" : "copied".equals(key) ? "What you copied" : "The selected words", lastPkg, words == null && copy != null, new Runnable() { public void run() { takeWords(words, copy); } }); return; }
+    /** Into the basket. Words we know go in as they are; in a chat (several messages may be held) and where we do not know them, that app's own Copy is pressed and read by a window nobody sees. */
+    private void grab(final String words, AccessibilityNodeInfo copy, boolean copied, boolean chat) {
+        quietUntil = System.currentTimeMillis() + 2500; final String from = lastPkg == null ? "" : Look.app(this, lastPkg); boolean took = copied;
+        if (!took && copy != null && (words == null || chat)) try { copy.refresh(); took = copy.performAction(AccessibilityNodeInfo.ACTION_CLICK); } catch (Exception x) { }
+        if (!took) { if (words != null) Tray.words(this, words, from); else { Log.e(this, "take", false, "words gone " + from); Tray.say(this, "They are not selected any more – select them once more."); } return; }
+        h.postDelayed(new Runnable() { public void run() { Intent g = new Intent(Seen.this, Clip.class).setAction(Clip.TAKE).putExtra("from", from); if (words != null) g.putExtra("known", words); open(g); } }, copied ? 0 : 350); }
+
+    private void show(String title, final String words, final AccessibilityNodeInfo copy, final String key) { final String app = lastPkg;
+        if (Look.quiet(this)) { shownKey = key; Agent.hint("📝", words != null ? "“" + cut(words) + "”" : "copied".equals(key) ? "What you copied" : "The selected words", lastPkg, words == null && copy != null, new Runnable() { public void run() { takeWords(words, copy); } }, new Runnable() { public void run() { grab(words, copy, "copied".equals(key), isChat(String.valueOf(app))); } }); return; }
         Log.e(this, "strip", true, key.replaceAll("^(sel|menu):.*", "$1") + " · " + (title != null ? title : "words"));
         shownKey = key; hide(); if (wm == null) wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.HORIZONTAL); box.setGravity(Gravity.CENTER_VERTICAL); box.setPadding(dp(14), dp(8), dp(8), dp(8));
@@ -148,11 +155,18 @@ public class Seen extends AccessibilityService {
 
     /** A picture / file / message card: Send → the agent presses that app's own Copy image or Share for him; with Share, MoreOrderz is chosen in the list by itself. */
     private void showItem(String title, final AccessibilityNodeInfo btn, final boolean viaShare, String key) {
-        final String file = lastFile; if (Look.quiet(this)) { shownKey = key; Agent.hint(viaShare ? "📄" : "🖼", !viaShare ? "This picture" : file != null ? file : "The selected file (choose it once more)", lastPkg, !viaShare || file == null, new Runnable() { public void run() { lastFile = file; takeItem(btn, viaShare); } }); if (viaShare && file == null) Log.e(this, "file_unnamed", false, String.valueOf(lastPkg)); return; }
+        final String file = lastFile; if (Look.quiet(this)) { shownKey = key; Agent.hint(viaShare ? "📄" : "🖼", !viaShare ? "This picture" : file != null ? file : "The selected file (choose it once more)", lastPkg, !viaShare || file == null, new Runnable() { public void run() { lastFile = file; takeItem(btn, viaShare); } }, new Runnable() { public void run() { grabItem(btn, viaShare, file); } }); if (viaShare && file == null) Log.e(this, "file_unnamed", false, String.valueOf(lastPkg)); return; }
         show(title, null, null, key);
         if (card == null) return; final View yes = ((LinearLayout) card).getChildAt(((LinearLayout) card).getChildCount() - 1);
         yes.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { takeItem(btn, viaShare); } });
     }
+    /** Into the basket: a file by its name from the phone itself; a picture by that app's Copy image; one without a name is chosen in the phone's own list. */
+    private void grabItem(final AccessibilityNodeInfo btn, boolean viaShare, final String file) {
+        quietUntil = System.currentTimeMillis() + 2500; final String from = lastPkg == null ? "" : Look.app(this, lastPkg);
+        if (!viaShare) { boolean took = false; try { btn.refresh(); took = btn.performAction(AccessibilityNodeInfo.ACTION_CLICK); } catch (Exception x) { } if (took) { h.postDelayed(new Runnable() { public void run() { open(new Intent(Seen.this, Clip.class).setAction(Clip.TAKE).putExtra("from", from)); } }, 500); return; } }
+        if (file == null) { open(new Intent(this, Go.class).setAction(Go.PICK).setType(viaShare ? "*/*" : "image/*").putExtra("again", true).putExtra("many", true).putExtra("tray", true)); return; }
+        new Thread(new Runnable() { public void run() { File f = findFile(file); final android.net.Uri u = f != null ? android.net.Uri.fromFile(f) : fromStore(Seen.this, file); h.post(new Runnable() { public void run() {
+            if (u != null) Tray.take(Seen.this, u, file, mimeOf(file), from, "", null); else { Log.e(Seen.this, "take", false, "not found " + from + " " + lastLook); open(new Intent(Seen.this, Go.class).setAction(Go.PICK).putExtra(Intent.EXTRA_TITLE, file).setType(mimeOf(file)).putExtra("tray", true)); } } }); } }).start(); }
     private void takeItem(final AccessibilityNodeInfo btn, final boolean viaShare) { hide(); quietUntil = System.currentTimeMillis() + 5000;
             /* 17.2 (owner 10-12 23:32): a selected FILE goes in as the file itself – the app's own Share is pressed and "MoreOrderz agent" is chosen in the list
                by itself; never the "share one app / entire screen" question (a picture of the screen stays on the bubble: 📸 This screen). */
