@@ -49,6 +49,8 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
     const b = document.createElement('div'); b.id = 'updBar'; b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:16px;z-index:9999;background:var(--accent,#0f6e5c);color:#fff;padding:10px 14px;border-radius:12px;box-shadow:0 6px 20px rgba(0,0,0,.2);display:flex;gap:10px;align-items:center;font-size:14px';
     b.innerHTML = 'MoreOrderz was updated. <button class="btn sm" type="button" style="background:#fff;color:#0f6e5c">Reload now</button>'; b.querySelector('button').onclick = () => location.reload(); document.body.appendChild(b);
     window.addEventListener('hashchange', () => location.reload(), { once: true }); }
+  /* 26-12: a question asked in the middle of a save (risk, code, fingerprint, company) stood UNDER the loading sign and could not be pressed */
+  const asking = async fn => { const l = $('#loader'), was = l ? l.style.display : ''; if (l) l.style.display = 'none'; try { return await fn(); } finally { if (l) l.style.display = was; } };
   async function api(path, opt = {}) {
     const rkShot = rkWatch(path, opt);      // Phase 11.3: a save on a high-risk screen – the picture of the screen as it was, kept as evidence
     const res = await fetch('/api/' + path, { method: opt.method || 'GET', credentials: 'same-origin',
@@ -59,23 +61,23 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
     if (rkShot && res.ok) res.clone().json().then(j => rkSend(rkShot, path, j)).catch(() => {});
     const data = await res.json().catch(() => ({}));
     { const z = res.headers.get('X-Zone'); if (z) zoneChip(z === 'open'); }      // Phase 9.4: the sensitive zone chip follows every answer
-    if (res.status === 409 && data.choose_company && !opt._ent) { const e = await pickCompany(data.message, data.companies); return api(path, { ...opt, _ent: e }); }
+    if (res.status === 409 && data.choose_company && !opt._ent) { const e = await asking(() => pickCompany(data.message, data.companies)); return api(path, { ...opt, _ent: e }); }
     if (data && data.all_companies && opt.method !== 'POST') setTimeout(() => allBox(data.all_companies, path), 60);
-    if (res.status === 428 && data.need === 'CODE' && !opt._secured && !opt._noSecure && path !== 'me/secure-code') { await secureCode(data.message); return api(path, { ...opt, _secured: 1 }); }
+    if (res.status === 428 && data.need === 'CODE' && !opt._secured && !opt._noSecure && path !== 'me/secure-code') { await asking(() => secureCode(data.message)); return api(path, { ...opt, _secured: 1 }); }
     if (res.status === 428 && data.need === 'RISK_CONFIRM' && !opt._riskOk) {      // Phase 11.5: a high-risk power – asked twice
-      await new Promise((ok, no) => { const m = modal('🔴 High-risk access for ' + (data.who || ''), 'Check each line. Giving this lets the person into high-risk areas; every visit and change there is recorded.',
+      await asking(() => new Promise((ok, no) => { const m = modal('🔴 High-risk access for ' + (data.who || ''), 'Check each line. Giving this lets the person into high-risk areas; every visit and change there is recorded.',
         `<div style="display:grid;gap:8px"><div class="rk-bar" style="margin:0">${data.items.map(i => '• ' + esc(i)).join('<br>')}</div><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="rcOne"> I checked – I want to give this to ${esc(data.who || 'this person')}</label>
           <label class="small">Type <b>YES</b> to confirm a second time <input class="q" id="rcTwo" autocomplete="off" style="margin-top:4px"></label></div>`, '<button class="btn" id="rcNo">Cancel – give nothing</button> <button class="btn danger" id="rcGo" disabled>Give it</button>', false);
         const chk = () => { $('#rcGo', m.ov).disabled = !($('#rcOne', m.ov).checked && $('#rcTwo', m.ov).value.trim().toUpperCase() === 'YES'); };
         $('#rcOne', m.ov).onchange = chk; $('#rcTwo', m.ov).oninput = chk;
-        $('#rcNo', m.ov).onclick = () => { m.close(); no(new Error('Nothing was given.')); }; $('#rcGo', m.ov).onclick = () => { m.close(); ok(); }; });
+        $('#rcNo', m.ov).onclick = () => { m.close(); no(new Error('Nothing was given.')); }; $('#rcGo', m.ov).onclick = () => { m.close(); ok(); }; }));
       return api(path, { ...opt, _riskOk: 1, body: { ...(opt.body || {}), risk_confirm: data.token } });
     }
     if (res.status === 428 && data.need === 'CONFIRM' && !opt._confirmed) {      // Phase 9.6b: the Owner's quick fingerprint before a can-break action
-      await new Promise((ok, no) => { const m = modal('Confirm: ' + data.what, data.message, `<div class="small" id="ocMsg" style="color:var(--err)"></div>`, '<button class="btn" id="ocNo">Cancel</button> <button class="btn primary" id="ocGo">Use fingerprint / face</button>', false);
+      await asking(() => new Promise((ok, no) => { const m = modal('Confirm: ' + data.what, data.message, `<div class="small" id="ocMsg" style="color:var(--err)"></div>`, '<button class="btn" id="ocNo">Cancel</button> <button class="btn primary" id="ocGo">Use fingerprint / face</button>', false);
         $('#ocNo', m.ov).onclick = () => { m.close(); no(new Error('Not confirmed – nothing was done.')); };
         $('#ocGo', m.ov).onclick = async () => { try { const o = await api('me/confirm/options', { method: 'POST' }); const credential = await pkGet(o); await api('me/confirm', { method: 'POST', body: { credential, path: data.path } }); m.close(); ok(); } catch (e) { $('#ocMsg', m.ov).textContent = e.message || 'The fingerprint was not given.'; } };
-        });
+        }));
       return api(path, { ...opt, _confirmed: 1 }); }
     if (res.status === 428 && data.need === 'SETUP' && !opt._noSecure) { const m = modal('Two-step sign-in first', data.message, `<p>Bank accounts, cards, IDs and other secrets open only with the code of your phone app. Setting it up takes a minute, once.</p><div style="display:flex;gap:8px"><a class="btn primary" href="#/me" id="zsGo">Set it up now</a><button class="btn" id="zsNo">Not now</button></div>`);
       $('#zsGo', m.ov).onclick = () => m.close(); $('#zsNo', m.ov).onclick = () => m.close(); const e = new Error(data.message); e.status = 428; e.data = data; e.shown = true; throw e; }      // Phase 9.4: never a dead end      // R-G_CORE-59 / 98: the code, then the same call again
@@ -1204,7 +1206,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
       if (r.startsWith('#/sales-import')) return await pageSalesImport((r.match(/fix=(\d+)/) || [])[1]);
       if (r.startsWith('#/sales')) { const u = new URLSearchParams(r.split('?')[1] || ''); if (u.has('marketplace') || u.has('created_by')) SL.f = { ...Object.fromEntries(['marketplace', 'shop', 'created_by', 'from', 'to', 'status'].filter(k => u.get(k)).map(k => [k, u.get(k)])), per_page: 50, page: 1 };      // R-F_SETUP-26 drill from the Sales card
         return await pageSales((r.match(/import=(\d+)/) || [])[1]); }
-      if (r === '#/permissions') return await pagePermissions();
+      if (r.startsWith('#/permissions')) { const o = new URLSearchParams(r.split('?')[1] || '').get('old'); if (!o && S.boot.access_new) return await (await loadMod('access')).page(r); if (o) PM.tab = o; return await pagePermissions(); }      // owner 26-12: people and access on one page; the page before stays behind it
       if (r === '#/playbooks') return await pagePlaybooks();
       if (r === '#/menu-builder') return await pageMenuBuilder();      // R-G_CORE-57
       if (r.startsWith('#/invoice-outstanding')) return await pageInvOutstanding();
@@ -1227,7 +1229,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
       if (r === '#/hubs-cards') return await pageHubs();
       if (r === '#/ref-codes') return await pageRefCodes();      // Phase 13.7
       if (r === '#/feedback' || r.startsWith('#/feedback?')) return await pageFeedback(new URLSearchParams(r.split('?')[1] || ''));      // Phase 13.2b
-      { const m = r.match(/^#\/access\/(\d+)$/); if (m) return await pageAccessPerson(+m[1]); }      // Phase 13.1
+      { const m = r.match(/^#\/access\/(\d+)(\?.*)?$/); if (m) { if (S.boot.access_new && !/[?&]old=1/.test(r)) return await (await loadMod('access')).page(r); return await pageAccessPerson(+m[1]); } }      // Phase 13.1
       if (r === '#/shop-month') return await pageShopMonthList();      // Phase 12
       { const m = r.match(/^#\/shop-month\/(\d+)\/(history|\d{4}-\d{2})$/); if (m) return m[2] === 'history' ? await pageShopMonthHistory(+m[1]) : await pageShopMonth(+m[1], m[2]); }
       if (r === '#/login-approvals' || r.startsWith('#/login-approvals?')) return await pageLoginApprovals(new URLSearchParams(r.split('?')[1] || '').get('r') || '');      // owner 06-12
@@ -2986,7 +2988,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
   // ---------- VA statement per shop + month: make → Owner approves → payable for Finance, statement to the VA ----------
   /* owner 17-12 22:34: the screen file is split into parts. A part (public/app/mod/<name>.js) is loaded the first time one of its screens is opened and then kept;
      it gets the shell's helpers and gives its pages back. Team pay is the first part. */
-  const modCore = () => ({ $, $$, esc, api, act, busy, gbp, go, ic, miniForm, modal, openForm, toast, logoFor, deskUpload, deskOpen });
+  const modCore = () => ({ $, $$, esc, api, act, busy, gbp, go, ic, miniForm, modal, openForm, toast, logoFor, deskUpload, deskOpen, inviteShow });
   const modWait = {};
   const loadMod = name => modWait[name] || (modWait[name] = new Promise((ok, bad) => { const s = document.createElement('script'); s.src = `/app/mod/${name}.js?v=${window.MO_V || ''}`;
     s.onload = () => { try { ok(MO.mods[name](modCore())); } catch (e) { delete modWait[name]; bad(e); } };
@@ -7829,8 +7831,8 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
     const wa = 'https://wa.me/' + (r.phone ? String(r.phone).replace(/\D/g, '') : '') + '?text=' + encodeURIComponent(text);
     const waTool = { now: ['done', 'MoreOrderz WhatsApp: sent – it reaches him now (he wrote to us in the last 24 hours).'], waits: ['warn', 'MoreOrderz WhatsApp: waiting – WhatsApp lets it through only after he writes "Hi" to +44 7359 191335. Send it from YOUR WhatsApp below so it reaches him now.'], none: ['plain', 'No WhatsApp number on his record.'] }[r.wa_tool] || null;
     const m = modal('Invitation sent · ' + (r.to || ''), 'The link lets him choose his own password; it works once, for ' + valid + '. Nobody sees a password. After his first sign-in you approve him once.',
-      `<div class="form" style="display:grid;gap:10px"><div style="display:grid;gap:6px">${r.email ? `<div><span class="chip done">✓ E-mail sent to ${esc(r.email)}</span></div>` : ''}${waTool ? `<div class="small"><span class="chip ${waTool[0]}">${esc(waTool[1])}</span></div>` : ''}</div>
-        <label>The message<textarea id="ivT" rows="10" readonly style="font-size:13px">${esc(text)}</textarea></label>
+      `<div class="form" style="display:grid;gap:10px;grid-template-columns:minmax(0,1fr)"><div style="display:grid;gap:6px">${r.email ? `<div><span class="chip done">✓ E-mail sent to ${esc(r.email)}</span></div>` : ''}${waTool ? `<div class="small"><span class="chip ${waTool[0]}">${esc(waTool[1])}</span></div>` : ''}</div>
+        <label>The message<textarea id="ivT" rows="10" readonly style="font-size:13px;width:100%">${esc(text)}</textarea></label>
         <div style="display:flex;gap:8px;flex-wrap:wrap">${r.phone && r.account_id ? `<button class="btn primary" type="button" data-wachat="${r.account_id}" data-name="${esc(r.to || '')}" title="Chat with him from the MoreOrderz number, here in the tool">💬 MoreOrderz WhatsApp (in the tool)</button>` : ''}${r.phone ? `<a class="btn" id="ivWa" target="_blank" rel="noopener" href="${esc(wa)}">Send from my WhatsApp</a>` : ''}<button class="btn${r.phone ? '' : ' primary'}" id="ivCopy" type="button">Copy the message</button>${r.phone ? '' : `<a class="btn" target="_blank" rel="noopener" href="${esc(wa)}">WhatsApp…</a>`}</div>
         <div class="small muted">To have invitations go by e-mail by themselves, add the person's e-mail on his record.</div></div>`,
       '<button class="btn" id="ivX">Close</button>', false);

@@ -782,6 +782,11 @@ Route::middleware(['auth', SetContext::class, \App\Http\Middleware\ExportWatch::
         Route::post('access/person/{id}/scope', [\App\Http\Controllers\PersonAccessController::class, 'scope'])->whereNumber('id');
         Route::post('access/person/{id}/right', [\App\Http\Controllers\PersonAccessController::class, 'right'])->whereNumber('id');
         Route::post('access/person/{id}/option', [\App\Http\Controllers\PersonAccessController::class, 'option'])->whereNumber('id');
+        // owner 26-12 16:21: people and access on one page (AccessDesk), what a person did / has / needs (PersonActivity)
+        Route::controller(\App\Http\Controllers\AccessDeskController::class)->prefix('access/desk')->group(function () {
+            Route::get('', 'board'); Route::get('person/{id}', 'person')->whereNumber('id'); Route::post('save', 'save'); Route::post('new', 'create'); Route::post('act', 'act'); Route::post('stop', 'stop'); Route::post('open/{id}', 'open')->whereNumber('id');
+            Route::post('undo/{id}', 'undo')->whereNumber('id'); Route::get('did/{id}', 'did')->whereNumber('id'); Route::get('about/{id}', 'about')->whereNumber('id'); Route::post('outside/{id}', 'outsideAdd')->whereNumber('id'); Route::post('outside-back/{id}', 'outsideBack')->whereNumber('id');
+        });
         Route::post('area-use', [\App\Http\Controllers\RiskController::class, 'areaUse']);      // Phase 11.10
         Route::post('access-review', [\App\Http\Controllers\RiskController::class, 'reviewApply']);
         Route::post('create-harvest', [\App\Http\Controllers\AppController::class, 'createHarvest']);      // owner 07-12: + Add pulls every make-button by itself
