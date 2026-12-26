@@ -33,7 +33,7 @@
   if (!$('#axCss')) { const s = document.createElement('style'); s.id = 'axCss'; s.textContent = css; document.head.appendChild(s); }
 
   // ---------- the person as he stands on the screen: saved answer + what is not saved yet ----------
-  const P = id => B.people.find(p => p.id === +id), first = p => p.outside && p.role !== 'PARTNER' ? p.n : p.n.split(' ')[0], ini = n => n.split(/\s+/).slice(0, 2).map(x => x[0] || '').join('').toUpperCase(), roleOf = c => B.roles.find(r => r.code === c) || { code: c, label: c === 'OWNER' ? 'Owner' : c, bits: '', about: '' };
+  const P = id => B.people.find(p => p.id === +id), first = p => (p.outside && p.role !== 'PARTNER') || /\d/.test(p.n) ? p.n : p.n.split(' ')[0], ini = n => n.split(/\s+/).slice(0, 2).map(x => x[0] || '').join('').toUpperCase(), roleOf = c => B.roles.find(r => r.code === c) || { code: c, label: c === 'OWNER' ? 'Owner' : c, bits: '', about: '' };
   const job = p => (E[p.id] && E[p.id].role) || p.role;
   const baseOn = p => { const e = E[p.id] || {}; if (!e.role) return p.own; const r = roleOf(e.role).bits, x = p.extra.map(c => roleOf(c).bits); return [...r].map((b, i) => b === '1' || x.some(y => y[i] === '1') ? '1' : '0').join(''); };
   const FI = () => B._fi || (B._fi = Object.fromEntries(B.fns.map((f, i) => [f[0], i])));
