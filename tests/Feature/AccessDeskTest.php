@@ -112,7 +112,7 @@ class AccessDeskTest extends TestCase
 
     public function test_every_line_is_reached_page_by_page(): void
     {
-        $v = $this->makeUser('VA'); $ins = []; $tables = ['t_branches', 't_account', 'cat_marketplaces', 't_src_po']; for ($i = 0; $i < 1300; $i++) $ins[] = ['fk_id_ent' => 1, 'table_name' => $tables[$i % 4], 'record_id' => $i + 1, 'action' => 'UPDATE', 'changes_json' => json_encode(['n' => [$i, $i + 1]]), 'user_id' => $v->id, 'ip' => '1.1.1.1', 'created_at' => date('Y-m-d H:i:s', time() - 1000 - intdiv($i, 3) * 60)];
+        $v = $this->makeUser('VA'); $ins = []; $tables = ['t_branches', 't_account', 'cat_marketplaces', 't_src_po']; for ($i = 0; $i < 1300; $i++) $ins[] = ['fk_id_ent' => 1, 'table_name' => $tables[$i % 4], 'record_id' => 9000000 + $i /* nobody's number: the names are remembered for the whole test run */, 'action' => 'UPDATE', 'changes_json' => json_encode(['n' => [$i, $i + 1]]), 'user_id' => $v->id, 'ip' => '1.1.1.1', 'created_at' => date('Y-m-d H:i:s', time() - 1000 - intdiv($i, 3) * 60)];
         foreach (array_chunk($ins, 400) as $c) DB::table('sys_audit_log')->insert($c); $this->actingAs($this->owner); $seen = 0; $before = null; $pages = 0;
         do { $d = $this->getJson('/api/access/desk/did/' . $v->id . ($before ? '?before=' . urlencode($before) : ''))->assertOk()->json(); foreach ($d['days'] as $x) foreach ($x['lines'] as $l) $seen += $l['n']; $before = $d['next']; $pages++; } while ($before && $pages < 60);
         $this->assertNull($before); $this->assertSame(1300, $seen);
