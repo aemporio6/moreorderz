@@ -41,7 +41,7 @@ class CompanyDoor
     public static function his(string $table, int $id, object $u): bool
     {
         if ($id < 1 || ! \Illuminate\Support\Facades\Schema::hasTable($table)) return true;
-        $mine = Perm::companies($u); $row = (array) DB::table($table)->where('id', $id)->first(); if (! $row) return true;
+        $mine = Perm::companiesNow($u); $row = (array) DB::table($table)->where('id', $id)->first(); if (! $row) return true;
         if (in_array($table, self::BY_SHOP, true) && ! empty($row['fk_id_branch']) && ! Perm::shopAllowed($u, (int) $row['fk_id_branch'])) { if ($table === 't_sales') return false; abort(403, 'This shop is not one of your shops. Ask the Owner if you need it.'); }
         if ($mine === null) return true;      // the Owner, or access to every company
         if ($table === 't_users' && $id === (int) $u->id) return true;

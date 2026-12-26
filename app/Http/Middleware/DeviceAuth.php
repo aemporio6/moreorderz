@@ -19,8 +19,9 @@ class DeviceAuth
         if (! $a) return DeviceController::cors(response()->json(['message' => 'This device is not linked (or was switched off) – press Connect on it once.', 'connect' => true], 401));
         if (\App\Services\LoginApproval::needed($a['user'])) return DeviceController::cors(response()->json(['message' => 'Your access needs the Owner\'s approval – sign in with your password to ask for it.'], 403));      // owner 06-12
         if (\App\Services\ViewOnly::is($a['user']) && ! \App\Services\ViewOnly::allowed($r)) return DeviceController::cors(\App\Services\ViewOnly::refuse());      // Phase 9.2
-        Auth::setUser($a['user']); Context::set((int) $a['device']->fk_id_ent, (int) $a['user']->id);
+        Auth::setUser($a['user']); Context::set((int) $a['device']->fk_id_ent, (int) $a['user']->id); \App\Services\CompanyJobs::apply($a['user'], (int) $a['device']->fk_id_ent);
         $r->attributes->set('device', $a['device']);
-        return DeviceController::cors($next($r));
+        $res = DeviceController::cors(($look = \App\Services\ShopLevel::watch($r, $a['user'])) ? \App\Services\ShopLevel::run($look, fn () => $next($r)) : $next($r)); \App\Services\RightUse::write();
+        return $res;
     }
 }

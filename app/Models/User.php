@@ -12,6 +12,9 @@ class User extends Authenticatable
     protected $guarded = [];
     protected $hidden = ['pass', 'password_hash', 'remember_token', 'totp_secret'];
 
+    /** the main job, while this request works in another job (CompanyJobs); never saved */
+    public ?array $jobMain = null;
+
     public const ROLES = ['OWNER', 'MANAGER', 'PARTNER', 'FINANCE', 'ACCOUNTANT', 'SOURCING', 'WAREHOUSE', 'TL', 'VA'];
 
     public function getAuthPassword(): string

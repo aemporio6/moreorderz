@@ -3784,6 +3784,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
       <div id="pHeader"></div><div id="rGuide"></div>
       <div class="seg" style="margin-bottom:14px">${tabs.map(([k, l]) => `<button type="button" class="${k === tab ? 'on' : ''}" data-tab="${k}">${esc(l)}</button>`).join('')}</div>${body}`;
     guideCard(key, id); if ((S.boot.person_forms || []).includes(key)) personHeader(id); else if (d.table === 'cat_company_house') companyCard(id);      // 8.2c a company's own page
+    if (d.table === 't_branches' && S.boot.access_admin) loadMod('access').then(x => x.shopCard(id)).catch(() => {});      // 26-12 who works at this shop
     if (tab === 'messages') msgLog($('#recMsg'), `rec-messages/${key}/${id}`, false);
     if (tab === 'docs') docsCard($('#recDocs'), key, id);      // MR-1266 / MR-1418
     if ($('#rRaw')) $('#rRaw').onclick = async () => { let x; try { x = await api(`inspect/${key}/${id}`); } catch (e) { return toast(e.message, 'err'); }      // MR-0941
@@ -5065,6 +5066,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
       ${d.line ? `<div class="card" style="margin-bottom:12px"><div class="card-h"><h3>In this line · ${d.line.length}</h3></div><div class="tbl-wrap"><table class="t"><thead><tr><th>Task</th><th>Since</th><th></th></tr></thead><tbody>${d.line.map(x => `<tr><td><a href="#/task/${x.id}">${esc(x.title)}</a></td><td class="small" style="white-space:nowrap">${esc(x.since)}</td><td style="white-space:nowrap">${x.fix_url ? `<a class="btn sm" href="${esc(x.fix_url)}">Open the place</a> ` : ''}<button class="btn sm" data-tout="${x.id}">Take out</button></td></tr>`).join('') || '<tr><td colspan="3">Nothing is left – the line goes away tonight.</td></tr>'}</tbody></table></div></div>` : ''}
       <div class="seg" style="margin-bottom:10px;flex-wrap:wrap">${tabs.map(([k, l]) => `<button type="button" class="${k === tab ? 'on' : ''}" data-ttab="${k}">${esc(l)}</button>`).join('')}</div><div class="card">${body}</div>
       ${sticky ? `<div class="task-sticky">${sticky}</div>` : ''}<input type="file" id="tsCamF" accept="image/*" capture="environment" style="display:none"></div>`;
+    if (S.boot.access_admin) loadMod('access').then(x => x.taskLine(id)).catch(() => {});      // 26-12 can the person do this task at all?
     $$('#main [data-ttab]').forEach(b => b.onclick = () => { S.taskTab = b.dataset.ttab; again(); });
     if (tab === 'messages') msgLog($('#tmMsg'), `tasks/${id}/messages`, false);
     const post = async (url, body, msg) => { try { const r = await api(url, { method: 'POST', body: body || {} }); toast(msg || r.message || 'Done'); (r.warnings || []).forEach(w => toast(w, 'warn')); S.boot = await api('boot'); drawTop(); again(); } catch (e) { toast(e.message, 'err'); } };

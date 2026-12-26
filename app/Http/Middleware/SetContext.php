@@ -17,7 +17,7 @@ class SetContext
             if (\App\Services\LoginApproval::needed($u)) { Auth::logout(); if ($request->hasSession()) $request->session()->invalidate(); if (! $request->is('api/*') && ! $request->expectsJson()) return redirect('/login')->withErrors(['login' => 'Your access needs the Owner\'s approval – sign in to ask for it.']); abort(401, 'Your access needs the Owner\'s approval – sign in to ask for it.'); }      // owner 06-12: not approved or stopped = out at once
             if ($request->hasSession() && ! app()->runningUnitTests() && ! \App\Services\Access::touch($request, $u)) { Auth::logout(); $request->session()->invalidate(); if (! $request->is('api/*') && ! $request->expectsJson()) return redirect('/login')->withErrors(['login' => 'This sign-in was ended. Sign in again.']); abort(401, 'This sign-in was ended. Sign in again.'); }      // Phase 9.5: a page opens the sign-in, not a bare 401
             $ent = (int) ($request->session()->get('ent') ?: $u->fk_id_ent);
-            Context::set($ent ?: null, $u->id); Context::setAll(false);
+            Context::set($ent ?: null, $u->id); Context::setAll(false); \App\Services\CompanyJobs::apply($u, $ent ?: null);      // 26-12: another job in this company
             // R-G_CORE-102 "All companies (added up)": reads cover every company; a write first names its company (header X-Company)
             if ($request->hasSession() && $request->session()->get('ent_all') && \App\Services\AllCompanies::may($u)) {
                 $pick = (int) $request->header('X-Company');
@@ -48,7 +48,8 @@ class SetContext
                 if (! $request->isMethod('GET') && ! $request->is('api/permissions/view-as')) abort(response()->json(['message' => 'You are viewing as ' . $va[1] . ' – nothing can be changed. Press "Back to myself" first.'], 403));
             }
         }
-        $res = $next($request);
+        $look = ($w = Auth::user()) ? \App\Services\ShopLevel::watch($request, $w) : [];
+        $res = $look ? \App\Services\ShopLevel::run($look, fn () => $next($request)) : $next($request); \App\Services\RightUse::write();      // 26-12: shops he only looks at; which right was used
         if ($request->is('api/*') && Auth::user() && $request->hasSession() && method_exists($res, 'header')) $res->headers->set('X-Zone', \App\Services\EasyLogin::is(Auth::user()) ? 'none' : (\App\Services\SensitiveZone::open($request) ? 'open' : 'closed'));      // Phase 9.4 the top-bar chip
         if (($u = Auth::user()) && $request->is('api/*') && $res instanceof \Illuminate\Http\JsonResponse && ! \App\Services\Mask::money($u)) { \App\Services\Mask::$screens = $request->isMethod('GET'); $res->setData(\App\Services\Mask::stripMoney($res->getData(true))); \App\Services\Mask::$screens = false; }      // R-FIN-11
         if (($u = Auth::user()) && $request->isMethod('GET') && $request->is('api/*') && ! $request->is('api/boot') && $res instanceof \Illuminate\Http\JsonResponse && \App\Services\Hide::of($u)) $res->setData(\App\Services\Hide::strip($res->getData(true), $u, $request->path()));      // Phase 9.1

@@ -22,7 +22,7 @@ class PersonActivity
     /** the tool's own notes, not something a person did */
     private const NOISE = ['sys_risk_evidence', 'sys_risk_visits', 'sys_undo', 'sys_exports'];
     /** what a table without a form of its own is called in the tool */
-    private const NAMES = ['t_users' => 'Login', 'sys_settings' => 'Setting', 'mo_user_perms' => 'Rights', 'mo_user_scopes' => 'Shops and accounts seen', 'mo_role_perms' => 'Rights of a job', 'mo_roles' => 'Job', 'mo_access_requests' => 'Request for a right', 'mo_field_rules' => 'Boxes of a form', 'sys_documents' => 'Document',
+    private const NAMES = ['t_users' => 'Login', 'sys_settings' => 'Setting', 'mo_user_perms' => 'Rights', 'mo_user_scopes' => 'Shops and accounts seen', 'mo_user_shop_look' => 'Shops only looked at', 'mo_user_company_jobs' => 'Job in another company', 'mo_role_perms' => 'Rights of a job', 'mo_roles' => 'Job', 'mo_access_requests' => 'Request for a right', 'mo_field_rules' => 'Boxes of a form', 'sys_documents' => 'Document',
         'sys_share_links' => 'Share link', 'sys_vault' => 'Secret', 'sys_feedback' => 'Feedback', 'sys_field_options' => 'List of a box', 'sys_devices' => 'Device', 'sys_approvals' => 'Approval', 'sys_ip_allowlist' => 'Allowed address', 'api_connections' => 'Connection', 'drp_imports' => 'Dropship files', 'drp_items' => 'Dropship lines',
         't_sale_imports' => 'Sales files', 't_sale_buy_main' => 'Sale or purchase', 't_audit_main' => 'Marketplace audit files', 'pur_audit_gd' => 'Marketplace audit lines', 'fin_import_batches' => 'Loaded files', 'fin_bank_transactions' => 'Bank lines', 'fin_lots' => 'Stock lots', 'fin_expenses' => 'Expense', 'fin_statements' => 'Statement', 'fin_investor_ledger' => 'Partner money',
         'fin_fx_rates' => 'Exchange rate', 'mo_acct_register' => 'Accounts register', 'mo_acct_items' => 'Accounts register line', 'mo_vat_returns' => 'VAT return', 'mo_sku_aliases' => 'SKU name', 'mo_sku_codes' => 'SKU', 'mo_intake' => 'Captured paper', 'mail_messages' => 'E-mail', 'mail_rules' => 'E-mail rule',
@@ -110,7 +110,7 @@ class PersonActivity
     private static function name(string $table, ?int $rid): string
     {
         $full = (string) RecordService::refText($table, $rid); if (! isset(self::NAMES[$table])) return $full; $n = self::NAMES[$table]; if (! $rid) return $n;
-        if (in_array($table, ['mo_user_perms', 'mo_user_scopes'], true)) return $n . ' · ' . ((string) DB::table('t_users')->where('id', $rid)->value('display_name') ?: 'login no. ' . $rid);
+        if (in_array($table, ['mo_user_perms', 'mo_user_scopes', 'mo_user_shop_look', 'mo_user_company_jobs'], true)) return $n . ' · ' . ((string) DB::table('t_users')->where('id', $rid)->value('display_name') ?: 'login no. ' . $rid);
         $what = (string) RecordService::refText($table, null); return str_starts_with($full, $what) ? $n . mb_substr($full, mb_strlen($what)) : $full;
     }
 
@@ -212,6 +212,8 @@ class PersonActivity
             if (! DB::table('sys_document_links')->whereIn('entity', array_values(array_unique(array_filter(['t_account', 'party', RecordService::formOfTable('t_account')]))))->where('entity_id', $acc)->exists()) $add(3, 'No paper on the record', 'For example the contract or an ID', [['Open the record', 'go', '#/rec/t_account/' . $acc, '']]);
         }
         $late = DB::table('tasks')->where('owner_user_id', $id)->whereNotIn('status', ['DONE', 'APPROVED', 'CANCELLED', 'IN_LINE'])->whereNotNull('due_at')->where('due_at', '<', now())->count(); if ($late) $add(2, $late . ' task' . ($late === 1 ? ' is' : 's are') . ' late', '', [['See the tasks', 'go', '#/tasks?scope=all&person=' . $id, '']]);
+        $no = []; foreach (DB::table('tasks')->where('owner_user_id', $id)->whereNotIn('status', ['DONE', 'APPROVED', 'CANCELLED', 'IN_LINE'])->whereNotNull('fix_url')->orderBy('id')->limit(200)->get(['id', 'title', 'fix_url', 'owner_user_id']) as $t) if (($c = AccessDesk::task($t, $u)) && ! $c['ok'] && $c['btn']) $no[$c['btn'][0][3]][] = [$t->title, $c];
+        foreach (array_slice($no, 0, 4) as $g) $add(2, count($g) . ' open task' . (count($g) === 1 ? '' : 's') . ' cannot be done: ' . $g[0][1]['text'], implode(' · ', array_map(fn ($x) => mb_substr((string) $x[0], 0, 60), array_slice($g, 0, 2))), $g[0][1]['btn']);      // part 3: the task and the right belong together
         $rv = AccessReview::list(); if ($rv['ready']) foreach ($rv['rows'] as $r) if ($r['user_id'] === $id) $add(3, 'May ' . ($r['level'] === 'edit' ? 'change' : 'see') . ' ' . $r['area_name'] . ' but has not used it for 30 days', $r['last'] ? 'Last on ' . $r['last'] : 'Never opened', [['Take it away', 'area', $id, $r['area']]]);
         if (empty($u->totp_secret) && TwoStep::required($u)) $add(3, 'Two-step sign-in is not set up yet', 'It is asked at the next sign-in');
         usort($out, fn ($a, $b) => $a['w'] <=> $b['w']);

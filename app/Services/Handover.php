@@ -51,6 +51,12 @@ class Handover
         return $g;
     }
 
+    /** label => how many, everything still running for this person today (the leaver list). */
+    public static function holds(int $ent, int $person): array
+    {
+        if (! DB::table('t_account')->where('id', $person)->exists()) return []; $r = self::running($ent, $person, date('Y-m-d')); $o = []; foreach (self::GROUPS as $k => $l) $o[$l] = count($r[$k] ?? []); return $o;
+    }
+
     /** The preview: what moves, group by group; what stays. */
     public static function preview(int $ent, int $from, int $to, ?string $date = null): array
     {

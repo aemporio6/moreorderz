@@ -24,6 +24,8 @@ class PushActions
         $url = (string) ($n->url ?? ''); $uid = (int) $n->user_id; $out = [];
         if (preg_match('/^#\/login-approvals\?r=(\d+)$/', $url, $m) && DB::table('sys_login_requests')->where('id', $m[1])->where('status', 'PENDING')->exists() && SecretLock::realOwner(DB::table('t_users')->where('id', $uid)->first()))
             $out = [['approve', '✅ Approve', 'LOGIN', (int) $m[1]], ['refuse', '❌ Refuse', 'LOGIN', (int) $m[1]]];
+        elseif (preg_match('/[?&]req=(\d+)$/', $url, $m) && DB::table('mo_access_requests')->where('id', $m[1])->where('status', 'OPEN')->exists() && Perm::has(DB::table('t_users')->where('id', $uid)->first(), 'admin.permissions'))
+            $out = [['day', '✅ Give for 1 day', 'RIGHT', (int) $m[1]], ['no', '❌ No', 'RIGHT', (int) $m[1]]];      // 26-12: a right asked for, answered on the phone
         elseif (! empty($n->task_id) && ($t = DB::table('tasks')->where('id', $n->task_id)->first())) {
             if ((int) $t->owner_user_id === $uid && ! $t->acknowledged_at && ! in_array($t->status, ['DONE', 'APPROVED', 'CANCELLED'], true)) $out = [['ack', '👍 Got it', 'TASK', (int) $t->id], ['done', '✓ Done', 'TASK', (int) $t->id]];
             elseif ((int) $t->owner_user_id === $uid && ! in_array($t->status, ['DONE', 'APPROVED', 'CANCELLED'], true)) $out = [['done', '✓ Done', 'TASK', (int) $t->id]];
@@ -39,6 +41,12 @@ class PushActions
         return $res;
     }
 
+    private static function right(int $id, bool $day, object $u): string
+    {
+        if (! Perm::has(DB::table('t_users')->where('id', $u->id)->first(), 'admin.permissions')) throw new \InvalidArgumentException('You may not decide rights.');
+        Perm::decide($id, $day, $day ? null : 'Not needed for this work', null, $u, $day ? 24.0 : null); return $day ? 'Given for 1 day ✓' : 'Answered: no ✓';
+    }
+
     /** A button pressed on the phone. Returns the short answer the phone shows. */
     public static function act(string $token): array
     {
@@ -50,6 +58,7 @@ class PushActions
         try {
             $msg = match ($a->kind . ':' . $a->action) {
                 'LOGIN:approve', 'LOGIN:refuse' => LoginApproval::decide((int) $a->ref_id, $a->action === 'approve', $u, 'PUSH')['message'],
+                'RIGHT:day', 'RIGHT:no' => self::right((int) $a->ref_id, $a->action === 'day', $u),
                 'TASK:ack' => (string) TaskActions::acknowledge((int) $a->ref_id, $u, 'PHONE'),
                 'TASK:done' => (TaskFlow::move((int) $a->ref_id, $u, 'DONE', 'Done from the phone notification', 'PHONE') ? 'Marked done ✓' : ''),
                 'TASK:approve' => (TaskScore::approve((int) $a->ref_id, $u, 'GOOD') ? 'Approved ✓' : ''),

@@ -20,7 +20,7 @@ class AllCompanies
     /** Personal writes that do not belong to a company: allowed without choosing one. */
     private const FREE = ['api/company', 'logout', 'api/me/*', 'api/nav', 'api/bell/*', 'api/find/opened', 'api/prefs/*', 'api/permissions/view-as', 'api/views', 'api/views/*', 'api/products/view', 'api/sales/view-columns', 'api/tasks/board/view'];
 
-    public static function may(object $u): bool { return Perm::has($u, 'company.all'); }
+    public static function may(object $u): bool { return Perm::has($u, 'company.all') && ! CompanyJobs::of((int) $u->id); }      // 26-12: with another job in one company the companies are never added up
 
     /** The companies the person may see (active ones). */
     public static function companies(object $u)

@@ -158,7 +158,7 @@ class Perm
     private static ?array $fieldRules = null;
     private static ?array $menuRoles = null;      // audit 24-12: the menu lines' roles read once per request (was one question to the database per line, 1,084 for a VA's first page)
 
-    public static function flush(): void { AccessGrants::flush(); ExportLog::flush(); self::$cat = self::$rolePerms = self::$userPerms = self::$roles = self::$extraRoles = []; self::$viewAs = null; self::$fieldRules = self::$menuRoles = null; Rights::flush(); }
+    public static function flush(): void { AccessGrants::flush(); CompanyJobs::flush(); ShopLevel::flush(); ExportLog::flush(); self::$cat = self::$rolePerms = self::$userPerms = self::$roles = self::$extraRoles = []; self::$viewAs = null; self::$fieldRules = self::$menuRoles = null; Rights::flush(); }
 
     public static function viewAs(?string $base, ?string $key = null): void { self::$viewAs = $base ? [$base, $key ?: $base] : null; }
     public static function viewing(): ?array { return self::$viewAs; }
@@ -303,10 +303,10 @@ class Perm
         if (! empty($u->access_until) && $u->access_until < date('Y-m-d') && ! preg_match('/(\.SEE$|^report:|^menu:|:VIEW$|^work\.TASK)/', $code)) return false;      // access card: after "access until" the person can only look
         if (! self::$viewAs || $u->role_code !== 'OWNER') {
             $mine = self::userRows((int) $u->id);
-            if (isset($mine[$code])) return $mine[$code] === 'GRANTED';
+            if (isset($mine[$code]) && ! ($mine[$code] === 'GRANTED' && CompanyJobs::other($u))) return $mine[$code] === 'GRANTED';      // 26-12: another job in this company – what was given by hand belongs to the main job, what was taken stays taken
         }
         if (self::roleCan($base, $key, $code)) return true;
-        if (self::$viewAs && $u->role_code === 'OWNER') return false;
+        if ((self::$viewAs && $u->role_code === 'OWNER') || CompanyJobs::other($u)) return false;
         foreach (self::extraRoles((int) $u->id) as $r) if (self::roleCan(self::baseOf($r), $r, $code)) return true;      // several roles = the union of their rights (never an exact role match)
         return false;
     }
@@ -353,7 +353,7 @@ class Perm
     /** Stop with a plain sentence that names the right, so the person can ask for exactly that. */
     public static function need(?object $u, string $code): void
     {
-        $code = self::code($code); if (self::has($u, $code)) return;
+        $code = self::code($code); if (self::has($u, $code)) { RightUse::note($u, $code); return; }
         ErrorPages::denied(request(), self::label($code));      /* R-G_CORE-121: a refusal is in the audit log */
         abort(response()->json(['message' => 'Your role cannot do this here: "' . self::label($code) . '". Ask the Owner if you need it.', 'perm' => $code, 'why' => self::explain($u, $code), 'can_request' => true], 403));
     }
@@ -460,6 +460,12 @@ class Perm
         if (! self::$viewAs && AccessGrants::allOf($u, 'ALL_COMPANIES')) return null;      // access for a while: every company
         $ids = DB::table('mo_user_scopes')->where('user_id', $u->id)->where('kind', 'COMPANY')->pluck('ref_id')->map(fn ($x) => (int) $x)->all();
         return array_values(array_unique(array_filter(array_merge([(int) ($u->fk_id_ent ?? 0)], $ids))));
+    }
+
+    /** The companies whose records are open to him in this request: with another job somewhere, only the company he works in now (else he would act in B with his job of A). */
+    public static function companiesNow(?object $u): ?array
+    {
+        $c = self::companies($u); return $c !== null && $u && CompanyJobs::of((int) $u->id) ? array_values(array_filter([(int) Context::ent()])) : $c;
     }
 
     /** Phase 13.1: the bank accounts a person may see and use; null = every bank account of his companies (as before). */
@@ -580,7 +586,7 @@ class Perm
         if ($open) return (int) $open;
         $id = (int) DB::table('mo_access_requests')->insertGetId(['fk_id_ent' => Context::ent(), 'user_id' => $u->id, 'perm_code' => $code, 'note' => $note ? mb_substr($note, 0, 255) : null, 'created_at' => now(), 'updated_at' => now()]);
         Audit::log('mo_access_requests', $id, 'INSERT', ['right' => $code]);
-        Notify::toRight('admin.permissions', 'ACCESS', ($u->display_name ?: $u->login_id) . ' asks for: ' . self::label($code), '#/permissions', (int) $u->id);
+        Notify::toRight('admin.permissions', 'ACCESS', ($u->display_name ?: $u->login_id) . ' asks for: ' . self::label($code), '#/permissions?req=' . $id, (int) $u->id);
         return $id;
     }
 

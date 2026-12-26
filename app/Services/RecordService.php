@@ -228,7 +228,7 @@ class RecordService
             if (is_string($v) && preg_match('/^[\s\x00-\x1f]*(javascript|vbscript|data\s*:\s*text\/html)/i', $v) && preg_match('/^[\s\x00-\x1f]*\w+\s*:/', $v)) throw ValidationException::withMessages([$f['field_name'] => 'A link starts with https:// – this one would run a program in the browser of whoever opens it.']);      // audit 24-12
             if (! is_scalar($v) || ! ctype_digit((string) $v) || (int) $v < 1) continue;
             if ($table !== 't_branches' && in_array($col, ['fk_id_branch', 'fk_id_shop', 'branch_id'], true) && ! Perm::shopAllowed($u, (int) $v)) abort(403, 'This shop is not one of your shops. Ask the Owner if you need it.');
-            if ($table !== 't_enterprise' && ($col === 'fk_id_ent' || ($col === 'company_id' && str_starts_with($table, 'fin_'))) && ($mine = Perm::companies($u)) !== null && ! in_array((int) $v, $mine, true)
+            if ($table !== 't_enterprise' && ($col === 'fk_id_ent' || ($col === 'company_id' && str_starts_with($table, 'fin_'))) && ($mine = Perm::companiesNow($u)) !== null && ! in_array((int) $v, $mine, true)
                 && DB::table('t_enterprise')->where('id', (int) $v)->exists()) abort(403, 'You cannot work in that company.');
         }
     }
