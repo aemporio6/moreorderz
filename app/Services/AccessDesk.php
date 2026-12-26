@@ -128,7 +128,8 @@ class AccessDesk
         foreach (DB::table('mo_access_requests')->where('status', 'OPEN')->orderBy('id')->get() as $q) if ($p = $by[$q->user_id] ?? null) $add(1, $p, 'asks for: ' . Perm::label($q->perm_code), $q->note ? '“' . $q->note . '”' : 'No reason written', [['Give for 1 day', 'req', $q->id, 'day'], ['Give for good', 'req', $q->id, 'good'], ['No', 'req', $q->id, 'no']]);
         foreach ($people as $p) { if ($p['owner'] || $p['step']['k'] === 'OFF') continue;
             if ($p['step']['k'] === 'ASKS') $add(0, $p, 'signed in and waits for your approval', $p['login'], [['Look and answer', 'go', '#/login-approvals', '']]);
-            foreach ($p['duties'] as $d) $add(2, $p, $d['text'], 'One person on both sides. Take the approving away, or keep it knowingly.', [['Take the approving away', 'cut', $p['id'], $d['key']]]);
+            if (count($p['duties']) === 1) $add(2, $p, $p['duties'][0]['text'], 'One person on both sides. Take the approving away, or keep it knowingly.', [['Take the approving away', 'cut', $p['id'], $p['duties'][0]['key']]]);
+            elseif ($p['duties']) $add(2, $p, 'stands on both sides in ' . count($p['duties']) . ' things', implode(' · ', array_map(fn ($d) => ucfirst($d['text']), $p['duties'])) . '. One by one: Open.', [['Take all this approving away', 'cut', $p['id'], implode(',', array_column($p['duties'], 'key'))]]);
             if ($p['outside'] && ! $p['until']) $add(3, $p, 'is from outside and has no end date', $p['last'] ? 'Last here ' . $p['ago'] . ' day(s) ago' : 'Was never here', [['End in 30 days', 'end', $p['id'], date('Y-m-d', strtotime('+30 days'))], ['Stop now', 'stop', $p['id'], '']]);
             if ($p['step']['k'] === 'INVITED') $add(4, $p, 'never opened the invitation', 'Cannot get in yet', [['Send it again', 'invite', $p['id'], ''], ['Stop', 'stop', $p['id'], '']]);
             elseif (! $p['outside'] && ! $p['view_only'] && ($p['ago'] ?? 0) >= 30) $add(5, $p, 'was last here ' . $p['ago'] . ' days ago', 'Is the access still needed?', [['Look only', 'only', $p['id'], ''], ['Stop', 'stop', $p['id'], '']]); }
@@ -233,7 +234,7 @@ class AccessDesk
     {
         $fns = self::functions(); $one = fn (array $c) => self::save([['id' => $id] + $c], $by, $token);
         switch ($what) {
-            case 'cut': $b = Duties::PAIRS[$x][1] ?? throw new \InvalidArgumentException('Unknown.'); return $one(['rights' => array_fill_keys(array_values(array_filter($b, fn ($c) => isset($fns[$c]))), false)]);
+            case 'cut': $b = []; foreach (explode(',', $x) as $k) $b = array_merge($b, Duties::PAIRS[$k][1] ?? throw new \InvalidArgumentException('Unknown.')); return $one(['rights' => array_fill_keys(array_values(array_filter($b, fn ($c) => isset($fns[$c]))), false)]);
             case 'area': if (! isset(self::AREA_NAMES[$x])) throw new \InvalidArgumentException('Unknown area.'); return $one(['rights' => array_map(fn () => false, array_filter($fns, fn ($f) => $f[0] === $x))]);
             case 'set': if (! isset($fns[$x])) throw new \InvalidArgumentException('This right does not exist.'); return $one(['rights' => [$x => true]]);
             case 'end': if (! preg_match('/^\d{4}-\d\d-\d\d$/', $x)) throw new \InvalidArgumentException('Choose the day.'); return $one(['until' => $x]);

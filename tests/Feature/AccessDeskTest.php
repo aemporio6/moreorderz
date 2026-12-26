@@ -117,4 +117,14 @@ class AccessDeskTest extends TestCase
         do { $d = $this->getJson('/api/access/desk/did/' . $v->id . ($before ? '?before=' . urlencode($before) : ''))->assertOk()->json(); foreach ($d['days'] as $x) foreach ($x['lines'] as $l) $seen += $l['n']; $before = $d['next']; $pages++; } while ($before && $pages < 60);
         $this->assertNull($before); $this->assertSame(1300, $seen);
     }
+
+    public function test_one_line_per_person_and_the_history_in_the_words_of_the_tool(): void
+    {
+        $m = $this->makeUser('MANAGER'); $this->actingAs($this->owner); $l = collect($this->getJson('/api/access/desk')->json('look'))->where('id', $m->id)->filter(fn ($x) => $x['btn'][0][1] === 'cut')->values(); $this->assertCount(1, $l); $this->assertStringContainsString(',', $l[0]['btn'][0][3]);      // several things on both sides = one line, one button
+        $this->postJson('/api/access/desk/act', ['what' => 'cut', 'id' => $m->id, 'x' => $l[0]['btn'][0][3]])->assertOk(); $this->assertSame([], \App\Services\Duties::conflicts($this->fresh($m))); $this->postJson('/api/access/desk/act', ['what' => 'cut', 'id' => $m->id, 'x' => 'nothing,like,this'])->assertStatus(422);
+        $shop = $this->rec('t_branches', ['fk_id_ent' => 1, 'shop_no' => 'Z8', 'iso_branch' => 'Z8', 'shop_name' => 'Yellow Shop', 'f_active' => 1]); $row = ['fk_id_ent' => 1, 'user_id' => $m->id, 'action' => 'UPDATE', 'reason' => null];
+        foreach ([['mo_user_scopes', $m->id, ['kind' => 'SHOP', 'ids' => [$shop]], '10.0.0.7', 40], ['t_audit_main', 5, ['note' => json_encode(['shop' => 'A', 'skus' => 32])], '127.0.0.1', 90]] as [$t, $id, $ch, $ip, $min]) DB::table('sys_audit_log')->insert($row + ['table_name' => $t, 'record_id' => $id, 'changes_json' => json_encode($ch), 'ip' => $ip, 'created_at' => now()->subMinutes($min)]);
+        $all = collect($this->getJson('/api/access/desk/did/' . $m->id)->assertOk()->json('days'))->flatMap(fn ($d) => $d['lines']); $a = $all->first(fn ($x) => str_contains($x['title'], 'Shops and accounts seen · ' . $m->display_name)); $this->assertNotNull($a, json_encode($all->pluck('title'))); $this->assertStringContainsString('Yellow Shop', json_encode($a['ch']));
+        $b = $all->first(fn ($x) => str_contains($x['title'], 'Marketplace audit files')); $this->assertSame('', $b['ip']); $this->assertStringContainsString('not by hand', $b['device']); $this->assertStringContainsString('shop: A, skus: 32', json_encode($b['ch']));
+    }
 }

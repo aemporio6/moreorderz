@@ -46,7 +46,7 @@ class AccessDeskController extends Controller
         return $this->run(fn () => AccessDesk::create($d, $r->user(), $r->ip(), $r->input('risk_confirm')));
     }
 
-    public function act(Request $r) { $this->may($r); $d = $r->validate(['what' => 'required|string|max:10', 'id' => 'required|integer', 'x' => 'nullable|string|max:120', 'risk_confirm' => 'nullable|string|max:80']); return $this->run(fn () => AccessDesk::act($d['what'], (int) $d['id'], (string) ($d['x'] ?? ''), $r->user(), $d['risk_confirm'] ?? null)); }
+    public function act(Request $r) { $this->may($r); $d = $r->validate(['what' => 'required|string|max:10', 'id' => 'required|integer', 'x' => 'nullable|string|max:600', 'risk_confirm' => 'nullable|string|max:80']); return $this->run(fn () => AccessDesk::act($d['what'], (int) $d['id'], (string) ($d['x'] ?? ''), $r->user(), $d['risk_confirm'] ?? null)); }
     public function stop(Request $r) { $this->may($r); $d = $r->validate(['ids' => 'required|array|min:1|max:200', 'ids.*' => 'integer']); return $this->run(fn () => AccessDesk::stop($d['ids'], $r->user())); }
     public function open(Request $r, int $id) { $this->may($r); return $this->run(fn () => AccessDesk::open($id, $r->user())); }
     public function undo(Request $r, int $id) { $this->may($r); return $this->run(fn () => AccessDesk::undo($id, $r->user())); }
