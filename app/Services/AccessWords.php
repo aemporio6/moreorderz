@@ -42,7 +42,7 @@ class AccessWords
         $has = function (string $re) use (&$t): bool { return (bool) preg_match('/(?<![a-z0-9])(?:' . $re . ')(?![a-z0-9])/', $t); };
 
         // ---- a person written with the whole name comes first (a login can be called like a shop) ----
-        $people = DB::table('t_users')->get(['id', 'display_name', 'login_id', 'role_code', 'custom_role', 'f_active'])->reject(fn ($u) => $u->role_code === 'OWNER' && ! $u->custom_role); $who = []; $rest = $t;
+        $people = DB::table('t_users')->get(['id', 'display_name', 'login_id', 'role_code', 'custom_role', 'f_active'])->each(function ($u) { $u->display_name = trim((string) ($u->display_name ?: $u->login_id)); })->reject(fn ($u) => $u->role_code === 'OWNER' && ! $u->custom_role); $who = []; $rest = $t;
         foreach ($people->sortByDesc(fn ($u) => mb_strlen((string) $u->display_name)) as $u) { $n = self::plain((string) $u->display_name); if (str_contains($n, ' ') && preg_match($re = '/(?<![a-z0-9])' . preg_quote($n, '/') . '(?![a-z0-9])/', $rest)) { $who[$u->id] = $u; $rest = preg_replace($re, ' ', $rest, 1); } }
 
         // ---- where: the names of shops are taken out of the sentence too, so that they are never read as a person or as a word ("… Leaves") ----
